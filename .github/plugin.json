@@ -1,0 +1,19 @@
+{
+  "name": "github-copilot-sdk-repo",
+  "description": "Repository-local Copilot plugin for the GitHub Copilot SDK monorepo's custom agents and skills.",
+  "version": "1.0.0",
+  "author": {
+    "name": "GitHub Copilot SDK contributors"
+  },
+  "license": "MIT",
+  "keywords": [
+    "copilot",
+    "sdk",
+    "agents",
+    "skills"
+  ],
+  "agents": ".github/agents/",
+  "skills": [
+    ".github/skills/"
+  ]
+}
