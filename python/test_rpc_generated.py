@@ -11,6 +11,7 @@ import pytest
 
 from copilot._generated import rpc as generated_rpc
 from copilot._generated.rpc import (
+    RPC,
     CustomizationReloadOutcome,
     CustomizationReloadStatus,
     CustomizationReloadSubsystem,
@@ -18,7 +19,6 @@ from copilot._generated.rpc import (
     FetchSendResult,
     MetadataSnapshotCurrentMode,
     PlanSQLTodosRow,
-    RPC,
     SessionMetadataSnapshot,
     ToolsApi,
     ToolsExecuteRequest,

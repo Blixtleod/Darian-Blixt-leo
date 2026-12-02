@@ -2122,6 +2122,10 @@ export interface SandboxStateChangedData {
    */
   autoApproveBypass: boolean;
   /**
+   * Revision of explicit session choices, unchanged by policy refreshes.
+   */
+  choiceRevision?: number;
+  /**
    * Effective sandbox configuration, including the current managed floor.
    */
   config: JsonValue;
@@ -5574,7 +5578,7 @@ export interface SensitivityLabelFailure {
   status?: number;
 }
 /**
- * A sensitivity label the provider applied to one model request.
+ * A Microsoft Purview sensitivity label, as applied to a model request or reported by a tool result.
  */
 /** @experimental */
 export interface SensitivityLabel {
@@ -10078,6 +10082,12 @@ export interface AssistantUsageData {
    */
   retryIndex?: number;
   /**
+   * Auto tier the Auto router routed this call on: the requested tier, or the default it applied when none was requested. Absent for non-Auto calls and when the router did not report one.
+   *
+   * @internal
+   */
+  routedAutoTier?: string;
+  /**
    * Per-request treatment/eligibility signal returned by the Copilot API in the `X-GitHub-Copilot-Request-TE` response header for the associated model call; `false` when the header was absent or unparseable.
    */
   rte?: boolean;
@@ -11299,6 +11309,12 @@ export interface ToolExecutionCompleteResult {
   mcpResultMeta?: {
     [k: string]: JsonValue | undefined;
   };
+  /**
+   * Sensitivity label the tool reported for its result, for display only; never sent to the model. Absent when the tool reported no label. Experimental.
+   *
+   * @experimental
+   */
+  sensitivityLabel?: SensitivityLabel;
   /**
    * Structured content (arbitrary JSON) returned verbatim by the MCP tool
    */
@@ -14627,6 +14643,12 @@ export interface PermissionPromptRequestExtensionLaunch {
    * Prompt kind discriminator
    */
   kind: "extension-launch";
+  /**
+   * True when the runtime verified that a remembered consent covers this extension's current installation and requested access, but did not apply it because the session is unattended. Absent otherwise.
+   *
+   * @experimental
+   */
+  rememberedConsent?: boolean;
   /**
    * Tool call that initiated the launch, when applicable.
    */

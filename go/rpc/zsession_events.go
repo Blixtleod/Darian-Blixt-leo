@@ -2209,6 +2209,9 @@ type AssistantUsageData struct {
 	// Zero-based index of the retry the attempt that produced this usage belongs to
 	// Internal: RetryIndex is part of the SDK's internal API surface and is not intended for external use.
 	RetryIndex *int64 `json:"retryIndex,omitempty"`
+	// Auto tier the Auto router routed this call on: the requested tier, or the default it applied when none was requested. Absent for non-Auto calls and when the router did not report one.
+	// Internal: RoutedAutoTier is part of the SDK's internal API surface and is not intended for external use.
+	RoutedAutoTier *string `json:"routedAutoTier,omitempty"`
 	// Per-request treatment/eligibility signal returned by the Copilot API in the `X-GitHub-Copilot-Request-TE` response header for the associated model call; `false` when the header was absent or unparseable.
 	Rte *bool `json:"rte,omitempty"`
 	// Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation
@@ -3013,6 +3016,8 @@ func (*CommandQueuedData) Type() SessionEventType { return SessionEventTypeComma
 type SessionSandboxStateChangedData struct {
 	// Whether queued sandbox bypass requests may use the session opt-out.
 	AutoApproveBypass bool `json:"autoApproveBypass"`
+	// Revision of explicit session choices, unchanged by policy refreshes.
+	ChoiceRevision *int64 `json:"choiceRevision,omitempty"`
 	// Effective sandbox configuration, including the current managed floor.
 	Config any `json:"config"`
 	// Exact runtime attribution of the effective sandbox choice.
@@ -5259,6 +5264,9 @@ type PermissionPromptRequestExtensionLaunch struct {
 	Capabilities []string `json:"capabilities,omitzero"`
 	// Source-qualified identity of the extension to launch.
 	ExtensionName string `json:"extensionName"`
+	// True when the runtime verified that a remembered consent covers this extension's current installation and requested access, but did not apply it because the session is unattended. Absent otherwise.
+	// Experimental: RememberedConsent is part of an experimental API and may change or be removed.
+	RememberedConsent *bool `json:"rememberedConsent,omitempty"`
 	// Tool call that initiated the launch, when applicable.
 	ToolCallID *string `json:"toolCallId,omitempty"`
 }
@@ -6130,21 +6138,6 @@ type ResponsesTextFormat struct {
 	InitialFormat json.RawMessage `json:"initialFormat,omitempty"`
 }
 
-// A sensitivity label the provider applied to one model request.
-// Experimental: SensitivityLabel is part of an experimental API and may change or be removed.
-type SensitivityLabel struct {
-	// Display color of the label, when the provider supplied one.
-	Color *string `json:"color,omitempty"`
-	// Label identifier, a lowercase hyphenated GUID.
-	ID string `json:"id"`
-	// Whether the label encrypts content, when the provider stated it explicitly. Absent means unknown.
-	IsEncrypted *bool `json:"isEncrypted,omitempty"`
-	// Display name of the label.
-	Name string `json:"name"`
-	// Tooltip text describing the label, when the provider supplied one.
-	Tooltip *string `json:"tooltip,omitempty"`
-}
-
 // Why the provider could not determine a sensitivity label.
 // Experimental: SensitivityLabelFailure is part of an experimental API and may change or be removed.
 type SensitivityLabelFailure struct {
@@ -6640,6 +6633,9 @@ type ToolExecutionCompleteResult struct {
 	// MCP `CallToolResult._meta` returned verbatim by an MCP Apps tool, for delivery to the app UI only; never sent to the model. Experimental.
 	// Experimental: MCPResultMeta is part of an experimental API and may change or be removed.
 	MCPResultMeta map[string]any `json:"mcpResultMeta,omitzero"`
+	// Sensitivity label the tool reported for its result, for display only; never sent to the model. Absent when the tool reported no label. Experimental.
+	// Experimental: SensitivityLabel is part of an experimental API and may change or be removed.
+	SensitivityLabel *SensitivityLabel `json:"sensitivityLabel,omitempty"`
 	// Structured content (arbitrary JSON) returned verbatim by the MCP tool
 	StructuredContent any `json:"structuredContent,omitempty"`
 	// Tool names discovered by client-side tool search, preserved so replay restores the original tool-reference content. References do not grant execution permission.

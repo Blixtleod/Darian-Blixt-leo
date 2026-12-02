@@ -16299,6 +16299,7 @@ func (r *ToolResultExpanded) UnmarshalJSON(data []byte) error {
 		NewMessages                      []ToolResultNewMessage                            `json:"newMessages,omitzero"`
 		PostToolUseFailureHooksProcessed *bool                                             `json:"postToolUseFailureHooksProcessed,omitempty"`
 		ResultType                       ToolResultType                                    `json:"resultType"`
+		SensitivityLabel                 *SensitivityLabel                                 `json:"sensitivityLabel,omitempty"`
 		SessionLog                       *string                                           `json:"sessionLog,omitempty"`
 		SkillInvocation                  any                                               `json:"skillInvocation,omitempty"`
 		SkipLargeOutputProcessing        *bool                                             `json:"skipLargeOutputProcessing,omitempty"`
@@ -16330,6 +16331,7 @@ func (r *ToolResultExpanded) UnmarshalJSON(data []byte) error {
 	r.NewMessages = raw.NewMessages
 	r.PostToolUseFailureHooksProcessed = raw.PostToolUseFailureHooksProcessed
 	r.ResultType = raw.ResultType
+	r.SensitivityLabel = raw.SensitivityLabel
 	r.SessionLog = raw.SessionLog
 	r.SkillInvocation = raw.SkillInvocation
 	r.SkipLargeOutputProcessing = raw.SkipLargeOutputProcessing

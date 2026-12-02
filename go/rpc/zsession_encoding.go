@@ -1637,6 +1637,7 @@ func (r *ToolExecutionCompleteResult) UnmarshalJSON(data []byte) error {
 		DetailedContent     *string                          `json:"detailedContent,omitempty"`
 		MCPMeta             any                              `json:"mcpMeta,omitempty"`
 		MCPResultMeta       map[string]any                   `json:"mcpResultMeta,omitzero"`
+		SensitivityLabel    *SensitivityLabel                `json:"sensitivityLabel,omitempty"`
 		StructuredContent   any                              `json:"structuredContent,omitempty"`
 		ToolReferences      []string                         `json:"toolReferences,omitzero"`
 		UIResource          *ToolExecutionCompleteUIResource `json:"uiResource,omitempty"`
@@ -1670,6 +1671,7 @@ func (r *ToolExecutionCompleteResult) UnmarshalJSON(data []byte) error {
 	r.DetailedContent = raw.DetailedContent
 	r.MCPMeta = raw.MCPMeta
 	r.MCPResultMeta = raw.MCPResultMeta
+	r.SensitivityLabel = raw.SensitivityLabel
 	r.StructuredContent = raw.StructuredContent
 	r.ToolReferences = raw.ToolReferences
 	r.UIResource = raw.UIResource

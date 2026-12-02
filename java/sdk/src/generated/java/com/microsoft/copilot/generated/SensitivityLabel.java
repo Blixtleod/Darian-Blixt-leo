@@ -14,7 +14,7 @@ import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
- * A sensitivity label the provider applied to one model request.
+ * A Microsoft Purview sensitivity label, as applied to a model request or reported by a tool result.
  *
  * @apiNote This type is experimental and may change in a future version.
  *

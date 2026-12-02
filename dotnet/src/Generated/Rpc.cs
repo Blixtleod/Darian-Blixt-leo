@@ -29035,6 +29035,61 @@ internal sealed class CloudTasksSetSharingStatusParams
     public string TaskId { get; set; } = string.Empty;
 }
 
+/// <summary>Cloud history lookup outcome. This result never opens the mapped task.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CloudTasksLookupCloudHistoryIdResult
+{
+    /// <summary>Failure detail when cloud history is unavailable.</summary>
+    [JsonPropertyName("diagnostic")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Diagnostic { get; set; }
+
+    /// <summary>Outcome: task-id, cloud-only, ambiguous, not-found, or unavailable.</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>Canonical session UUID, or the unchanged input when it is not a UUID.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>Unique mapped task identifier when the outcome is task-id.</summary>
+    [JsonPropertyName("taskId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TaskId { get; set; }
+}
+
+/// <summary>Looks up the cloud task recorded for a cloud history session, without opening or transferring the remote session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CloudTasksLookupCloudHistoryIdParams
+{
+    /// <summary>Retained credential owner used to renew credentials for this request.</summary>
+    [JsonPropertyName("authContextId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AuthContextId { get; set; }
+
+    /// <summary>Account identity used to resolve the current credential and Copilot endpoint.</summary>
+    [JsonPropertyName("authInfo")]
+    public JsonElement AuthInfo { get; set; } = JsonElement.Parse("null");
+
+    /// <summary>Local credential-owning session attached to this connection on this SDK engine. This routes to the session's current auth owner; it grants no access. Its identity must match authInfo. Never supply the target cloud UUID. Omit for the connection's default credential owner.</summary>
+    [JsonPropertyName("authSessionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AuthSessionId { get; set; }
+
+    /// <summary>Expected Copilot API endpoint. When supplied, it must match the credential owner's configured endpoint.</summary>
+    [JsonPropertyName("copilotApiUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CopilotApiUrl { get; set; }
+
+    /// <summary>Client integration identifier sent with the history request.</summary>
+    [JsonPropertyName("integrationId")]
+    public string IntegrationId { get; set; } = string.Empty;
+
+    /// <summary>Cloud history session UUID to look up.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
 /// <summary>What a caller should open for the task. The four outcomes are distinct and carry different payloads, so read `kind` before any other field.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class CloudTasksResolveTaskIdResult
@@ -37311,6 +37366,11 @@ public sealed class SessionSandboxGetStateResult
     [JsonPropertyName("autoApproveBypass")]
     public bool AutoApproveBypass { get; set; }
 
+    /// <summary>Revision of explicit session choices, unchanged by policy refreshes.</summary>
+    [JsonPropertyName("choiceRevision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ChoiceRevision { get; set; }
+
     /// <summary>Effective sandbox configuration after managed composition.</summary>
     [JsonPropertyName("config")]
     public JsonElement Config { get; set; } = JsonElement.Parse("null");
@@ -37363,6 +37423,11 @@ public sealed class SessionSandboxResetSessionChoicesResult
     [JsonPropertyName("autoApproveBypass")]
     public bool AutoApproveBypass { get; set; }
 
+    /// <summary>Revision of explicit session choices, unchanged by policy refreshes.</summary>
+    [JsonPropertyName("choiceRevision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ChoiceRevision { get; set; }
+
     /// <summary>Effective sandbox configuration after managed composition.</summary>
     [JsonPropertyName("config")]
     public JsonElement Config { get; set; } = JsonElement.Parse("null");
@@ -37389,9 +37454,40 @@ public sealed class SessionSandboxResetSessionChoicesResult
     public bool? SessionOverride { get; set; }
 }
 
+/// <summary>Runtime owner and explicit choice that a conditional reset must still match.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SandboxSessionChoice
+{
+    /// <summary>Runtime incarnation of the session that accepted the settings edit.</summary>
+    [JsonPropertyName("incarnation")]
+    public long Incarnation { get; set; }
+
+    /// <summary>Explicit choice revision from the accepted sandbox snapshot.</summary>
+    [JsonPropertyName("revision")]
+    public long Revision { get; set; }
+}
+
 /// <summary>Saved preference to adopt after clearing this session's temporary choices.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-internal sealed class SessionSandboxResetSessionChoicesRequest
+public sealed class SessionSandboxResetSessionChoicesRequest
+{
+    /// <summary>Host preference before the runtime applies the managed floor.</summary>
+    [JsonPropertyName("config")]
+    public required JsonElement Config { get; set; }
+
+    /// <summary>Origin of the saved preference; this field grants no bypass authority.</summary>
+    [JsonPropertyName("configSource")]
+    public required SandboxConfigSource ConfigSource { get; set; }
+
+    /// <summary>Reset only while this owner and explicit choice still match. A mismatch leaves the session unchanged.</summary>
+    [JsonPropertyName("expectedChoice")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxSessionChoice? ExpectedChoice { get; set; }
+}
+
+/// <summary>Saved preference to adopt after clearing this session's temporary choices.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionSandboxResetSessionChoicesRequestWithSession
 {
     /// <summary>Host preference before the runtime applies the managed floor.</summary>
     [JsonPropertyName("config")]
@@ -37400,6 +37496,11 @@ internal sealed class SessionSandboxResetSessionChoicesRequest
     /// <summary>Origin of the saved preference; this field grants no bypass authority.</summary>
     [JsonPropertyName("configSource")]
     public SandboxConfigSource ConfigSource { get; set; }
+
+    /// <summary>Reset only while this owner and explicit choice still match. A mismatch leaves the session unchanged.</summary>
+    [JsonPropertyName("expectedChoice")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxSessionChoice? ExpectedChoice { get; set; }
 
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
@@ -45876,6 +45977,12 @@ public sealed class ToolResultExpanded
     [JsonPropertyName("resultType")]
     public ToolResultType ResultType { get; set; }
 
+    /// <summary>Sensitivity label of the result content, shown to the user and never sent to the model.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonPropertyName("sensitivityLabel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensitivityLabel? SensitivityLabel { get; set; }
+
     /// <summary>Detailed log content available for session display.</summary>
     [JsonPropertyName("sessionLog")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -49452,6 +49559,19 @@ internal sealed class PermissionLocationApplyParams
     /// <summary>Working directory whose persisted location permissions should be applied.</summary>
     [JsonPropertyName("workingDirectory")]
     public string WorkingDirectory { get; set; } = string.Empty;
+}
+
+/// <summary>MCP server whose sampling requests to check against the approvals saved for the session's location.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class PermissionLocationCheckSamplingApprovalParams
+{
+    /// <summary>Name of the MCP server that sent the sampling request.</summary>
+    [JsonPropertyName("serverName")]
+    public string ServerName { get; set; } = string.Empty;
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
 }
 
 /// <summary>Indicates whether the operation succeeded.</summary>
@@ -86778,6 +86898,24 @@ public sealed class ServerCloudTasksApi
         return await CopilotClient.InvokeRpcAsync<CloudTasksSharingStatusResult>(_rpc, "cloudTasks.setSharingStatus", [request], cancellationToken);
     }
 
+    /// <summary>Finds a cloud task identifier from a cloud history session UUID. IDEs and SDK hosts use this lookup before opening a cloud task link. Multiple task mappings remain ambiguous, and history without a task mapping remains cloud-only. The runtime resolves current account credentials for each request and does not open or take ownership of the remote session.</summary>
+    /// <param name="sessionId">Cloud history session UUID to look up.</param>
+    /// <param name="authInfo">Account identity used to resolve the current credential and Copilot endpoint.</param>
+    /// <param name="integrationId">Client integration identifier sent with the history request.</param>
+    /// <param name="authSessionId">Local credential-owning session attached to this connection on this SDK engine. This routes to the session's current auth owner; it grants no access. Its identity must match authInfo. Never supply the target cloud UUID. Omit for the connection's default credential owner.</param>
+    /// <param name="authContextId">Retained credential owner used to renew credentials for this request.</param>
+    /// <param name="copilotApiUrl">Expected Copilot API endpoint. When supplied, it must match the credential owner's configured endpoint.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Cloud history lookup outcome. This result never opens the mapped task.</returns>
+    internal async Task<CloudTasksLookupCloudHistoryIdResult> LookupCloudHistoryIdAsync(string sessionId, object? authInfo, string integrationId, string? authSessionId = null, string? authContextId = null, string? copilotApiUrl = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        ArgumentNullException.ThrowIfNull(integrationId);
+
+        var request = new CloudTasksLookupCloudHistoryIdParams { SessionId = sessionId, AuthInfo = CopilotClient.ToJsonElementForWire(authInfo) ?? JsonElement.Parse("null"), IntegrationId = integrationId, AuthSessionId = authSessionId, AuthContextId = authContextId, CopilotApiUrl = copilotApiUrl };
+        return await CopilotClient.InvokeRpcAsync<CloudTasksLookupCloudHistoryIdResult>(_rpc, "cloudTasks.lookupCloudHistoryId", [request], cancellationToken);
+    }
+
     /// <summary>Finds the session a caller should open for one cloud coding-agent task. A task identifier alone does not say what to open: the run may already exist locally, it may exist only in the cloud, or it may be a task that cannot be resumed at all. Resolving that needs a local session scan and a Mission Control lookup that agree on identity, which is why it is answered here rather than left to each host. Hosts other than the CLI want it: an IDE or a GitHub App that opens a run from a task link faces the same three outcomes. Read `kind` before any other field. `local-session` carries `sessionId`, `remote-session` carries `metadataJson`, `unresumable-task` means the task exists but cannot be continued, and `none` means no session matched. A failed service call is reported as `error` rather than raised, so a caller can surface the service's own message. Pass every local session identifier already rejected in `ignoredLocalSessionIds` and call again to get the next candidate; that is how a host skips a local session it could not load.</summary>
     /// <param name="taskId">Identifier of the cloud task to resolve.</param>
     /// <param name="authInfo">The credential the lookup is performed under, carried opaquely because its shape is the host's own and the runtime only resolves a token and an API endpoint from it. Required: the task endpoint is per-account, so there is no unauthenticated form of this call.</param>
@@ -89871,8 +90009,20 @@ public sealed class SandboxApi
     {
         _session.ThrowIfDisposed();
 
-        var request = new SessionSandboxResetSessionChoicesRequest { SessionId = _session.SessionId, Config = CopilotClient.ToJsonElementForWire(config) ?? JsonElement.Parse("null"), ConfigSource = configSource };
+        var request = new SessionSandboxResetSessionChoicesRequestWithSession { SessionId = _session.SessionId, Config = CopilotClient.ToJsonElementForWire(config) ?? JsonElement.Parse("null"), ConfigSource = configSource };
         return await CopilotClient.InvokeRpcAsync<SessionSandboxResetSessionChoicesResult>(_session.Rpc, "session.sandbox.resetSessionChoices", [request], cancellationToken);
+    }
+
+    /// <summary>Clears temporary sandbox choices for one session and adopts the supplied preference under the current managed policy.</summary>
+    /// <param name="request">Saved preference to adopt after clearing this session's temporary choices.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Effective session policy and runtime-owned session choices.</returns>
+    public async Task<SessionSandboxResetSessionChoicesResult> ResetSessionChoicesWithOptionsAsync(SessionSandboxResetSessionChoicesRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        _session.ThrowIfDisposed();
+        var wireRequest = new SessionSandboxResetSessionChoicesRequestWithSession { SessionId = _session.SessionId, Config = request.Config, ConfigSource = request.ConfigSource, ExpectedChoice = request.ExpectedChoice };
+        return await CopilotClient.InvokeRpcAsync<SessionSandboxResetSessionChoicesResult>(_session.Rpc, "session.sandbox.resetSessionChoices", [wireRequest], cancellationToken);
     }
 
     /// <summary>Invokes a closed sandbox operation through the session's original authenticated attachment or AHP owner. Requires a trusted in-process host and a matching runtime-owned session binding. Never falls back to the local presentation session.</summary>
@@ -93496,6 +93646,19 @@ public sealed class PermissionsLocationsApi
         return await CopilotClient.InvokeRpcAsync<PermissionLocationApplyResult>(_session.Rpc, "session.permissions.locations.apply", [request], cancellationToken);
     }
 
+    /// <summary>Reports whether an approval saved for the session's location approves MCP sampling requests from a server. Each saved approval is matched on its own kind, so an approval for the tools of a server that happens to be named like a rule kind is not read as a sampling approval, which the rules `apply` reports cannot tell apart. Reading installs the location's saved approvals only when they have not been loaded yet and never restores approvals removed from the session. Blanket approval and launch rules are not considered. Marked internal because it carries one CLI decision; it can become public once an SDK consumer needs it.</summary>
+    /// <param name="serverName">Name of the MCP server that sent the sampling request.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>True when an approval saved for the session's location approves sampling from the server.</returns>
+    internal async Task<bool> CheckSamplingApprovalAsync(string serverName, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(serverName);
+        _session.ThrowIfDisposed();
+
+        var request = new PermissionLocationCheckSamplingApprovalParams { SessionId = _session.SessionId, ServerName = serverName };
+        return await CopilotClient.InvokeRpcAsync<bool>(_session.Rpc, "session.permissions.locations.checkSamplingApproval", [request], cancellationToken);
+    }
+
     /// <summary>Persists a tool approval for a permission location and applies its rules to this session's live permission service.</summary>
     /// <param name="locationKey">Location key (git root or cwd) to persist the approval to.</param>
     /// <param name="approval">Tool approval to persist and apply.</param>
@@ -96117,6 +96280,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(CloudTasksGetSharingStatusParams))]
 [JsonSerializable(typeof(CloudTasksListRequest))]
 [JsonSerializable(typeof(CloudTasksListResult))]
+[JsonSerializable(typeof(CloudTasksLookupCloudHistoryIdParams))]
+[JsonSerializable(typeof(CloudTasksLookupCloudHistoryIdResult))]
 [JsonSerializable(typeof(CloudTasksResolveTaskIdParams))]
 [JsonSerializable(typeof(CloudTasksResolveTaskIdResult))]
 [JsonSerializable(typeof(CloudTasksSetSharingStatusParams))]
@@ -96944,6 +97109,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(PermissionLocationAddToolApprovalParams))]
 [JsonSerializable(typeof(PermissionLocationApplyParams))]
 [JsonSerializable(typeof(PermissionLocationApplyResult))]
+[JsonSerializable(typeof(PermissionLocationCheckSamplingApprovalParams))]
 [JsonSerializable(typeof(PermissionLocationResolveParams))]
 [JsonSerializable(typeof(PermissionLocationResolveResult))]
 [JsonSerializable(typeof(PermissionPathsAddParams))]
@@ -97274,6 +97440,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SandboxProxySecretSaveResult))]
 [JsonSerializable(typeof(SandboxResolveFlooredConfigParams))]
 [JsonSerializable(typeof(SandboxResolveFlooredConfigResult))]
+[JsonSerializable(typeof(SandboxSessionChoice))]
 [JsonSerializable(typeof(SandboxSettingsLoadRequest))]
 [JsonSerializable(typeof(SandboxSettingsLoadResult))]
 [JsonSerializable(typeof(SandboxSettingsPersistPathGrantRequest))]
@@ -97647,6 +97814,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionSandboxInvokeOwnedResult))]
 [JsonSerializable(typeof(SessionSandboxRegisterProxySecretsRequest))]
 [JsonSerializable(typeof(SessionSandboxResetSessionChoicesRequest))]
+[JsonSerializable(typeof(SessionSandboxResetSessionChoicesRequestWithSession))]
 [JsonSerializable(typeof(SessionSandboxResetSessionChoicesResult))]
 [JsonSerializable(typeof(SessionScheduleHasSelfPacedRequest))]
 [JsonSerializable(typeof(SessionScheduleHydrateRequest))]

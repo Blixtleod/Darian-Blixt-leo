@@ -63,9 +63,9 @@ rust_library(
     }),
     version = "0.6.0",
     deps = [
-        "@sdk_vendor__bytes-1.12.1//:bytes",
+        "@sdk_vendor__bytes-1.12.2//:bytes",
         "@sdk_vendor__http-body-util-0.1.5//:http_body_util",
-        "@sdk_vendor__hyper-1.12.0//:hyper",
+        "@sdk_vendor__hyper-1.13.0//:hyper",
         "@sdk_vendor__hyper-util-0.1.21//:hyper_util",
         "@sdk_vendor__native-tls-0.2.18//:native_tls",
         "@sdk_vendor__tokio-1.54.1//:tokio",

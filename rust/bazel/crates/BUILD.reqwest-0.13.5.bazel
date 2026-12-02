@@ -111,26 +111,26 @@ rust_library(
     version = "0.13.5",
     deps = [
         "@sdk_vendor__base64-0.23.1//:base64",
-        "@sdk_vendor__bytes-1.12.1//:bytes",
+        "@sdk_vendor__bytes-1.12.2//:bytes",
         "@sdk_vendor__futures-core-0.3.34//:futures_core",
         "@sdk_vendor__futures-util-0.3.34//:futures_util",
-        "@sdk_vendor__h2-0.4.20//:h2",
+        "@sdk_vendor__h2-0.4.21//:h2",
         "@sdk_vendor__http-1.5.0//:http",
         "@sdk_vendor__rustls-pki-types-1.16.0//:rustls_pki_types",
         "@sdk_vendor__sync_wrapper-1.0.2//:sync_wrapper",
         "@sdk_vendor__tokio-util-0.7.20//:tokio_util",
-        "@sdk_vendor__url-2.5.8//:url",
+        "@sdk_vendor__url-2.5.9//:url",
     ] + select({
         "@rules_rust//rust/platform:aarch64-apple-darwin": [
             "@sdk_vendor__http-body-1.1.0//:http_body",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__http-body-util-0.1.5//:http_body_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__hyper-1.12.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__hyper-1.13.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__hyper-rustls-0.27.10//:hyper_rustls",  # aarch64-apple-darwin
             "@sdk_vendor__hyper-util-0.1.21//:hyper_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__log-0.4.35//:log",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__percent-encoding-2.3.2//:percent_encoding",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__pin-project-lite-0.2.17//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__rustls-0.23.46//:rustls",  # aarch64-apple-darwin
+            "@sdk_vendor__pin-project-lite-0.2.18//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__rustls-0.23.47//:rustls",  # aarch64-apple-darwin
             "@sdk_vendor__rustls-platform-verifier-0.7.1//:rustls_platform_verifier",  # aarch64-apple-darwin
             "@sdk_vendor__tokio-1.54.1//:tokio",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-rustls-0.26.6//:tokio_rustls",  # aarch64-apple-darwin
@@ -141,13 +141,13 @@ rust_library(
         "@rules_rust//rust/platform:aarch64-pc-windows-msvc": [
             "@sdk_vendor__http-body-1.1.0//:http_body",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__http-body-util-0.1.5//:http_body_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__hyper-1.12.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__hyper-1.13.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__hyper-tls-0.6.0//:hyper_tls",  # aarch64-pc-windows-msvc
             "@sdk_vendor__hyper-util-0.1.21//:hyper_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__log-0.4.35//:log",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__native-tls-0.2.18//:native_tls",  # aarch64-pc-windows-msvc
             "@sdk_vendor__percent-encoding-2.3.2//:percent_encoding",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__pin-project-lite-0.2.17//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__pin-project-lite-0.2.18//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-1.54.1//:tokio",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-native-tls-0.3.1//:tokio_native_tls",  # aarch64-pc-windows-msvc
             "@sdk_vendor__tower-0.5.3//:tower",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
@@ -157,13 +157,13 @@ rust_library(
         "@rules_rust//rust/platform:aarch64-unknown-linux-gnu": [
             "@sdk_vendor__http-body-1.1.0//:http_body",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__http-body-util-0.1.5//:http_body_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__hyper-1.12.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__hyper-1.13.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__hyper-tls-0.6.0//:hyper_tls",  # aarch64-unknown-linux-gnu
             "@sdk_vendor__hyper-util-0.1.21//:hyper_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__log-0.4.35//:log",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__native-tls-0.2.18//:native_tls",  # aarch64-unknown-linux-gnu
             "@sdk_vendor__percent-encoding-2.3.2//:percent_encoding",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__pin-project-lite-0.2.17//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__pin-project-lite-0.2.18//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-1.54.1//:tokio",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-native-tls-0.3.1//:tokio_native_tls",  # aarch64-unknown-linux-gnu
             "@sdk_vendor__tower-0.5.3//:tower",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
@@ -173,13 +173,13 @@ rust_library(
         "@rules_rust//rust/platform:x86_64-apple-darwin": [
             "@sdk_vendor__http-body-1.1.0//:http_body",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__http-body-util-0.1.5//:http_body_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__hyper-1.12.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__hyper-1.13.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__hyper-rustls-0.27.10//:hyper_rustls",  # x86_64-apple-darwin
             "@sdk_vendor__hyper-util-0.1.21//:hyper_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__log-0.4.35//:log",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__percent-encoding-2.3.2//:percent_encoding",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__pin-project-lite-0.2.17//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__rustls-0.23.46//:rustls",  # x86_64-apple-darwin
+            "@sdk_vendor__pin-project-lite-0.2.18//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__rustls-0.23.47//:rustls",  # x86_64-apple-darwin
             "@sdk_vendor__rustls-platform-verifier-0.7.1//:rustls_platform_verifier",  # x86_64-apple-darwin
             "@sdk_vendor__tokio-1.54.1//:tokio",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-rustls-0.26.6//:tokio_rustls",  # x86_64-apple-darwin
@@ -190,13 +190,13 @@ rust_library(
         "@rules_rust//rust/platform:x86_64-pc-windows-msvc": [
             "@sdk_vendor__http-body-1.1.0//:http_body",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__http-body-util-0.1.5//:http_body_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__hyper-1.12.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__hyper-1.13.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__hyper-tls-0.6.0//:hyper_tls",  # x86_64-pc-windows-msvc
             "@sdk_vendor__hyper-util-0.1.21//:hyper_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__log-0.4.35//:log",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__native-tls-0.2.18//:native_tls",  # x86_64-pc-windows-msvc
             "@sdk_vendor__percent-encoding-2.3.2//:percent_encoding",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__pin-project-lite-0.2.17//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__pin-project-lite-0.2.18//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-1.54.1//:tokio",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-native-tls-0.3.1//:tokio_native_tls",  # x86_64-pc-windows-msvc
             "@sdk_vendor__tower-0.5.3//:tower",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
@@ -206,13 +206,13 @@ rust_library(
         "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": [
             "@sdk_vendor__http-body-1.1.0//:http_body",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__http-body-util-0.1.5//:http_body_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__hyper-1.12.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__hyper-1.13.0//:hyper",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__hyper-tls-0.6.0//:hyper_tls",  # x86_64-unknown-linux-gnu
             "@sdk_vendor__hyper-util-0.1.21//:hyper_util",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__log-0.4.35//:log",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__native-tls-0.2.18//:native_tls",  # x86_64-unknown-linux-gnu
             "@sdk_vendor__percent-encoding-2.3.2//:percent_encoding",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__pin-project-lite-0.2.17//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
+            "@sdk_vendor__pin-project-lite-0.2.18//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-1.54.1//:tokio",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-native-tls-0.3.1//:tokio_native_tls",  # x86_64-unknown-linux-gnu
             "@sdk_vendor__tower-0.5.3//:tower",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))

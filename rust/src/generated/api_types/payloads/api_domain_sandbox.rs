@@ -18,9 +18,9 @@ pub use session_events::{
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
     PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SessionLimitsConfig, SessionMode, ShutdownType, SkillSource, TaskBlocker,
-    TaskCompletionOutcome, UsageGetMetricsResult, UserInputImageAttachment,
-    UserToolSessionApproval, Verbosity,
+    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
+    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use super::api_domain_shared::*;
@@ -766,6 +766,45 @@ crate::record_serde::wire_record!(SandboxResetSessionChoicesRequest {
     config_source: "configSource"
 });
 
+/// Extensible [`SandboxResetSessionChoicesRequest`], including inputs added after it was published.
+///
+/// Required inputs are [`SandboxResetSessionChoicesOptions::new`] arguments; optional inputs have fluent setters.
+/// Input-only: it serialises to the flat wire request and is not deserialisable.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxResetSessionChoicesOptions {
+    #[serde(flatten)]
+    legacy: SandboxResetSessionChoicesRequest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expected_choice: Option<SandboxSessionChoice>,
+}
+
+impl SandboxResetSessionChoicesOptions {
+    /// Creates options with the required inputs.
+    pub fn new(config: serde_json::Value, config_source: SandboxConfigSource) -> Self {
+        Self {
+            legacy: SandboxResetSessionChoicesRequest {
+                config,
+                config_source,
+            },
+            expected_choice: None,
+        }
+    }
+
+    /// Reset only while this owner and explicit choice still match. A mismatch leaves the session unchanged.
+    pub fn expected_choice(mut self, value: SandboxSessionChoice) -> Self {
+        self.expected_choice = Some(value);
+        self
+    }
+}
+
 /// The user's sandbox settings and the managed sandbox floor to raise them to.
 ///
 /// <div class="warning">
@@ -834,6 +873,38 @@ crate::record_serde::wire_record!(SandboxSessionState {
     revision: "revision",
     session_override: "sessionOverride"
 });
+
+/// Effective session policy and runtime-owned session choices.
+///
+/// Expanded projection for the existing `Client::call` API. It includes fields added after `SandboxSessionState` was published.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct SandboxSessionStateDetails {
+    /// Whether queued sandbox bypass requests may use this session opt-out.
+    pub auto_approve_bypass: bool,
+    /// Revision of explicit session choices, unchanged by policy refreshes.
+    pub choice_revision: Option<i64>,
+    /// Effective sandbox configuration after managed composition.
+    pub config: serde_json::Value,
+    /// Exact runtime attribution of the effective sandbox choice.
+    pub config_source: String,
+    /// Whether this session holds an authorized or local session opt-out.
+    pub disabled_for_session: bool,
+    /// Runtime incarnation of the live session.
+    pub incarnation: i64,
+    /// Monotonic revision of this live session's sandbox projection.
+    pub revision: i64,
+    /// Explicit session enable choice, when one exists.
+    pub session_override: Option<bool>,
+}
+crate::record_serde::wire_record!(SandboxSessionStateDetails { auto_approve_bypass: "autoApproveBypass", choice_revision: "choiceRevision" if is_none, config: "config", config_source: "configSource", disabled_for_session: "disabledForSession", incarnation: "incarnation", revision: "revision", session_override: "sessionOverride" });
 
 /// The host context to read sandbox settings from.
 ///

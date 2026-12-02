@@ -77,7 +77,7 @@ rust_library(
         "@sdk_vendor__futures-core-0.3.34//:futures_core",
         "@sdk_vendor__futures-sink-0.3.34//:futures_sink",
         "@sdk_vendor__futures-task-0.3.34//:futures_task",
-        "@sdk_vendor__pin-project-lite-0.2.17//:pin_project_lite",
+        "@sdk_vendor__pin-project-lite-0.2.18//:pin_project_lite",
         "@sdk_vendor__slab-0.4.12//:slab",
     ],
 )

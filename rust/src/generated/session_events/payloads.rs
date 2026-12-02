@@ -1232,7 +1232,7 @@ pub struct TypedSessionEvent {
     pub payload: SessionEventData,
 }
 
-/// Session event "session.sandbox_state_changed". Read-only sandbox state after a live session policy transition.
+/// Read-only sandbox state after a live session policy transition.
 #[derive(Debug, Clone, Default)]
 pub struct SessionSandboxStateChangedData {
     /// Whether queued sandbox bypass requests may use the session opt-out.
@@ -1259,6 +1259,31 @@ crate::record_serde::wire_record!(SessionSandboxStateChangedData {
     revision: "revision",
     session_override: "sessionOverride"
 });
+
+/// Read-only sandbox state after a live session policy transition.
+///
+/// Expanded projection for the existing `Client::call` API. It includes fields added after `SessionSandboxStateChangedData` was published.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct SessionSandboxStateChangedDataDetails {
+    /// Whether queued sandbox bypass requests may use the session opt-out.
+    pub auto_approve_bypass: bool,
+    /// Revision of explicit session choices, unchanged by policy refreshes.
+    pub choice_revision: Option<i64>,
+    /// Effective sandbox configuration, including the current managed floor.
+    pub config: serde_json::Value,
+    /// Exact runtime attribution of the effective sandbox choice.
+    pub config_source: String,
+    /// Whether this session holds an authorized or local session opt-out.
+    pub disabled_for_session: bool,
+    /// Runtime incarnation of the live session.
+    pub incarnation: i64,
+    /// Monotonic revision of this live session's sandbox projection.
+    pub revision: i64,
+    /// Explicit session enable choice, when one exists.
+    pub session_override: Option<bool>,
+}
+crate::record_serde::wire_record!(SessionSandboxStateChangedDataDetails { auto_approve_bypass: "autoApproveBypass", choice_revision: "choiceRevision" if is_none, config: "config", config_source: "configSource", disabled_for_session: "disabledForSession", incarnation: "incarnation", revision: "revision", session_override: "sessionOverride" });
 
 /// An IDE connection on the runtime host.
 #[derive(Debug, Clone, Default)]
@@ -2657,7 +2682,7 @@ pub struct SensitivityLabelFailure {
 }
 crate::record_serde::wire_record!(SensitivityLabelFailure { category: "category", retryable: "retryable", status: "status" if is_none });
 
-/// A sensitivity label the provider applied to one model request.
+/// A Microsoft Purview sensitivity label, as applied to a model request or reported by a tool result.
 ///
 /// <div class="warning">
 ///
@@ -4858,6 +4883,10 @@ pub struct AssistantUsageData {
     /// Model identifier returned by the provider, absent when the response does not identify it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_model: Option<String>,
+    /// Auto tier the Auto router routed this call on: the requested tier, or the default it applied when none was requested. Absent for non-Auto calls and when the router did not report one.
+    #[doc(hidden)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) routed_auto_tier: Option<String>,
     /// Per-request treatment/eligibility signal returned by the Copilot API in the `X-GitHub-Copilot-Request-TE` response header for the associated model call; `false` when the header was absent or unparseable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rte: Option<bool>,
@@ -5840,6 +5869,15 @@ pub struct ToolExecutionCompleteResult {
     ///
     /// </div>
     pub mcp_result_meta: Option<HashMap<String, serde_json::Value>>,
+    /// Sensitivity label the tool reported for its result, for display only; never sent to the model. Absent when the tool reported no label. Experimental.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub sensitivity_label: Option<SensitivityLabel>,
     /// Structured content (arbitrary JSON) returned verbatim by the MCP tool
     pub structured_content: Option<serde_json::Value>,
     /// Tool names discovered by client-side tool search, preserved so replay restores the original tool-reference content. References do not grant execution permission.
@@ -5847,7 +5885,7 @@ pub struct ToolExecutionCompleteResult {
     /// MCP Apps UI resource content for rendering in a sandboxed iframe
     pub ui_resource: Option<ToolExecutionCompleteUIResource>,
 }
-crate::record_serde::wire_record!(ToolExecutionCompleteResult { binary_results_for_llm: "binaryResultsForLlm" if is_none, citable_sources: "citableSources" if is_none, content: "content", contents: "contents" if is_none, detailed_content: "detailedContent" if is_none, mcp_meta: "mcpMeta" if is_none, mcp_result_meta: "mcpResultMeta" if is_none, structured_content: "structuredContent" if is_none, tool_references: "toolReferences" if is_none, ui_resource: "uiResource" if is_none });
+crate::record_serde::wire_record!(ToolExecutionCompleteResult { binary_results_for_llm: "binaryResultsForLlm" if is_none, citable_sources: "citableSources" if is_none, content: "content", contents: "contents" if is_none, detailed_content: "detailedContent" if is_none, mcp_meta: "mcpMeta" if is_none, mcp_result_meta: "mcpResultMeta" if is_none, sensitivity_label: "sensitivityLabel" if is_none, structured_content: "structuredContent" if is_none, tool_references: "toolReferences" if is_none, ui_resource: "uiResource" if is_none });
 
 /// Experimental shell completion facts retained independently of the full tool result.
 ///
@@ -7710,10 +7748,19 @@ pub struct PermissionPromptRequestExtensionLaunch {
     pub extension_name: String,
     /// Prompt kind discriminator
     pub kind: PermissionPromptRequestExtensionLaunchKind,
+    /// True when the runtime verified that a remembered consent covers this extension's current installation and requested access, but did not apply it because the session is unattended. Absent otherwise.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub remembered_consent: Option<bool>,
     /// Tool call that initiated the launch, when applicable.
     pub tool_call_id: Option<String>,
 }
-crate::record_serde::wire_record!(PermissionPromptRequestExtensionLaunch { assisted_approval: "assistedApproval" if is_none, capabilities: "capabilities" if is_none, extension_name: "extensionName", kind: "kind", tool_call_id: "toolCallId" if is_none });
+crate::record_serde::wire_record!(PermissionPromptRequestExtensionLaunch { assisted_approval: "assistedApproval" if is_none, capabilities: "capabilities" if is_none, extension_name: "extensionName", kind: "kind", remembered_consent: "rememberedConsent" if is_none, tool_call_id: "toolCallId" if is_none });
 
 /// Extension sensitive environment variable access prompt
 #[derive(Debug, Clone, Default)]

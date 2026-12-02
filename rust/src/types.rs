@@ -6543,6 +6543,78 @@ impl<'de> Deserialize<'de> for ProgrammaticToolCallEvent {
     }
 }
 
+/// An opt-in typed event that preserves both sandbox choice revisions and
+/// programmatic tool-call provenance in a mixed event stream without changing
+/// the existing typed event or payload shapes.
+#[derive(Debug, Clone)]
+pub struct SandboxChoiceEvent {
+    event: ProgrammaticToolCallEvent,
+    choice_revision: Option<i64>,
+}
+
+impl SandboxChoiceEvent {
+    /// Returns the typed event envelope and payload.
+    pub fn event(&self) -> &crate::session_events::TypedSessionEvent {
+        &self.event.event
+    }
+
+    /// Returns the revision to use for a conditional sandbox choice reset.
+    ///
+    /// Returns `None` for other event types and for events without a choice revision.
+    pub fn choice_revision(&self) -> Option<i64> {
+        self.choice_revision
+    }
+
+    /// Returns the owning program invocation ID for a tool execution or permission request.
+    ///
+    /// Returns `None` for ordinary calls and permissions and for other event types.
+    pub fn program_tool_call_id(&self) -> Option<&str> {
+        self.event.program_tool_call_id.as_deref()
+    }
+}
+
+impl Serialize for SandboxChoiceEvent {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut wire =
+            serde_json::to_value(&self.event).map_err(<S::Error as serde::ser::Error>::custom)?;
+        if let Some(revision) = self.choice_revision {
+            wire["data"]["choiceRevision"] = Value::from(revision);
+        }
+        wire.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for SandboxChoiceEvent {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = Value::deserialize(deserializer)?;
+        let choice_revision = if wire["type"] == "session.sandbox_state_changed" {
+            wire["data"]
+                .get("choiceRevision")
+                .cloned()
+                .map(serde_json::from_value::<Option<i64>>)
+                .transpose()
+                .map_err(<D::Error as serde::de::Error>::custom)?
+                .flatten()
+        } else {
+            None
+        };
+        let event = match wire["type"].as_str() {
+            Some("tool.execution_start" | "tool.execution_complete" | "permission.requested") => {
+                serde_json::from_value(wire)
+            }
+            _ => serde_json::from_value(wire).map(|event| ProgrammaticToolCallEvent {
+                event,
+                program_tool_call_id: None,
+            }),
+        }
+        .map_err(<D::Error as serde::de::Error>::custom)?;
+        Ok(Self {
+            event,
+            choice_revision,
+        })
+    }
+}
+
 /// An event-log record with optional journal replay metadata.
 ///
 /// Deserialize replay-view records into this wrapper to retain their checkpoint

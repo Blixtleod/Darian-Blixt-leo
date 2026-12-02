@@ -29,20 +29,8 @@ func TestForgeManifestRetainsNullableMetadata(t *testing.T) {
 		if err := json.Unmarshal(wire, &entry); err != nil {
 			t.Fatal(err)
 		}
-		clientConn, serverConn := net.Pipe()
-		defer clientConn.Close()
-		defer serverConn.Close()
-		client := jsonrpc2.NewClient(clientConn, clientConn)
-		server := jsonrpc2.NewClient(serverConn, serverConn)
-		requests := make(chan json.RawMessage, 1)
-		server.SetRequestHandler("sessions.forgeProposals.reconcile", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-			requests <- params
-			return json.RawMessage(`{"proposal":null}`), nil
-		})
-		client.Start()
-		server.Start()
-		defer client.Stop()
-		defer server.Stop()
+		client, requests, stop := startWireRecorder(1, json.RawMessage(`{"proposal":null}`), "sessions.forgeProposals.reconcile")
+		defer stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if _, err := NewInternalServerRPC(client).Sessions.ForgeProposals().Reconcile(ctx, &ForgeProposalReconcileRequest{
@@ -54,22 +42,17 @@ func TestForgeManifestRetainsNullableMetadata(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		var encoded json.RawMessage
-		select {
-		case raw := <-requests:
-			var request struct {
-				Manifest []json.RawMessage `json:"manifest"`
-			}
-			if err := json.Unmarshal(raw, &request); err != nil {
-				t.Fatal(err)
-			}
-			if len(request.Manifest) != 1 {
-				t.Fatalf("wrong manifest count: %s", raw)
-			}
-			encoded = request.Manifest[0]
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+		raw := receiveWireParams(t, ctx, requests)
+		var request struct {
+			Manifest []json.RawMessage `json:"manifest"`
 		}
+		if err := json.Unmarshal(raw, &request); err != nil {
+			t.Fatal(err)
+		}
+		if len(request.Manifest) != 1 {
+			t.Fatalf("wrong manifest count: %s", raw)
+		}
+		encoded := request.Manifest[0]
 		var want, got map[string]any
 		if err := json.Unmarshal(wire, &want); err != nil {
 			t.Fatal(err)
@@ -106,20 +89,8 @@ func TestSettingsRejectOversizedIntegerTokens(t *testing.T) {
 		{"custom marshaler", custom},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 2)
-			server.SetRequestHandler("user.settings.update", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				return json.RawMessage(`{"value":{},"applied":true}`), nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			client, requests, stop := startWireRecorder(2, json.RawMessage(`{"value":{},"applied":true}`), "user.settings.update")
+			defer stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			settings := NewInternalServerRPC(client).User.Settings()
@@ -254,20 +225,8 @@ func TestUserSettingsUpdateConditionPresenceOnWire(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 1)
-			server.SetRequestHandler("user.settings.update", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				return json.RawMessage(`{"value":{}}`), nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			client, requests, stop := startWireRecorder(1, json.RawMessage(`{"value":{}}`), "user.settings.update")
+			defer stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			original, err := json.Marshal(test.expected)
@@ -289,18 +248,14 @@ func TestUserSettingsUpdateConditionPresenceOnWire(t *testing.T) {
 			if !bytes.Equal(after, original) {
 				t.Fatalf("caller conditions changed: got %s, want %s", after, original)
 			}
-			select {
-			case raw := <-requests:
-				var fields map[string]json.RawMessage
-				if err := json.Unmarshal(raw, &fields); err != nil {
-					t.Fatal(err)
-				}
-				got, present := fields["ifFieldsMatch"]
-				if present != (test.wire != "") || string(got) != test.wire {
-					t.Fatalf("ifFieldsMatch = %s (present %v), want %s; wire params: %s", got, present, test.wire, raw)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			raw := receiveWireParams(t, ctx, requests)
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			got, present := fields["ifFieldsMatch"]
+			if present != (test.wire != "") || string(got) != test.wire {
+				t.Fatalf("ifFieldsMatch = %s (present %v), want %s; wire params: %s", got, present, test.wire, raw)
 			}
 		})
 	}
@@ -450,20 +405,8 @@ func TestFeatureFlagConfigPatchValuePresenceOnWire(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 1)
-			server.SetRequestHandler("session.featureFlags.update", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				return json.RawMessage(`{}`), nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			client, requests, stop := startWireRecorder(1, json.RawMessage(`{}`), "session.featureFlags.update")
+			defer stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			var originalKeys []string
@@ -479,23 +422,19 @@ func TestFeatureFlagConfigPatchValuePresenceOnWire(t *testing.T) {
 			if _, err := NewSessionRPC(client, "feature-session").FeatureFlags.Update(ctx, test.params); err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case raw := <-requests:
-				var fields map[string]json.RawMessage
-				if err := json.Unmarshal(raw, &fields); err != nil {
-					t.Fatal(err)
+			raw := receiveWireParams(t, ctx, requests)
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if string(fields["sessionId"]) != `"feature-session"` {
+				t.Fatalf("wrong session: %s", raw)
+			}
+			for key, expected := range map[string]string{"configPatch": test.patch, "assignments": test.assignments} {
+				got, present := fields[key]
+				if present != (expected != "") || string(got) != expected {
+					t.Errorf("%s = %s (present %v), want %s; wire params: %s", key, got, present, expected, raw)
 				}
-				if string(fields["sessionId"]) != `"feature-session"` {
-					t.Fatalf("wrong session: %s", raw)
-				}
-				for key, expected := range map[string]string{"configPatch": test.patch, "assignments": test.assignments} {
-					got, present := fields[key]
-					if present != (expected != "") || string(got) != expected {
-						t.Errorf("%s = %s (present %v), want %s; wire params: %s", key, got, present, expected, raw)
-					}
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
 			}
 			if patch := test.params.ConfigPatch; patch != nil {
 				if (patch.UndefinedKeys == nil) != (originalKeys == nil) || len(patch.UndefinedKeys) != len(originalKeys) {
@@ -527,20 +466,8 @@ func TestSubagentSettingsValuePresenceOnWire(t *testing.T) {
 		{name: "empty override", settings: &SubagentSettingsConfig{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 1)
-			server.SetRequestHandler("session.tools.updateSubagentSettings", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				return json.RawMessage(`{}`), nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			client, requests, stop := startWireRecorder(1, json.RawMessage(`{}`), "session.tools.updateSubagentSettings")
+			defer stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_, err := NewSessionRPC(client, "settings-session").Tools.UpdateSubagentSettings(ctx, &UpdateSubagentSettingsRequest{
@@ -549,25 +476,21 @@ func TestSubagentSettingsValuePresenceOnWire(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case raw := <-requests:
-				var fields map[string]json.RawMessage
-				if err := json.Unmarshal(raw, &fields); err != nil {
-					t.Fatal(err)
-				}
-				if string(fields["sessionId"]) != `"settings-session"` {
-					t.Fatalf("wrong session: %s", raw)
-				}
-				value, present := fields["subagents"]
-				expected, err := json.Marshal(test.settings)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !present || string(value) != string(expected) {
-					t.Fatalf("subagents = %s (present %v), want %s; wire params: %s", value, present, expected, raw)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			raw := receiveWireParams(t, ctx, requests)
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if string(fields["sessionId"]) != `"settings-session"` {
+				t.Fatalf("wrong session: %s", raw)
+			}
+			value, present := fields["subagents"]
+			expected, err := json.Marshal(test.settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !present || string(value) != string(expected) {
+				t.Fatalf("subagents = %s (present %v), want %s; wire params: %s", value, present, expected, raw)
 			}
 		})
 	}
@@ -589,20 +512,8 @@ func TestSettingsValuePresenceOnWire(t *testing.T) {
 			{name: "delete", delete: true},
 		} {
 			t.Run(method+"/"+test.name, func(t *testing.T) {
-				clientConn, serverConn := net.Pipe()
-				defer clientConn.Close()
-				defer serverConn.Close()
-				client := jsonrpc2.NewClient(clientConn, clientConn)
-				server := jsonrpc2.NewClient(serverConn, serverConn)
-				requests := make(chan json.RawMessage, 1)
-				server.SetRequestHandler(method, func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-					requests <- params
-					return json.RawMessage(`{}`), nil
-				})
-				client.Start()
-				server.Start()
-				defer client.Stop()
-				defer server.Stop()
+				client, requests, stop := startWireRecorder(1, json.RawMessage(`{}`), method)
+				defer stop()
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				api := NewInternalServerRPC(client)
@@ -651,31 +562,27 @@ func TestSettingsValuePresenceOnWire(t *testing.T) {
 				if !bytes.Equal(after, original) {
 					t.Fatalf("caller value changed: got %s, want %s", after, original)
 				}
-				select {
-				case raw := <-requests:
-					var fields map[string]json.RawMessage
-					if err := json.Unmarshal(raw, &fields); err != nil {
+				raw := receiveWireParams(t, ctx, requests)
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &fields); err != nil {
+					t.Fatal(err)
+				}
+				value, present := fields["value"]
+				wantPresent := test.present || (method == "user.settings.edit" && !test.delete)
+				if present != wantPresent {
+					t.Fatalf("value presence = %v, want %v; wire params: %s", present, wantPresent, raw)
+				}
+				if present {
+					expected, err := json.Marshal(test.value)
+					if err != nil {
 						t.Fatal(err)
 					}
-					value, present := fields["value"]
-					wantPresent := test.present || (method == "user.settings.edit" && !test.delete)
-					if present != wantPresent {
-						t.Fatalf("value presence = %v, want %v; wire params: %s", present, wantPresent, raw)
+					if method != "repo.settings.writeKey" && test.settingsWire != "" {
+						expected = []byte(test.settingsWire)
 					}
-					if present {
-						expected, err := json.Marshal(test.value)
-						if err != nil {
-							t.Fatal(err)
-						}
-						if method != "repo.settings.writeKey" && test.settingsWire != "" {
-							expected = []byte(test.settingsWire)
-						}
-						if string(value) != string(expected) {
-							t.Fatalf("value = %s, want %s; wire params: %s", value, expected, raw)
-						}
+					if string(value) != string(expected) {
+						t.Fatalf("value = %s, want %s; wire params: %s", value, expected, raw)
 					}
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
 				}
 			})
 		}

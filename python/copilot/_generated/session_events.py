@@ -2169,7 +2169,7 @@ class ProviderQuotaState:
 # Experimental: this type is part of an experimental API and may change or be removed.
 @dataclass
 class SensitivityLabel:
-    "A sensitivity label the provider applied to one model request."
+    "A Microsoft Purview sensitivity label, as applied to a model request or reported by a tool result."
     id: str
     name: str
     color: str | None = None
@@ -4351,6 +4351,8 @@ class AssistantUsageData:
     _resume_generation: str | None = None
     # Internal: this field is an internal SDK API and is not part of the public surface.
     _retry_index: int | None = None
+    # Internal: this field is an internal SDK API and is not part of the public surface.
+    _routed_auto_tier: str | None = field(default=None, kw_only=True)
     rte: bool | None = None
     service_request_id: str | None = None
     # Internal: this field is an internal SDK API and is not part of the public surface.
@@ -4437,6 +4439,7 @@ class AssistantUsageData:
         response_model = from_union([from_none, from_str], obj.get("responseModel"))
         _resume_generation = from_union([from_none, from_str], obj.get("resumeGeneration"))
         _retry_index = from_union([from_none, from_int], obj.get("retryIndex"))
+        _routed_auto_tier = from_union([from_none, from_str], obj.get("routedAutoTier"))
         rte = from_union([from_none, from_bool], obj.get("rte"))
         service_request_id = from_union([from_none, from_str], obj.get("serviceRequestId"))
         _thinking_dropped_blocks = from_union([from_none, from_int], obj.get("thinkingDroppedBlocks"))
@@ -4515,6 +4518,7 @@ class AssistantUsageData:
             response_model=response_model,
             _resume_generation=_resume_generation,
             _retry_index=_retry_index,
+            _routed_auto_tier=_routed_auto_tier,
             rte=rte,
             service_request_id=service_request_id,
             _thinking_dropped_blocks=_thinking_dropped_blocks,
@@ -4656,6 +4660,8 @@ class AssistantUsageData:
             result["resumeGeneration"] = from_union([from_none, from_str], self._resume_generation)
         if self._retry_index is not None:
             result["retryIndex"] = from_union([from_none, to_int], self._retry_index)
+        if self._routed_auto_tier is not None:
+            result["routedAutoTier"] = from_union([from_none, from_str], self._routed_auto_tier)
         if self.rte is not None:
             result["rte"] = from_union([from_none, from_bool], self.rte)
         if self.service_request_id is not None:
@@ -8901,6 +8907,8 @@ class PermissionPromptRequestExtensionLaunch:
     # Experimental: this field is part of an experimental API and may change or be removed.
     assisted_approval: PermissionAssistedApproval | None = None
     capabilities: list[str] | None = None
+    # Experimental: this field is part of an experimental API and may change or be removed.
+    remembered_consent: bool | None = field(default=None, kw_only=True)
     tool_call_id: str | None = None
 
     @staticmethod
@@ -8909,11 +8917,13 @@ class PermissionPromptRequestExtensionLaunch:
         extension_name = from_str(obj.get("extensionName"))
         assisted_approval = from_union([from_none, PermissionAssistedApproval.from_dict], obj.get("assistedApproval"))
         capabilities = from_union([from_none, lambda x: from_list(from_str, x)], obj.get("capabilities"))
+        remembered_consent = from_union([from_none, from_bool], obj.get("rememberedConsent"))
         tool_call_id = from_union([from_none, from_str], obj.get("toolCallId"))
         return PermissionPromptRequestExtensionLaunch(
             extension_name=extension_name,
             assisted_approval=assisted_approval,
             capabilities=capabilities,
+            remembered_consent=remembered_consent,
             tool_call_id=tool_call_id,
         )
 
@@ -8925,6 +8935,8 @@ class PermissionPromptRequestExtensionLaunch:
             result["assistedApproval"] = from_union([from_none, lambda x: to_class(PermissionAssistedApproval, x)], self.assisted_approval)
         if self.capabilities is not None:
             result["capabilities"] = from_union([from_none, lambda x: from_list(from_str, x)], self.capabilities)
+        if self.remembered_consent is not None:
+            result["rememberedConsent"] = from_union([from_none, from_bool], self.remembered_consent)
         if self.tool_call_id is not None:
             result["toolCallId"] = from_union([from_none, from_str], self.tool_call_id)
         return result
@@ -12895,6 +12907,7 @@ class SessionSandboxStateChangedData:
     incarnation: int
     revision: int
     session_override: bool | None
+    choice_revision: int | None = None
 
     @staticmethod
     def from_dict(obj: Any) -> "SessionSandboxStateChangedData":
@@ -12906,6 +12919,7 @@ class SessionSandboxStateChangedData:
         incarnation = from_int(obj.get("incarnation"))
         revision = from_int(obj.get("revision"))
         session_override = from_union([from_none, from_bool], obj.get("sessionOverride"))
+        choice_revision = from_union([from_none, from_int], obj.get("choiceRevision"))
         return SessionSandboxStateChangedData(
             auto_approve_bypass=auto_approve_bypass,
             config=config,
@@ -12914,6 +12928,7 @@ class SessionSandboxStateChangedData:
             incarnation=incarnation,
             revision=revision,
             session_override=session_override,
+            choice_revision=choice_revision,
         )
 
     def to_dict(self) -> dict:
@@ -12925,6 +12940,8 @@ class SessionSandboxStateChangedData:
         result["incarnation"] = to_int(self.incarnation)
         result["revision"] = to_int(self.revision)
         result["sessionOverride"] = from_union([from_none, from_bool], self.session_override)
+        if self.choice_revision is not None:
+            result["choiceRevision"] = from_union([from_none, to_int], self.choice_revision)
         return result
 
 
@@ -15350,6 +15367,8 @@ class ToolExecutionCompleteResult:
     mcp_meta: Any = None
     # Experimental: this field is part of an experimental API and may change or be removed.
     mcp_result_meta: dict[str, Any] | None = None
+    # Experimental: this field is part of an experimental API and may change or be removed.
+    sensitivity_label: SensitivityLabel | None = field(default=None, kw_only=True)
     structured_content: Any = None
     tool_references: list[str] | None = None
     ui_resource: ToolExecutionCompleteUIResource | None = None
@@ -15364,6 +15383,7 @@ class ToolExecutionCompleteResult:
         detailed_content = from_union([from_none, from_str], obj.get("detailedContent"))
         mcp_meta = obj.get("mcpMeta")
         mcp_result_meta = from_union([from_none, lambda x: from_dict(lambda x: x, x)], obj.get("mcpResultMeta"))
+        sensitivity_label = from_union([from_none, SensitivityLabel.from_dict], obj.get("sensitivityLabel"))
         structured_content = obj.get("structuredContent")
         tool_references = from_union([from_none, lambda x: from_list(from_str, x)], obj.get("toolReferences"))
         ui_resource = from_union([from_none, ToolExecutionCompleteUIResource.from_dict], obj.get("uiResource"))
@@ -15375,6 +15395,7 @@ class ToolExecutionCompleteResult:
             detailed_content=detailed_content,
             mcp_meta=mcp_meta,
             mcp_result_meta=mcp_result_meta,
+            sensitivity_label=sensitivity_label,
             structured_content=structured_content,
             tool_references=tool_references,
             ui_resource=ui_resource,
@@ -15395,6 +15416,8 @@ class ToolExecutionCompleteResult:
             result["mcpMeta"] = self.mcp_meta
         if self.mcp_result_meta is not None:
             result["mcpResultMeta"] = from_union([from_none, lambda x: from_dict(lambda x: x, x)], self.mcp_result_meta)
+        if self.sensitivity_label is not None:
+            result["sensitivityLabel"] = from_union([from_none, lambda x: to_class(SensitivityLabel, x)], self.sensitivity_label)
         if self.structured_content is not None:
             result["structuredContent"] = self.structured_content
         if self.tool_references is not None:

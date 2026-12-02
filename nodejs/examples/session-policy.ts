@@ -37,3 +37,26 @@ export async function inspectSessionPolicy(session: CopilotSession, cwd: string)
     console.log("Session policy:", JSON.stringify(result));
     return result;
 }
+
+/** Preserve newer session choices while an application saves a sandbox preference. */
+export async function adoptSavedSandboxPreference(
+    session: CopilotSession,
+    savePreference: () => Promise<
+        Pick<
+            Parameters<CopilotSession["rpc"]["sandbox"]["resetSessionChoices"]>[0],
+            "config" | "configSource"
+        >
+    >
+) {
+    const accepted = await session.rpc.sandbox.getState();
+    if (accepted.choiceRevision === undefined) {
+        throw new Error("The runtime does not support conditional sandbox resets.");
+    }
+    const preference = await savePreference();
+    const state = await session.rpc.sandbox.resetSessionChoices({
+        ...preference,
+        expectedChoice: { incarnation: accepted.incarnation, revision: accepted.choiceRevision },
+    });
+    console.log("Sandbox after saved preference:", JSON.stringify(state));
+    return state;
+}

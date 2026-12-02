@@ -13,6 +13,7 @@ import pytest
 
 from copilot.session_events import (
     AssistantTurnStartData,
+    AssistantUsageData,
     AttachmentGitHubReferenceType,
     AutoTier,
     AutoTierSwitchFailureReason,
@@ -139,6 +140,15 @@ class TestEventForwardCompatibility:
         compacted = SessionCompactionCompleteData(*args, _reasoning_pruned=True)
         assert compacted.request_id == "request-id"
         assert compacted.to_dict()["reasoningPruned"] is True
+
+    def test_routed_auto_tier_preserves_positional_constructor(self):
+        fields = AssistantUsageData.__match_args__
+        assert "_routed_auto_tier" not in fields
+        args = ["claude-sonnet-5.5"] + [None] * (len(fields) - 1)
+        args[fields.index("rte")] = True
+        usage = AssistantUsageData(*args, _routed_auto_tier="balance")
+        assert usage.rte is True
+        assert usage.to_dict()["routedAutoTier"] == "balance"
 
     @pytest.mark.parametrize(
         "selection",

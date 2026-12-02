@@ -14,23 +14,44 @@ import (
 
 type wireCall func(ctx context.Context, srv *serverAPI, ses *sessionAPI) error
 
+// startWireRecorder returns a cleanup function for the caller to defer.
+func startWireRecorder(capacity int, response json.RawMessage, methods ...string) (*jsonrpc2.Client, <-chan json.RawMessage, func()) {
+	clientConn, serverConn := net.Pipe()
+	client := jsonrpc2.NewClient(clientConn, clientConn)
+	server := jsonrpc2.NewClient(serverConn, serverConn)
+	requests := make(chan json.RawMessage, capacity)
+	for _, method := range methods {
+		server.SetRequestHandler(method, func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
+			requests <- params
+			return response, nil
+		})
+	}
+	client.Start()
+	server.Start()
+	return client, requests, func() {
+		defer clientConn.Close()
+		defer serverConn.Close()
+		defer client.Stop()
+		server.Stop()
+	}
+}
+
+func receiveWireParams(t *testing.T, ctx context.Context, requests <-chan json.RawMessage) json.RawMessage {
+	t.Helper()
+	select {
+	case raw := <-requests:
+		return raw
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+		return nil
+	}
+}
+
 // captureParams runs call against a fake runtime and returns the params it received for method.
 func captureParams(t *testing.T, method string, call wireCall) json.RawMessage {
 	t.Helper()
-	clientConn, serverConn := net.Pipe()
-	defer clientConn.Close()
-	defer serverConn.Close()
-	client := jsonrpc2.NewClient(clientConn, clientConn)
-	server := jsonrpc2.NewClient(serverConn, serverConn)
-	requests := make(chan json.RawMessage, 1)
-	server.SetRequestHandler(method, func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-		requests <- params
-		return json.RawMessage(`{}`), nil
-	})
-	client.Start()
-	server.Start()
-	defer client.Stop()
-	defer server.Stop()
+	client, requests, stop := startWireRecorder(1, json.RawMessage(`{}`), method)
+	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// Some results do not decode from {}; only the request matters here.

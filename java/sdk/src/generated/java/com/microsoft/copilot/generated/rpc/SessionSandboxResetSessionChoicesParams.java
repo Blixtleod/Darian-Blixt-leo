@@ -30,7 +30,9 @@ public record SessionSandboxResetSessionChoicesParams(
     @JsonInclude(JsonInclude.Include.ALWAYS)
     @JsonProperty("config") Object config,
     /** Origin of the saved preference; this field grants no bypass authority. */
-    @JsonProperty("configSource") SandboxConfigSource configSource
+    @JsonProperty("configSource") SandboxConfigSource configSource,
+    /** Reset only while this owner and explicit choice still match. A mismatch leaves the session unchanged. */
+    @JsonProperty("expectedChoice") SandboxSessionChoice expectedChoice
 ) {
 
     /**
@@ -58,6 +60,7 @@ public record SessionSandboxResetSessionChoicesParams(
         private Object config;
         private boolean $presence1;
         private SandboxConfigSource configSource;
+        private SandboxSessionChoice expectedChoice;
 
         /**
          * Sets the {@code sessionId} property.
@@ -97,6 +100,18 @@ public record SessionSandboxResetSessionChoicesParams(
         }
 
         /**
+         * Sets the {@code expectedChoice} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder expectedChoice(SandboxSessionChoice value) {
+            this.expectedChoice = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -105,7 +120,7 @@ public record SessionSandboxResetSessionChoicesParams(
         public SessionSandboxResetSessionChoicesParams build() {
             if (!$presence1) throw new IllegalStateException("Missing required property: config");
             if (configSource == null) throw new IllegalStateException("Missing required property: configSource");
-            return new SessionSandboxResetSessionChoicesParams(sessionId, config, configSource);
+            return new SessionSandboxResetSessionChoicesParams(sessionId, config, configSource, expectedChoice);
         }
     }
 }

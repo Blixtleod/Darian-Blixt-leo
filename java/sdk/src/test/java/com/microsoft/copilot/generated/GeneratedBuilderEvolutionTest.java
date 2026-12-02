@@ -8,6 +8,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.microsoft.copilot.generated.rpc.SandboxConfigSource;
+import com.microsoft.copilot.generated.rpc.SandboxSessionChoice;
+import com.microsoft.copilot.generated.rpc.SessionSandboxGetStateResult;
+import com.microsoft.copilot.generated.rpc.SessionSandboxResetSessionChoicesParams;
+import com.microsoft.copilot.generated.rpc.SessionSandboxResetSessionChoicesResult;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.net.URI;
@@ -17,6 +22,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.Arrays;
@@ -96,6 +102,45 @@ class GeneratedBuilderEvolutionTest {
         assertEquals(JSON.readTree(
                 "{\"events\":{\"streaming\":true},\"inference\":{\"enableCitations\":false},\"github\":{\"copilotUrl\":\"legacy-url\"}}"),
                 JSON.valueToTree(options));
+    }
+
+    @Test
+    @Tag("java-compatibility")
+    void sandboxBuildersPreserveOptionalChoiceMetadata() throws Exception {
+        var config = Map.of("enabled", false);
+        var request = SessionSandboxResetSessionChoicesParams.builder().sessionId("session").config(config)
+                .configSource(SandboxConfigSource.USER_DISABLED);
+        var unconditional = JSON.readTree(
+                "{\"sessionId\":\"session\",\"config\":{\"enabled\":false},\"configSource\":\"user_disabled\"}");
+        assertEquals(unconditional, JSON.valueToTree(request.build()));
+        assertEquals(
+                JSON.readTree(
+                        "{\"sessionId\":\"session\",\"config\":{\"enabled\":false},\"configSource\":\"user_disabled\","
+                                + "\"expectedChoice\":{\"incarnation\":1,\"revision\":3}}"),
+                JSON.readTree(JSON.writeValueAsString(request
+                        .expectedChoice(SandboxSessionChoice.builder().incarnation(1L).revision(3L).build()).build())));
+
+        var state = SessionSandboxGetStateResult.builder().incarnation(1L).revision(2L).config(config)
+                .configSource("user_disabled").disabledForSession(false).autoApproveBypass(false).sessionOverride(null);
+        var reset = SessionSandboxResetSessionChoicesResult.builder().incarnation(1L).revision(2L).config(config)
+                .configSource("user_disabled").disabledForSession(false).autoApproveBypass(false).sessionOverride(null);
+        var event = SessionSandboxStateChangedEvent.SessionSandboxStateChangedEventData.builder().incarnation(1L)
+                .revision(2L).config(config).configSource("user_disabled").disabledForSession(false)
+                .autoApproveBypass(false).sessionOverride(null);
+        var withoutChoice = JSON.readTree(
+                "{\"incarnation\":1,\"revision\":2,\"config\":{\"enabled\":false},\"configSource\":\"user_disabled\","
+                        + "\"disabledForSession\":false,\"autoApproveBypass\":false,\"sessionOverride\":null}");
+        for (var value : List.of(state.build(), reset.build(), event.build())) {
+            assertEquals(withoutChoice, JSON.readTree(JSON.writeValueAsString(value)));
+        }
+        var withChoice = JSON
+                .readTree("{\"incarnation\":1,\"revision\":2,\"choiceRevision\":3,\"config\":{\"enabled\":false},"
+                        + "\"configSource\":\"user_disabled\",\"disabledForSession\":false,\"autoApproveBypass\":false,"
+                        + "\"sessionOverride\":null}");
+        for (var value : List.of(state.choiceRevision(3L).build(), reset.choiceRevision(3L).build(),
+                event.choiceRevision(3L).build())) {
+            assertEquals(withChoice, JSON.readTree(JSON.writeValueAsString(value)));
+        }
     }
 
     @Test

@@ -63,6 +63,9 @@ public record ToolResultExpanded(
     @JsonProperty("structuredContent") Object structuredContent,
     /** Completion-review decision produced by the task-completion tool. */
     @JsonProperty("taskCompletionDecision") TaskCompletionDecision taskCompletionDecision,
+    /** Sensitivity label of the result content, shown to the user and never sent to the model. */
+    @CopilotExperimental
+    @JsonProperty("sensitivityLabel") SensitivityLabel sensitivityLabel,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -108,6 +111,7 @@ public record ToolResultExpanded(
         private Object structuredContent;
         private boolean $presence15;
         private TaskCompletionDecision taskCompletionDecision;
+        private SensitivityLabel sensitivityLabel;
 
         /**
          * Sets the {@code textResultForLlm} property.
@@ -318,6 +322,18 @@ public record ToolResultExpanded(
         }
 
         /**
+         * Sets the {@code sensitivityLabel} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder sensitivityLabel(SensitivityLabel value) {
+            this.sensitivityLabel = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -331,7 +347,7 @@ public record ToolResultExpanded(
             if ($presence11 && skillInvocation == null) $explicitNulls.add("skillInvocation");
             if ($presence13 && uiResource == null) $explicitNulls.add("uiResource");
             if ($presence15 && structuredContent == null) $explicitNulls.add("structuredContent");
-            return new ToolResultExpanded(textResultForLlm, resultType, binaryResultsForLlm, sessionLog, error, toolTelemetry, skipLargeOutputProcessing, newMessages, contents, toolReferences, citableSources, skillInvocation, postToolUseFailureHooksProcessed, uiResource, mcpMeta, structuredContent, taskCompletionDecision, $explicitNulls);
+            return new ToolResultExpanded(textResultForLlm, resultType, binaryResultsForLlm, sessionLog, error, toolTelemetry, skipLargeOutputProcessing, newMessages, contents, toolReferences, citableSources, skillInvocation, postToolUseFailureHooksProcessed, uiResource, mcpMeta, structuredContent, taskCompletionDecision, sensitivityLabel, $explicitNulls);
         }
     }
 
@@ -357,7 +373,7 @@ public record ToolResultExpanded(
             if (tree.has("skillInvocation") && tree.get("skillInvocation").isNull()) $explicitNulls.add("skillInvocation");
             if (tree.has("uiResource") && tree.get("uiResource").isNull()) $explicitNulls.add("uiResource");
             if (tree.has("structuredContent") && tree.get("structuredContent").isNull()) $explicitNulls.add("structuredContent");
-            return new ToolResultExpanded(readProperty(context, tree, "textResultForLlm", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "resultType", new com.fasterxml.jackson.core.type.TypeReference<ToolResultType>() {}), readProperty(context, tree, "binaryResultsForLlm", new com.fasterxml.jackson.core.type.TypeReference<List<ExternalToolTextResultForLlmBinaryResultsForLlm>>() {}), readProperty(context, tree, "sessionLog", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "error", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "toolTelemetry", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "skipLargeOutputProcessing", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "newMessages", new com.fasterxml.jackson.core.type.TypeReference<List<ToolResultNewMessage>>() {}), readProperty(context, tree, "contents", new com.fasterxml.jackson.core.type.TypeReference<List<Object>>() {}), readProperty(context, tree, "toolReferences", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "citableSources", new com.fasterxml.jackson.core.type.TypeReference<List<Object>>() {}), readProperty(context, tree, "skillInvocation", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "postToolUseFailureHooksProcessed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "uiResource", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "mcpMeta", new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}), readProperty(context, tree, "structuredContent", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "taskCompletionDecision", new com.fasterxml.jackson.core.type.TypeReference<TaskCompletionDecision>() {}), $explicitNulls);
+            return new ToolResultExpanded(readProperty(context, tree, "textResultForLlm", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "resultType", new com.fasterxml.jackson.core.type.TypeReference<ToolResultType>() {}), readProperty(context, tree, "binaryResultsForLlm", new com.fasterxml.jackson.core.type.TypeReference<List<ExternalToolTextResultForLlmBinaryResultsForLlm>>() {}), readProperty(context, tree, "sessionLog", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "error", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "toolTelemetry", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "skipLargeOutputProcessing", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "newMessages", new com.fasterxml.jackson.core.type.TypeReference<List<ToolResultNewMessage>>() {}), readProperty(context, tree, "contents", new com.fasterxml.jackson.core.type.TypeReference<List<Object>>() {}), readProperty(context, tree, "toolReferences", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "citableSources", new com.fasterxml.jackson.core.type.TypeReference<List<Object>>() {}), readProperty(context, tree, "skillInvocation", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "postToolUseFailureHooksProcessed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "uiResource", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "mcpMeta", new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}), readProperty(context, tree, "structuredContent", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "taskCompletionDecision", new com.fasterxml.jackson.core.type.TypeReference<TaskCompletionDecision>() {}), readProperty(context, tree, "sensitivityLabel", new com.fasterxml.jackson.core.type.TypeReference<SensitivityLabel>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

@@ -1003,6 +1003,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["permissions", "locations", "apply"],
     ),
     (
+        "session.permissions.locations.checkSamplingApproval",
+        &["permissions", "locations", "checkSamplingApproval"],
+    ),
+    (
         "session.permissions.locations.addToolApproval",
         &["permissions", "locations", "addToolApproval"],
     ),
@@ -4271,6 +4275,38 @@ impl<'a> ClientRpcCloudTasks<'a> {
         let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(rpc_methods::CLOUDTASKS_SETSHARINGSTATUS, Some(wire_params))
+            .await
+    }
+
+    /// Finds a cloud task identifier from a cloud history session UUID. IDEs and SDK hosts use this lookup before opening a cloud task link. Multiple task mappings remain ambiguous, and history without a task mapping remains cloud-only. The runtime resolves current account credentials for each request and does not open or take ownership of the remote session.
+    ///
+    /// Wire method: `cloudTasks.lookupCloudHistoryId`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Looks up the cloud task recorded for a cloud history session, without opening or transferring the remote session.
+    ///
+    /// # Returns
+    ///
+    /// Cloud history lookup outcome. This result never opens the mapped task.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn lookup_cloud_history_id(
+        &self,
+        params: CloudTasksLookupCloudHistoryIdParams,
+    ) -> Result<CloudTasksLookupCloudHistoryIdResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::CLOUDTASKS_LOOKUPCLOUDHISTORYID,
+                Some(wire_params),
+            )
             .await
     }
 
@@ -26426,6 +26462,40 @@ impl<'a> SessionRpcPermissionsLocations<'a> {
             .await
     }
 
+    /// Reports whether an approval saved for the session's location approves MCP sampling requests from a server. Each saved approval is matched on its own kind, so an approval for the tools of a server that happens to be named like a rule kind is not read as a sampling approval, which the rules `apply` reports cannot tell apart. Reading installs the location's saved approvals only when they have not been loaded yet and never restores approvals removed from the session. Blanket approval and launch rules are not considered. Marked internal because it carries one CLI decision; it can become public once an SDK consumer needs it.
+    ///
+    /// Wire method: `session.permissions.locations.checkSamplingApproval`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - MCP server whose sampling requests to check against the approvals saved for the session's location.
+    ///
+    /// # Returns
+    ///
+    /// True when an approval saved for the session's location approves sampling from the server.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn check_sampling_approval(
+        &self,
+        params: PermissionLocationCheckSamplingApprovalParams,
+    ) -> Result<SessionPermissionsLocationsCheckSamplingApprovalResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_PERMISSIONS_LOCATIONS_CHECKSAMPLINGAPPROVAL,
+                Some(wire_params),
+            )
+            .await
+    }
+
     /// Persists a tool approval for a permission location and applies its rules to this session's live permission service.
     ///
     /// Wire method: `session.permissions.locations.addToolApproval`.
@@ -29102,6 +29172,31 @@ impl<'a> SessionRpcSandbox<'a> {
             .await
     }
 
+    /// Reads authoritative effective sandbox policy, source attribution and temporary choices for one live session.
+    ///
+    /// Wire method: `session.sandbox.getState`.
+    ///
+    /// # Returns
+    ///
+    /// Effective session policy and runtime-owned session choices.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    ///
+    /// Retains additional response fields without changing [`Self::get_state`].
+    pub async fn get_state_details(&self) -> Result<SandboxSessionStateDetails, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(rpc_methods::SESSION_SANDBOX_GETSTATE, Some(wire_params))
+            .await
+    }
+
     /// Registers the live session's configured sandbox credentials with the runtime's process secret filter. Resolves credentials inside the runtime and returns no secret values. Local hosts call this after sandbox option updates so later logs redact the current proxy credentials.
     ///
     /// Wire method: `session.sandbox.registerProxySecrets`.
@@ -29149,6 +29244,79 @@ impl<'a> SessionRpcSandbox<'a> {
         &self,
         params: SessionSandboxResetSessionChoicesParams,
     ) -> Result<SandboxSessionState, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_SANDBOX_RESETSESSIONCHOICES,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Clears temporary sandbox choices for one session and adopts the supplied preference under the current managed policy.
+    ///
+    /// Wire method: `session.sandbox.resetSessionChoices`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Saved preference to adopt after clearing this session's temporary choices.
+    ///
+    /// # Returns
+    ///
+    /// Effective session policy and runtime-owned session choices.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    ///
+    /// Retains additional response fields without changing [`Self::reset_session_choices`].
+    pub async fn reset_session_choices_details(
+        &self,
+        params: SessionSandboxResetSessionChoicesParams,
+    ) -> Result<SandboxSessionStateDetails, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_SANDBOX_RESETSESSIONCHOICES,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Clears temporary sandbox choices for one session and adopts the supplied preference under the current managed policy.
+    ///
+    /// Wire method: `session.sandbox.resetSessionChoices`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Saved preference to adopt after clearing this session's temporary choices.
+    ///
+    /// # Returns
+    ///
+    /// Effective session policy and runtime-owned session choices.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    ///
+    /// Accepts [`SessionSandboxResetSessionChoicesOptions`], including inputs added after [`SessionSandboxResetSessionChoicesParams`].
+    /// Returns the expanded response, including fields added after the original result.
+    pub async fn reset_session_choices_with_options(
+        &self,
+        params: SessionSandboxResetSessionChoicesOptions,
+    ) -> Result<SandboxSessionStateDetails, Error> {
         let mut wire_params = serde_json::to_value(params)?;
         wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
         self.session

@@ -64,7 +64,7 @@ rust_library(
     }),
     version = "1.5.0",
     deps = [
-        "@sdk_vendor__bytes-1.12.1//:bytes",
+        "@sdk_vendor__bytes-1.12.2//:bytes",
         "@sdk_vendor__itoa-1.0.19//:itoa",
     ],
 )

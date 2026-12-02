@@ -18,9 +18,9 @@ pub use session_events::{
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
     PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SessionLimitsConfig, SessionMode, ShutdownType, SkillSource, TaskBlocker,
-    TaskCompletionOutcome, UsageGetMetricsResult, UserInputImageAttachment,
-    UserToolSessionApproval, Verbosity,
+    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
+    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use crate::generated::{lifecycle_diagnostics, session_events};
@@ -6129,6 +6129,26 @@ crate::record_serde::wire_record!(SandboxTransportOwnerAhp {
     kind: "kind",
     relay_id: "relayId",
     session_uri: "sessionUri"
+});
+
+/// Runtime owner and explicit choice that a conditional reset must still match.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxSessionChoice {
+    /// Runtime incarnation of the session that accepted the settings edit.
+    pub incarnation: i64,
+    /// Explicit choice revision from the accepted sandbox snapshot.
+    pub revision: i64,
+}
+crate::record_serde::wire_record!(SandboxSessionChoice {
+    incarnation: "incarnation",
+    revision: "revision"
 });
 
 /// A saved provider's editable settings and credential status, never secret values.

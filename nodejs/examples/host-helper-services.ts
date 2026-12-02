@@ -75,6 +75,21 @@ export async function readCloudSessionTarget(
     return JSON.parse(result.payloadJson ?? "null") as unknown;
 }
 
+/** Read a history mapping without opening the mapped task or claiming its session. */
+export async function readCloudHistoryMapping(
+    tasks: ReturnType<typeof createInternalServerRpc>["cloudTasks"],
+    request: Parameters<
+        ReturnType<typeof createInternalServerRpc>["cloudTasks"]["lookupCloudHistoryId"]
+    >[0],
+    credentialOwner?: CopilotSession
+) {
+    const result = await tasks.lookupCloudHistoryId({
+        ...request,
+        ...(credentialOwner ? { authSessionId: credentialOwner.sessionId } : {}),
+    });
+    return JSON.stringify(result);
+}
+
 /** Require a current credential before a host deletes a cloud task. */
 export async function deleteAuthenticatedCloudTask(
     tasks: ReturnType<typeof createInternalServerRpc>["cloudTasks"],

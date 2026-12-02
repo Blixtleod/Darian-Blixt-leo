@@ -283,11 +283,11 @@ public class JsonRpcTests
             singleObjectParam: true);
         pair.StartListening();
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() =>
-            pair.Client.InvokeAsync<object?>("ownCancellation", [new SingleObjectRequest { Value = "upstream gave up" }])
-                .WaitAsync(TimeSpan.FromSeconds(5)));
+        var error = await Assert.ThrowsAsync<RemoteRpcException>(() =>
+            pair.Client.InvokeAsync<object?>("ownCancellation", [new SingleObjectRequest { Value = "upstream gave up" }]))
+            .WaitAsync(TimeSpan.FromMinutes(1));
 
-        Assert.Equal(-32603, GetRemoteErrorCode(error));
+        Assert.Equal(-32603, error.ErrorCode);
         Assert.Contains("upstream gave up", error.Message, StringComparison.Ordinal);
     }
 

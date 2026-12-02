@@ -6,13 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"net"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/microsoft/copilot-sdk/go/v2/internal/jsonrpc2"
 )
 
 func TestShellBuildInteractiveEnvironmentCollectionsOnWire(t *testing.T) {
@@ -62,31 +59,14 @@ func TestShellBuildInteractiveEnvironmentCollectionsOnWire(t *testing.T) {
 				assertCollections(raw)
 			}
 
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 1)
-			server.SetRequestHandler("shell.buildInteractiveEnvironment", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				return json.RawMessage(`{"environment":{}}`), nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			client, requests, stop := startWireRecorder(1, json.RawMessage(`{"environment":{}}`), "shell.buildInteractiveEnvironment")
+			defer stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if _, err := NewServerRPC(client).Shell.BuildInteractiveEnvironment(ctx, &test.params); err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case raw := <-requests:
-				assertCollections(raw)
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
+			assertCollections(receiveWireParams(t, ctx, requests))
 		})
 	}
 }

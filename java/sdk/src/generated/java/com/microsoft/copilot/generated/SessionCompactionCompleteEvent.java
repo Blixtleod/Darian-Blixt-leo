@@ -35,8 +35,6 @@ public final class SessionCompactionCompleteEvent extends SessionEvent {
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record SessionCompactionCompleteEventData(
-        /** Reasoning in the retained tail was generated against the replaced prefix. Internal runtime state; not a stable public API. */
-        @JsonProperty("reasoningPruned") Boolean reasoningPruned,
         /** Whether compaction completed successfully */
         @JsonProperty("success") Boolean success,
         /** Typed terminal outcome for this observed compaction completion. Unknown future values are preserved. */
@@ -137,7 +135,6 @@ public final class SessionCompactionCompleteEvent extends SessionEvent {
          */
         public static final class Builder {
             private Builder() {}
-            private Boolean reasoningPruned;
             private Boolean success;
             private String outcome;
             private String outcomeReason;
@@ -177,18 +174,6 @@ public final class SessionCompactionCompleteEvent extends SessionEvent {
             private CompactionCompleteAttemptMetrics attemptMetrics;
             private CompactionCompleteFailureDiagnostics failureDiagnostics;
             private FusionAttribution fusion;
-
-            /**
-             * Sets the {@code reasoningPruned} property.
-             * Internal runtime state; not a stable public API.
-             * @param value the property value
-             * @return this builder
-             * @since 2.0.0
-             */
-            public Builder reasoningPruned(Boolean value) {
-                this.reasoningPruned = value;
-                return this;
-            }
 
             /**
              * Sets the {@code success} property.
@@ -628,7 +613,7 @@ public final class SessionCompactionCompleteEvent extends SessionEvent {
              */
             public SessionCompactionCompleteEventData build() {
                 if (success == null) throw new IllegalStateException("Missing required property: success");
-                return new SessionCompactionCompleteEventData(reasoningPruned, success, outcome, outcomeReason, failureReason, compactionAttemptId, model, initialModel, reasoningEffort, error, preCompactionTokens, postCompactionTokens, preCompactionMessagesLength, messagesRemoved, tokensRemoved, tokenAccountingBasis, customInstructions, summaryContent, responsesReasoning, activeWorkflowSummary, behaviorModelId, checkpointNumber, checkpointPath, compactionTokensUsed, requestId, serviceRequestId, clientRequestId, systemTokens, conversationTokens, toolDefinitionsTokens, statusCode, tokenLimit, targetPromptTokenLimit, switchTargetModel, trigger, execution, summarizerProgress, attemptMetrics, failureDiagnostics, fusion);
+                return new SessionCompactionCompleteEventData(success, outcome, outcomeReason, failureReason, compactionAttemptId, model, initialModel, reasoningEffort, error, preCompactionTokens, postCompactionTokens, preCompactionMessagesLength, messagesRemoved, tokensRemoved, tokenAccountingBasis, customInstructions, summaryContent, responsesReasoning, activeWorkflowSummary, behaviorModelId, checkpointNumber, checkpointPath, compactionTokensUsed, requestId, serviceRequestId, clientRequestId, systemTokens, conversationTokens, toolDefinitionsTokens, statusCode, tokenLimit, targetPromptTokenLimit, switchTargetModel, trigger, execution, summarizerProgress, attemptMetrics, failureDiagnostics, fusion);
             }
         }
     }

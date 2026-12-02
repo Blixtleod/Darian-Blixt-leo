@@ -64,8 +64,8 @@ rust_library(
     }),
     version = "3.0.0",
     deps = [
-        "@sdk_vendor__curve25519-dalek-5.0.0//:curve25519_dalek",
+        "@sdk_vendor__curve25519-dalek-5.1.0//:curve25519_dalek",
         "@sdk_vendor__rand_core-0.10.1//:rand_core",
-        "@sdk_vendor__zeroize-1.9.1//:zeroize",
+        "@sdk_vendor__zeroize-1.9.2//:zeroize",
     ],
 )

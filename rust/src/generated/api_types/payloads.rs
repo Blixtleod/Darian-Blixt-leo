@@ -19,9 +19,9 @@ pub use super::session_events::{
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
     PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SessionLimitsConfig, SessionMode, ShutdownType, SkillSource, TaskBlocker,
-    TaskCompletionOutcome, UsageGetMetricsResult, UserInputImageAttachment,
-    UserToolSessionApproval, Verbosity,
+    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
+    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 use crate::types::{RequestId, SessionEvent, SessionId};
 
@@ -1033,6 +1033,8 @@ pub mod rpc_methods {
     pub(crate) const CLOUDTASKS_GETSHARINGSTATUS: &str = "cloudTasks.getSharingStatus";
     /// `cloudTasks.setSharingStatus`
     pub(crate) const CLOUDTASKS_SETSHARINGSTATUS: &str = "cloudTasks.setSharingStatus";
+    /// `cloudTasks.lookupCloudHistoryId`
+    pub(crate) const CLOUDTASKS_LOOKUPCLOUDHISTORYID: &str = "cloudTasks.lookupCloudHistoryId";
     /// `cloudTasks.resolveTaskId`
     pub(crate) const CLOUDTASKS_RESOLVETASKID: &str = "cloudTasks.resolveTaskId";
     /// `cafeMetrics.start`
@@ -1885,6 +1887,9 @@ pub mod rpc_methods {
     pub const SESSION_PERMISSIONS_LOCATIONS_RESOLVE: &str = "session.permissions.locations.resolve";
     /// `session.permissions.locations.apply`
     pub const SESSION_PERMISSIONS_LOCATIONS_APPLY: &str = "session.permissions.locations.apply";
+    /// `session.permissions.locations.checkSamplingApproval`
+    pub(crate) const SESSION_PERMISSIONS_LOCATIONS_CHECKSAMPLINGAPPROVAL: &str =
+        "session.permissions.locations.checkSamplingApproval";
     /// `session.permissions.locations.addToolApproval`
     pub const SESSION_PERMISSIONS_LOCATIONS_ADDTOOLAPPROVAL: &str =
         "session.permissions.locations.addToolApproval";
@@ -2239,18 +2244,19 @@ pub use api_domain_shared::{
     SandboxConfigUserPolicy, SandboxConfigUserPolicyFilesystem, SandboxConfigUserPolicyNetwork,
     SandboxConfigUserPolicyNetworkProxy, SandboxConfigUserPolicySeatbelt,
     SandboxCredentialSuggestion, SandboxCredentialsConfig, SandboxMaskedEnvVar,
-    SavedProviderConfigurationProvider, SavedProviderConfigurationProviderInput,
-    SavedProviderConfigurationType, SavedProviderCredentialStatus, ScheduleEntry,
-    SemanticImportDiagnostic, SendAgentMode, ServerSkill, SessionCompletionItem,
-    SessionLifecycleMode, SessionVisibilityStatus, SessionWorkingDirectoryContextHostType,
-    ShellCredentials, ShellInitProfile, ShellInitScript, ShellInitScriptShell, ShellOptions, Skill,
-    SkillInstallPlan, SkillInstallationFileReview, SkillInstallationLocation,
-    SkillInstallationOwnershipState, SkillInstallationReview, SkillInstallationReviewInstall,
-    SkillInstallationReviewInstallAction, SkillInstallationReviewUninstall,
-    SkillInstallationReviewUninstallAction, SkillInstallationScope, SkillInstallationSessionState,
-    SkillInstallationSource, SkillInstallationSummary, SkillResourceInstallKind,
-    SkillResourceInstallScope, SkillResourceRemoveKind, SkillsInvokedSkill, SlashCommandInfo,
-    SlashCommandInput, SlashCommandInputChoice, SlashCommandInputCompletion, SlashCommandKind,
+    SandboxSessionChoice, SavedProviderConfigurationProvider,
+    SavedProviderConfigurationProviderInput, SavedProviderConfigurationType,
+    SavedProviderCredentialStatus, ScheduleEntry, SemanticImportDiagnostic, SendAgentMode,
+    ServerSkill, SessionCompletionItem, SessionLifecycleMode, SessionVisibilityStatus,
+    SessionWorkingDirectoryContextHostType, ShellCredentials, ShellInitProfile, ShellInitScript,
+    ShellInitScriptShell, ShellOptions, Skill, SkillInstallPlan, SkillInstallationFileReview,
+    SkillInstallationLocation, SkillInstallationOwnershipState, SkillInstallationReview,
+    SkillInstallationReviewInstall, SkillInstallationReviewInstallAction,
+    SkillInstallationReviewUninstall, SkillInstallationReviewUninstallAction,
+    SkillInstallationScope, SkillInstallationSessionState, SkillInstallationSource,
+    SkillInstallationSummary, SkillResourceInstallKind, SkillResourceInstallScope,
+    SkillResourceRemoveKind, SkillsInvokedSkill, SlashCommandInfo, SlashCommandInput,
+    SlashCommandInputChoice, SlashCommandInputCompletion, SlashCommandKind,
     StandaloneExtensionAdmission, SubagentSettingsConfig, SubagentSettingsEntry,
     SubagentSettingsEntryContextTier, TokenAuthInfo, TokenAuthInfoType, TokenProviderAuthInfo,
     TokenProviderAuthInfoType, UIBackgroundAgentTask, UIBackgroundAgentTaskType,
@@ -2592,6 +2598,7 @@ pub use api_domain_session::{
     SessionPermissionsGetModeResult, SessionPermissionsGetRequiredParams,
     SessionPermissionsGetRequiredResult, SessionPermissionsHandlePendingPermissionRequestResult,
     SessionPermissionsLocationsAddToolApprovalResult, SessionPermissionsLocationsApplyResult,
+    SessionPermissionsLocationsCheckSamplingApprovalResult,
     SessionPermissionsLocationsResolveResult, SessionPermissionsManagedReviewRequiredParams,
     SessionPermissionsManagedReviewRequiredResult, SessionPermissionsModifyRulesResult,
     SessionPermissionsNotifyPendingPromptShownParams,
@@ -2648,15 +2655,16 @@ pub use api_domain_session::{
     SessionSandboxGetCredentialSuggestionsResult, SessionSandboxGetEnforcementStatusParams,
     SessionSandboxGetEnforcementStatusResult, SessionSandboxGetRemoteMcpEgressParams,
     SessionSandboxGetRemoteMcpEgressResult, SessionSandboxGetStateParams,
-    SessionSandboxGetStateResult, SessionSandboxGrantPathForRequestResult,
-    SessionSandboxRegisterProxySecretsParams, SessionSandboxResetSessionChoicesParams,
-    SessionSandboxResetSessionChoicesResult, SessionScheduleAddAtResult,
-    SessionScheduleAddCronResult, SessionScheduleAddResult, SessionScheduleAddSelfPacedResult,
-    SessionScheduleHasSelfPacedParams, SessionScheduleHasSelfPacedResult,
-    SessionScheduleHydrateParams, SessionScheduleListParams, SessionScheduleListResult,
-    SessionScheduleRearmSelfPacedResult, SessionScheduleStopResult, SessionSendAdmissionRequest,
-    SessionSendAndWaitResult, SessionSendMessagesResult, SessionSendResult,
-    SessionSetCredentialsParams, SessionSetCredentialsResult,
+    SessionSandboxGetStateResult, SessionSandboxGetStateResultDetails,
+    SessionSandboxGrantPathForRequestResult, SessionSandboxRegisterProxySecretsParams,
+    SessionSandboxResetSessionChoicesOptions, SessionSandboxResetSessionChoicesParams,
+    SessionSandboxResetSessionChoicesResult, SessionSandboxResetSessionChoicesResultDetails,
+    SessionScheduleAddAtResult, SessionScheduleAddCronResult, SessionScheduleAddResult,
+    SessionScheduleAddSelfPacedResult, SessionScheduleHasSelfPacedParams,
+    SessionScheduleHasSelfPacedResult, SessionScheduleHydrateParams, SessionScheduleListParams,
+    SessionScheduleListResult, SessionScheduleRearmSelfPacedResult, SessionScheduleStopResult,
+    SessionSendAdmissionRequest, SessionSendAndWaitResult, SessionSendMessagesResult,
+    SessionSendResult, SessionSetCredentialsParams, SessionSetCredentialsResult,
     SessionSettingsBuiltInToolAvailabilitySnapshot, SessionSettingsEvaluatePredicateRequest,
     SessionSettingsEvaluatePredicateResult, SessionSettingsJobSnapshot,
     SessionSettingsModelSnapshot, SessionSettingsOnlineEvaluationSnapshot, SessionSettingsPatch,
@@ -2799,7 +2807,7 @@ pub(crate) use api_domain_session::{
     PermissionDecisionApproveForLocationApprovalExtensionPermissionAccessKind,
     PermissionDecisionApproveForSessionApprovalExtensionPermissionAccess,
     PermissionDecisionApproveForSessionApprovalExtensionPermissionAccessKind,
-    PermissionsEvaluateManagedPolicyParams,
+    PermissionLocationCheckSamplingApprovalParams, PermissionsEvaluateManagedPolicyParams,
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccess,
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccessKind,
     PermissionsLocationsCleanupOrphanedResult, RemoteSessionPageEntry, RemoteSessionPageFailure,
@@ -3348,7 +3356,8 @@ pub use api_domain_sandbox::{
     SandboxProxyCaTrustCertificateResult, SandboxProxyCaTrustForConfigDirResult,
     SandboxProxyCaTrustResult, SandboxProxySecretGetLocationResult, SandboxProxySecretGetResult,
     SandboxProxySecretLocation, SandboxProxySecretSaveRequest, SandboxProxySecretSaveResult,
-    SandboxResetSessionChoicesRequest, SandboxResolveFlooredConfigResult, SandboxSessionState,
+    SandboxResetSessionChoicesOptions, SandboxResetSessionChoicesRequest,
+    SandboxResolveFlooredConfigResult, SandboxSessionState, SandboxSessionStateDetails,
     SandboxSettingsApplyDefaultsResult, SandboxSettingsGetPathResult, SandboxSettingsLoadRequest,
     SandboxSettingsLoadResult, SandboxSettingsPersistPathGrantRequest,
     SandboxSettingsUpdateRequest,
@@ -3768,7 +3777,8 @@ pub(crate) use api_domain_services::{
     CloudTasksGetResult, CloudTasksGetSessionLogsParams, CloudTasksGetSessionLogsResult,
     CloudTasksGetSessionParams, CloudTasksGetSessionReplayParams, CloudTasksGetSessionReplayResult,
     CloudTasksGetSessionResult, CloudTasksGetSharingStatusParams, CloudTasksGetSharingStatusResult,
-    CloudTasksListParams, CloudTasksListResult, CloudTasksResolveTaskIdParams,
+    CloudTasksListParams, CloudTasksListResult, CloudTasksLookupCloudHistoryIdParams,
+    CloudTasksLookupCloudHistoryIdResult, CloudTasksResolveTaskIdParams,
     CloudTasksResolveTaskIdResult, CloudTasksSetSharingStatusParams,
     CloudTasksSetSharingStatusResult, CloudTasksSharingStatusResult, ConnectClientInfo,
     ConnectRequest, ConnectResult, FeedbackUploadCancelResult, FeedbackUploadOperationRequest,

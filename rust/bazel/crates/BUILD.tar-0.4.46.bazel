@@ -64,7 +64,7 @@ rust_library(
     }),
     version = "0.4.46",
     deps = [
-        "@sdk_vendor__filetime-0.2.29//:filetime",
+        "@sdk_vendor__filetime-0.2.30//:filetime",
     ] + select({
         "@rules_rust//rust/platform:aarch64-apple-darwin": [
             "@sdk_vendor__libc-0.2.191//:libc",  # cfg(unix)

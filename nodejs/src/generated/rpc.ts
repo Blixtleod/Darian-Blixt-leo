@@ -9,7 +9,7 @@ import { sendCancellableRequest } from "../rpcCancellation.js";
 import { sendRequestWithSignal } from "../jsonrpcTypes.js";
 import { assertStrictJson, validateMaxToolTurns } from "../jsonValue.js";
 import { settingsResponseParams, type SettingsResponse, type SettingsResponseOptions } from "../settingsJson.js";
-import type { AbortReason, AgentModelPolicy, AssistedApprovalAssessment, Attachment, AutoTier, ContextTier, EmbeddedBlobResourceContents, EmbeddedTextResourceContents, IdeConnectionState, IndexedSearchState, ManagedPermissionsContext, ManagedSettingsResolvedData, McpOauthHttpResponse, McpOauthWWWAuthenticateParams, McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource, ModelProviderKind, ModelProviderRef, PermissionDecisionSource, PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary, RemediationAction, SessionEvent, SessionLimitsConfig, SessionMode, ShutdownType, SkillSource, TaskCompleteData, TaskCompletionOutcome, UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity } from "./session-events.js";
+import type { AbortReason, AgentModelPolicy, AssistedApprovalAssessment, Attachment, AutoTier, ContextTier, EmbeddedBlobResourceContents, EmbeddedTextResourceContents, IdeConnectionState, IndexedSearchState, ManagedPermissionsContext, ManagedSettingsResolvedData, McpOauthHttpResponse, McpOauthWWWAuthenticateParams, McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource, ModelProviderKind, ModelProviderRef, PermissionDecisionSource, PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary, RemediationAction, SensitivityLabel, SessionEvent, SessionLimitsConfig, SessionMode, ShutdownType, SkillSource, TaskCompleteData, TaskCompletionOutcome, UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity } from "./session-events.js";
 import type { LifecycleDiagnosticEvent } from "./lifecycle-diagnostics.js";
 
 import type { PermissionRequest } from "./session-events.js";
@@ -11152,6 +11152,14 @@ export type SessionPermissionsManagedReviewRequiredResult = boolean;
 /** @experimental */
 export type SessionPermissionsGetRequiredResult = boolean;
 /**
+ * True when an approval saved for the session's location approves sampling from the server.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionPermissionsLocationsCheckSamplingApprovalResult".
+ */
+/** @experimental */
+export type SessionPermissionsLocationsCheckSamplingApprovalResult = boolean;
+/**
  * Pending warnings returned and cleared by session.quota.takeWarnings.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -18939,6 +18947,66 @@ export interface CloudTasksListResult {
    * Original service error payload serialized as JSON.
    */
   errorPayloadJson?: string;
+}
+/**
+ * Looks up the cloud task recorded for a cloud history session, without opening or transferring the remote session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksLookupCloudHistoryIdParams".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksLookupCloudHistoryIdParams {
+  /**
+   * Cloud history session UUID to look up.
+   */
+  sessionId: string;
+  /**
+   * Account identity used to resolve the current credential and Copilot endpoint.
+   */
+  authInfo: JsonValue;
+  /**
+   * Local credential-owning session attached to this connection on this SDK engine. This routes to the session's current auth owner; it grants no access. Its identity must match authInfo. Never supply the target cloud UUID. Omit for the connection's default credential owner.
+   */
+  authSessionId?: string;
+  /**
+   * Retained credential owner used to renew credentials for this request.
+   */
+  authContextId?: string;
+  /**
+   * Client integration identifier sent with the history request.
+   */
+  integrationId: string;
+  /**
+   * Expected Copilot API endpoint. When supplied, it must match the credential owner's configured endpoint.
+   */
+  copilotApiUrl?: string;
+}
+/**
+ * Cloud history lookup outcome. This result never opens the mapped task.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksLookupCloudHistoryIdResult".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksLookupCloudHistoryIdResult {
+  /**
+   * Outcome: task-id, cloud-only, ambiguous, not-found, or unavailable.
+   */
+  kind: string;
+  /**
+   * Canonical session UUID, or the unchanged input when it is not a UUID.
+   */
+  sessionId: string;
+  /**
+   * Unique mapped task identifier when the outcome is task-id.
+   */
+  taskId?: string;
+  /**
+   * Failure detail when cloud history is unavailable.
+   */
+  diagnostic?: string;
 }
 /**
  * Identifies one cloud coding-agent task to resolve to an openable session, the credential to resolve it under, and the local candidates the caller has already rejected.
@@ -40317,6 +40385,20 @@ export interface PermissionLocationApplyResult {
   appliedRules: PermissionRule[];
 }
 /**
+ * MCP server whose sampling requests to check against the approvals saved for the session's location.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PermissionLocationCheckSamplingApprovalParams".
+ */
+/** @experimental */
+/** @internal */
+export interface PermissionLocationCheckSamplingApprovalParams {
+  /**
+   * Name of the MCP server that sent the sampling request
+   */
+  serverName: string;
+}
+/**
  * Working directory to resolve into a location-permissions key.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -46570,6 +46652,27 @@ export interface SandboxResetSessionChoicesRequest {
    * Origin of the saved preference; this field grants no bypass authority.
    */
   configSource: SandboxConfigSource;
+  /**
+   * Reset only while this owner and explicit choice still match. A mismatch leaves the session unchanged.
+   */
+  expectedChoice?: SandboxSessionChoice;
+}
+/**
+ * Runtime owner and explicit choice that a conditional reset must still match.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxSessionChoice".
+ */
+/** @experimental */
+export interface SandboxSessionChoice {
+  /**
+   * Runtime incarnation of the session that accepted the settings edit.
+   */
+  incarnation: number;
+  /**
+   * Explicit choice revision from the accepted sandbox snapshot.
+   */
+  revision: number;
 }
 /**
  * The user's sandbox settings and the managed sandbox floor to raise them to.
@@ -46618,6 +46721,10 @@ export interface SandboxSessionState {
    * Monotonic revision of this live session's sandbox projection.
    */
   revision: number;
+  /**
+   * Revision of explicit session choices, unchanged by policy refreshes.
+   */
+  choiceRevision?: number;
   /**
    * Effective sandbox configuration after managed composition.
    */
@@ -56101,6 +56208,12 @@ export interface ToolResultExpanded {
    * Completion-review decision produced by the task-completion tool.
    */
   taskCompletionDecision?: TaskCompletionDecision;
+  /**
+   * Sensitivity label of the result content, shown to the user and never sent to the model.
+   *
+   * @experimental
+   */
+  sensitivityLabel?: SensitivityLabel;
 }
 /**
  * A message injected by a tool result.
@@ -64694,6 +64807,10 @@ export interface SessionSandboxGetStateResult {
    */
   revision: number;
   /**
+   * Revision of explicit session choices, unchanged by policy refreshes.
+   */
+  choiceRevision?: number;
+  /**
    * Effective sandbox configuration after managed composition.
    */
   config: JsonValue;
@@ -64731,6 +64848,10 @@ export interface SessionSandboxResetSessionChoicesResult {
    */
   revision: number;
   /**
+   * Revision of explicit session choices, unchanged by policy refreshes.
+   */
+  choiceRevision?: number;
+  /**
    * Effective sandbox configuration after managed composition.
    */
   config: JsonValue;
@@ -64767,6 +64888,10 @@ export interface SessionSandboxResetSessionChoicesRequest {
    * Origin of the saved preference; this field grants no bypass authority.
    */
   configSource: SandboxConfigSource;
+  /**
+   * Reset only while this owner and explicit choice still match. A mismatch leaves the session unchanged.
+   */
+  expectedChoice?: SandboxSessionChoice;
 }
 /**
  * Existing result of the sandbox operation on its original transport owner.
@@ -71285,6 +71410,15 @@ export function createInternalServerRpc(connection: MessageConnection) {
             setSharingStatus: async (params: CloudTasksSetSharingStatusParams): Promise<CloudTasksSharingStatusResult> =>
                 connection.sendRequest("cloudTasks.setSharingStatus", params),
             /**
+             * Finds a cloud task identifier from a cloud history session UUID. IDEs and SDK hosts use this lookup before opening a cloud task link. Multiple task mappings remain ambiguous, and history without a task mapping remains cloud-only. The runtime resolves current account credentials for each request and does not open or take ownership of the remote session.
+             *
+             * @param params Looks up the cloud task recorded for a cloud history session, without opening or transferring the remote session.
+             *
+             * @returns Cloud history lookup outcome. This result never opens the mapped task.
+             */
+            lookupCloudHistoryId: async (params: CloudTasksLookupCloudHistoryIdParams): Promise<CloudTasksLookupCloudHistoryIdResult> =>
+                connection.sendRequest("cloudTasks.lookupCloudHistoryId", params),
+            /**
              * Finds the session a caller should open for one cloud coding-agent task. A task identifier alone does not say what to open: the run may already exist locally, it may exist only in the cloud, or it may be a task that cannot be resumed at all. Resolving that needs a local session scan and a Mission Control lookup that agree on identity, which is why it is answered here rather than left to each host. Hosts other than the CLI want it: an IDE or a GitHub App that opens a run from a task link faces the same three outcomes. Read `kind` before any other field. `local-session` carries `sessionId`, `remote-session` carries `metadataJson`, `unresumable-task` means the task exists but cannot be continued, and `none` means no session matched. A failed service call is reported as `error` rather than raised, so a caller can surface the service's own message. Pass every local session identifier already rejected in `ignoredLocalSessionIds` and call again to get the next candidate; that is how a host skips a local session it could not load.
              *
              * @param params Identifies one cloud coding-agent task to resolve to an openable session, the credential to resolve it under, and the local candidates the caller has already rejected.
@@ -75237,6 +75371,18 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
         },
         /** @experimental */
         permissions: {
+            /** @experimental */
+            locations: {
+                /**
+                 * Reports whether an approval saved for the session's location approves MCP sampling requests from a server. Each saved approval is matched on its own kind, so an approval for the tools of a server that happens to be named like a rule kind is not read as a sampling approval, which the rules `apply` reports cannot tell apart. Reading installs the location's saved approvals only when they have not been loaded yet and never restores approvals removed from the session. Blanket approval and launch rules are not considered. Marked internal because it carries one CLI decision; it can become public once an SDK consumer needs it.
+                 *
+                 * @param params MCP server whose sampling requests to check against the approvals saved for the session's location.
+                 *
+                 * @returns True when an approval saved for the session's location approves sampling from the server.
+                 */
+                checkSamplingApproval: async (params: PermissionLocationCheckSamplingApprovalParams): Promise<SessionPermissionsLocationsCheckSamplingApprovalResult> =>
+                    connection.sendRequest("session.permissions.locations.checkSamplingApproval", { ...params, sessionId }),
+            },
             /**
              * Reads advisory repository-owned resource disables using the bound session's configuration and matching workspace trust.
              *

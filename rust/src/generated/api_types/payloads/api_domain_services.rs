@@ -18,9 +18,9 @@ pub use session_events::{
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
     PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SessionLimitsConfig, SessionMode, ShutdownType, SkillSource, TaskBlocker,
-    TaskCompletionOutcome, UsageGetMetricsResult, UserInputImageAttachment,
-    UserToolSessionApproval, Verbosity,
+    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
+    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use super::api_domain_shared::*;
@@ -5028,6 +5028,52 @@ pub(crate) struct CloudTasksListResult {
     pub timed_out: bool,
 }
 crate::record_serde::wire_record!(CloudTasksListResult { archived_failure: "archivedFailure" if is_none, error_kind: "errorKind" if is_none, error_message: "errorMessage" if is_none, error_payload_json: "errorPayloadJson" if is_none, has_more: "hasMore", ok: "ok", record_count: "recordCount", retry_after_ms: "retryAfterMs" if is_none, sessions_json: "sessionsJson" if is_none, status_code: "statusCode" if is_none, timed_out: "timedOut" });
+
+/// Looks up the cloud task recorded for a cloud history session, without opening or transferring the remote session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksLookupCloudHistoryIdParams {
+    /// Retained credential owner used to renew credentials for this request.
+    pub auth_context_id: Option<String>,
+    /// Account identity used to resolve the current credential and Copilot endpoint.
+    pub auth_info: serde_json::Value,
+    /// Local credential-owning session attached to this connection on this SDK engine. This routes to the session's current auth owner; it grants no access. Its identity must match authInfo. Never supply the target cloud UUID. Omit for the connection's default credential owner.
+    pub auth_session_id: Option<String>,
+    /// Expected Copilot API endpoint. When supplied, it must match the credential owner's configured endpoint.
+    pub copilot_api_url: Option<String>,
+    /// Client integration identifier sent with the history request.
+    pub integration_id: String,
+    /// Cloud history session UUID to look up.
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(CloudTasksLookupCloudHistoryIdParams { auth_context_id: "authContextId" if is_none, auth_info: "authInfo", auth_session_id: "authSessionId" if is_none, copilot_api_url: "copilotApiUrl" if is_none, integration_id: "integrationId", session_id: "sessionId" });
+
+/// Cloud history lookup outcome. This result never opens the mapped task.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksLookupCloudHistoryIdResult {
+    /// Failure detail when cloud history is unavailable.
+    pub diagnostic: Option<String>,
+    /// Outcome: task-id, cloud-only, ambiguous, not-found, or unavailable.
+    pub kind: String,
+    /// Canonical session UUID, or the unchanged input when it is not a UUID.
+    pub session_id: SessionId,
+    /// Unique mapped task identifier when the outcome is task-id.
+    pub task_id: Option<String>,
+}
+crate::record_serde::wire_record!(CloudTasksLookupCloudHistoryIdResult { diagnostic: "diagnostic" if is_none, kind: "kind", session_id: "sessionId", task_id: "taskId" if is_none });
 
 /// Identifies one cloud coding-agent task to resolve to an openable session, the credential to resolve it under, and the local candidates the caller has already rejected.
 ///

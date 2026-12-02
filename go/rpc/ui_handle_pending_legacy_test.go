@@ -5,13 +5,10 @@ package rpc
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/microsoft/copilot-sdk/go/v2/internal/jsonrpc2"
 )
 
 var _ interface {
@@ -40,20 +37,8 @@ func TestUIHandlePendingRequestsOmitUnspecifiedDecisionContext(t *testing.T) {
 }
 
 func TestUIHandlePendingUserInputWithImagesPreservesWireEnvelope(t *testing.T) {
-	clientConn, serverConn := net.Pipe()
-	defer clientConn.Close()
-	defer serverConn.Close()
-	client := jsonrpc2.NewClient(clientConn, clientConn)
-	server := jsonrpc2.NewClient(serverConn, serverConn)
-	requests := make(chan json.RawMessage, 1)
-	server.SetRequestHandler("session.ui.handlePendingUserInput", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-		requests <- params
-		return json.RawMessage(`{"success":true}`), nil
-	})
-	client.Start()
-	server.Start()
-	defer client.Stop()
-	defer server.Stop()
+	client, requests, stop := startWireRecorder(1, json.RawMessage(`{"success":true}`), "session.ui.handlePendingUserInput")
+	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var response UIUserInputResponseWithImages
@@ -77,19 +62,15 @@ func TestUIHandlePendingUserInputWithImagesPreservesWireEnvelope(t *testing.T) {
 	if !result.Success {
 		t.Fatalf("pending image answer not accepted: %+v", result)
 	}
-	select {
-	case raw := <-requests:
-		var actual, expected any
-		if err := json.Unmarshal(raw, &actual); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal([]byte(`{"sessionId":"session","requestId":"input","response":`+imageResponse+`,"decisionContext":`+decisionJSON+`}`), &expected); err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(actual, expected) {
-			t.Fatalf("wire request = %s; want %+v", raw, expected)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	raw := receiveWireParams(t, ctx, requests)
+	var actual, expected any
+	if err := json.Unmarshal(raw, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{"sessionId":"session","requestId":"input","response":`+imageResponse+`,"decisionContext":`+decisionJSON+`}`), &expected); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(actual, expected) {
+		t.Fatalf("wire request = %s; want %+v", raw, expected)
 	}
 }

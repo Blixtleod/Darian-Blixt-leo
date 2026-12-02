@@ -3055,6 +3055,11 @@ public sealed partial class SessionSandboxStateChangedData
     [JsonPropertyName("autoApproveBypass")]
     public required bool AutoApproveBypass { get; set; }
 
+    /// <summary>Revision of explicit session choices, unchanged by policy refreshes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("choiceRevision")]
+    public long? ChoiceRevision { get; set; }
+
     /// <summary>Effective sandbox configuration, including the current managed floor.</summary>
     [JsonPropertyName("config")]
     public required JsonElement Config { get; set; }
@@ -6191,6 +6196,12 @@ public sealed partial class AssistantUsageData
     [JsonInclude]
     [JsonPropertyName("retryIndex")]
     internal long? RetryIndex { get; set; }
+
+    /// <summary>Auto tier the Auto router routed this call on: the requested tier, or the default it applied when none was requested. Absent for non-Auto calls and when the router did not report one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("routedAutoTier")]
+    internal string? RoutedAutoTier { get; set; }
 
     /// <summary>Per-request treatment/eligibility signal returned by the Copilot API in the `X-GitHub-Copilot-Request-TE` response header for the associated model call; `false` when the header was absent or unparseable.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -10238,7 +10249,7 @@ public sealed partial class SensitivityLabelFailure
     public int? Status { get; set; }
 }
 
-/// <summary>A sensitivity label the provider applied to one model request.</summary>
+/// <summary>A Microsoft Purview sensitivity label, as applied to a model request or reported by a tool result.</summary>
 /// <remarks>Nested data type for <c>SensitivityLabel</c>.</remarks>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed partial class SensitivityLabel
@@ -12935,6 +12946,12 @@ public sealed partial class ToolExecutionCompleteResult
     [JsonPropertyName("mcpResultMeta")]
     public IDictionary<string, JsonElement>? McpResultMeta { get; set; }
 
+    /// <summary>Sensitivity label the tool reported for its result, for display only; never sent to the model. Absent when the tool reported no label. Experimental.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("sensitivityLabel")]
+    public SensitivityLabel? SensitivityLabel { get; set; }
+
     /// <summary>Structured content (arbitrary JSON) returned verbatim by the MCP tool.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("structuredContent")]
@@ -15360,6 +15377,12 @@ public sealed partial class PermissionPromptRequestExtensionLaunch : PermissionP
     /// <summary>Source-qualified identity of the extension to launch.</summary>
     [JsonPropertyName("extensionName")]
     public required string ExtensionName { get; set; }
+
+    /// <summary>True when the runtime verified that a remembered consent covers this extension's current installation and requested access, but did not apply it because the session is unattended. Absent otherwise.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("rememberedConsent")]
+    public bool? RememberedConsent { get; set; }
 
     /// <summary>Tool call that initiated the launch, when applicable.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

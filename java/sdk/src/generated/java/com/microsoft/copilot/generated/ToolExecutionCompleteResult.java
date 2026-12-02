@@ -50,6 +50,9 @@ public record ToolExecutionCompleteResult(
     /** FIDES IFC label projected from tool ingress metadata (MCP `CallToolResult._meta` or synthesized built-in ingress labels) — persisted as `{ ifc: ... }` (only the `ifc` key, not the whole `_meta`). Persisted so the FIDES IFC label survives session resume: the engine rehydrates accumulated taint by replaying these on load. Populated for ingress sources when FIDES IFC is on. Experimental. */
     @CopilotExperimental
     @JsonProperty("mcpMeta") Object mcpMeta,
+    /** Sensitivity label the tool reported for its result, for display only; never sent to the model. Absent when the tool reported no label. Experimental. */
+    @CopilotExperimental
+    @JsonProperty("sensitivityLabel") SensitivityLabel sensitivityLabel,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -84,6 +87,7 @@ public record ToolExecutionCompleteResult(
         private List<CitableSource> citableSources;
         private Object mcpMeta;
         private boolean $presence9;
+        private SensitivityLabel sensitivityLabel;
 
         /**
          * Sets the {@code content} property.
@@ -202,6 +206,18 @@ public record ToolExecutionCompleteResult(
         }
 
         /**
+         * Sets the {@code sensitivityLabel} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder sensitivityLabel(SensitivityLabel value) {
+            this.sensitivityLabel = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -212,7 +228,7 @@ public record ToolExecutionCompleteResult(
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence6 && structuredContent == null) $explicitNulls.add("structuredContent");
             if ($presence9 && mcpMeta == null) $explicitNulls.add("mcpMeta");
-            return new ToolExecutionCompleteResult(content, detailedContent, toolReferences, contents, binaryResultsForLlm, uiResource, structuredContent, mcpResultMeta, citableSources, mcpMeta, $explicitNulls);
+            return new ToolExecutionCompleteResult(content, detailedContent, toolReferences, contents, binaryResultsForLlm, uiResource, structuredContent, mcpResultMeta, citableSources, mcpMeta, sensitivityLabel, $explicitNulls);
         }
     }
 
@@ -234,7 +250,7 @@ public record ToolExecutionCompleteResult(
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("structuredContent") && tree.get("structuredContent").isNull()) $explicitNulls.add("structuredContent");
             if (tree.has("mcpMeta") && tree.get("mcpMeta").isNull()) $explicitNulls.add("mcpMeta");
-            return new ToolExecutionCompleteResult(readProperty(context, tree, "content", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "detailedContent", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "toolReferences", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "contents", new com.fasterxml.jackson.core.type.TypeReference<List<Object>>() {}), readProperty(context, tree, "binaryResultsForLlm", new com.fasterxml.jackson.core.type.TypeReference<List<Object>>() {}), readProperty(context, tree, "uiResource", new com.fasterxml.jackson.core.type.TypeReference<ToolExecutionCompleteUIResource>() {}), readProperty(context, tree, "structuredContent", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "mcpResultMeta", new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}), readProperty(context, tree, "citableSources", new com.fasterxml.jackson.core.type.TypeReference<List<CitableSource>>() {}), readProperty(context, tree, "mcpMeta", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), $explicitNulls);
+            return new ToolExecutionCompleteResult(readProperty(context, tree, "content", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "detailedContent", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "toolReferences", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "contents", new com.fasterxml.jackson.core.type.TypeReference<List<Object>>() {}), readProperty(context, tree, "binaryResultsForLlm", new com.fasterxml.jackson.core.type.TypeReference<List<Object>>() {}), readProperty(context, tree, "uiResource", new com.fasterxml.jackson.core.type.TypeReference<ToolExecutionCompleteUIResource>() {}), readProperty(context, tree, "structuredContent", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "mcpResultMeta", new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}), readProperty(context, tree, "citableSources", new com.fasterxml.jackson.core.type.TypeReference<List<CitableSource>>() {}), readProperty(context, tree, "mcpMeta", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "sensitivityLabel", new com.fasterxml.jackson.core.type.TypeReference<SensitivityLabel>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

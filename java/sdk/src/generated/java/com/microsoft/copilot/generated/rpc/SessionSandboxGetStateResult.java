@@ -28,6 +28,8 @@ public record SessionSandboxGetStateResult(
     @JsonProperty("incarnation") Long incarnation,
     /** Monotonic revision of this live session's sandbox projection. */
     @JsonProperty("revision") Long revision,
+    /** Revision of explicit session choices, unchanged by policy refreshes. */
+    @JsonProperty("choiceRevision") Long choiceRevision,
     /** Effective sandbox configuration after managed composition. */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     @JsonProperty("config") Object config,
@@ -63,13 +65,14 @@ public record SessionSandboxGetStateResult(
         private Builder() {}
         private Long incarnation;
         private Long revision;
+        private Long choiceRevision;
         private Object config;
-        private boolean $presence2;
+        private boolean $presence3;
         private String configSource;
         private Boolean disabledForSession;
         private Boolean autoApproveBypass;
         private Boolean sessionOverride;
-        private boolean $presence6;
+        private boolean $presence7;
 
         /**
          * Sets the {@code incarnation} property.
@@ -94,6 +97,17 @@ public record SessionSandboxGetStateResult(
         }
 
         /**
+         * Sets the {@code choiceRevision} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder choiceRevision(Long value) {
+            this.choiceRevision = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code config} property.
          * @param value the property value
          * @return this builder
@@ -101,7 +115,7 @@ public record SessionSandboxGetStateResult(
          */
         public Builder config(Object value) {
             this.config = value;
-            this.$presence2 = true;
+            this.$presence3 = true;
             return this;
         }
 
@@ -146,7 +160,7 @@ public record SessionSandboxGetStateResult(
          */
         public Builder sessionOverride(Boolean value) {
             this.sessionOverride = value;
-            this.$presence6 = true;
+            this.$presence7 = true;
             return this;
         }
 
@@ -159,12 +173,12 @@ public record SessionSandboxGetStateResult(
         public SessionSandboxGetStateResult build() {
             if (incarnation == null) throw new IllegalStateException("Missing required property: incarnation");
             if (revision == null) throw new IllegalStateException("Missing required property: revision");
-            if (!$presence2) throw new IllegalStateException("Missing required property: config");
+            if (!$presence3) throw new IllegalStateException("Missing required property: config");
             if (configSource == null) throw new IllegalStateException("Missing required property: configSource");
             if (disabledForSession == null) throw new IllegalStateException("Missing required property: disabledForSession");
             if (autoApproveBypass == null) throw new IllegalStateException("Missing required property: autoApproveBypass");
-            if (!$presence6) throw new IllegalStateException("Missing required property: sessionOverride");
-            return new SessionSandboxGetStateResult(incarnation, revision, config, configSource, disabledForSession, autoApproveBypass, sessionOverride);
+            if (!$presence7) throw new IllegalStateException("Missing required property: sessionOverride");
+            return new SessionSandboxGetStateResult(incarnation, revision, choiceRevision, config, configSource, disabledForSession, autoApproveBypass, sessionOverride);
         }
     }
 }

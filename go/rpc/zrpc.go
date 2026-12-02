@@ -6069,6 +6069,47 @@ type CloudTasksListResult struct {
 	TimedOut bool `json:"timedOut"`
 }
 
+// Looks up the cloud task recorded for a cloud history session, without opening or
+// transferring the remote session.
+// Experimental: CloudTasksLookupCloudHistoryIDParams is part of an experimental API and may
+// change or be removed.
+// Internal: CloudTasksLookupCloudHistoryIDParams is an internal SDK API and is not part of
+// the public surface.
+type CloudTasksLookupCloudHistoryIDParams struct {
+	// Retained credential owner used to renew credentials for this request.
+	AuthContextID *string `json:"authContextId,omitempty"`
+	// Account identity used to resolve the current credential and Copilot endpoint.
+	AuthInfo any `json:"authInfo"`
+	// Local credential-owning session attached to this connection on this SDK engine. This
+	// routes to the session's current auth owner; it grants no access. Its identity must match
+	// authInfo. Never supply the target cloud UUID. Omit for the connection's default
+	// credential owner.
+	AuthSessionID *string `json:"authSessionId,omitempty"`
+	// Expected Copilot API endpoint. When supplied, it must match the credential owner's
+	// configured endpoint.
+	CopilotAPIURL *string `json:"copilotApiUrl,omitempty"`
+	// Client integration identifier sent with the history request.
+	IntegrationID string `json:"integrationId"`
+	// Cloud history session UUID to look up.
+	SessionID string `json:"sessionId"`
+}
+
+// Cloud history lookup outcome. This result never opens the mapped task.
+// Experimental: CloudTasksLookupCloudHistoryIDResult is part of an experimental API and may
+// change or be removed.
+// Internal: CloudTasksLookupCloudHistoryIDResult is an internal SDK API and is not part of
+// the public surface.
+type CloudTasksLookupCloudHistoryIDResult struct {
+	// Failure detail when cloud history is unavailable.
+	Diagnostic *string `json:"diagnostic,omitempty"`
+	// Outcome: task-id, cloud-only, ambiguous, not-found, or unavailable.
+	Kind string `json:"kind"`
+	// Canonical session UUID, or the unchanged input when it is not a UUID.
+	SessionID string `json:"sessionId"`
+	// Unique mapped task identifier when the outcome is task-id.
+	TaskID *string `json:"taskId,omitempty"`
+}
+
 // Identifies one cloud coding-agent task to resolve to an openable session, the credential
 // to resolve it under, and the local candidates the caller has already rejected.
 // Experimental: CloudTasksResolveTaskIDParams is part of an experimental API and may change
@@ -23970,6 +24011,17 @@ type PermissionLocationApplyResult struct {
 	LocationType PermissionLocationType `json:"locationType"`
 }
 
+// MCP server whose sampling requests to check against the approvals saved for the session's
+// location.
+// Experimental: PermissionLocationCheckSamplingApprovalParams is part of an experimental
+// API and may change or be removed.
+// Internal: PermissionLocationCheckSamplingApprovalParams is an internal SDK API and is not
+// part of the public surface.
+type PermissionLocationCheckSamplingApprovalParams struct {
+	// Name of the MCP server that sent the sampling request
+	ServerName string `json:"serverName"`
+}
+
 // Working directory to resolve into a location-permissions key.
 // Experimental: PermissionLocationResolveParams is part of an experimental API and may
 // change or be removed.
@@ -30227,6 +30279,9 @@ type SandboxResetSessionChoicesRequest struct {
 	Config any `json:"config"`
 	// Origin of the saved preference; this field grants no bypass authority.
 	ConfigSource SandboxConfigSource `json:"configSource"`
+	// Reset only while this owner and explicit choice still match. A mismatch leaves the
+	// session unchanged.
+	ExpectedChoice *SandboxSessionChoice `json:"expectedChoice,omitempty"`
 }
 
 // The user's sandbox settings and the managed sandbox floor to raise them to.
@@ -30252,12 +30307,24 @@ type SandboxResolveFlooredConfigResult struct {
 	SandboxJSON any `json:"sandboxJson"`
 }
 
+// Runtime owner and explicit choice that a conditional reset must still match.
+// Experimental: SandboxSessionChoice is part of an experimental API and may change or be
+// removed.
+type SandboxSessionChoice struct {
+	// Runtime incarnation of the session that accepted the settings edit.
+	Incarnation int64 `json:"incarnation"`
+	// Explicit choice revision from the accepted sandbox snapshot.
+	Revision int64 `json:"revision"`
+}
+
 // Effective session policy and runtime-owned session choices.
 // Experimental: SandboxSessionState is part of an experimental API and may change or be
 // removed.
 type SandboxSessionState struct {
 	// Whether queued sandbox bypass requests may use this session opt-out.
 	AutoApproveBypass bool `json:"autoApproveBypass"`
+	// Revision of explicit session choices, unchanged by policy refreshes.
+	ChoiceRevision *int64 `json:"choiceRevision,omitempty"`
 	// Effective sandbox configuration after managed composition.
 	Config any `json:"config"`
 	// Exact runtime attribution of the effective sandbox choice.
@@ -31030,6 +31097,24 @@ type SendSystemNotificationRequest struct {
 	Message string `json:"message"`
 	// Internal delivery options, including passive policy.
 	Options any `json:"options,omitempty"`
+}
+
+// A Microsoft Purview sensitivity label, as applied to a model request or reported by a
+// tool result.
+// Experimental: SensitivityLabel is part of an experimental API and may change or be
+// removed.
+type SensitivityLabel struct {
+	// Display color of the label, when the provider supplied one.
+	Color *string `json:"color,omitempty"`
+	// Label identifier, a lowercase hyphenated GUID.
+	ID string `json:"id"`
+	// Whether the label encrypts content, when the provider stated it explicitly. Absent means
+	// unknown.
+	IsEncrypted *bool `json:"isEncrypted,omitempty"`
+	// Display name of the label.
+	Name string `json:"name"`
+	// Tooltip text describing the label, when the provider supplied one.
+	Tooltip *string `json:"tooltip,omitempty"`
 }
 
 // Agents discovered across user, project, plugin, and remote sources.
@@ -34675,6 +34760,11 @@ type SessionPermissionsGetAllowAllResult struct {
 // change or be removed.
 type SessionPermissionsGetRequiredResult bool
 
+// True when an approval saved for the session's location approves sampling from the server.
+// Experimental: SessionPermissionsLocationsCheckSamplingApprovalResult is part of an
+// experimental API and may change or be removed.
+type SessionPermissionsLocationsCheckSamplingApprovalResult bool
+
 // Permission request to evaluate against the session's current managed policy.
 // Experimental: SessionPermissionsManagedReviewRequiredRequest is part of an experimental
 // API and may change or be removed.
@@ -35308,6 +35398,8 @@ type SessionSandboxGetRemoteMCPEgressResult struct {
 type SessionSandboxGetStateResult struct {
 	// Whether queued sandbox bypass requests may use this session opt-out.
 	AutoApproveBypass bool `json:"autoApproveBypass"`
+	// Revision of explicit session choices, unchanged by policy refreshes.
+	ChoiceRevision *int64 `json:"choiceRevision,omitempty"`
 	// Effective sandbox configuration after managed composition.
 	Config any `json:"config"`
 	// Exact runtime attribution of the effective sandbox choice.
@@ -35357,6 +35449,9 @@ type SessionSandboxResetSessionChoicesRequest struct {
 	Config any `json:"config"`
 	// Origin of the saved preference; this field grants no bypass authority.
 	ConfigSource SandboxConfigSource `json:"configSource"`
+	// Reset only while this owner and explicit choice still match. A mismatch leaves the
+	// session unchanged.
+	ExpectedChoice *SandboxSessionChoice `json:"expectedChoice,omitempty"`
 }
 
 // Effective session policy and runtime-owned session choices.
@@ -35365,6 +35460,8 @@ type SessionSandboxResetSessionChoicesRequest struct {
 type SessionSandboxResetSessionChoicesResult struct {
 	// Whether queued sandbox bypass requests may use this session opt-out.
 	AutoApproveBypass bool `json:"autoApproveBypass"`
+	// Revision of explicit session choices, unchanged by policy refreshes.
+	ChoiceRevision *int64 `json:"choiceRevision,omitempty"`
 	// Effective sandbox configuration after managed composition.
 	Config any `json:"config"`
 	// Exact runtime attribution of the effective sandbox choice.
@@ -40019,6 +40116,10 @@ type ToolResultExpanded struct {
 	PostToolUseFailureHooksProcessed *bool `json:"postToolUseFailureHooksProcessed,omitempty"`
 	// Execution outcome classification.
 	ResultType ToolResultType `json:"resultType"`
+	// Sensitivity label of the result content, shown to the user and never sent to the model.
+	// Experimental: SensitivityLabel is part of an experimental API and may change or be
+	// removed.
+	SensitivityLabel *SensitivityLabel `json:"sensitivityLabel,omitempty"`
 	// Detailed log content available for session display.
 	SessionLog *string `json:"sessionLog,omitempty"`
 	// Skill invocation metadata produced by the tool.
@@ -58734,6 +58835,32 @@ func (a *InternalServerCloudTasksAPI) List(ctx context.Context, params *CloudTas
 	return &result, nil
 }
 
+// LookupCloudHistoryId finds a cloud task identifier from a cloud history session UUID.
+// IDEs and SDK hosts use this lookup before opening a cloud task link. Multiple task
+// mappings remain ambiguous, and history without a task mapping remains cloud-only. The
+// runtime resolves current account credentials for each request and does not open or take
+// ownership of the remote session.
+//
+// RPC method: cloudTasks.lookupCloudHistoryId.
+//
+// Parameters: Looks up the cloud task recorded for a cloud history session, without opening
+// or transferring the remote session.
+//
+// Returns: Cloud history lookup outcome. This result never opens the mapped task.
+// Internal: LookupCloudHistoryId is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalServerCloudTasksAPI) LookupCloudHistoryId(ctx context.Context, params *CloudTasksLookupCloudHistoryIDParams) (*CloudTasksLookupCloudHistoryIDResult, error) {
+	raw, err := a.client.Request(ctx, "cloudTasks.lookupCloudHistoryId", params)
+	if err != nil {
+		return nil, err
+	}
+	var result CloudTasksLookupCloudHistoryIDResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // ResolveTaskId finds the session a caller should open for one cloud coding-agent task. A
 // task identifier alone does not say what to open: the run may already exist locally, it
 // may exist only in the cloud, or it may be a task that cannot be resumed at all. Resolving
@@ -71881,6 +72008,9 @@ func (a *SandboxAPI) ResetSessionChoices(ctx context.Context, params *SessionSan
 	if params != nil {
 		req["config"] = params.Config
 		req["configSource"] = params.ConfigSource
+		if params.ExpectedChoice != nil {
+			req["expectedChoice"] = *params.ExpectedChoice
+		}
 	}
 	raw, err := a.client.Request(ctx, "session.sandbox.resetSessionChoices", req)
 	if err != nil {
@@ -76553,6 +76683,49 @@ func (a *InternalPermissionsAPI) RepositoryDisabledNames(ctx context.Context, pa
 		return nil, err
 	}
 	return &result, nil
+}
+
+// Experimental: InternalPermissionsLocationsAPI contains experimental APIs that may change
+// or be removed.
+type InternalPermissionsLocationsAPI internalSessionAPI
+
+// CheckSamplingApproval reports whether an approval saved for the session's location
+// approves MCP sampling requests from a server. Each saved approval is matched on its own
+// kind, so an approval for the tools of a server that happens to be named like a rule kind
+// is not read as a sampling approval, which the rules `apply` reports cannot tell apart.
+// Reading installs the location's saved approvals only when they have not been loaded yet
+// and never restores approvals removed from the session. Blanket approval and launch rules
+// are not considered. Marked internal because it carries one CLI decision; it can become
+// public once an SDK consumer needs it.
+//
+// RPC method: session.permissions.locations.checkSamplingApproval.
+//
+// Parameters: MCP server whose sampling requests to check against the approvals saved for
+// the session's location.
+//
+// Returns: True when an approval saved for the session's location approves sampling from
+// the server.
+// Internal: CheckSamplingApproval is part of the SDK's internal handshake/plumbing;
+// external callers should not use it.
+func (a *InternalPermissionsLocationsAPI) CheckSamplingApproval(ctx context.Context, params *PermissionLocationCheckSamplingApprovalParams) (*SessionPermissionsLocationsCheckSamplingApprovalResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["serverName"] = params.ServerName
+	}
+	raw, err := a.client.Request(ctx, "session.permissions.locations.checkSamplingApproval", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionPermissionsLocationsCheckSamplingApprovalResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Experimental: Locations returns experimental APIs that may change or be removed.
+func (s *InternalPermissionsAPI) Locations() *InternalPermissionsLocationsAPI {
+	return (*InternalPermissionsLocationsAPI)(s)
 }
 
 // Experimental: InternalPersistenceAPI contains experimental APIs that may change or be

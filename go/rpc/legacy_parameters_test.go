@@ -4,13 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os/exec"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/microsoft/copilot-sdk/go/v2/internal/jsonrpc2"
 )
 
 func TestCommandsExternalConsumer(t *testing.T) {
@@ -70,20 +67,8 @@ func TestRepoSettingsLegacyPositionalRecords(t *testing.T) {
 }
 
 func TestRepoSettingsProbeOptionsPreserveResponse(t *testing.T) {
-	clientConn, serverConn := net.Pipe()
-	defer clientConn.Close()
-	defer serverConn.Close()
-	client := jsonrpc2.NewClient(clientConn, clientConn)
-	server := jsonrpc2.NewClient(serverConn, serverConn)
-	requests := make(chan json.RawMessage, 1)
-	server.SetRequestHandler("user.settings.loadRepo", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-		requests <- params
-		return json.RawMessage(`{"hookSources":{"directories":["/repo/.github/hooks"],"hasInlineHooks":true}}`), nil
-	})
-	client.Start()
-	server.Start()
-	defer client.Stop()
-	defer server.Stop()
+	client, requests, stop := startWireRecorder(1, json.RawMessage(`{"hookSources":{"directories":["/repo/.github/hooks"],"hasInlineHooks":true}}`), "user.settings.loadRepo")
+	defer stop()
 
 	enabled := true
 	options := UserSettingsLoadRepoOptions{RepoRoot: "/repo", HookSourcesOnly: &enabled}
@@ -160,22 +145,8 @@ func TestMCPConfigRequestsPreserveWireFields(t *testing.T) {
 }
 
 func TestMCPConfigOptionsUseSelectedRoot(t *testing.T) {
-	clientConn, serverConn := net.Pipe()
-	defer clientConn.Close()
-	defer serverConn.Close()
-	client := jsonrpc2.NewClient(clientConn, clientConn)
-	server := jsonrpc2.NewClient(serverConn, serverConn)
-	requests := make(chan json.RawMessage, 10)
-	handler := func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-		requests <- params
-		return json.RawMessage(`null`), nil
-	}
-	server.SetRequestHandler("mcp.config.add", handler)
-	server.SetRequestHandler("mcp.config.remove", handler)
-	client.Start()
-	server.Start()
-	defer client.Stop()
-	defer server.Stop()
+	client, requests, stop := startWireRecorder(10, json.RawMessage(`null`), "mcp.config.add", "mcp.config.remove")
+	defer stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	api := NewServerRPC(client).MCP.Config()
@@ -230,17 +201,13 @@ func TestMCPConfigOptionsUseSelectedRoot(t *testing.T) {
 		wantRequests = append(wantRequests, wantAdd, wantRemove)
 	}
 	for _, want := range wantRequests {
-		select {
-		case raw := <-requests:
-			var actual map[string]any
-			if err := json.Unmarshal(raw, &actual); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(actual, want) {
-				t.Fatalf("MCP options = %v, want %v", actual, want)
-			}
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+		raw := receiveWireParams(t, ctx, requests)
+		var actual map[string]any
+		if err := json.Unmarshal(raw, &actual); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(actual, want) {
+			t.Fatalf("MCP options = %v, want %v", actual, want)
 		}
 	}
 }
@@ -267,23 +234,12 @@ func TestMCPConfigOptionalRequestsUseObjectParams(t *testing.T) {
 		}, `{}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 1)
-			server.SetRequestHandler(test.method, func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				if test.method == "mcp.config.files" {
-					return json.RawMessage(`{"files":[]}`), nil
-				}
-				return json.RawMessage(`{}`), nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			response := json.RawMessage(`{}`)
+			if test.method == "mcp.config.files" {
+				response = json.RawMessage(`{"files":[]}`)
+			}
+			client, requests, stop := startWireRecorder(1, response, test.method)
+			defer stop()
 			if err := test.call(t.Context(), NewInternalServerRPC(client).MCP.Config()); err != nil {
 				t.Fatal(err)
 			}
@@ -298,20 +254,8 @@ func TestPermissionRequiredOptionsOnWire(t *testing.T) {
 	for _, provider := range []bool{false, true} {
 		for _, required := range []bool{false, true} {
 			t.Run(fmt.Sprintf("provider=%t/required=%t", provider, required), func(t *testing.T) {
-				clientConn, serverConn := net.Pipe()
-				defer clientConn.Close()
-				defer serverConn.Close()
-				client := jsonrpc2.NewClient(clientConn, clientConn)
-				server := jsonrpc2.NewClient(serverConn, serverConn)
-				requests := make(chan json.RawMessage, 1)
-				server.SetRequestHandler("session.permissions.setRequired", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-					requests <- params
-					return json.RawMessage(`{"success":true}`), nil
-				})
-				client.Start()
-				server.Start()
-				defer client.Stop()
-				defer server.Stop()
+				client, requests, stop := startWireRecorder(1, json.RawMessage(`{"success":true}`), "session.permissions.setRequired")
+				defer stop()
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				api := NewSessionRPC(client, "permission-session").Permissions
@@ -332,17 +276,13 @@ func TestPermissionRequiredOptionsOnWire(t *testing.T) {
 				if result == nil || !result.Success {
 					t.Fatalf("permission requirement result = %#v", result)
 				}
-				select {
-				case raw := <-requests:
-					var actual map[string]any
-					if err := json.Unmarshal(raw, &actual); err != nil {
-						t.Fatal(err)
-					}
-					if !reflect.DeepEqual(actual, expected) {
-						t.Fatalf("permission requirement = %v, want %v", actual, expected)
-					}
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
+				raw := receiveWireParams(t, ctx, requests)
+				var actual map[string]any
+				if err := json.Unmarshal(raw, &actual); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(actual, expected) {
+					t.Fatalf("permission requirement = %v, want %v", actual, expected)
 				}
 			})
 		}
@@ -388,20 +328,8 @@ func TestSessionInfoDecodesWithInternalReasoningMetadata(t *testing.T) {
 func TestLoginBeginOptionsOnWire(t *testing.T) {
 	for _, name := range []string{"legacy", "device-code", "nil"} {
 		t.Run(name, func(t *testing.T) {
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 1)
-			server.SetRequestHandler("session.accounts.login.begin", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				return json.RawMessage(`{"flowId":"flow","step":{"kind":"complete","success":true}}`), nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			client, requests, stop := startWireRecorder(1, json.RawMessage(`{"flowId":"flow","step":{"kind":"complete","success":true}}`), "session.accounts.login.begin")
+			defer stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			api := NewSessionRPC(client, "login-session").Accounts.Login()
@@ -432,17 +360,13 @@ func TestLoginBeginOptionsOnWire(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case raw := <-requests:
-				var actual map[string]any
-				if err := json.Unmarshal(raw, &actual); err != nil {
-					t.Fatal(err)
-				}
-				if !reflect.DeepEqual(actual, expected) {
-					t.Fatalf("login request = %v, want %v", actual, expected)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			raw := receiveWireParams(t, ctx, requests)
+			var actual map[string]any
+			if err := json.Unmarshal(raw, &actual); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(actual, expected) {
+				t.Fatalf("login request = %v, want %v", actual, expected)
 			}
 		})
 	}
@@ -455,20 +379,8 @@ func TestPluginsListOnWire(t *testing.T) {
 
 	for _, name := range []string{"nil-options", "context"} {
 		t.Run(name, func(t *testing.T) {
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 1)
-			server.SetRequestHandler("plugins.list", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				return json.RawMessage(`{"plugins":[]}`), nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			client, requests, stop := startWireRecorder(1, json.RawMessage(`{"plugins":[]}`), "plugins.list")
+			defer stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			api := NewServerRPC(client).Plugins
@@ -493,17 +405,13 @@ func TestPluginsListOnWire(t *testing.T) {
 			if result == nil || result.Plugins == nil || len(result.Plugins) != 0 {
 				t.Fatalf("plugin listing result = %#v", result)
 			}
-			select {
-			case raw := <-requests:
-				var actual map[string]any
-				if err := json.Unmarshal(raw, &actual); err != nil {
-					t.Fatal(err)
-				}
-				if !reflect.DeepEqual(actual, expected) {
-					t.Fatalf("plugin listing params = %s, want %v", raw, expected)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			raw := receiveWireParams(t, ctx, requests)
+			var actual map[string]any
+			if err := json.Unmarshal(raw, &actual); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(actual, expected) {
+				t.Fatalf("plugin listing params = %s, want %v", raw, expected)
 			}
 		})
 	}

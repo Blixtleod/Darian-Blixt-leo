@@ -8,10 +8,12 @@ use copilot_sdk::rpc::{
     McpPlanInstallSourceCandidateKind, McpSecretSaveRequest, McpSecretSaveResult,
     McpSecretsSaveResult, ModelSelectionPolicy, PermissionPendingPromptShownNotification,
     PermissionPromptShownNotification, PermissionsNotifyPromptShownResult,
-    PermissionsSetRequiredRequest, RuntimeOpenBrowserRequest, SessionModelGetSelectionPolicyResult,
+    PermissionsSetRequiredRequest, RuntimeOpenBrowserRequest, SandboxConfigSource,
+    SandboxSessionChoice, SessionModelGetSelectionPolicyResult,
     SessionPermissionsNotifyPendingPromptShownParams,
     SessionPermissionsNotifyPendingPromptShownResult, SessionRpcModel, SessionRpcPermissions,
-    SessionUpdateInferenceOptions, SessionUpdateOptionsParams, SessionsCloseRequest,
+    SessionRpcSandbox, SessionSandboxResetSessionChoicesOptions, SessionUpdateInferenceOptions,
+    SessionUpdateOptionsParams, SessionsCloseRequest,
 };
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, duplex};
@@ -142,6 +144,18 @@ fn session_close_preserves_absent_and_explicit_detach_values() {
 }
 
 #[test]
+fn sandbox_reset_options_omit_an_unset_choice_fence() {
+    let options = SessionSandboxResetSessionChoicesOptions::new(
+        json!({"enabled": false}),
+        SandboxConfigSource::UserDisabled,
+    );
+    assert_eq!(
+        serde_json::to_value(&options).unwrap(),
+        json!({"config": {"enabled": false}, "configSource": "user_disabled"}),
+    );
+}
+
+#[test]
 fn runtime_browser_retains_the_url_only_source_and_wire_contract() {
     let request = RuntimeOpenBrowserRequest {
         url: "https://github.com/login/device".into(),
@@ -199,7 +213,20 @@ async fn request_entry_points_compile(
     mcp: ClientRpcMcp<'_>,
     catalog: ClientRpcCatalog<'_>,
     model: SessionRpcModel<'_>,
+    sandbox: SessionRpcSandbox<'_>,
 ) -> Result<(), Error> {
+    sandbox
+        .reset_session_choices_with_options(
+            SessionSandboxResetSessionChoicesOptions::new(
+                json!({"enabled": false}),
+                SandboxConfigSource::UserDisabled,
+            )
+            .expected_choice(SandboxSessionChoice {
+                incarnation: 17,
+                revision: 3,
+            }),
+        )
+        .await?;
     let policy: SessionModelGetSelectionPolicyResult = model.get_selection_policy().await?;
     let policy: ModelSelectionPolicy = policy;
     let _: SessionModelGetSelectionPolicyResult = ModelSelectionPolicy {

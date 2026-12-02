@@ -140,7 +140,7 @@ cargo_build_script(
     version = "0.22.4",
     visibility = ["//visibility:private"],
     deps = [
-        "@sdk_vendor__walkdir-2.5.0//:walkdir",
+        "@sdk_vendor__walkdir-2.5.1//:walkdir",
     ],
 )
 

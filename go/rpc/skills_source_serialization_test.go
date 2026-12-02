@@ -6,13 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/microsoft/copilot-sdk/go/v2/internal/jsonrpc2"
 )
 
 func TestLegacyInstalledPluginSourcesPreserveMainDecoding(t *testing.T) {
@@ -125,20 +122,8 @@ func TestUISnapshotPreservesLegacySourceDecoding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 1)
-			server.SetRequestHandler("session.ui.snapshot", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				return response, nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			client, requests, stop := startWireRecorder(1, response, "session.ui.snapshot")
+			defer stop()
 			snapshot, err := NewSessionRPC(client, "fixture-session").UI.Snapshot(context.Background())
 			if err != nil {
 				t.Fatal(err)
@@ -406,12 +391,6 @@ func TestSkillsSourceRequestArraysOnWire(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			clientConn, serverConn := net.Pipe()
-			defer clientConn.Close()
-			defer serverConn.Close()
-			client := jsonrpc2.NewClient(clientConn, clientConn)
-			server := jsonrpc2.NewClient(serverConn, serverConn)
-			requests := make(chan json.RawMessage, 1)
 			method := "skills.installSource"
 			response := `{"kind":"file","path":"/installed","skillDirectories":[]}`
 			var original any
@@ -456,14 +435,8 @@ func TestSkillsSourceRequestArraysOnWire(t *testing.T) {
 				}
 				original = &copy
 			}
-			server.SetRequestHandler(method, func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
-				requests <- params
-				return json.RawMessage(response), nil
-			})
-			client.Start()
-			server.Start()
-			defer client.Stop()
-			defer server.Stop()
+			client, requests, stop := startWireRecorder(1, json.RawMessage(response), method)
+			defer stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			api := NewServerRPC(client)
@@ -483,20 +456,16 @@ func TestSkillsSourceRequestArraysOnWire(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case raw := <-requests:
-				var got, want any
-				if err := json.Unmarshal(raw, &got); err != nil {
-					t.Fatal(err)
-				}
-				if err := json.Unmarshal([]byte(test.want), &want); err != nil {
-					t.Fatal(err)
-				}
-				if !reflect.DeepEqual(got, want) {
-					t.Errorf("wire params = %s, want %s", raw, test.want)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+			raw := receiveWireParams(t, ctx, requests)
+			var got, want any
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(test.want), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("wire params = %s, want %s", raw, test.want)
 			}
 			if !reflect.DeepEqual(test.params, original) {
 				t.Errorf("caller options changed: got %#v, want %#v", test.params, original)

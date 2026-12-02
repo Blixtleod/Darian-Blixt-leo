@@ -18,9 +18,9 @@ pub use session_events::{
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
     PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SessionLimitsConfig, SessionMode, ShutdownType, SkillSource, TaskBlocker,
-    TaskCompletionOutcome, UsageGetMetricsResult, UserInputImageAttachment,
-    UserToolSessionApproval, Verbosity,
+    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
+    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use super::api_domain_shared::*;
@@ -1684,6 +1684,23 @@ crate::record_serde::wire_record!(PermissionLocationApplyResult {
     changed: "changed",
     location_key: "locationKey",
     location_type: "locationType"
+});
+
+/// MCP server whose sampling requests to check against the approvals saved for the session's location.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PermissionLocationCheckSamplingApprovalParams {
+    /// Name of the MCP server that sent the sampling request
+    pub server_name: String,
+}
+crate::record_serde::wire_record!(PermissionLocationCheckSamplingApprovalParams {
+    server_name: "serverName"
 });
 
 /// Working directory to resolve into a location-permissions key.
@@ -9785,6 +9802,15 @@ pub struct ToolResultExpanded {
     pub post_tool_use_failure_hooks_processed: Option<bool>,
     /// Execution outcome classification.
     pub result_type: ToolResultType,
+    /// Sensitivity label of the result content, shown to the user and never sent to the model.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub sensitivity_label: Option<SensitivityLabel>,
     /// Detailed log content available for session display.
     pub session_log: Option<String>,
     /// Skill invocation metadata produced by the tool.
@@ -9804,7 +9830,7 @@ pub struct ToolResultExpanded {
     /// Optional UI resource produced by the tool.
     pub ui_resource: Option<serde_json::Value>,
 }
-crate::record_serde::wire_record!(ToolResultExpanded { binary_results_for_llm: "binaryResultsForLlm" if is_none, citable_sources: "citableSources" if is_none, contents: "contents" if is_none, error: "error" if is_none, mcp_meta: "mcpMeta" if is_none, new_messages: "newMessages" if is_none, post_tool_use_failure_hooks_processed: "postToolUseFailureHooksProcessed" if is_none, result_type: "resultType", session_log: "sessionLog" if is_none, skill_invocation: "skillInvocation" if is_none, skip_large_output_processing: "skipLargeOutputProcessing" if is_none, structured_content: "structuredContent" if is_none, task_completion_decision: "taskCompletionDecision" if is_none, text_result_for_llm: "textResultForLlm", tool_references: "toolReferences" if is_none, tool_telemetry: "toolTelemetry" if is_none, ui_resource: "uiResource" if is_none });
+crate::record_serde::wire_record!(ToolResultExpanded { binary_results_for_llm: "binaryResultsForLlm" if is_none, citable_sources: "citableSources" if is_none, contents: "contents" if is_none, error: "error" if is_none, mcp_meta: "mcpMeta" if is_none, new_messages: "newMessages" if is_none, post_tool_use_failure_hooks_processed: "postToolUseFailureHooksProcessed" if is_none, result_type: "resultType", sensitivity_label: "sensitivityLabel" if is_none, session_log: "sessionLog" if is_none, skill_invocation: "skillInvocation" if is_none, skip_large_output_processing: "skipLargeOutputProcessing" if is_none, structured_content: "structuredContent" if is_none, task_completion_decision: "taskCompletionDecision" if is_none, text_result_for_llm: "textResultForLlm", tool_references: "toolReferences" if is_none, tool_telemetry: "toolTelemetry" if is_none, ui_resource: "uiResource" if is_none });
 
 /// A tool name and arguments to execute through the session's native invocation pipeline.
 ///
@@ -13629,6 +13655,38 @@ crate::record_serde::wire_record!(SessionSandboxGetStateResult {
     session_override: "sessionOverride"
 });
 
+/// Effective session policy and runtime-owned session choices.
+///
+/// Expanded projection for the existing `Client::call` API. It includes fields added after `SessionSandboxGetStateResult` was published.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct SessionSandboxGetStateResultDetails {
+    /// Whether queued sandbox bypass requests may use this session opt-out.
+    pub auto_approve_bypass: bool,
+    /// Revision of explicit session choices, unchanged by policy refreshes.
+    pub choice_revision: Option<i64>,
+    /// Effective sandbox configuration after managed composition.
+    pub config: serde_json::Value,
+    /// Exact runtime attribution of the effective sandbox choice.
+    pub config_source: String,
+    /// Whether this session holds an authorized or local session opt-out.
+    pub disabled_for_session: bool,
+    /// Runtime incarnation of the live session.
+    pub incarnation: i64,
+    /// Monotonic revision of this live session's sandbox projection.
+    pub revision: i64,
+    /// Explicit session enable choice, when one exists.
+    pub session_override: Option<bool>,
+}
+crate::record_serde::wire_record!(SessionSandboxGetStateResultDetails { auto_approve_bypass: "autoApproveBypass", choice_revision: "choiceRevision" if is_none, config: "config", config_source: "configSource", disabled_for_session: "disabledForSession", incarnation: "incarnation", revision: "revision", session_override: "sessionOverride" });
+
 /// Identifies the target session.
 ///
 /// <div class="warning">
@@ -13666,6 +13724,45 @@ crate::record_serde::wire_record!(SessionSandboxResetSessionChoicesParams {
     config_source: "configSource"
 });
 
+/// Extensible [`SessionSandboxResetSessionChoicesParams`], including inputs added after it was published.
+///
+/// Required inputs are [`SessionSandboxResetSessionChoicesOptions::new`] arguments; optional inputs have fluent setters.
+/// Input-only: it serialises to the flat wire request and is not deserialisable.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSandboxResetSessionChoicesOptions {
+    #[serde(flatten)]
+    legacy: SessionSandboxResetSessionChoicesParams,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expected_choice: Option<SandboxSessionChoice>,
+}
+
+impl SessionSandboxResetSessionChoicesOptions {
+    /// Creates options with the required inputs.
+    pub fn new(config: serde_json::Value, config_source: SandboxConfigSource) -> Self {
+        Self {
+            legacy: SessionSandboxResetSessionChoicesParams {
+                config,
+                config_source,
+            },
+            expected_choice: None,
+        }
+    }
+
+    /// Reset only while this owner and explicit choice still match. A mismatch leaves the session unchanged.
+    pub fn expected_choice(mut self, value: SandboxSessionChoice) -> Self {
+        self.expected_choice = Some(value);
+        self
+    }
+}
+
 /// Effective session policy and runtime-owned session choices.
 ///
 /// <div class="warning">
@@ -13700,6 +13797,38 @@ crate::record_serde::wire_record!(SessionSandboxResetSessionChoicesResult {
     revision: "revision",
     session_override: "sessionOverride"
 });
+
+/// Effective session policy and runtime-owned session choices.
+///
+/// Expanded projection for the existing `Client::call` API. It includes fields added after `SessionSandboxResetSessionChoicesResult` was published.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct SessionSandboxResetSessionChoicesResultDetails {
+    /// Whether queued sandbox bypass requests may use this session opt-out.
+    pub auto_approve_bypass: bool,
+    /// Revision of explicit session choices, unchanged by policy refreshes.
+    pub choice_revision: Option<i64>,
+    /// Effective sandbox configuration after managed composition.
+    pub config: serde_json::Value,
+    /// Exact runtime attribution of the effective sandbox choice.
+    pub config_source: String,
+    /// Whether this session holds an authorized or local session opt-out.
+    pub disabled_for_session: bool,
+    /// Runtime incarnation of the live session.
+    pub incarnation: i64,
+    /// Monotonic revision of this live session's sandbox projection.
+    pub revision: i64,
+    /// Explicit session enable choice, when one exists.
+    pub session_override: Option<bool>,
+}
+crate::record_serde::wire_record!(SessionSandboxResetSessionChoicesResultDetails { auto_approve_bypass: "autoApproveBypass", choice_revision: "choiceRevision" if is_none, config: "config", config_source: "configSource", disabled_for_session: "disabledForSession", incarnation: "incarnation", revision: "revision", session_override: "sessionOverride" });
 
 /// Request for an admitted host to use its original remote sandbox owner.
 ///
@@ -20973,6 +21102,16 @@ pub type SessionPermissionsNotifyPendingPromptShownParams =
 ///
 /// </div>
 pub type SessionPermissionsNotifyPendingPromptShownResult = PermissionsNotifyPromptShownResult;
+
+/// True when an approval saved for the session's location approves sampling from the server.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub type SessionPermissionsLocationsCheckSamplingApprovalResult = bool;
 
 /// Client-owned, case-sensitive string metadata persisted with a local session. Clients should namespace keys by owner. Keys must be non-empty and at most 256 UTF-8 bytes; keys under `copilot/` and `github/` are reserved. Values may contain at most 16 KiB of UTF-8 data. A bag may contain at most 128 entries and its serialized sidecar may contain at most 64 KiB. The runtime stores but never interprets these values.
 ///

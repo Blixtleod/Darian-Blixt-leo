@@ -272,6 +272,7 @@ genrule(
         "//src/native/schema-codegen:generated/session-events.schema.json",
         "java/scripts/codegen/fetch-schemas.mjs",
         "java/scripts/codegen/java.ts",
+        "java/scripts/codegen/legacy-public-internal-event-fields.ts",
         "java/scripts/codegen/pnpm-lock.yaml",
         "java/scripts/codegen/pnpm-workspace.yaml",
         "java/scripts/codegen/package.json",

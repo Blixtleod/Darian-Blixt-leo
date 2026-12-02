@@ -70,7 +70,7 @@ rust_library(
     deps = [
         ":build_script_build",
         "@sdk_vendor__aws-lc-sys-0.47.0//:aws_lc_sys",
-        "@sdk_vendor__zeroize-1.9.1//:zeroize",
+        "@sdk_vendor__zeroize-1.9.2//:zeroize",
     ],
 )
 
