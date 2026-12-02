@@ -32892,6 +32892,43 @@ internal sealed class SessionModelGetSelectionPolicyRequest
     public string SessionId { get; set; } = string.Empty;
 }
 
+/// <summary>The provider's initial reasoning effort, when applicable.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelGetProviderReasoningDefaultResult
+{
+    /// <summary>The effort to apply, omitted when no provider default applies.</summary>
+    [JsonPropertyName("reasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReasoningEffort { get; set; }
+}
+
+/// <summary>Provider context for a session's initial reasoning effort.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelGetProviderReasoningDefaultRequest
+{
+    /// <summary>The host's alternate agent model setting.</summary>
+    [JsonPropertyName("agentModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentModel { get; set; }
+
+    /// <summary>Whether alternate providers are enabled.</summary>
+    [JsonPropertyName("altProvidersEnabled")]
+    public bool AltProvidersEnabled { get; set; }
+
+    /// <summary>The model family selected by the host's merged settings.</summary>
+    [JsonPropertyName("modelFamily")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelFamily { get; set; }
+
+    /// <summary>Whether the host configured a custom provider.</summary>
+    [JsonPropertyName("providerConfigured")]
+    public bool ProviderConfigured { get; set; }
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
 /// <summary>Reasoning-summaries presentation policy for the session's current model.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class ModelGetReasoningSummariesResult
@@ -88520,6 +88557,21 @@ public sealed class ModelApi
         return await CopilotClient.InvokeRpcAsync<SessionModelGetSelectionPolicyResult>(_session.Rpc, "session.model.getSelectionPolicy", [request], cancellationToken);
     }
 
+    /// <summary>Reads the initial provider-defined reasoning effort for a session without changing its selection. An existing session effort takes precedence.</summary>
+    /// <param name="providerConfigured">Whether the host configured a custom provider.</param>
+    /// <param name="altProvidersEnabled">Whether alternate providers are enabled.</param>
+    /// <param name="agentModel">The host's alternate agent model setting.</param>
+    /// <param name="modelFamily">The model family selected by the host's merged settings.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>The provider's initial reasoning effort, when applicable.</returns>
+    internal async Task<ModelGetProviderReasoningDefaultResult> GetProviderReasoningDefaultAsync(bool providerConfigured, bool altProvidersEnabled, string? agentModel = null, string? modelFamily = null, CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new ModelGetProviderReasoningDefaultRequest { SessionId = _session.SessionId, ProviderConfigured = providerConfigured, AltProvidersEnabled = altProvidersEnabled, AgentModel = agentModel, ModelFamily = modelFamily };
+        return await CopilotClient.InvokeRpcAsync<ModelGetProviderReasoningDefaultResult>(_session.Rpc, "session.model.getProviderReasoningDefault", [request], cancellationToken);
+    }
+
     /// <summary>Computes whether the session's current model shows reasoning summaries and how a host should present them: the default Ctrl+T visibility, reasoning headers, the hidden-summaries hint, and whether a persisted `showReasoning` setting is redundant. The runtime folds in the session's model catalog, selection and reasoning-summaries experiment assignment; the host supplies only its own persisted setting and current visibility. This method reads the session's resolved model catalog rather than resolving it, so call `session.model.list` first on a session that has not listed models or run a turn; until then the result is `ready: false`. A session that resolves models without a Copilot catalog, that is a BYOK registry or an alternate provider, never caches one and stays `ready: false`.</summary>
     /// <param name="persistedShowReasoning">The host's persisted `showReasoning` user setting, omitted when unset.</param>
     /// <param name="summariesVisible">Whether the host is currently showing reasoning summaries. Defaults to false.</param>
@@ -97029,6 +97081,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(ModelDefaultResolutionCatalogEntry))]
 [JsonSerializable(typeof(ModelDefaultResolutionIssue))]
 [JsonSerializable(typeof(ModelDefaultResolutionPolicy))]
+[JsonSerializable(typeof(ModelGetProviderReasoningDefaultRequest))]
+[JsonSerializable(typeof(ModelGetProviderReasoningDefaultResult))]
 [JsonSerializable(typeof(ModelGetReasoningSummariesRequest))]
 [JsonSerializable(typeof(ModelGetReasoningSummariesResult))]
 [JsonSerializable(typeof(ModelList))]

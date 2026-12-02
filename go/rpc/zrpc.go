@@ -22015,6 +22015,32 @@ type ModelGenerateBranchSlugResult struct {
 	Slug string `json:"slug"`
 }
 
+// Provider context for a session's initial reasoning effort.
+// Experimental: ModelGetProviderReasoningDefaultRequest is part of an experimental API and
+// may change or be removed.
+// Internal: ModelGetProviderReasoningDefaultRequest is an internal SDK API and is not part
+// of the public surface.
+type ModelGetProviderReasoningDefaultRequest struct {
+	// The host's alternate agent model setting.
+	AgentModel *string `json:"agentModel,omitempty"`
+	// Whether alternate providers are enabled.
+	AltProvidersEnabled bool `json:"altProvidersEnabled"`
+	// The model family selected by the host's merged settings.
+	ModelFamily *string `json:"modelFamily,omitempty"`
+	// Whether the host configured a custom provider.
+	ProviderConfigured bool `json:"providerConfigured"`
+}
+
+// The provider's initial reasoning effort, when applicable.
+// Experimental: ModelGetProviderReasoningDefaultResult is part of an experimental API and
+// may change or be removed.
+// Internal: ModelGetProviderReasoningDefaultResult is an internal SDK API and is not part
+// of the public surface.
+type ModelGetProviderReasoningDefaultResult struct {
+	// The effort to apply, omitted when no provider default applies.
+	ReasoningEffort *string `json:"reasoningEffort,omitempty"`
+}
+
 // Host presentation state the reasoning-summaries policy depends on.
 // Experimental: ModelGetReasoningSummariesRequest is part of an experimental API and may
 // change or be removed.
@@ -76539,6 +76565,39 @@ func (a *InternalModelAPI) GenerateBranchSlug(ctx context.Context, params *Sessi
 		return nil, err
 	}
 	var result SessionModelGenerateBranchSlugResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// GetProviderReasoningDefault reads the initial provider-defined reasoning effort for a
+// session without changing its selection. An existing session effort takes precedence.
+//
+// RPC method: session.model.getProviderReasoningDefault.
+//
+// Parameters: Provider context for a session's initial reasoning effort.
+//
+// Returns: The provider's initial reasoning effort, when applicable.
+// Internal: GetProviderReasoningDefault is part of the SDK's internal handshake/plumbing;
+// external callers should not use it.
+func (a *InternalModelAPI) GetProviderReasoningDefault(ctx context.Context, params *ModelGetProviderReasoningDefaultRequest) (*ModelGetProviderReasoningDefaultResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		if params.AgentModel != nil {
+			req["agentModel"] = *params.AgentModel
+		}
+		req["altProvidersEnabled"] = params.AltProvidersEnabled
+		if params.ModelFamily != nil {
+			req["modelFamily"] = *params.ModelFamily
+		}
+		req["providerConfigured"] = params.ProviderConfigured
+	}
+	raw, err := a.client.Request(ctx, "session.model.getProviderReasoningDefault", req)
+	if err != nil {
+		return nil, err
+	}
+	var result ModelGetProviderReasoningDefaultResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}

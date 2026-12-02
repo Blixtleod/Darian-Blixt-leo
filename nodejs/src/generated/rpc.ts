@@ -37822,6 +37822,46 @@ export interface ModelGenerateBranchSlugResult {
   slug: string;
 }
 /**
+ * Provider context for a session's initial reasoning effort.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelGetProviderReasoningDefaultRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelGetProviderReasoningDefaultRequest {
+  /**
+   * Whether the host configured a custom provider.
+   */
+  providerConfigured: boolean;
+  /**
+   * Whether alternate providers are enabled.
+   */
+  altProvidersEnabled: boolean;
+  /**
+   * The host's alternate agent model setting.
+   */
+  agentModel?: string;
+  /**
+   * The model family selected by the host's merged settings.
+   */
+  modelFamily?: string;
+}
+/**
+ * The provider's initial reasoning effort, when applicable.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelGetProviderReasoningDefaultResult".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelGetProviderReasoningDefaultResult {
+  /**
+   * The effort to apply, omitted when no provider default applies.
+   */
+  reasoningEffort?: string;
+}
+/**
  * Host presentation state the reasoning-summaries policy depends on.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -74740,6 +74780,15 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             clearStartupSeed: async (params: SessionModelClearStartupSeedRequest): Promise<SessionModelClearStartupSeedResult> =>
                 connection.sendRequest("session.model.clearStartupSeed", { ...params, sessionId }),
+            /**
+             * Reads the initial provider-defined reasoning effort for a session without changing its selection. An existing session effort takes precedence.
+             *
+             * @param params Provider context for a session's initial reasoning effort.
+             *
+             * @returns The provider's initial reasoning effort, when applicable.
+             */
+            getProviderReasoningDefault: async (params: ModelGetProviderReasoningDefaultRequest): Promise<ModelGetProviderReasoningDefaultResult> =>
+                connection.sendRequest("session.model.getProviderReasoningDefault", { ...params, sessionId }),
             /**
              * Describes this client's Copilot model catalog using the session's original authentication and integration. Remote clients can enrich host models without forwarding this request to that host or changing its advertised membership. The result preserves raw CAPI descriptions, including billing.token_prices, capability flags, and snake_case limits. Unlike models.list and session.model.list, it does not normalize model fields. Sessions without Copilot authentication or with a custom provider return an empty list. Omitted skipCache preserves existing cache behavior.
              *

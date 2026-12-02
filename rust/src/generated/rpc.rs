@@ -147,6 +147,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["model", "getSelectionPolicy"],
     ),
     (
+        "session.model.getProviderReasoningDefault",
+        &["model", "getProviderReasoningDefault"],
+    ),
+    (
         "session.model.getReasoningSummaries",
         &["model", "getReasoningSummaries"],
     ),
@@ -25390,6 +25394,40 @@ impl<'a> SessionRpcModel<'a> {
             .client()
             .call_typed(
                 rpc_methods::SESSION_MODEL_GETSELECTIONPOLICY,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Reads the initial provider-defined reasoning effort for a session without changing its selection. An existing session effort takes precedence.
+    ///
+    /// Wire method: `session.model.getProviderReasoningDefault`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Provider context for a session's initial reasoning effort.
+    ///
+    /// # Returns
+    ///
+    /// The provider's initial reasoning effort, when applicable.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_provider_reasoning_default(
+        &self,
+        params: ModelGetProviderReasoningDefaultRequest,
+    ) -> Result<ModelGetProviderReasoningDefaultResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_MODEL_GETPROVIDERREASONINGDEFAULT,
                 Some(wire_params),
             )
             .await

@@ -268,6 +268,42 @@ pub(crate) struct ModelGenerateBranchSlugResult {
 }
 crate::record_serde::wire_record!(ModelGenerateBranchSlugResult { slug: "slug" });
 
+/// Provider context for a session's initial reasoning effort.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelGetProviderReasoningDefaultRequest {
+    /// The host's alternate agent model setting.
+    pub agent_model: Option<String>,
+    /// Whether alternate providers are enabled.
+    pub alt_providers_enabled: bool,
+    /// The model family selected by the host's merged settings.
+    pub model_family: Option<String>,
+    /// Whether the host configured a custom provider.
+    pub provider_configured: bool,
+}
+crate::record_serde::wire_record!(ModelGetProviderReasoningDefaultRequest { agent_model: "agentModel" if is_none, alt_providers_enabled: "altProvidersEnabled", model_family: "modelFamily" if is_none, provider_configured: "providerConfigured" });
+
+/// The provider's initial reasoning effort, when applicable.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelGetProviderReasoningDefaultResult {
+    /// The effort to apply, omitted when no provider default applies.
+    pub reasoning_effort: Option<String>,
+}
+crate::record_serde::wire_record!(ModelGetProviderReasoningDefaultResult { reasoning_effort: "reasoningEffort" if is_none });
+
 /// Host presentation state the reasoning-summaries policy depends on.
 ///
 /// <div class="warning">

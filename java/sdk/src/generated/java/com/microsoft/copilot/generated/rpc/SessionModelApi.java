@@ -245,6 +245,22 @@ public final class SessionModelApi {
     }
 
     /**
+     * Reads the initial provider-defined reasoning effort for a session without changing its selection. An existing session effort takes precedence.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelGetProviderReasoningDefaultResult> getProviderReasoningDefault(SessionModelGetProviderReasoningDefaultParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.model.getProviderReasoningDefault", _p, ModelGetProviderReasoningDefaultResult.class);
+    }
+
+    /**
      * Computes whether the session's current model shows reasoning summaries and how a host should present them: the default Ctrl+T visibility, reasoning headers, the hidden-summaries hint, and whether a persisted `showReasoning` setting is redundant. The runtime folds in the session's model catalog, selection and reasoning-summaries experiment assignment; the host supplies only its own persisted setting and current visibility. This method reads the session's resolved model catalog rather than resolving it, so call `session.model.list` first on a session that has not listed models or run a turn; until then the result is `ready: false`. A session that resolves models without a Copilot catalog, that is a BYOK registry or an alternate provider, never caches one and stays `ready: false`.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

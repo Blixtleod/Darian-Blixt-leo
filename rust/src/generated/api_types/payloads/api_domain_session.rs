@@ -11676,6 +11676,21 @@ crate::record_serde::wire_record!(SessionModelGetSelectionPolicyParams {
     session_id: "sessionId"
 });
 
+/// The provider's initial reasoning effort, when applicable.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionModelGetProviderReasoningDefaultResult {
+    /// The effort to apply, omitted when no provider default applies.
+    pub reasoning_effort: Option<String>,
+}
+crate::record_serde::wire_record!(SessionModelGetProviderReasoningDefaultResult { reasoning_effort: "reasoningEffort" if is_none });
+
 /// Reasoning-summaries presentation policy for the session's current model.
 ///
 /// <div class="warning">

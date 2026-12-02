@@ -1166,6 +1166,9 @@ pub mod rpc_methods {
     pub const SESSION_MODEL_SETREASONINGEFFORT: &str = "session.model.setReasoningEffort";
     /// `session.model.getSelectionPolicy`
     pub const SESSION_MODEL_GETSELECTIONPOLICY: &str = "session.model.getSelectionPolicy";
+    /// `session.model.getProviderReasoningDefault`
+    pub(crate) const SESSION_MODEL_GETPROVIDERREASONINGDEFAULT: &str =
+        "session.model.getProviderReasoningDefault";
     /// `session.model.getReasoningSummaries`
     pub const SESSION_MODEL_GETREASONINGSUMMARIES: &str = "session.model.getReasoningSummaries";
     /// `session.model.describeClientCatalog`
@@ -2827,9 +2830,9 @@ pub(crate) use api_domain_session::{
     SessionMcpOauthTestConnectionParams, SessionMcpOauthTryRefreshTokensParams,
     SessionMcpSourceIdeClientParams, SessionModelClearStartupSeedParams,
     SessionModelClearStartupSeedResult, SessionModelGenerateBranchSlugParams,
-    SessionModelGenerateBranchSlugResult, SessionModelRefinePromptParams,
-    SessionModelRefinePromptResult, SessionNameGenerateParams, SessionNameGenerateResult,
-    SessionPersistenceBarrierRequest, SessionPersistenceBarrierResult,
+    SessionModelGenerateBranchSlugResult, SessionModelGetProviderReasoningDefaultResult,
+    SessionModelRefinePromptParams, SessionModelRefinePromptResult, SessionNameGenerateParams,
+    SessionNameGenerateResult, SessionPersistenceBarrierRequest, SessionPersistenceBarrierResult,
     SessionPersistenceFlushParams, SessionPersistenceFlushRequest,
     SessionPluginInspectExtensionContributionsRequest,
     SessionPluginInspectExtensionContributionsResult, SessionPluginInventoryResult,
@@ -3174,8 +3177,9 @@ pub use api_domain_models::{
 };
 pub(crate) use api_domain_models::{
     ModelClearStartupSeedRequest, ModelClearStartupSeedResult, ModelGenerateBranchSlugRequest,
-    ModelGenerateBranchSlugResult, ModelRefinePromptRequest, ProviderContextResolveRequest,
-    ProviderContextResolveResult, ProvidersResolveContextResult,
+    ModelGenerateBranchSlugResult, ModelGetProviderReasoningDefaultRequest,
+    ModelGetProviderReasoningDefaultResult, ModelRefinePromptRequest,
+    ProviderContextResolveRequest, ProviderContextResolveResult, ProvidersResolveContextResult,
 };
 
 mod api_domain_host;
