@@ -15,6 +15,9 @@ extensions_manage({ operation: "scaffold", name: "my-extension" })
 This creates `.github/extensions/my-extension/extension.mjs` with a working skeleton.
 For user-scoped extensions (persist across all repos), add `location: "user"`.
 
+With `kind: "canvas"`, the scaffold also writes an `extension.json` that declares the example canvas, so the canvas is listed without starting the extension and the extension starts when the canvas is first opened ([request-driven activation](extensions.md#opting-into-request-driven-activation)).
+The generated `extension.mjs` imports that file and registers the canvas from it. Declare the canvas's actions in `extension.json` and add a handler in `extension.mjs` for each declared action. A further canvas needs both a declaration in `extension.json` and its own `createCanvas` registration.
+
 ### Step 2: Edit the extension file
 
 Modify the generated `extension.mjs` using `edit` or `create` tools. The file must:

@@ -798,7 +798,7 @@ crate::record_serde::wire_record!(ModelSetReasoningEffortResult {
     reasoning_effort: "reasoningEffort"
 });
 
-/// Optional opaque account selection, compatibility GitHub token, or streamer-mode masking used to list models.
+/// Optional opaque account selection, compatibility GitHub token, streamer-mode masking, or utility-model listing used to list models.
 ///
 /// <div class="warning">
 ///
@@ -810,12 +810,14 @@ crate::record_serde::wire_record!(ModelSetReasoningEffortResult {
 pub struct ModelsListRequest {
     /// GitHub token accepted for compatibility with existing SDK clients. When provided, resolves this token instead of using the current account.
     pub git_hub_token: Option<String>,
+    /// When true, also lists the utility models the runtime recognizes, which the model picker hides, after the picker models and most preferred first, and marks every utility model with `utility: true`. A session on a utility model sends every request as background work, so hosts can run work such as titles or summaries in one. When omitted or false, the list is unchanged.
+    pub include_utility_models: Option<bool>,
     /// Opaque account identifier returned by `account.getAllUsers`. When omitted, the current account is used.
     pub selection_id: Option<String>,
     /// When true, replaces the display names of preview and hidden models with `Hidden Model N`, and masks their promotion and data-retention text. Model ids are unchanged.
     pub streamer_mode: Option<bool>,
 }
-crate::record_serde::wire_record!(ModelsListRequest { git_hub_token: "gitHubToken" if is_none, selection_id: "selectionId" if is_none, streamer_mode: "streamerMode" if is_none });
+crate::record_serde::wire_record!(ModelsListRequest { git_hub_token: "gitHubToken" if is_none, include_utility_models: "includeUtilityModels" if is_none, selection_id: "selectionId" if is_none, streamer_mode: "streamerMode" if is_none });
 
 /// Options for a host's startup model admission check.
 ///

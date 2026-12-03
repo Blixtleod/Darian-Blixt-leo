@@ -182,7 +182,7 @@ func TestTelemetryE2E(t *testing.T) {
 		ctx.ConfigureForTest(t)
 		telemetryPath := filepath.Join(ctx.WorkDir, fmt.Sprintf("telemetry-%s.jsonl", randomHex(t)))
 		const sourceName = "go-sdk-subagent-telemetry-e2e"
-		const prompt = "Use the task tool in sync mode to ask a task agent to read subagent-otel.txt with the view tool. Then reply with SUBAGENT_OTEL_DONE."
+		const prompt = "Use the task tool in sync mode to ask a general-purpose agent to read subagent-otel.txt with the view tool. Then reply with SUBAGENT_OTEL_DONE."
 		if err := os.WriteFile(filepath.Join(ctx.WorkDir, "subagent-otel.txt"), []byte("SUBAGENT_OTEL_FILE_CONTENT"), 0600); err != nil {
 			t.Fatalf("WriteFile failed: %v", err)
 		}

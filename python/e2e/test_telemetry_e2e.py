@@ -168,8 +168,8 @@ class TestTelemetryExport:
         telemetry_path = Path(ctx.work_dir) / f"telemetry-{uuid.uuid4().hex}.jsonl"
         source_name = "python-sdk-subagent-telemetry-e2e"
         prompt = (
-            "Use the task tool in sync mode to ask a task agent to read subagent-otel.txt "
-            "with the view tool. Then reply with SUBAGENT_OTEL_DONE."
+            "Use the task tool in sync mode to ask a general-purpose agent to read "
+            "subagent-otel.txt with the view tool. Then reply with SUBAGENT_OTEL_DONE."
         )
         (Path(ctx.work_dir) / "subagent-otel.txt").write_text(
             "SUBAGENT_OTEL_FILE_CONTENT", encoding="utf-8"

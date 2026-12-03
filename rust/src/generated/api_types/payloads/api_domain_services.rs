@@ -6095,6 +6095,36 @@ pub struct CredentialContextErrorData {
 }
 crate::record_serde::wire_record!(CredentialContextErrorData { code: "code" });
 
+/// Current enterprise restrictions on session customizations. Malformed managed policy fails closed. MCP also remains restricted while its policy is pending; other surfaces reflect resolved policy.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CustomizationPolicy {
+    /// Whether only managed and managed-plugin hooks are eligible.
+    #[doc(hidden)]
+    pub(crate) allow_managed_hooks_only: bool,
+    /// Whether only managed MCP servers are eligible.
+    #[doc(hidden)]
+    pub(crate) allow_managed_mcp_servers_only: bool,
+    /// Surfaces whose user and workspace customizations are blocked: skills, agents, hooks, mcp, or extensions.
+    #[doc(hidden)]
+    pub(crate) locked_surfaces: Vec<String>,
+    /// Plugin keys forced on by managed policy. Only a full plugin-name@marketplace-name identity authorizes a plugin under managed-only restrictions; bare names do not.
+    #[doc(hidden)]
+    pub(crate) managed_force_enabled_plugin_keys: Vec<String>,
+}
+crate::record_serde::wire_record!(CustomizationPolicy {
+    allow_managed_hooks_only: "allowManagedHooksOnly",
+    allow_managed_mcp_servers_only: "allowManagedMcpServersOnly",
+    locked_surfaces: "lockedSurfaces",
+    managed_force_enabled_plugin_keys: "managedForceEnabledPluginKeys"
+});
+
 /// Result of one customization reload component.
 ///
 /// <div class="warning">

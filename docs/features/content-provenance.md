@@ -54,7 +54,17 @@ const session = await client.createSession({
 <details>
 <summary><strong>Python</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```python
+from copilot import CopilotClient
+
+
+async def main(client: CopilotClient):
+    session = await client.create_session(
+        tools={"image_generation": {"enabled": True, "watermark": True}},
+    )
+```
+<!-- /docs-validate: hidden -->
 
 ```python
 session = await client.create_session(
@@ -66,7 +76,32 @@ session = await client.create_session(
 <details>
 <summary><strong>Go</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```go
+package main
+
+import (
+	"context"
+
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+)
+
+func main() {
+	ctx := context.Background()
+	client := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent})
+
+	session, err := client.CreateSession(ctx, &copilot.CreateSessionOptions{
+		Tools: copilot.SessionToolOptions{
+			ImageGeneration: &copilot.ImageGenerationConfig{
+				Enabled:   copilot.Bool(true),
+				Watermark: copilot.Bool(true),
+			},
+		},
+	})
+	_, _ = session, err
+}
+```
+<!-- /docs-validate: hidden -->
 
 ```go
 session, err := client.CreateSession(ctx, &copilot.CreateSessionOptions{
@@ -83,7 +118,25 @@ session, err := client.CreateSession(ctx, &copilot.CreateSessionOptions{
 <details>
 <summary><strong>.NET</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```csharp
+await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent });
+
+#pragma warning disable MCPSDK001 // Image generation is experimental.
+
+var session = await client.CreateSessionAsync(new CreateSessionOptions
+{
+    Tools = new SessionToolOptions
+    {
+        ImageGeneration = new ImageGenerationConfig
+        {
+            Enabled = true,
+            Watermark = true
+        }
+    }
+});
+```
+<!-- /docs-validate: hidden -->
 
 ```csharp
 #pragma warning disable MCPSDK001 // Image generation is experimental.
@@ -105,7 +158,31 @@ var session = await client.CreateSessionAsync(new CreateSessionOptions
 <details>
 <summary><strong>Java</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```java
+import com.microsoft.copilot.CopilotClient;
+import com.microsoft.copilot.CopilotSession;
+import com.microsoft.copilot.rpc.CopilotClientMode;
+import com.microsoft.copilot.rpc.CopilotClientOptions;
+import com.microsoft.copilot.rpc.CreateSessionOptions;
+import com.microsoft.copilot.rpc.ImageGenerationConfig;
+import com.microsoft.copilot.rpc.SessionToolOptions;
+
+public class ContentProvenanceImageExample {
+    public static void main(String[] args) throws Exception {
+        try (var client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT))) {
+            CopilotSession session = client
+                    .createSession(new CreateSessionOptions()
+                            .setTools(new SessionToolOptions()
+                                    .setImageGeneration(new ImageGenerationConfig()
+                                            .setEnabled(true)
+                                            .setWatermark(true))))
+                    .get();
+        }
+    }
+}
+```
+<!-- /docs-validate: hidden -->
 
 ```java
 CopilotSession session = client
@@ -120,8 +197,6 @@ CopilotSession session = client
 </details>
 <details>
 <summary><strong>Rust</strong></summary>
-
-<!-- docs-validate: skip -->
 
 ```rust
 let session = client

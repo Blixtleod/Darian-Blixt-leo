@@ -55,7 +55,9 @@ public record Model(
     /** Warnings the service published for this model, such as a deprecated client version. Present only when the service published at least one warning. The model remains usable; hosts should surface these as advisory rather than blocking. */
     @JsonProperty("warningMessages") List<ModelMessage> warningMessages,
     /** The native model provider that produced this model, as a neutral reference (opaque id, human-readable label, and provider kind). Preserved by `session.model.list` and `server.models.list` when supplied by the catalog producer; omitted for unattributed and configured BYOK models. This identifies the model source, not an account or agent harness. */
-    @JsonProperty("provider") ModelProviderRef provider
+    @JsonProperty("provider") ModelProviderRef provider,
+    /** `true` for a utility model the runtime recognizes: a session on it sends every request as background work. Hosts can run background work, such as titles or summaries, in a session on a utility model. Present only when `models.list` was called with `includeUtilityModels: true`. */
+    @JsonProperty("utility") Boolean utility
 ) {
 
     /**
@@ -93,6 +95,7 @@ public record Model(
         private List<ModelMessage> infoMessages;
         private List<ModelMessage> warningMessages;
         private ModelProviderRef provider;
+        private Boolean utility;
 
         /**
          * Sets the {@code id} property.
@@ -271,6 +274,17 @@ public record Model(
         }
 
         /**
+         * Sets the {@code utility} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder utility(Boolean value) {
+            this.utility = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -280,7 +294,7 @@ public record Model(
             if (id == null) throw new IllegalStateException("Missing required property: id");
             if (name == null) throw new IllegalStateException("Missing required property: name");
             if (capabilities == null) throw new IllegalStateException("Missing required property: capabilities");
-            return new Model(id, name, capabilities, metadata, vendor, policy, billing, supportedReasoningEfforts, defaultReasoningEffort, supportedContextTiers, modelPickerCategory, modelPickerPriceCategory, warningText, infoMessages, warningMessages, provider);
+            return new Model(id, name, capabilities, metadata, vendor, policy, billing, supportedReasoningEfforts, defaultReasoningEffort, supportedContextTiers, modelPickerCategory, modelPickerPriceCategory, warningText, infoMessages, warningMessages, provider, utility);
         }
     }
 }

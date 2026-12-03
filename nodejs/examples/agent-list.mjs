@@ -62,8 +62,6 @@ try {
         const request = Object.freeze({ includePrompt: true });
         const metadata = await session.rpc.agent.list();
         const authored = await session.rpc.agent.list(request);
-        const builtinAgentFlagOverrides = await session.rpc.tools.getBuiltinAgentFlagOverrides();
-        assert.equal(typeof builtinAgentFlagOverrides.removeTaskSubagent, "boolean");
         assert.equal(metadata.agents[0].prompt, undefined);
         assert.equal(authored.agents[0].prompt, "Review the change without modifying files.");
         assert.deepEqual(request, { includePrompt: true });
@@ -72,7 +70,6 @@ try {
                 name: authored.agents[0].name,
                 metadataOmitsPrompt: metadata.agents[0].prompt === undefined,
                 prompt: authored.agents[0].prompt,
-                builtinAgentFlagOverrides,
                 request,
             })
         );

@@ -64,6 +64,10 @@ from copilot.rpc import (
     MCPServerConfigHTTP,
     MCPServerConfigLocal,
     MCPStartServerRequest,
+    Model,
+    ModelCapabilities,
+    ModelsListRequest,
+    ModelsListTokenPriceUnitsRequest,
     PendingPermissionRequest,
     QueuedCommandHandled,
     QueuedCommandNotHandled,
@@ -153,6 +157,18 @@ def test_rpc_third_party_policy_serialization(monkeypatch):
 
 def test_extension_sources_preserve_existing_positional_arguments():
     assert ExtensionSources(None, None, False).to_dict() == {"user": False}
+
+
+def test_utility_model_fields_preserve_existing_positional_arguments():
+    model = Model(ModelCapabilities(), "gpt", "GPT", *([None] * 10), "openai")
+    assert model.vendor == "openai"
+    assert model.utility is None
+
+    for request_type in (ModelsListRequest, ModelsListTokenPriceUnitsRequest):
+        assert request_type(None, "account", True).to_dict() == {
+            "selectionId": "account",
+            "streamerMode": True,
+        }
 
 
 def test_session_metadata_snapshot_preserves_positional_client_name():

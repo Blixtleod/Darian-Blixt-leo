@@ -28,8 +28,8 @@ import com.microsoft.copilot.rpc.RuntimeConnection;
 import com.microsoft.copilot.rpc.TelemetryConfig;
 
 class TelemetryExportIT {
-    private static final String PROMPT = "Use the task tool in sync mode to ask a task agent to read "
-            + "subagent-otel.txt with the view tool. Then reply with SUBAGENT_OTEL_DONE.";
+    private static final String PROMPT = "Use the task tool in sync mode to ask a general-purpose agent "
+            + "to read subagent-otel.txt with the view tool. Then reply with SUBAGENT_OTEL_DONE.";
 
     @Test
     void shouldExportPerRequestSubagentChatSpans() throws Exception {

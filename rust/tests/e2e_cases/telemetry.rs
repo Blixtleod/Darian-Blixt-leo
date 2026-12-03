@@ -164,7 +164,7 @@ async fn should_export_per_request_subagent_chat_spans() {
                 ctx.set_default_copilot_user();
                 let telemetry_path = ctx.work_dir().join("rust-subagent-telemetry.jsonl");
                 let source_name = "rust-sdk-subagent-telemetry-e2e";
-                let prompt = "Use the task tool in sync mode to ask a task agent to read subagent-otel.txt with the view tool. Then reply with SUBAGENT_OTEL_DONE.";
+                let prompt = "Use the task tool in sync mode to ask a general-purpose agent to read subagent-otel.txt with the view tool. Then reply with SUBAGENT_OTEL_DONE.";
                 std::fs::write(ctx.work_dir().join("subagent-otel.txt"), "SUBAGENT_OTEL_FILE_CONTENT")
                     .expect("write child file");
 

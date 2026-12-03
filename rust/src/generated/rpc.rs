@@ -646,6 +646,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     ),
     ("session.instructions.reload", &["instructions", "reload"]),
     (
+        "session.customizations.getPolicy",
+        &["customizations", "getPolicy"],
+    ),
+    (
         "session.customizations.reload",
         &["customizations", "reload"],
     ),
@@ -800,10 +804,6 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     (
         "session.tools.getBuiltinDescriptors",
         &["tools", "getBuiltinDescriptors"],
-    ),
-    (
-        "session.tools.getBuiltinAgentFlagOverrides",
-        &["tools", "getBuiltinAgentFlagOverrides"],
     ),
     (
         "session.tools.taskCompleteEventData",
@@ -10296,7 +10296,7 @@ impl<'a> ClientRpcModels<'a> {
     ///
     /// # Parameters
     ///
-    /// * `params` - Optional opaque account selection, compatibility GitHub token, or streamer-mode masking used to list models.
+    /// * `params` - Optional opaque account selection, compatibility GitHub token, streamer-mode masking, or utility-model listing used to list models.
     ///
     /// # Returns
     ///
@@ -10366,7 +10366,7 @@ impl<'a> ClientRpcModels<'a> {
     ///
     /// # Parameters
     ///
-    /// * `params` - Optional opaque account selection, compatibility GitHub token, or streamer-mode masking used to list models.
+    /// * `params` - Optional opaque account selection, compatibility GitHub token, streamer-mode masking, or utility-model listing used to list models.
     ///
     /// # Returns
     ///
@@ -20203,6 +20203,32 @@ pub struct SessionRpcCustomizations<'a> {
 }
 
 impl<'a> SessionRpcCustomizations<'a> {
+    /// Reads current enterprise restrictions on this session's customization surfaces without fetching policy or changing the session. Clients can use this advisory snapshot for their controls; the runtime independently enforces policy when customizations load.
+    ///
+    /// Wire method: `session.customizations.getPolicy`.
+    ///
+    /// # Returns
+    ///
+    /// Current enterprise restrictions on session customizations. Malformed managed policy fails closed. MCP also remains restricted while its policy is pending; other surfaces reflect resolved policy.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_policy(&self) -> Result<CustomizationPolicy, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_CUSTOMIZATIONS_GETPOLICY,
+                Some(wire_params),
+            )
+            .await
+    }
+
     /// For local sessions, reconciles repository context and discovered instructions, plugins, skills, agents, hooks, MCP servers, and extensions after files appear or change under the working directory. Independent component failures are returned in outcomes and errors; a rejected call can have partially applied earlier steps. Remote sessions must reload on their agent host instead. The model-facing context is rebuilt on the next turn.
     ///
     /// Wire method: `session.customizations.reload`.
@@ -30983,34 +31009,6 @@ impl<'a> SessionRpcTools<'a> {
             .client()
             .call_typed(
                 rpc_methods::SESSION_TOOLS_GETBUILTINDESCRIPTORS,
-                Some(wire_params),
-            )
-            .await
-    }
-
-    /// Returns the session-latched flags for built-in agent availability without filtering disabled agents.
-    ///
-    /// Wire method: `session.tools.getBuiltinAgentFlagOverrides`.
-    ///
-    /// # Returns
-    ///
-    /// Session-latched flags for built-in agent availability.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This API is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases. Pin both the
-    /// SDK and CLI versions if your code depends on it.
-    ///
-    /// </div>
-    pub async fn get_builtin_agent_flag_overrides(
-        &self,
-    ) -> Result<ToolsGetBuiltinAgentFlagOverridesResult, Error> {
-        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
-        self.session
-            .client()
-            .call_typed(
-                rpc_methods::SESSION_TOOLS_GETBUILTINAGENTFLAGOVERRIDES,
                 Some(wire_params),
             )
             .await

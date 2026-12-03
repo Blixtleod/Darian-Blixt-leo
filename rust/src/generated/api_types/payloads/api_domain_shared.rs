@@ -5037,6 +5037,8 @@ pub struct Model {
     pub supported_context_tiers: Option<Vec<String>>,
     /// Supported reasoning effort levels (only present if model supports reasoning effort)
     pub supported_reasoning_efforts: Option<Vec<String>>,
+    /// `true` for a utility model the runtime recognizes: a session on it sends every request as background work. Hosts can run background work, such as titles or summaries, in a session on a utility model. Present only when `models.list` was called with `includeUtilityModels: true`.
+    pub utility: Option<bool>,
     /// Model vendor as the Copilot API reports it, for example "Anthropic" or "Azure OpenAI". Open vocabulary, passed through unchanged. It can name the vendor that serves the model instead of the one that built it, or a label that is not a vendor, such as "Experimental". Absent when the Copilot API reports no vendor.
     pub vendor: Option<String>,
     /// Warnings the service published for this model, such as a deprecated client version. Present only when the service published at least one warning. The model remains usable; hosts should surface these as advisory rather than blocking.
@@ -5044,7 +5046,7 @@ pub struct Model {
     /// Warning text the service requires hosts to surface for this model. Present only when the service published at least one warning.
     pub warning_text: Option<ModelWarningText>,
 }
-crate::record_serde::wire_record!(Model { billing: "billing" if is_none, capabilities: "capabilities", default_reasoning_effort: "defaultReasoningEffort" if is_none, id: "id", info_messages: "infoMessages" if is_none, metadata: "metadata" if is_none, model_picker_category: "modelPickerCategory" if is_none, model_picker_price_category: "modelPickerPriceCategory" if is_none, name: "name", policy: "policy" if is_none, provider: "provider" if is_none, supported_context_tiers: "supportedContextTiers" if is_none, supported_reasoning_efforts: "supportedReasoningEfforts" if is_none, vendor: "vendor" if is_none, warning_messages: "warningMessages" if is_none, warning_text: "warningText" if is_none });
+crate::record_serde::wire_record!(Model { billing: "billing" if is_none, capabilities: "capabilities", default_reasoning_effort: "defaultReasoningEffort" if is_none, id: "id", info_messages: "infoMessages" if is_none, metadata: "metadata" if is_none, model_picker_category: "modelPickerCategory" if is_none, model_picker_price_category: "modelPickerPriceCategory" if is_none, name: "name", policy: "policy" if is_none, provider: "provider" if is_none, supported_context_tiers: "supportedContextTiers" if is_none, supported_reasoning_efforts: "supportedReasoningEfforts" if is_none, utility: "utility" if is_none, vendor: "vendor" if is_none, warning_messages: "warningMessages" if is_none, warning_text: "warningText" if is_none });
 
 /// Default resolution only needs the catalog billing multiplier.
 ///

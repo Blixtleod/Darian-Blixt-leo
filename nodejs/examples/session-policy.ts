@@ -33,7 +33,8 @@ export async function inspectSessionPolicy(session: CopilotSession, cwd: string)
     const egress = await session.rpc.sandbox.getRemoteMcpEgress({ url: "https://example.com" });
     const context = await session.rpc.metadata.getWorkingDirectoryContext({ cwd });
     const additionalDirectories = await session.rpc.permissions.additionalDirectories.list();
-    const result = { permissions, egress, context, additionalDirectories };
+    const customizations = await session["internalRpc"].customizations.getPolicy();
+    const result = { permissions, egress, context, additionalDirectories, customizations };
     console.log("Session policy:", JSON.stringify(result));
     return result;
 }

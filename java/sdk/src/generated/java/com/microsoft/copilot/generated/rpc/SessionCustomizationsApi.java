@@ -29,6 +29,17 @@ public final class SessionCustomizationsApi {
     }
 
     /**
+     * Reads current enterprise restrictions on this session's customization surfaces without fetching policy or changing the session. Clients can use this advisory snapshot for their controls; the runtime independently enforces policy when customizations load.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<CustomizationPolicy> getPolicy() {
+        return caller.invoke("session.customizations.getPolicy", java.util.Map.of("sessionId", this.sessionId), CustomizationPolicy.class);
+    }
+
+    /**
      * For local sessions, reconciles repository context and discovered instructions, plugins, skills, agents, hooks, MCP servers, and extensions after files appear or change under the working directory. Independent component failures are returned in outcomes and errors; a rejected call can have partially applied earlier steps. Remote sessions must reload on their agent host instead. The model-facing context is rebuilt on the next turn.
      *
      * @apiNote This method is experimental and may change in a future version.

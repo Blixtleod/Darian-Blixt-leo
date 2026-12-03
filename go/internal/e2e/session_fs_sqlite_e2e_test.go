@@ -353,7 +353,7 @@ func TestSessionFSSqliteE2E(t *testing.T) {
 		}
 
 		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
-			Prompt: "Use the task tool to ask a task agent to do the following: " +
+			Prompt: "Use the task tool to ask a general-purpose agent to do the following: " +
 				"Use the sql tool to run this query: INSERT INTO todos " +
 				"(id, title, status) VALUES ('subagent-test', 'Created by subagent', 'done')",
 		})

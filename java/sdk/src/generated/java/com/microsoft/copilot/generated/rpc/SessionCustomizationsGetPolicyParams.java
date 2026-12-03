@@ -14,7 +14,7 @@ import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
- * Session-latched flags for built-in agent availability.
+ * Identifies the target session.
  *
  * @apiNote This method is experimental and may change in a future version.
  * @since 1.0.0
@@ -23,43 +23,40 @@ import javax.annotation.processing.Generated;
 @javax.annotation.processing.Generated("copilot-sdk-codegen")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record ToolsGetBuiltinAgentFlagOverridesResult(
-    /** Whether the session hides the task subagent. */
-    @JsonProperty("removeTaskSubagent") Boolean removeTaskSubagent
+record SessionCustomizationsGetPolicyParams(
+    /** Target session identifier */
+    @JsonProperty("sessionId") String sessionId
 ) {
 
     /**
      * Creates a record positionally.
      * Use {@link #builder()} for named construction.
      */
-    public ToolsGetBuiltinAgentFlagOverridesResult {}
+    SessionCustomizationsGetPolicyParams {}
 
     /**
      * Returns a named builder.
      * @return a new builder
      * @since 2.0.0
      */
-    @com.microsoft.copilot.CopilotExperimental
     public static Builder builder() { return new Builder(); }
 
     /**
      * Named construction for this record.
      * @since 2.0.0
      */
-    @com.microsoft.copilot.CopilotExperimental
     public static final class Builder {
         private Builder() {}
-        private Boolean removeTaskSubagent;
+        private String sessionId;
 
         /**
-         * Sets the {@code removeTaskSubagent} property.
+         * Sets the {@code sessionId} property.
          * @param value the property value
          * @return this builder
          * @since 2.0.0
          */
-        @com.microsoft.copilot.CopilotExperimental
-        public Builder removeTaskSubagent(Boolean value) {
-            this.removeTaskSubagent = value;
+        public Builder sessionId(String value) {
+            this.sessionId = value;
             return this;
         }
 
@@ -69,9 +66,8 @@ public record ToolsGetBuiltinAgentFlagOverridesResult(
          * @throws IllegalStateException if a required property is missing
          * @since 2.0.0
          */
-        public ToolsGetBuiltinAgentFlagOverridesResult build() {
-            if (removeTaskSubagent == null) throw new IllegalStateException("Missing required property: removeTaskSubagent");
-            return new ToolsGetBuiltinAgentFlagOverridesResult(removeTaskSubagent);
+        public SessionCustomizationsGetPolicyParams build() {
+            return new SessionCustomizationsGetPolicyParams(sessionId);
         }
     }
 }

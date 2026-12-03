@@ -83,20 +83,6 @@ class GeneratedRpcApiCoverageTest {
 
     @Test
     @AllowCopilotExperimental
-    void builtin_agent_flag_overrides_uses_schema_named_result() {
-        var stub = new StubCaller();
-        var session = new SessionRpc(stub, "bound-session");
-        session.tools.getBuiltinAgentFlagOverrides().join();
-
-        assertEquals(1, stub.calls.size());
-        var call = stub.calls.get(0);
-        assertEquals("session.tools.getBuiltinAgentFlagOverrides", call.method());
-        assertEquals(Map.of("sessionId", "bound-session"), call.params());
-        assertEquals("ToolsGetBuiltinAgentFlagOverridesResult", call.resultType().getSimpleName());
-    }
-
-    @Test
-    @AllowCopilotExperimental
     void additional_directories_list_uses_schema_named_result() {
         var stub = new StubCaller();
         var expected = PermissionsAdditionalDirectoriesListResult.builder().directories(List.of("/workspace/shared"))

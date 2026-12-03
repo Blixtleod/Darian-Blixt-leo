@@ -20468,6 +20468,48 @@ export interface CurrentToolMetadata {
   mcpServerDisplayName?: string;
 }
 /**
+ * Current enterprise restrictions on session customizations. Malformed managed policy fails closed. MCP also remains restricted while its policy is pending; other surfaces reflect resolved policy.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CustomizationPolicy".
+ */
+/** @experimental */
+/** @internal */
+export interface CustomizationPolicy {
+  /**
+   * Surfaces whose user and workspace customizations are blocked: skills, agents, hooks, mcp, or extensions.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  lockedSurfaces: string[];
+  /**
+   * Whether only managed MCP servers are eligible.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  allowManagedMcpServersOnly: boolean;
+  /**
+   * Whether only managed and managed-plugin hooks are eligible.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  allowManagedHooksOnly: boolean;
+  /**
+   * Plugin keys forced on by managed policy. Only a full plugin-name@marketplace-name identity authorizes a plugin under managed-only restrictions; bare names do not.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  managedForceEnabledPluginKeys: string[];
+}
+/**
  * Result of one customization reload component.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -37386,6 +37428,10 @@ export interface Model {
    * The native model provider that produced this model, as a neutral reference (opaque id, human-readable label, and provider kind). Preserved by `session.model.list` and `server.models.list` when supplied by the catalog producer; omitted for unattributed and configured BYOK models. This identifies the model source, not an account or agent harness.
    */
   provider?: ModelProviderRef;
+  /**
+   * `true` for a utility model the runtime recognizes: a session on it sends every request as background work. Hosts can run background work, such as titles or summaries, in a session on a utility model. Present only when `models.list` was called with `includeUtilityModels: true`.
+   */
+  utility?: boolean;
 }
 /**
  * Policy state (if applicable)
@@ -38649,6 +38695,10 @@ export interface ModelsListRequest {
    * When true, replaces the display names of preview and hidden models with `Hidden Model N`, and masks their promotion and data-retention text. Model ids are unchanged.
    */
   streamerMode?: boolean;
+  /**
+   * When true, also lists the utility models the runtime recognizes, which the model picker hides, after the picker models and most preferred first, and marks every utility model with `utility: true`. A session on a utility model sends every request as background work, so hosts can run work such as titles or summaries in one. When omitted or false, the list is unchanged.
+   */
+  includeUtilityModels?: boolean;
 }
 /**
  * Options for a host's startup model admission check.
@@ -56294,19 +56344,6 @@ export interface ToolsExecuteRequest {
   toolCallId?: string;
 }
 /**
- * Session-latched flags for built-in agent availability.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "ToolsGetBuiltinAgentFlagOverridesResult".
- */
-/** @experimental */
-export interface ToolsGetBuiltinAgentFlagOverridesResult {
-  /**
-   * Whether the session hides the task subagent.
-   */
-  removeTaskSubagent: boolean;
-}
-/**
  * Options controlling how Rust-owned built-in tool descriptors are materialized.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -63204,6 +63241,10 @@ export interface ModelsListTokenPriceUnitsRequest {
    * When true, replaces the display names of preview and hidden models with `Hidden Model N`, and masks their promotion and data-retention text. Model ids are unchanged.
    */
   streamerMode?: boolean;
+  /**
+   * When true, also lists the utility models the runtime recognizes, which the model picker hides, after the picker models and most preferred first, and marks every utility model with `utility: true`. A session on a utility model sends every request as background work, so hosts can run work such as titles or summaries in one. When omitted or false, the list is unchanged.
+   */
+  includeUtilityModels?: boolean;
 }
 /**
  * Eligible Azure ML model version and its provider metadata.
@@ -68166,7 +68207,7 @@ export function createServerRpc(connection: MessageConnection) {
             /**
              * Lists Copilot models available to the authenticated user.
              *
-             * @param params Optional opaque account selection, compatibility GitHub token, or streamer-mode masking used to list models.
+             * @param params Optional opaque account selection, compatibility GitHub token, streamer-mode masking, or utility-model listing used to list models.
              *
              * @returns List of Copilot models available to the resolved user, including capabilities and billing metadata.
              */
@@ -68182,7 +68223,7 @@ export function createServerRpc(connection: MessageConnection) {
             /**
              * Reports the unit of each model's published token prices: AI Credits or nano-AIU. Pair these units with models.list prices by model ID and use identical account-selection options for both calls. When options are omitted, the current account and its model providers are used.
              *
-             * @param params Optional opaque account selection, compatibility GitHub token, or streamer-mode masking used to list models.
+             * @param params Optional opaque account selection, compatibility GitHub token, streamer-mode masking, or utility-model listing used to list models.
              *
              * @returns Price units for every catalog model that publishes token prices.
              */
@@ -73648,13 +73689,6 @@ export function createSessionRpc(connection: MessageConnection, sessionId: strin
             getBuiltinDescriptors: async (params: ToolsGetBuiltinDescriptorsRequest): Promise<ToolsGetBuiltinDescriptorsResult> =>
                 connection.sendRequest("session.tools.getBuiltinDescriptors", { ...params, sessionId }),
             /**
-             * Returns the session-latched flags for built-in agent availability without filtering disabled agents.
-             *
-             * @returns Session-latched flags for built-in agent availability.
-             */
-            getBuiltinAgentFlagOverrides: async (): Promise<ToolsGetBuiltinAgentFlagOverridesResult> =>
-                connection.sendRequest("session.tools.getBuiltinAgentFlagOverrides", { sessionId }),
-            /**
              * Projects a completed task_complete tool call into its label-safe session event payload.
              *
              * @param params Task-completion tool arguments and final result used to build a label-safe session event payload.
@@ -75245,6 +75279,16 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             evaluateIdleContinuation: async (): Promise<AutopilotEvaluateIdleContinuationResult> =>
                 connection.sendRequest("session.autopilot.evaluateIdleContinuation", { sessionId }),
+        },
+        /** @experimental */
+        customizations: {
+            /**
+             * Reads current enterprise restrictions on this session's customization surfaces without fetching policy or changing the session. Clients can use this advisory snapshot for their controls; the runtime independently enforces policy when customizations load.
+             *
+             * @returns Current enterprise restrictions on session customizations. Malformed managed policy fails closed. MCP also remains restricted while its policy is pending; other surfaces reflect resolved policy.
+             */
+            getPolicy: async (): Promise<CustomizationPolicy> =>
+                connection.sendRequest("session.customizations.getPolicy", { sessionId }),
         },
         /** @experimental */
         agent: {

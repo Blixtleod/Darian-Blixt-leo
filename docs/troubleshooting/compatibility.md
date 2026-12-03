@@ -38,6 +38,7 @@ The Copilot SDK communicates with the Copilot runtime via JSON-RPC protocol. Fea
 | Available/excluded tools | `tools.availableTools`, `tools.excludedTools` config | Filter tools |
 | **Models** | | |
 | List models | `listModels()` | With capabilities, billing, policy |
+| List utility models | `rpc.models.list({ includeUtilityModels: true })` | Adds utility models, marked `utility: true`; sessions on them send background requests |
 | Set model (at creation) | `model` in session config | Per-session |
 | Switch model (mid-session) | `session.setModel()` | Also via `session.rpc.model.switchTo()` |
 | Get current model | `session.rpc.model.getCurrent()` | Query active model |

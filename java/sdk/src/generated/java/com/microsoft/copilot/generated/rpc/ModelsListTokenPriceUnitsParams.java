@@ -29,7 +29,9 @@ public record ModelsListTokenPriceUnitsParams(
     /** GitHub token accepted for compatibility with existing SDK clients. When provided, resolves this token instead of using the current account. */
     @JsonProperty("gitHubToken") String gitHubToken,
     /** When true, replaces the display names of preview and hidden models with `Hidden Model N`, and masks their promotion and data-retention text. Model ids are unchanged. */
-    @JsonProperty("streamerMode") Boolean streamerMode
+    @JsonProperty("streamerMode") Boolean streamerMode,
+    /** When true, also lists the utility models the runtime recognizes, which the model picker hides, after the picker models and most preferred first, and marks every utility model with `utility: true`. A session on a utility model sends every request as background work, so hosts can run work such as titles or summaries in one. When omitted or false, the list is unchanged. */
+    @JsonProperty("includeUtilityModels") Boolean includeUtilityModels
 ) {
 
     /**
@@ -54,6 +56,7 @@ public record ModelsListTokenPriceUnitsParams(
         private String selectionId;
         private String gitHubToken;
         private Boolean streamerMode;
+        private Boolean includeUtilityModels;
 
         /**
          * Sets the {@code selectionId} property.
@@ -89,13 +92,24 @@ public record ModelsListTokenPriceUnitsParams(
         }
 
         /**
+         * Sets the {@code includeUtilityModels} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder includeUtilityModels(Boolean value) {
+            this.includeUtilityModels = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
          * @since 2.0.0
          */
         public ModelsListTokenPriceUnitsParams build() {
-            return new ModelsListTokenPriceUnitsParams(selectionId, gitHubToken, streamerMode);
+            return new ModelsListTokenPriceUnitsParams(selectionId, gitHubToken, streamerMode, includeUtilityModels);
         }
     }
 }

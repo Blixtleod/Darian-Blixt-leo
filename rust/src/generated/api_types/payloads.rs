@@ -1591,6 +1591,8 @@ pub mod rpc_methods {
     pub const SESSION_INSTRUCTIONS_GETSOURCES: &str = "session.instructions.getSources";
     /// `session.instructions.reload`
     pub const SESSION_INSTRUCTIONS_RELOAD: &str = "session.instructions.reload";
+    /// `session.customizations.getPolicy`
+    pub(crate) const SESSION_CUSTOMIZATIONS_GETPOLICY: &str = "session.customizations.getPolicy";
     /// `session.customizations.reload`
     pub const SESSION_CUSTOMIZATIONS_RELOAD: &str = "session.customizations.reload";
     /// `session.fleet.start`
@@ -1749,9 +1751,6 @@ pub mod rpc_methods {
     pub const SESSION_TOOLS_EXECUTE: &str = "session.tools.execute";
     /// `session.tools.getBuiltinDescriptors`
     pub const SESSION_TOOLS_GETBUILTINDESCRIPTORS: &str = "session.tools.getBuiltinDescriptors";
-    /// `session.tools.getBuiltinAgentFlagOverrides`
-    pub const SESSION_TOOLS_GETBUILTINAGENTFLAGOVERRIDES: &str =
-        "session.tools.getBuiltinAgentFlagOverrides";
     /// `session.tools.taskCompleteEventData`
     pub const SESSION_TOOLS_TASKCOMPLETEEVENTDATA: &str = "session.tools.taskCompleteEventData";
     /// `session.tools.handlePendingToolCall`
@@ -2692,8 +2691,7 @@ pub use api_domain_session::{
     SessionTasksSendMessageResult, SessionTasksStartAgentResult, SessionTasksUpdateResult,
     SessionTasksWaitForPendingParams, SessionTasksWaitForPendingResult, SessionTelemetryEngagement,
     SessionTelemetryGetEngagementIdParams, SessionTelemetryGetEngagementIdResult,
-    SessionTelemetryReloadParams, SessionToolsGetBuiltinAgentFlagOverridesParams,
-    SessionToolsGetBuiltinAgentFlagOverridesResult, SessionToolsGetBuiltinDescriptorsResult,
+    SessionTelemetryReloadParams, SessionToolsGetBuiltinDescriptorsResult,
     SessionToolsGetCurrentMetadataParams, SessionToolsGetCurrentMetadataResult,
     SessionToolsGetSubagentSettingsParams, SessionToolsGetSubagentSettingsResult,
     SessionToolsHandlePendingToolCallResult, SessionToolsInitializeAndValidateParams,
@@ -2796,8 +2794,7 @@ pub use api_domain_session::{
     TasksStartAgentResult, TasksUpdateRequest, TasksUpdateResult, TasksWaitForPendingResult,
     TeamPluginMarketplace, TeamPluginMarketplaceSource, TeamPluginMarketplaceSourceSource, Tool,
     ToolList, ToolResult, ToolResultExpanded, ToolResultNewMessage, ToolResultType,
-    ToolsExecuteRequest, ToolsGetBuiltinAgentFlagOverridesResult,
-    ToolsGetBuiltinDescriptorsRequest, ToolsGetBuiltinDescriptorsResult,
+    ToolsExecuteRequest, ToolsGetBuiltinDescriptorsRequest, ToolsGetBuiltinDescriptorsResult,
     ToolsGetCurrentMetadataResult, ToolsGetSubagentSettingsResult,
     ToolsInitializeAndValidateResult, ToolsListPendingRequestsRequest, ToolsListRequest,
     ToolsListResult, ToolsReportProgressRequest, ToolsSetRequest, ToolsSetResult,
@@ -2814,6 +2811,7 @@ pub(crate) use api_domain_session::{
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccess,
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccessKind,
     PermissionsLocationsCleanupOrphanedResult, RemoteSessionPageEntry, RemoteSessionPageFailure,
+    SessionCustomizationsGetPolicyParams, SessionCustomizationsGetPolicyResult,
     SessionDiagnosticsLifecycleReadResult, SessionExtensionsConfigureHostRequest,
     SessionExtensionsConfigureHostResult, SessionExtensionsGetHostStateParams,
     SessionExtensionsGetHostStateResult, SessionExtensionsInspectServiceResult,
@@ -3785,19 +3783,20 @@ pub(crate) use api_domain_services::{
     CloudTasksLookupCloudHistoryIdResult, CloudTasksResolveTaskIdParams,
     CloudTasksResolveTaskIdResult, CloudTasksSetSharingStatusParams,
     CloudTasksSetSharingStatusResult, CloudTasksSharingStatusResult, ConnectClientInfo,
-    ConnectRequest, ConnectResult, FeedbackUploadCancelResult, FeedbackUploadOperationRequest,
-    FeedbackUploadOutcome, FeedbackUploadPhase, FeedbackUploadProgress, FeedbackUploadReadRequest,
-    FeedbackUploadReadResult, FeedbackUploadSnapshot, FeedbackUploadStartRequest,
-    FeedbackUploadStartResult, FeedbackUploadStatus, FolderTrustIsTrustedParams,
-    GlobalStateLoadForConfigDirRequest, GlobalStateLoadForConfigDirResult, GlobalStateLoadResult,
-    GlobalStateWriteKeyRequest, HookInvokeRequest, HookInvokeResponse,
-    HostApplicationCallbacksRegisterRequest, HostEditorAttributionRequest,
-    HostJsonRpcBootstrapOptions, HostManagedSessionOptions, HostMcpOauthAuthorizationUrlRequest,
-    HostMcpOauthFlowStatusRequest, HostMcpOauthStoreRequest, HostMcpOauthStoreResult,
-    HostMemorySnapshotRequest, HostMemorySnapshotResult, HostPrepareMcpGitHubAuthRequest,
-    HostPrepareMcpGitHubAuthResult, HostReleaseSessionRetentionRequest,
-    HostReleaseSessionRetentionResult, HostRetainSessionRequest, HostRetainSessionResult,
-    HostSessionCleanupError, HostSessionCleanupErrorRendered, HostSessionCleanupErrorRenderedKind,
+    ConnectRequest, ConnectResult, CustomizationPolicy, FeedbackUploadCancelResult,
+    FeedbackUploadOperationRequest, FeedbackUploadOutcome, FeedbackUploadPhase,
+    FeedbackUploadProgress, FeedbackUploadReadRequest, FeedbackUploadReadResult,
+    FeedbackUploadSnapshot, FeedbackUploadStartRequest, FeedbackUploadStartResult,
+    FeedbackUploadStatus, FolderTrustIsTrustedParams, GlobalStateLoadForConfigDirRequest,
+    GlobalStateLoadForConfigDirResult, GlobalStateLoadResult, GlobalStateWriteKeyRequest,
+    HookInvokeRequest, HookInvokeResponse, HostApplicationCallbacksRegisterRequest,
+    HostEditorAttributionRequest, HostJsonRpcBootstrapOptions, HostManagedSessionOptions,
+    HostMcpOauthAuthorizationUrlRequest, HostMcpOauthFlowStatusRequest, HostMcpOauthStoreRequest,
+    HostMcpOauthStoreResult, HostMemorySnapshotRequest, HostMemorySnapshotResult,
+    HostPrepareMcpGitHubAuthRequest, HostPrepareMcpGitHubAuthResult,
+    HostReleaseSessionRetentionRequest, HostReleaseSessionRetentionResult,
+    HostRetainSessionRequest, HostRetainSessionResult, HostSessionCleanupError,
+    HostSessionCleanupErrorRendered, HostSessionCleanupErrorRenderedKind,
     HostSessionCleanupErrorRenderingFailure, HostSessionCleanupErrorRenderingFailureKind,
     HostSessionCleanupFailure, HostSessionCleanupRenderingFailure,
     HostSessionCleanupRenderingFailureKind, HostSessionCleanupRequest, HostSessionCleanupResult,

@@ -7221,6 +7221,34 @@ type CurrentToolMetadata struct {
 	NamespacedName *string `json:"namespacedName,omitempty"`
 }
 
+// Current enterprise restrictions on session customizations. Malformed managed policy fails
+// closed. MCP also remains restricted while its policy is pending; other surfaces reflect
+// resolved policy.
+// Experimental: CustomizationPolicy is part of an experimental API and may change or be
+// removed.
+// Internal: CustomizationPolicy is an internal SDK API and is not part of the public
+// surface.
+type CustomizationPolicy struct {
+	// Whether only managed and managed-plugin hooks are eligible.
+	// Internal: AllowManagedHooksOnly is part of the SDK's internal API surface and is not
+	// intended for external use.
+	AllowManagedHooksOnly bool `json:"allowManagedHooksOnly"`
+	// Whether only managed MCP servers are eligible.
+	// Internal: AllowManagedMCPServersOnly is part of the SDK's internal API surface and is not
+	// intended for external use.
+	AllowManagedMCPServersOnly bool `json:"allowManagedMcpServersOnly"`
+	// Surfaces whose user and workspace customizations are blocked: skills, agents, hooks, mcp,
+	// or extensions.
+	// Internal: LockedSurfaces is part of the SDK's internal API surface and is not intended
+	// for external use.
+	LockedSurfaces []string `json:"lockedSurfaces"`
+	// Plugin keys forced on by managed policy. Only a full plugin-name@marketplace-name
+	// identity authorizes a plugin under managed-only restrictions; bare names do not.
+	// Internal: ManagedForceEnabledPluginKeys is part of the SDK's internal API surface and is
+	// not intended for external use.
+	ManagedForceEnabledPluginKeys []string `json:"managedForceEnabledPluginKeys"`
+}
+
 // Result of one customization reload component.
 // Experimental: CustomizationReloadOutcome is part of an experimental API and may change or
 // be removed.
@@ -21616,6 +21644,11 @@ type Model struct {
 	SupportedContextTiers []string `json:"supportedContextTiers,omitzero"`
 	// Supported reasoning effort levels (only present if model supports reasoning effort)
 	SupportedReasoningEfforts []string `json:"supportedReasoningEfforts,omitzero"`
+	// `true` for a utility model the runtime recognizes: a session on it sends every request as
+	// background work. Hosts can run background work, such as titles or summaries, in a session
+	// on a utility model. Present only when `models.list` was called with
+	// `includeUtilityModels: true`.
+	Utility *bool `json:"utility,omitempty"`
 	// Model vendor as the Copilot API reports it, for example "Anthropic" or "Azure OpenAI".
 	// Open vocabulary, passed through unchanged. It can name the vendor that serves the model
 	// instead of the one that built it, or a label that is not a vendor, such as
@@ -22662,6 +22695,12 @@ type ModelsListRequest struct {
 	// GitHub token accepted for compatibility with existing SDK clients. When provided,
 	// resolves this token instead of using the current account.
 	GitHubToken *string `json:"gitHubToken,omitempty"`
+	// When true, also lists the utility models the runtime recognizes, which the model picker
+	// hides, after the picker models and most preferred first, and marks every utility model
+	// with `utility: true`. A session on a utility model sends every request as background
+	// work, so hosts can run work such as titles or summaries in one. When omitted or false,
+	// the list is unchanged.
+	IncludeUtilityModels *bool `json:"includeUtilityModels,omitempty"`
 	// Opaque account identifier returned by `account.getAllUsers`. When omitted, the current
 	// account is used.
 	SelectionID *string `json:"selectionId,omitempty"`
@@ -22676,6 +22715,12 @@ type ModelsListTokenPriceUnitsRequest struct {
 	// GitHub token accepted for compatibility with existing SDK clients. When provided,
 	// resolves this token instead of using the current account.
 	GitHubToken *string `json:"gitHubToken,omitempty"`
+	// When true, also lists the utility models the runtime recognizes, which the model picker
+	// hides, after the picker models and most preferred first, and marks every utility model
+	// with `utility: true`. A session on a utility model sends every request as background
+	// work, so hosts can run work such as titles or summaries in one. When omitted or false,
+	// the list is unchanged.
+	IncludeUtilityModels *bool `json:"includeUtilityModels,omitempty"`
 	// Opaque account identifier returned by `account.getAllUsers`. When omitted, the current
 	// account is used.
 	SelectionID *string `json:"selectionId,omitempty"`
@@ -40188,14 +40233,6 @@ type ToolsExecuteRequest struct {
 	ToolCallID *string `json:"toolCallId,omitempty"`
 }
 
-// Session-latched flags for built-in agent availability.
-// Experimental: ToolsGetBuiltinAgentFlagOverridesResult is part of an experimental API and
-// may change or be removed.
-type ToolsGetBuiltinAgentFlagOverridesResult struct {
-	// Whether the session hides the task subagent.
-	RemoveTaskSubagent bool `json:"removeTaskSubagent"`
-}
-
 // Options controlling how Rust-owned built-in tool descriptors are materialized.
 // Experimental: ToolsGetBuiltinDescriptorsRequest is part of an experimental API and may
 // change or be removed.
@@ -54511,8 +54548,8 @@ func (a *ServerModelsAPI) GetBuiltInCatalog(ctx context.Context) (*BuiltInModelC
 //
 // RPC method: models.list.
 //
-// Parameters: Optional opaque account selection, compatibility GitHub token, or
-// streamer-mode masking used to list models.
+// Parameters: Optional opaque account selection, compatibility GitHub token, streamer-mode
+// masking, or utility-model listing used to list models.
 //
 // Returns: List of Copilot models available to the resolved user, including capabilities
 // and billing metadata.
@@ -54539,8 +54576,8 @@ func (a *ServerModelsAPI) List(ctx context.Context, params *ModelsListRequest) (
 //
 // RPC method: models.listTokenPriceUnits.
 //
-// Parameters: Optional opaque account selection, compatibility GitHub token, or
-// streamer-mode masking used to list models.
+// Parameters: Optional opaque account selection, compatibility GitHub token, streamer-mode
+// masking, or utility-model listing used to list models.
 //
 // Returns: Price units for every catalog model that publishes token prices.
 // Pass nil for params to use the default request options.
@@ -72812,25 +72849,6 @@ func (a *ToolsAPI) Execute(ctx context.Context, params *ToolsExecuteRequest) (To
 	return result, nil
 }
 
-// GetBuiltinAgentFlagOverrides returns the session-latched flags for built-in agent
-// availability without filtering disabled agents.
-//
-// RPC method: session.tools.getBuiltinAgentFlagOverrides.
-//
-// Returns: Session-latched flags for built-in agent availability.
-func (a *ToolsAPI) GetBuiltinAgentFlagOverrides(ctx context.Context) (*ToolsGetBuiltinAgentFlagOverridesResult, error) {
-	req := map[string]any{"sessionId": a.sessionID}
-	raw, err := a.client.Request(ctx, "session.tools.getBuiltinAgentFlagOverrides", req)
-	if err != nil {
-		return nil, err
-	}
-	var result ToolsGetBuiltinAgentFlagOverridesResult
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
 // GetBuiltinDescriptors returns the Rust-owned built-in tool descriptors used to construct
 // the session's offered tool set.
 //
@@ -75053,6 +75071,34 @@ func (a *InternalConnectorsAPI) WithdrawProjection(ctx context.Context) (*Connec
 		return nil, err
 	}
 	var result ConnectorStatus
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Experimental: InternalCustomizationsAPI contains experimental APIs that may change or be
+// removed.
+type InternalCustomizationsAPI internalSessionAPI
+
+// GetPolicy reads current enterprise restrictions on this session's customization surfaces
+// without fetching policy or changing the session. Clients can use this advisory snapshot
+// for their controls; the runtime independently enforces policy when customizations load.
+//
+// RPC method: session.customizations.getPolicy.
+//
+// Returns: Current enterprise restrictions on session customizations. Malformed managed
+// policy fails closed. MCP also remains restricted while its policy is pending; other
+// surfaces reflect resolved policy.
+// Internal: GetPolicy is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalCustomizationsAPI) GetPolicy(ctx context.Context) (*CustomizationPolicy, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.customizations.getPolicy", req)
+	if err != nil {
+		return nil, err
+	}
+	var result CustomizationPolicy
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
@@ -78062,38 +78108,39 @@ type InternalSessionRPC struct {
 	// Reuse a single struct instead of allocating one for each service on the heap.
 	common internalSessionAPI
 
-	Agent         *InternalAgentAPI
-	Autopilot     *InternalAutopilotAPI
-	CafeMetrics   *InternalCafeMetricsAPI
-	Canvas        *InternalCanvasAPI
-	CanvasSource  *InternalCanvasSourceAPI
-	Commands      *InternalCommandsAPI
-	Connectors    *InternalConnectorsAPI
-	Diagnostics   *InternalDiagnosticsAPI
-	EventLog      *InternalEventLogAPI
-	Extensions    *InternalExtensionsAPI
-	GitHub        *InternalGitHubAPI
-	GitHubAuth    *InternalGitHubAuthAPI
-	Host          *InternalHostAPI
-	MCP           *InternalMCPAPI
-	MCPSource     *InternalMCPSourceAPI
-	Model         *InternalModelAPI
-	Name          *InternalNameAPI
-	Permissions   *InternalPermissionsAPI
-	Persistence   *InternalPersistenceAPI
-	Plugins       *InternalPluginsAPI
-	Queue         *InternalQueueAPI
-	Remote        *InternalRemoteAPI
-	Research      *InternalResearchAPI
-	Sandbox       *InternalSandboxAPI
-	Schedule      *InternalScheduleAPI
-	Settings      *InternalSettingsAPI
-	Skills        *InternalSkillsAPI
-	SkillsSource  *InternalSkillsSourceAPI
-	TaskAnalytics *InternalTaskAnalyticsAPI
-	UI            *InternalUIAPI
-	Usage         *InternalUsageAPI
-	Workflow      *InternalWorkflowAPI
+	Agent          *InternalAgentAPI
+	Autopilot      *InternalAutopilotAPI
+	CafeMetrics    *InternalCafeMetricsAPI
+	Canvas         *InternalCanvasAPI
+	CanvasSource   *InternalCanvasSourceAPI
+	Commands       *InternalCommandsAPI
+	Connectors     *InternalConnectorsAPI
+	Customizations *InternalCustomizationsAPI
+	Diagnostics    *InternalDiagnosticsAPI
+	EventLog       *InternalEventLogAPI
+	Extensions     *InternalExtensionsAPI
+	GitHub         *InternalGitHubAPI
+	GitHubAuth     *InternalGitHubAuthAPI
+	Host           *InternalHostAPI
+	MCP            *InternalMCPAPI
+	MCPSource      *InternalMCPSourceAPI
+	Model          *InternalModelAPI
+	Name           *InternalNameAPI
+	Permissions    *InternalPermissionsAPI
+	Persistence    *InternalPersistenceAPI
+	Plugins        *InternalPluginsAPI
+	Queue          *InternalQueueAPI
+	Remote         *InternalRemoteAPI
+	Research       *InternalResearchAPI
+	Sandbox        *InternalSandboxAPI
+	Schedule       *InternalScheduleAPI
+	Settings       *InternalSettingsAPI
+	Skills         *InternalSkillsAPI
+	SkillsSource   *InternalSkillsSourceAPI
+	TaskAnalytics  *InternalTaskAnalyticsAPI
+	UI             *InternalUIAPI
+	Usage          *InternalUsageAPI
+	Workflow       *InternalWorkflowAPI
 }
 
 // ReleaseView releases one view retention from the original connection and session
@@ -78275,6 +78322,7 @@ func NewInternalSessionRPC(client *jsonrpc2.Client, sessionID string) *InternalS
 	r.CanvasSource = (*InternalCanvasSourceAPI)(&r.common)
 	r.Commands = (*InternalCommandsAPI)(&r.common)
 	r.Connectors = (*InternalConnectorsAPI)(&r.common)
+	r.Customizations = (*InternalCustomizationsAPI)(&r.common)
 	r.Diagnostics = (*InternalDiagnosticsAPI)(&r.common)
 	r.EventLog = (*InternalEventLogAPI)(&r.common)
 	r.Extensions = (*InternalExtensionsAPI)(&r.common)

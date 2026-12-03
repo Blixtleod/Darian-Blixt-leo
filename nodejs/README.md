@@ -34,6 +34,29 @@ Configured BYOK and older, unattributed rows omit `provider`; do not infer Copil
 branding from a model ID or fill it from the active account. This metadata identifies
 the model source, not the agent harness, an account, or a new routing/selection API.
 
+## Utility models
+
+`client.rpc.models.list({ includeUtilityModels: true })` also lists the utility models the
+runtime recognizes, which the model picker hides. They follow the picker models,
+most preferred first, and carry `utility: true`. A session on a utility model sends every
+request as background work, so hosts can run titles, summaries, and similar requests as
+throwaway sessions. Only the utility models the runtime recognizes qualify: a session on any
+other model hidden from the picker fails its turn as unavailable.
+
+```ts
+const { models } = await client.rpc.models.list({ includeUtilityModels: true });
+const utility = models.find((model) => model.utility);
+if (utility) {
+    await using session = await client.createSession({
+        model: utility.id,
+        systemMessage: { mode: "replace", content: "Write a short title for the request." },
+        tools: { availableTools: [] },
+        permissions: { onRequest: approveAll },
+    });
+    const title = await session.sendAndWait({ prompt: request });
+}
+```
+
 ## Network callbacks (experimental)
 
 Provide `network` in `CopilotClientOptions` when the SDK host should take over parts of the runtime's networking, for example when the runtime runs in WSL or a container and should use VS Code's proxy settings, proxy credentials and the host's Kerberos tickets. Registration happens during `start()`, before sessions can be created. Without this option, or for a callback you leave out, the runtime handles that part itself.

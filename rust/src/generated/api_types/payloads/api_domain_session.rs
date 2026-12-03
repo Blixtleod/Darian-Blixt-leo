@@ -9851,23 +9851,6 @@ pub struct ToolsExecuteRequest {
 }
 crate::record_serde::wire_record!(ToolsExecuteRequest { arguments: "arguments", name: "name", tool_call_id: "toolCallId" if is_none });
 
-/// Session-latched flags for built-in agent availability.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct ToolsGetBuiltinAgentFlagOverridesResult {
-    /// Whether the session hides the task subagent.
-    pub remove_task_subagent: bool,
-}
-crate::record_serde::wire_record!(ToolsGetBuiltinAgentFlagOverridesResult {
-    remove_task_subagent: "removeTaskSubagent"
-});
-
 /// Shell-specific names and description lines used to materialize built-in shell tool descriptors.
 ///
 /// <div class="warning">
@@ -15980,6 +15963,53 @@ crate::record_serde::wire_record!(SessionInstructionsReloadParams {
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
+pub(crate) struct SessionCustomizationsGetPolicyParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionCustomizationsGetPolicyParams {
+    session_id: "sessionId"
+});
+
+/// Current enterprise restrictions on session customizations. Malformed managed policy fails closed. MCP also remains restricted while its policy is pending; other surfaces reflect resolved policy.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionCustomizationsGetPolicyResult {
+    /// Whether only managed and managed-plugin hooks are eligible.
+    #[doc(hidden)]
+    pub(crate) allow_managed_hooks_only: bool,
+    /// Whether only managed MCP servers are eligible.
+    #[doc(hidden)]
+    pub(crate) allow_managed_mcp_servers_only: bool,
+    /// Surfaces whose user and workspace customizations are blocked: skills, agents, hooks, mcp, or extensions.
+    #[doc(hidden)]
+    pub(crate) locked_surfaces: Vec<String>,
+    /// Plugin keys forced on by managed policy. Only a full plugin-name@marketplace-name identity authorizes a plugin under managed-only restrictions; bare names do not.
+    #[doc(hidden)]
+    pub(crate) managed_force_enabled_plugin_keys: Vec<String>,
+}
+crate::record_serde::wire_record!(SessionCustomizationsGetPolicyResult {
+    allow_managed_hooks_only: "allowManagedHooksOnly",
+    allow_managed_mcp_servers_only: "allowManagedMcpServersOnly",
+    locked_surfaces: "lockedSurfaces",
+    managed_force_enabled_plugin_keys: "managedForceEnabledPluginKeys"
+});
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
 pub struct SessionCustomizationsReloadParams {
     /// Target session identifier
     pub session_id: SessionId,
@@ -17678,40 +17708,6 @@ pub struct SessionToolsGetBuiltinDescriptorsResult {
     pub tools: Vec<BuiltinToolDescriptor>,
 }
 crate::record_serde::wire_record!(SessionToolsGetBuiltinDescriptorsResult { tools: "tools" });
-
-/// Identifies the target session.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct SessionToolsGetBuiltinAgentFlagOverridesParams {
-    /// Target session identifier
-    pub session_id: SessionId,
-}
-crate::record_serde::wire_record!(SessionToolsGetBuiltinAgentFlagOverridesParams {
-    session_id: "sessionId"
-});
-
-/// Session-latched flags for built-in agent availability.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct SessionToolsGetBuiltinAgentFlagOverridesResult {
-    /// Whether the session hides the task subagent.
-    pub remove_task_subagent: bool,
-}
-crate::record_serde::wire_record!(SessionToolsGetBuiltinAgentFlagOverridesResult {
-    remove_task_subagent: "removeTaskSubagent"
-});
 
 /// Task completion notification with summary from the agent
 ///

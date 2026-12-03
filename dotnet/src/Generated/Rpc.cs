@@ -18769,6 +18769,11 @@ public sealed class Model
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? SupportedReasoningEfforts { get; set; }
 
+    /// <summary>`true` for a utility model the runtime recognizes: a session on it sends every request as background work. Hosts can run background work, such as titles or summaries, in a session on a utility model. Present only when `models.list` was called with `includeUtilityModels: true`.</summary>
+    [JsonPropertyName("utility")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Utility { get; set; }
+
     /// <summary>Model vendor as the Copilot API reports it, for example "Anthropic" or "Azure OpenAI". Open vocabulary, passed through unchanged. It can name the vendor that serves the model instead of the one that built it, or a label that is not a vendor, such as "Experimental". Absent when the Copilot API reports no vendor.</summary>
     [JsonPropertyName("vendor")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -18821,6 +18826,11 @@ public sealed class ModelsListRequest
     [JsonPropertyName("gitHubToken")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GitHubToken { get; set; }
+
+    /// <summary>When true, also lists the utility models the runtime recognizes, which the model picker hides, after the picker models and most preferred first, and marks every utility model with `utility: true`. A session on a utility model sends every request as background work, so hosts can run work such as titles or summaries in one. When omitted or false, the list is unchanged.</summary>
+    [JsonPropertyName("includeUtilityModels")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IncludeUtilityModels { get; set; }
 
     /// <summary>Opaque account identifier returned by `account.getAllUsers`. When omitted, the current account is used.</summary>
     [JsonPropertyName("selectionId")]
@@ -18881,6 +18891,11 @@ public sealed class ModelsListTokenPriceUnitsRequest
     [JsonPropertyName("gitHubToken")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GitHubToken { get; set; }
+
+    /// <summary>When true, also lists the utility models the runtime recognizes, which the model picker hides, after the picker models and most preferred first, and marks every utility model with `utility: true`. A session on a utility model sends every request as background work, so hosts can run work such as titles or summaries in one. When omitted or false, the list is unchanged.</summary>
+    [JsonPropertyName("includeUtilityModels")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IncludeUtilityModels { get; set; }
 
     /// <summary>Opaque account identifier returned by `account.getAllUsers`. When omitted, the current account is used.</summary>
     [JsonPropertyName("selectionId")]
@@ -41772,6 +41787,40 @@ internal sealed class SessionInstructionsReloadRequest
     public string SessionId { get; set; } = string.Empty;
 }
 
+/// <summary>Current enterprise restrictions on session customizations. Malformed managed policy fails closed. MCP also remains restricted while its policy is pending; other surfaces reflect resolved policy.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CustomizationPolicy
+{
+    /// <summary>Whether only managed and managed-plugin hooks are eligible.</summary>
+    [JsonInclude]
+    [JsonPropertyName("allowManagedHooksOnly")]
+    internal bool AllowManagedHooksOnly { get; set; }
+
+    /// <summary>Whether only managed MCP servers are eligible.</summary>
+    [JsonInclude]
+    [JsonPropertyName("allowManagedMcpServersOnly")]
+    internal bool AllowManagedMcpServersOnly { get; set; }
+
+    /// <summary>Surfaces whose user and workspace customizations are blocked: skills, agents, hooks, mcp, or extensions.</summary>
+    [JsonInclude]
+    [JsonPropertyName("lockedSurfaces")]
+    internal IList<string> LockedSurfaces { get => field ??= []; set; }
+
+    /// <summary>Plugin keys forced on by managed policy. Only a full plugin-name@marketplace-name identity authorizes a plugin under managed-only restrictions; bare names do not.</summary>
+    [JsonInclude]
+    [JsonPropertyName("managedForceEnabledPluginKeys")]
+    internal IList<string> ManagedForceEnabledPluginKeys { get => field ??= []; set; }
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionCustomizationsGetPolicyRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
 /// <summary>Result of one customization reload component.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class CustomizationReloadOutcome
@@ -45615,24 +45664,6 @@ internal sealed class ToolsGetBuiltinDescriptorsRequest
     [JsonPropertyName("skillEmbeddingEnabled")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? SkillEmbeddingEnabled { get; set; }
-}
-
-/// <summary>Session-latched flags for built-in agent availability.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public sealed class ToolsGetBuiltinAgentFlagOverridesResult
-{
-    /// <summary>Whether the session hides the task subagent.</summary>
-    [JsonPropertyName("removeTaskSubagent")]
-    public bool RemoveTaskSubagent { get; set; }
-}
-
-/// <summary>Identifies the target session.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-internal sealed class SessionToolsGetBuiltinAgentFlagOverridesRequest
-{
-    /// <summary>Target session identifier.</summary>
-    [JsonPropertyName("sessionId")]
-    public string SessionId { get; set; } = string.Empty;
 }
 
 /// <summary>Task completion notification with summary from the agent.</summary>
@@ -84384,7 +84415,7 @@ public sealed class ServerModelsApi
     }
 
     /// <summary>Lists Copilot models available to the authenticated user.</summary>
-    /// <param name="request">Optional opaque account selection, compatibility GitHub token, or streamer-mode masking used to list models.</param>
+    /// <param name="request">Optional opaque account selection, compatibility GitHub token, streamer-mode masking, or utility-model listing used to list models.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>List of Copilot models available to the resolved user, including capabilities and billing metadata.</returns>
     public async Task<ModelList> ListAsync(ModelsListRequest request, CancellationToken cancellationToken = default)
@@ -84410,7 +84441,7 @@ public sealed class ServerModelsApi
     }
 
     /// <summary>Reports the unit of each model's published token prices: AI Credits or nano-AIU. Pair these units with models.list prices by model ID and use identical account-selection options for both calls. When options are omitted, the current account and its model providers are used.</summary>
-    /// <param name="request">Optional opaque account selection, compatibility GitHub token, or streamer-mode masking used to list models.</param>
+    /// <param name="request">Optional opaque account selection, compatibility GitHub token, streamer-mode masking, or utility-model listing used to list models.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Price units for every catalog model that publishes token prices.</returns>
     public async Task<ModelTokenPriceUnitList> ListTokenPriceUnitsAsync(ModelsListTokenPriceUnitsRequest request, CancellationToken cancellationToken = default)
@@ -91560,6 +91591,17 @@ public sealed class CustomizationsApi
         _session = session;
     }
 
+    /// <summary>Reads current enterprise restrictions on this session's customization surfaces without fetching policy or changing the session. Clients can use this advisory snapshot for their controls; the runtime independently enforces policy when customizations load.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Current enterprise restrictions on session customizations. Malformed managed policy fails closed. MCP also remains restricted while its policy is pending; other surfaces reflect resolved policy.</returns>
+    internal async Task<CustomizationPolicy> GetPolicyAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionCustomizationsGetPolicyRequest { SessionId = _session.SessionId };
+        return await CopilotClient.InvokeRpcAsync<CustomizationPolicy>(_session.Rpc, "session.customizations.getPolicy", [request], cancellationToken);
+    }
+
     /// <summary>For local sessions, reconciles repository context and discovered instructions, plugins, skills, agents, hooks, MCP servers, and extensions after files appear or change under the working directory. Independent component failures are returned in outcomes and errors; a rejected call can have partially applied earlier steps. Remote sessions must reload on their agent host instead. The model-facing context is rebuilt on the next turn.</summary>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Results of reloading discovered session customizations. Inspect outcomes for reloaded, skipped, or failed subsystems; a rejection may follow partial mutation. Changes to the model-facing prompt and tools apply on the next turn.</returns>
@@ -92728,17 +92770,6 @@ public sealed class ToolsApi
 
         var request = new ToolsGetBuiltinDescriptorsRequest { SessionId = _session.SessionId, ReduceUserIntervention = reduceUserIntervention, IncludeAuthor = includeAuthor, SkillEmbeddingEnabled = skillEmbeddingEnabled, ShellConfig = shellConfig, ShellSupportsPowerShell7Syntax = shellSupportsPowerShell7Syntax, ShellTimeoutMs = shellTimeoutMs, BackgroundTaskNotificationsEnabled = backgroundTaskNotificationsEnabled };
         return await CopilotClient.InvokeRpcAsync<ToolsGetBuiltinDescriptorsResult>(_session.Rpc, "session.tools.getBuiltinDescriptors", [request], cancellationToken);
-    }
-
-    /// <summary>Returns the session-latched flags for built-in agent availability without filtering disabled agents.</summary>
-    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
-    /// <returns>Session-latched flags for built-in agent availability.</returns>
-    public async Task<ToolsGetBuiltinAgentFlagOverridesResult> GetBuiltinAgentFlagOverridesAsync(CancellationToken cancellationToken = default)
-    {
-        _session.ThrowIfDisposed();
-
-        var request = new SessionToolsGetBuiltinAgentFlagOverridesRequest { SessionId = _session.SessionId };
-        return await CopilotClient.InvokeRpcAsync<ToolsGetBuiltinAgentFlagOverridesResult>(_session.Rpc, "session.tools.getBuiltinAgentFlagOverrides", [request], cancellationToken);
     }
 
     /// <summary>Projects a completed task_complete tool call into its label-safe session event payload.</summary>
@@ -96396,6 +96427,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(CredentialContextErrorData))]
 [JsonSerializable(typeof(CurrentModel))]
 [JsonSerializable(typeof(CurrentToolMetadata))]
+[JsonSerializable(typeof(CustomizationPolicy))]
 [JsonSerializable(typeof(CustomizationReloadOutcome))]
 [JsonSerializable(typeof(CustomizationsReloadResult))]
 [JsonSerializable(typeof(DebugCollectLogsCollectedEntry))]
@@ -97574,6 +97606,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionConnectorsGetStatusRequest))]
 [JsonSerializable(typeof(SessionConnectorsWithdrawProjectionRequest))]
 [JsonSerializable(typeof(SessionContext))]
+[JsonSerializable(typeof(SessionCustomizationsGetPolicyRequest))]
 [JsonSerializable(typeof(SessionCustomizationsReloadRequest))]
 [JsonSerializable(typeof(SessionDynamicContextConfig))]
 [JsonSerializable(typeof(SessionDynamicContextGetConfigRequest))]
@@ -97912,7 +97945,6 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionTelemetryEngagement))]
 [JsonSerializable(typeof(SessionTelemetryGetEngagementIdRequest))]
 [JsonSerializable(typeof(SessionTelemetryReloadRequest))]
-[JsonSerializable(typeof(SessionToolsGetBuiltinAgentFlagOverridesRequest))]
 [JsonSerializable(typeof(SessionToolsGetCurrentMetadataRequest))]
 [JsonSerializable(typeof(SessionToolsGetSubagentSettingsRequest))]
 [JsonSerializable(typeof(SessionToolsInitializeAndValidateRequest))]
@@ -98147,7 +98179,6 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(ToolResultExpanded))]
 [JsonSerializable(typeof(ToolResultNewMessage))]
 [JsonSerializable(typeof(ToolsExecuteRequest))]
-[JsonSerializable(typeof(ToolsGetBuiltinAgentFlagOverridesResult))]
 [JsonSerializable(typeof(ToolsGetBuiltinDescriptorsRequest))]
 [JsonSerializable(typeof(ToolsGetBuiltinDescriptorsResult))]
 [JsonSerializable(typeof(ToolsGetCurrentMetadataResult))]

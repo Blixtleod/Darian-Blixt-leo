@@ -138,7 +138,7 @@ public class TelemetryExportE2ETests(E2ETestFixture fixture, ITestOutputHelper o
     {
         var telemetryPath = Path.Join(Ctx.WorkDir, $"telemetry-{Guid.NewGuid():N}.jsonl");
         const string sourceName = "dotnet-sdk-subagent-telemetry-e2e";
-        const string prompt = "Use the task tool in sync mode to ask a task agent to read subagent-otel.txt with the view tool. Then reply with SUBAGENT_OTEL_DONE.";
+        const string prompt = "Use the task tool in sync mode to ask a general-purpose agent to read subagent-otel.txt with the view tool. Then reply with SUBAGENT_OTEL_DONE.";
 
         await using var client = Ctx.CreateClient(options: new CopilotClientOptions
         {

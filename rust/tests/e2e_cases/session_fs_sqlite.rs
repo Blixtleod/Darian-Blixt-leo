@@ -505,7 +505,7 @@ async fn should_allow_subagents_to_use_sql_tool_via_inherited_sessionfs() {
 
                 session
                     .send_and_wait(
-                        "Use the task tool to ask a task agent to do the following: \
+                        "Use the task tool to ask a general-purpose agent to do the following: \
                          Use the sql tool to run this query: INSERT INTO todos \
                          (id, title, status) VALUES ('subagent-test', 'Created by subagent', 'done')",
                     )
