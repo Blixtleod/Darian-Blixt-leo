@@ -2,6 +2,7 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
+import type { SessionPermissionsEvaluateManagedDenialRequest } from "../src/generated/rpc.js";
 import type { CopilotSession } from "../src/index.js";
 
 /** Configure one SDK-owned session, then observe its existing policy barriers. */
@@ -60,4 +61,14 @@ export async function adoptSavedSandboxPreference(
     });
     console.log("Sandbox after saved preference:", JSON.stringify(state));
     return state;
+}
+
+/** Re-check an approved permission request so a managed deny still wins over the approval. */
+export async function evaluateManagedDenial(
+    session: CopilotSession,
+    request: SessionPermissionsEvaluateManagedDenialRequest["request"]
+) {
+    const result = await session["internalRpc"].permissions.evaluateManagedDenial({ request });
+    console.log("Managed denial:", JSON.stringify(result));
+    return result;
 }

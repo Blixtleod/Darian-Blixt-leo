@@ -108,7 +108,7 @@ export type {
     PermissionsExtensionApprovalsRevokeRequest,
     PermissionsExtensionApprovalsRevokeResult,
 } from "./generated/rpc.js";
-export type { ManagedExtensionSource } from "./generated/rpc.js";
+export type { DiscoveredExtensionCanvas, ManagedExtensionSource } from "./generated/rpc.js";
 export type {
     FileLogLevel,
     FileLogOpenRequest,

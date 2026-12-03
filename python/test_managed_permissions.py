@@ -1,8 +1,17 @@
 import asyncio
+import io
+import json
+import os
 
 import pytest
 
-from copilot.rpc import PermissionDecisionApproveOnce, PermissionDecisionUserNotAvailable
+from copilot._jsonrpc import JsonRpcClient
+from copilot.rpc import (
+    PermissionDecisionApproveOnce,
+    PermissionDecisionUserNotAvailable,
+    SessionPermissionsManagedReviewRequiredRequest,
+    SessionRpc,
+)
 from copilot.session import CopilotSession, PermissionHandler, PermissionNoResult
 from copilot.session_events import (
     AssistedApprovalAssessmentCompleted,
@@ -11,8 +20,65 @@ from copilot.session_events import (
     PermissionPromptRequestCommands,
     PermissionRequestedData,
     PermissionRequestRead,
+    PermissionRequestShell,
+    PermissionRequestShellCommand,
     SessionEvent,
 )
+
+
+def _complete_frame_body(buffer: bytes) -> bytes | None:
+    header, separator, body = buffer.partition(b"\r\n\r\n")
+    if not separator:
+        return None
+    length = int(header.removeprefix(b"Content-Length: "))
+    return body[:length] if len(body) >= length else None
+
+
+@pytest.mark.asyncio
+async def test_managed_review_required_sends_permission_request_dataclass_with_kind() -> None:
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as stdout, os.fdopen(write_fd, "wb") as writer:
+
+        class Process:
+            stdin = io.BytesIO()
+            stderr = None
+            returncode = None
+
+            def poll(self):
+                return None
+
+        process = Process()
+        process.stdout = stdout
+        client = JsonRpcClient(process)
+        client.start()
+        request = PermissionRequestShell(
+            can_offer_session_approval=False,
+            commands=[PermissionRequestShellCommand(identifier="git", read_only=True)],
+            full_command_text="git status",
+            has_write_file_redirection=False,
+            intention="Check status",
+            possible_paths=[],
+            possible_urls=[],
+        )
+        call = asyncio.create_task(
+            SessionRpc(client, "session-1").permissions.managed_review_required(
+                SessionPermissionsManagedReviewRequiredRequest(request=request)
+            )
+        )
+        try:
+            # The writer sends the header and the body separately; wait for the whole frame.
+            while (body := _complete_frame_body(process.stdin.getvalue())) is None:
+                if call.done():
+                    call.result()
+                await asyncio.sleep(0)
+            sent = json.loads(body)["params"]["request"]
+            assert sent["kind"] == "shell"
+            assert sent["fullCommandText"] == "git status"
+        finally:
+            call.cancel()
+            await asyncio.gather(call, return_exceptions=True)
+            writer.close()
+            await client.stop()
 
 
 def test_permission_event_exposes_managed_approval_required() -> None:

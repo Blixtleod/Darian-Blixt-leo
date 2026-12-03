@@ -959,6 +959,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["permissions", "managedReviewRequired"],
     ),
     (
+        "session.permissions.evaluateManagedDenial",
+        &["permissions", "evaluateManagedDenial"],
+    ),
+    (
         "session.permissions.getRequired",
         &["permissions", "getRequired"],
     ),
@@ -26242,6 +26246,40 @@ impl<'a> SessionRpcPermissions<'a> {
             .client()
             .call_typed(
                 rpc_methods::SESSION_PERMISSIONS_MANAGEDREVIEWREQUIRED,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Re-checks a permission request against the session's current managed rules after an approval, so an approval can clear a managed ask gate but never a managed deny.
+    ///
+    /// Wire method: `session.permissions.evaluateManagedDenial`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Approved permission request to re-check against the session's current managed rules.
+    ///
+    /// # Returns
+    ///
+    /// Managed-rule verdict for an approved permission request.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn evaluate_managed_denial(
+        &self,
+        params: SessionPermissionsEvaluateManagedDenialParams,
+    ) -> Result<PermissionsEvaluateManagedDenialResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_PERMISSIONS_EVALUATEMANAGEDDENIAL,
                 Some(wire_params),
             )
             .await

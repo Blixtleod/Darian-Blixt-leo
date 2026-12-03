@@ -3841,8 +3841,9 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
     {
         null => null,
         JsonElement je => je,
-        // Concrete event types ignore Type; the base contract writes the discriminator.
+        // Concrete event and permission request types ignore their discriminator; the base contract writes it.
         SessionEvent sessionEvent => JsonSerializer.SerializeToElement(sessionEvent, SessionEventsJsonContext.Default.SessionEvent),
+        PermissionRequest permissionRequest => JsonSerializer.SerializeToElement(permissionRequest, SessionEventsJsonContext.Default.PermissionRequest),
         _ => JsonSerializer.SerializeToElement(value, CallerPayloadSerializerOptions.GetTypeInfo(value.GetType()))
     };
 

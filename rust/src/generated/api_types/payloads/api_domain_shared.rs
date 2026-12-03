@@ -2583,6 +2583,31 @@ pub struct DiagnosticSourcesConfiguration {
 }
 crate::record_serde::wire_record!(DiagnosticSourcesConfiguration { mcp: "mcp" if is_none });
 
+/// Canvas declared by a discovered extension's manifest, in the session canvas catalog shape without the owning extension fields.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct DiscoveredExtensionCanvas {
+    /// Actions the agent or host may invoke on an open instance
+    pub actions: Option<Vec<CanvasAction>>,
+    /// Provider-local canvas identifier
+    pub canvas_id: String,
+    /// Short, single-sentence description shown to the agent in canvas catalogs.
+    pub description: String,
+    /// Human-readable canvas name
+    pub display_name: String,
+    /// Absolute host-local PNG path for the canvas icon, when declared
+    pub icon: Option<String>,
+    /// JSON Schema for canvas open input
+    pub input_schema: Option<serde_json::Value>,
+}
+crate::record_serde::wire_record!(DiscoveredExtensionCanvas { actions: "actions" if is_none, canvas_id: "canvasId", description: "description", display_name: "displayName", icon: "icon" if is_none, input_schema: "inputSchema" if is_none });
+
 /// Installed plugin that contributes a discovered extension.
 ///
 /// <div class="warning">
@@ -2610,6 +2635,8 @@ crate::record_serde::wire_record!(DiscoveredExtensionPlugin { id: "id" if is_non
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct DiscoveredExtension {
+    /// Canvases claimed by the extension's valid extension.json manifest, read without starting the extension. Absent when the extension has no manifest or its manifest is invalid, so a session must start it to learn its canvases. Empty when a valid manifest declares no canvases. Reported regardless of enabled. Once the extension runs, session.canvas.list is authoritative.
+    pub declared_canvases: Option<Vec<DiscoveredExtensionCanvas>>,
     /// Whether this extension's persistent per-ID preference is enabled
     pub enabled: bool,
     /// Source-qualified ID accepted by both server and session extension enablement methods
@@ -2623,7 +2650,7 @@ pub struct DiscoveredExtension {
     /// Discovery source
     pub source: DiscoveredExtensionSource,
 }
-crate::record_serde::wire_record!(DiscoveredExtension { enabled: "enabled", id: "id", name: "name", path: "path", plugin: "plugin" if is_none, source: "source" });
+crate::record_serde::wire_record!(DiscoveredExtension { declared_canvases: "declaredCanvases" if is_none, enabled: "enabled", id: "id", name: "name", path: "path", plugin: "plugin" if is_none, source: "source" });
 
 /// Vision-specific limits
 ///

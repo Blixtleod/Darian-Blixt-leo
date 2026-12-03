@@ -7954,6 +7954,12 @@ type DiscoveredCanvas struct {
 // Experimental: DiscoveredExtension is part of an experimental API and may change or be
 // removed.
 type DiscoveredExtension struct {
+	// Canvases claimed by the extension's valid extension.json manifest, read without starting
+	// the extension. Absent when the extension has no manifest or its manifest is invalid, so a
+	// session must start it to learn its canvases. Empty when a valid manifest declares no
+	// canvases. Reported regardless of enabled. Once the extension runs, session.canvas.list is
+	// authoritative.
+	DeclaredCanvases []DiscoveredExtensionCanvas `json:"declaredCanvases,omitzero"`
 	// Whether this extension's persistent per-ID preference is enabled
 	Enabled bool `json:"enabled"`
 	// Source-qualified ID accepted by both server and session extension enablement methods
@@ -7966,6 +7972,25 @@ type DiscoveredExtension struct {
 	Plugin *DiscoveredExtensionPlugin `json:"plugin,omitempty"`
 	// Discovery source
 	Source DiscoveredExtensionSource `json:"source"`
+}
+
+// Canvas declared by a discovered extension's manifest, in the session canvas catalog shape
+// without the owning extension fields.
+// Experimental: DiscoveredExtensionCanvas is part of an experimental API and may change or
+// be removed.
+type DiscoveredExtensionCanvas struct {
+	// Actions the agent or host may invoke on an open instance
+	Actions []CanvasAction `json:"actions,omitzero"`
+	// Provider-local canvas identifier
+	CanvasID string `json:"canvasId"`
+	// Short, single-sentence description shown to the agent in canvas catalogs.
+	Description string `json:"description"`
+	// Human-readable canvas name
+	DisplayName string `json:"displayName"`
+	// Absolute host-local PNG path for the canvas icon, when declared
+	Icon *string `json:"icon,omitempty"`
+	// JSON Schema for canvas open input
+	InputSchema any `json:"inputSchema,omitempty"`
 }
 
 // Installed plugin that contributes a discovered extension.
@@ -24822,6 +24847,30 @@ type PermissionsConfigureResult struct {
 	Success bool `json:"success"`
 }
 
+// Approved permission request to re-check against the session's current managed rules.
+// Experimental: PermissionsEvaluateManagedDenialRequest is part of an experimental API and
+// may change or be removed.
+// Internal: PermissionsEvaluateManagedDenialRequest is an internal SDK API and is not part
+// of the public surface.
+type PermissionsEvaluateManagedDenialRequest struct {
+	// Original permission request, including all request-specific fields.
+	// Internal: Request is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Request any `json:"request"`
+}
+
+// Managed-rule verdict for an approved permission request.
+// Experimental: PermissionsEvaluateManagedDenialResult is part of an experimental API and
+// may change or be removed.
+// Internal: PermissionsEvaluateManagedDenialResult is an internal SDK API and is not part
+// of the public surface.
+type PermissionsEvaluateManagedDenialResult struct {
+	// Denial that replaces the approval; absent when managed rules allow the request.
+	// Internal: Denial is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Denial PermissionDecision `json:"denial,omitempty"`
+}
+
 // The verbatim managed `permissions` slice to interpret.
 // Experimental: PermissionsEvaluateManagedPolicyParams is part of an experimental API and
 // may change or be removed.
@@ -35161,6 +35210,30 @@ type SessionOpenToolOptions struct {
 	Shell *ShellOptions `json:"shell,omitempty"`
 	// PowerShell process flags applied to built-in and user-requested shell commands.
 	ShellProcessFlags []string `json:"shellProcessFlags,omitzero"`
+}
+
+// Approved permission request to re-check against the session's current managed rules.
+// Experimental: SessionPermissionsEvaluateManagedDenialRequest is part of an experimental
+// API and may change or be removed.
+// Internal: SessionPermissionsEvaluateManagedDenialRequest is an internal SDK API and is
+// not part of the public surface.
+type SessionPermissionsEvaluateManagedDenialRequest struct {
+	// Original permission request, including all request-specific fields.
+	// Internal: Request is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Request any `json:"request"`
+}
+
+// Managed-rule verdict for an approved permission request.
+// Experimental: SessionPermissionsEvaluateManagedDenialResult is part of an experimental
+// API and may change or be removed.
+// Internal: SessionPermissionsEvaluateManagedDenialResult is an internal SDK API and is not
+// part of the public surface.
+type SessionPermissionsEvaluateManagedDenialResult struct {
+	// Denial that replaces the approval; absent when managed rules allow the request.
+	// Internal: Denial is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Denial PermissionDecision `json:"denial,omitempty"`
 }
 
 // Effective permission escalation and the original launch baseline.
@@ -77325,6 +77398,34 @@ func (a *InternalNameAPI) Generate(ctx context.Context, params *SessionNameGener
 // Experimental: InternalPermissionsAPI contains experimental APIs that may change or be
 // removed.
 type InternalPermissionsAPI internalSessionAPI
+
+// EvaluateManagedDenial re-checks a permission request against the session's current
+// managed rules after an approval, so an approval can clear a managed ask gate but never a
+// managed deny.
+//
+// RPC method: session.permissions.evaluateManagedDenial.
+//
+// Parameters: Approved permission request to re-check against the session's current managed
+// rules.
+//
+// Returns: Managed-rule verdict for an approved permission request.
+// Internal: EvaluateManagedDenial is part of the SDK's internal handshake/plumbing;
+// external callers should not use it.
+func (a *InternalPermissionsAPI) EvaluateManagedDenial(ctx context.Context, params *SessionPermissionsEvaluateManagedDenialRequest) (*SessionPermissionsEvaluateManagedDenialResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["request"] = params.Request
+	}
+	raw, err := a.client.Request(ctx, "session.permissions.evaluateManagedDenial", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionPermissionsEvaluateManagedDenialResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
 
 // RepositoryDisabledNames reads advisory repository-owned resource disables using the bound
 // session's configuration and matching workspace trust.

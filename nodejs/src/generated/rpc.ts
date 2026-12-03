@@ -21371,6 +21371,10 @@ export interface DiscoveredExtension {
    * Containing plugin metadata for plugin-contributed extensions
    */
   plugin?: DiscoveredExtensionPlugin;
+  /**
+   * Canvases claimed by the extension's valid extension.json manifest, read without starting the extension. Absent when the extension has no manifest or its manifest is invalid, so a session must start it to learn its canvases. Empty when a valid manifest declares no canvases. Reported regardless of enabled. Once the extension runs, session.canvas.list is authoritative.
+   */
+  declaredCanvases?: DiscoveredExtensionCanvas[];
 }
 /**
  * Installed plugin that contributes a discovered extension.
@@ -21388,6 +21392,39 @@ export interface DiscoveredExtensionPlugin {
    * Installed plugin name
    */
   name: string;
+}
+/**
+ * Canvas declared by a discovered extension's manifest, in the session canvas catalog shape without the owning extension fields.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "DiscoveredExtensionCanvas".
+ */
+/** @experimental */
+export interface DiscoveredExtensionCanvas {
+  /**
+   * Provider-local canvas identifier
+   */
+  canvasId: string;
+  /**
+   * Human-readable canvas name
+   */
+  displayName: string;
+  /**
+   * Short, single-sentence description shown to the agent in canvas catalogs.
+   */
+  description: string;
+  /**
+   * Absolute host-local PNG path for the canvas icon, when declared
+   */
+  icon?: string;
+  /**
+   * JSON Schema for canvas open input
+   */
+  inputSchema?: CanvasJsonSchema;
+  /**
+   * Actions the agent or host may invoke on an open instance
+   */
+  actions?: CanvasAction[];
 }
 /**
  * Extensions discovered from persisted Copilot home state and their effective loading mode. Launch-scoped additional plugins are not included.
@@ -41406,6 +41443,40 @@ export interface PermissionsConfigureResult {
    * Whether the operation succeeded
    */
   success: boolean;
+}
+/**
+ * Approved permission request to re-check against the session's current managed rules.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PermissionsEvaluateManagedDenialRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface PermissionsEvaluateManagedDenialRequest {
+  /**
+   * Original permission request, including all request-specific fields.
+   *
+   * @internal
+   */
+  request: JsonValue;
+}
+/**
+ * Managed-rule verdict for an approved permission request.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PermissionsEvaluateManagedDenialResult".
+ */
+/** @experimental */
+/** @internal */
+export interface PermissionsEvaluateManagedDenialResult {
+  /**
+   * Denial that replaces the approval; absent when managed rules allow the request.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  denial?: PermissionDecision;
 }
 /**
  * The verbatim managed `permissions` slice to interpret.
@@ -66273,6 +66344,40 @@ export interface SessionPermissionsManagedReviewRequiredRequest {
   request: PermissionRequest | JsonValue;
 }
 /**
+ * Managed-rule verdict for an approved permission request.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionPermissionsEvaluateManagedDenialResult".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionPermissionsEvaluateManagedDenialResult {
+  /**
+   * Denial that replaces the approval; absent when managed rules allow the request.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  denial?: PermissionDecision;
+}
+/**
+ * Approved permission request to re-check against the session's current managed rules.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionPermissionsEvaluateManagedDenialRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionPermissionsEvaluateManagedDenialRequest {
+  /**
+   * Original permission request, including all request-specific fields.
+   *
+   * @internal
+   */
+  request: PermissionRequest | JsonValue;
+}
+/**
  * A rendered prompt for one runtime-owned permission request.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -76045,6 +76150,15 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
         },
         /** @experimental */
         permissions: {
+            /**
+             * Re-checks a permission request against the session's current managed rules after an approval, so an approval can clear a managed ask gate but never a managed deny.
+             *
+             * @param params Approved permission request to re-check against the session's current managed rules.
+             *
+             * @returns Managed-rule verdict for an approved permission request.
+             */
+            evaluateManagedDenial: async (params: SessionPermissionsEvaluateManagedDenialRequest): Promise<SessionPermissionsEvaluateManagedDenialResult> =>
+                connection.sendRequest("session.permissions.evaluateManagedDenial", { ...params, sessionId }),
             /** @experimental */
             locations: {
                 /**

@@ -4654,6 +4654,35 @@ public sealed partial class ClientSessionLifetimeTests
     }
 
     [Fact]
+    public async Task ManagedReviewRequiredAsync_Forwards_Concrete_Shell_Request()
+    {
+        await using var server = await FakeCopilotServer.StartAsync();
+        server.ResponseFactory = request => request.Method == "session.permissions.managedReviewRequired"
+            ? true
+            : throw new InvalidOperationException($"Unexpected RPC method '{request.Method}'.");
+        await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp(server.Host, server.Port) });
+        await using var session = await client.CreateSessionAsync(new CreateSessionOptions
+        { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
+
+        await session.Rpc.Permissions.ManagedReviewRequiredAsync(new PermissionRequestShell
+        {
+            CanOfferSessionApproval = false,
+            Commands = [new PermissionRequestShellCommand { Identifier = "git", ReadOnly = true }],
+            FullCommandText = "git status",
+            HasWriteFileRedirection = false,
+            Intention = "Check status",
+            PossiblePaths = [],
+            PossibleUrls = [],
+        });
+
+        var call = Assert.Single(server.Requests, request => request.Method == "session.permissions.managedReviewRequired");
+        var payload = call.Params.GetProperty("request");
+        Assert.Equal("shell", payload.GetProperty("kind").GetString());
+        Assert.True(payload.TryGetProperty("fullCommandText", out var fullCommandText), payload.GetRawText());
+        Assert.Equal("git status", fullCommandText.GetString());
+    }
+
+    [Fact]
     public async Task PermissionResponse_Forwards_DecisionContext_As_Sibling_Of_Result()
     {
         await using var server = await FakeCopilotServer.StartAsync();

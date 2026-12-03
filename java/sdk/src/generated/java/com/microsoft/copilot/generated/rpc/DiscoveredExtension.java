@@ -10,6 +10,7 @@ package com.microsoft.copilot.generated.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
 import javax.annotation.processing.Generated;
 
 /**
@@ -32,7 +33,9 @@ public record DiscoveredExtension(
     /** Whether this extension's persistent per-ID preference is enabled */
     @JsonProperty("enabled") Boolean enabled,
     /** Containing plugin metadata for plugin-contributed extensions */
-    @JsonProperty("plugin") DiscoveredExtensionPlugin plugin
+    @JsonProperty("plugin") DiscoveredExtensionPlugin plugin,
+    /** Canvases claimed by the extension's valid extension.json manifest, read without starting the extension. Absent when the extension has no manifest or its manifest is invalid, so a session must start it to learn its canvases. Empty when a valid manifest declares no canvases. Reported regardless of enabled. Once the extension runs, session.canvas.list is authoritative. */
+    @JsonProperty("declaredCanvases") List<DiscoveredExtensionCanvas> declaredCanvases
 ) {
 
     /**
@@ -60,6 +63,7 @@ public record DiscoveredExtension(
         private DiscoveredExtensionSource source;
         private Boolean enabled;
         private DiscoveredExtensionPlugin plugin;
+        private List<DiscoveredExtensionCanvas> declaredCanvases;
 
         /**
          * Sets the {@code id} property.
@@ -128,6 +132,17 @@ public record DiscoveredExtension(
         }
 
         /**
+         * Sets the {@code declaredCanvases} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder declaredCanvases(List<DiscoveredExtensionCanvas> value) {
+            this.declaredCanvases = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -139,7 +154,7 @@ public record DiscoveredExtension(
             if (path == null) throw new IllegalStateException("Missing required property: path");
             if (source == null) throw new IllegalStateException("Missing required property: source");
             if (enabled == null) throw new IllegalStateException("Missing required property: enabled");
-            return new DiscoveredExtension(id, name, path, source, enabled, plugin);
+            return new DiscoveredExtension(id, name, path, source, enabled, plugin, declaredCanvases);
         }
     }
 }

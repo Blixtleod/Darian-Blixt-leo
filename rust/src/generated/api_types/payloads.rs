@@ -1864,6 +1864,9 @@ pub mod rpc_methods {
     /// `session.permissions.managedReviewRequired`
     pub const SESSION_PERMISSIONS_MANAGEDREVIEWREQUIRED: &str =
         "session.permissions.managedReviewRequired";
+    /// `session.permissions.evaluateManagedDenial`
+    pub(crate) const SESSION_PERMISSIONS_EVALUATEMANAGEDDENIAL: &str =
+        "session.permissions.evaluateManagedDenial";
     /// `session.permissions.getRequired`
     pub const SESSION_PERMISSIONS_GETREQUIRED: &str = "session.permissions.getRequired";
     /// `session.permissions.setRequired`
@@ -2178,11 +2181,11 @@ pub use api_domain_shared::{
     CopilotUserResponseQuotaSnapshotsPremiumInteractions, CurrentModel,
     DebugCollectLogsCollectedEntry, DebugCollectLogsResultKind, DebugCollectLogsSkippedEntry,
     DebugCollectLogsSource, DiagnosticCursorStatus, DiagnosticLogLevel, DiagnosticSeverity,
-    DiagnosticSourcesConfiguration, DiscoveredCanvas, DiscoveredExtension, DiscoveredExtensionMode,
-    DiscoveredExtensionPlugin, DiscoveredExtensionSource, DiscoveredModel,
-    EligiblePluginExtensionEntry, EnvAuthInfo, EnvAuthInfoType, EventsCursorStatus,
-    EventsReadDirection, Extension, ExtensionSource, ExtensionStatus,
-    ExternalToolTextResultForLlmBinaryResultsForLlm,
+    DiagnosticSourcesConfiguration, DiscoveredCanvas, DiscoveredExtension,
+    DiscoveredExtensionCanvas, DiscoveredExtensionMode, DiscoveredExtensionPlugin,
+    DiscoveredExtensionSource, DiscoveredModel, EligiblePluginExtensionEntry, EnvAuthInfo,
+    EnvAuthInfoType, EventsCursorStatus, EventsReadDirection, Extension, ExtensionSource,
+    ExtensionStatus, ExternalToolTextResultForLlmBinaryResultsForLlm,
     ExternalToolTextResultForLlmBinaryResultsForLlmType, FeatureFlagAssignmentsUpdate,
     FeatureFlagConfigPatch, FeatureFlagEnabledOverride, FeatureFlagExpOverrideQuery,
     FeatureFlagReasoningSummariesArm, FeatureFlagServiceSnapshot, ForgeProposalChangeType,
@@ -2828,7 +2831,8 @@ pub(crate) use api_domain_session::{
     PermissionDecisionApproveForLocationApprovalExtensionPermissionAccessKind,
     PermissionDecisionApproveForSessionApprovalExtensionPermissionAccess,
     PermissionDecisionApproveForSessionApprovalExtensionPermissionAccessKind,
-    PermissionLocationCheckSamplingApprovalParams, PermissionsEvaluateManagedPolicyParams,
+    PermissionLocationCheckSamplingApprovalParams, PermissionsEvaluateManagedDenialRequest,
+    PermissionsEvaluateManagedDenialResult, PermissionsEvaluateManagedPolicyParams,
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccess,
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccessKind,
     PermissionsLocationsCleanupOrphanedResult, RemoteSessionPageEntry, RemoteSessionPageFailure,
@@ -2852,8 +2856,9 @@ pub(crate) use api_domain_session::{
     SessionModelClearStartupSeedResult, SessionModelGenerateBranchSlugParams,
     SessionModelGenerateBranchSlugResult, SessionModelGetProviderReasoningDefaultResult,
     SessionModelRefinePromptParams, SessionModelRefinePromptResult, SessionNameGenerateParams,
-    SessionNameGenerateResult, SessionPersistenceBarrierRequest, SessionPersistenceBarrierResult,
-    SessionPersistenceFlushParams, SessionPersistenceFlushRequest,
+    SessionNameGenerateResult, SessionPermissionsEvaluateManagedDenialParams,
+    SessionPermissionsEvaluateManagedDenialResult, SessionPersistenceBarrierRequest,
+    SessionPersistenceBarrierResult, SessionPersistenceFlushParams, SessionPersistenceFlushRequest,
     SessionPluginInspectExtensionContributionsRequest,
     SessionPluginInspectExtensionContributionsResult, SessionPluginInventoryResult,
     SessionPluginsInspectExtensionContributionsResult, SessionPluginsInspectInventoryResult,

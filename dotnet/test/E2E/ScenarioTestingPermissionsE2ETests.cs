@@ -56,6 +56,38 @@ public class ScenarioTestingPermissionsE2ETests(E2ETestFixture fixture, ITestOut
     }
 
     [Fact]
+    public async Task Should_Require_Managed_Review_For_Concrete_Permission_Request()
+    {
+        await using var session = await CreateSessionAsync(new CreateSessionOptions
+        {
+            GitHub = new SessionGitHubOptions { FetchManagedSettings = true },
+            Policy = new SessionPolicyOptions { ManagedSettings = new ManagedSettings { Permissions = new ManagedSettingsPermissions { Deny = ["Shell(rm)"] } } },
+        });
+        await session.Rpc.ManagedSettings.AwaitAppliedAsync();
+
+        PermissionRequest shell = new PermissionRequestShell
+        {
+            CanOfferSessionApproval = false,
+            Commands = [new PermissionRequestShellCommand { Identifier = "rm", ReadOnly = false }],
+            FullCommandText = "rm build",
+            HasWriteFileRedirection = false,
+            Intention = "Remove build output",
+            PossiblePaths = [],
+            PossibleUrls = [],
+        };
+        PermissionRequest mcp = new PermissionRequestMcp
+        {
+            ReadOnly = true,
+            ServerName = "unmanaged-server",
+            ToolName = "list_files",
+            ToolTitle = "List files",
+        };
+
+        Assert.True(await session.Rpc.Permissions.ManagedReviewRequiredAsync(shell));
+        Assert.False(await session.Rpc.Permissions.ManagedReviewRequiredAsync(mcp));
+    }
+
+    [Fact]
     public async Task Should_Forward_Exact_Scenario_Permission_Callback_Payload()
     {
         var callback = new TaskCompletionSource<(PermissionRequestCustomTool Request, PermissionInvocation Invocation)>(

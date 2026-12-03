@@ -11743,6 +11743,24 @@ func (r *PermissionLocationAddToolApprovalParams) UnmarshalJSON(data []byte) err
 	return nil
 }
 
+func (r *PermissionsEvaluateManagedDenialResult) UnmarshalJSON(data []byte) error {
+	type rawPermissionsEvaluateManagedDenialResult struct {
+		Denial json.RawMessage `json:"denial,omitempty"`
+	}
+	var raw rawPermissionsEvaluateManagedDenialResult
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if raw.Denial != nil {
+		value, err := unmarshalPermissionDecision(raw.Denial)
+		if err != nil {
+			return err
+		}
+		r.Denial = value
+	}
+	return nil
+}
+
 func unmarshalPluginInstallationManagementOutcome(data []byte) (PluginInstallationManagementOutcome, error) {
 	if string(data) == "null" {
 		return nil, nil
@@ -14606,6 +14624,24 @@ func (r SessionsOpenResumeLast) MarshalJSON() ([]byte, error) {
 		Kind:  r.Kind(),
 		alias: alias(r),
 	})
+}
+
+func (r *SessionPermissionsEvaluateManagedDenialResult) UnmarshalJSON(data []byte) error {
+	type rawSessionPermissionsEvaluateManagedDenialResult struct {
+		Denial json.RawMessage `json:"denial,omitempty"`
+	}
+	var raw rawSessionPermissionsEvaluateManagedDenialResult
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if raw.Denial != nil {
+		value, err := unmarshalPermissionDecision(raw.Denial)
+		if err != nil {
+			return err
+		}
+		r.Denial = value
+	}
+	return nil
 }
 
 func (r *SessionRemoteReattachRequest) UnmarshalJSON(data []byte) error {

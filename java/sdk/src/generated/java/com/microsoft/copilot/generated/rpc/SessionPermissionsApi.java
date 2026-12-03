@@ -187,6 +187,22 @@ public final class SessionPermissionsApi {
     }
 
     /**
+     * Re-checks a permission request against the session's current managed rules after an approval, so an approval can clear a managed ask gate but never a managed deny.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<PermissionsEvaluateManagedDenialResult> evaluateManagedDenial(SessionPermissionsEvaluateManagedDenialParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.permissions.evaluateManagedDenial", _p, PermissionsEvaluateManagedDenialResult.class);
+    }
+
+    /**
      * Reads whether permission prompts must produce session events after pending original-host permission updates settle. Hosts use this authoritative state before a temporary permission provider takes ownership.
      *
      * @apiNote This method is experimental and may change in a future version.

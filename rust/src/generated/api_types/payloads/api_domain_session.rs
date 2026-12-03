@@ -2199,6 +2199,38 @@ pub struct PermissionsConfigureResult {
 }
 crate::record_serde::wire_record!(PermissionsConfigureResult { success: "success" });
 
+/// Approved permission request to re-check against the session's current managed rules.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PermissionsEvaluateManagedDenialRequest {
+    /// Original permission request, including all request-specific fields.
+    #[doc(hidden)]
+    pub(crate) request: serde_json::Value,
+}
+crate::record_serde::wire_record!(PermissionsEvaluateManagedDenialRequest { request: "request" });
+
+/// Managed-rule verdict for an approved permission request.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PermissionsEvaluateManagedDenialResult {
+    /// Denial that replaces the approval; absent when managed rules allow the request.
+    #[doc(hidden)]
+    pub(crate) denial: Option<PermissionDecision>,
+}
+crate::record_serde::wire_record!(PermissionsEvaluateManagedDenialResult { denial: "denial" if is_none });
+
 /// The verbatim managed `permissions` slice to interpret.
 ///
 /// <div class="warning">
@@ -18686,6 +18718,40 @@ pub struct SessionPermissionsManagedReviewRequiredParams {
 crate::record_serde::wire_record!(SessionPermissionsManagedReviewRequiredParams {
     request: "request"
 });
+
+/// Approved permission request to re-check against the session's current managed rules.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionPermissionsEvaluateManagedDenialParams {
+    /// Original permission request, including all request-specific fields.
+    #[doc(hidden)]
+    pub(crate) request: serde_json::Value,
+}
+crate::record_serde::wire_record!(SessionPermissionsEvaluateManagedDenialParams {
+    request: "request"
+});
+
+/// Managed-rule verdict for an approved permission request.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionPermissionsEvaluateManagedDenialResult {
+    /// Denial that replaces the approval; absent when managed rules allow the request.
+    #[doc(hidden)]
+    pub(crate) denial: Option<PermissionDecision>,
+}
+crate::record_serde::wire_record!(SessionPermissionsEvaluateManagedDenialResult { denial: "denial" if is_none });
 
 /// Identifies the target session.
 ///

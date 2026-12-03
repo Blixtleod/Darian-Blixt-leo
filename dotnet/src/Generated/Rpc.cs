@@ -22958,6 +22958,59 @@ internal sealed class McpComputerUseApplyConfigurationRequest
     public JsonElement Servers { get; set; } = JsonElement.Parse("null");
 }
 
+/// <summary>Canvas action that the agent or host can invoke. To discover the input schema for a particular action, call the list_canvas_capabilities tool.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class CanvasAction
+{
+    /// <summary>Description of the action.</summary>
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; set; }
+
+    /// <summary>JSON Schema for the action input.</summary>
+    [JsonPropertyName("inputSchema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? InputSchema { get; set; }
+
+    /// <summary>Action name exposed by the canvas provider.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>Canvas declared by a discovered extension's manifest, in the session canvas catalog shape without the owning extension fields.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class DiscoveredExtensionCanvas
+{
+    /// <summary>Actions the agent or host may invoke on an open instance.</summary>
+    [JsonPropertyName("actions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<CanvasAction>? Actions { get; set; }
+
+    /// <summary>Provider-local canvas identifier.</summary>
+    [JsonPropertyName("canvasId")]
+    public string CanvasId { get; set; } = string.Empty;
+
+    /// <summary>Short, single-sentence description shown to the agent in canvas catalogs.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Safe for generated string properties: JSON Schema minLength/maxLength map to string length validation, not reflection over trimmed Count members")]
+    [MinLength(1)]
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = string.Empty;
+
+    /// <summary>Human-readable canvas name.</summary>
+    [JsonPropertyName("displayName")]
+    public string DisplayName { get; set; } = string.Empty;
+
+    /// <summary>Absolute host-local PNG path for the canvas icon, when declared.</summary>
+    [JsonPropertyName("icon")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Icon { get; set; }
+
+    /// <summary>JSON Schema for canvas open input.</summary>
+    [JsonPropertyName("inputSchema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? InputSchema { get; set; }
+}
+
 /// <summary>Installed plugin that contributes a discovered extension.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class DiscoveredExtensionPlugin
@@ -22976,6 +23029,11 @@ public sealed class DiscoveredExtensionPlugin
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class DiscoveredExtension
 {
+    /// <summary>Canvases claimed by the extension's valid extension.json manifest, read without starting the extension. Absent when the extension has no manifest or its manifest is invalid, so a session must start it to learn its canvases. Empty when a valid manifest declares no canvases. Reported regardless of enabled. Once the extension runs, session.canvas.list is authoritative.</summary>
+    [JsonPropertyName("declaredCanvases")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<DiscoveredExtensionCanvas>? DeclaredCanvases { get; set; }
+
     /// <summary>Whether this extension's persistent per-ID preference is enabled.</summary>
     [JsonPropertyName("enabled")]
     public bool Enabled { get; set; }
@@ -39230,25 +39288,6 @@ internal sealed class DebugCollectLogsRequest
     public string SessionId { get; set; } = string.Empty;
 }
 
-/// <summary>Canvas action that the agent or host can invoke. To discover the input schema for a particular action, call the list_canvas_capabilities tool.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public sealed class CanvasAction
-{
-    /// <summary>Description of the action.</summary>
-    [JsonPropertyName("description")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Description { get; set; }
-
-    /// <summary>JSON Schema for the action input.</summary>
-    [JsonPropertyName("inputSchema")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public JsonElement? InputSchema { get; set; }
-
-    /// <summary>Action name exposed by the canvas provider.</summary>
-    [JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty;
-}
-
 /// <summary>Canvas available in the current session.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class DiscoveredCanvas
@@ -49786,6 +49825,31 @@ internal sealed class SessionPermissionsManagedReviewRequiredRequest
     /// <summary>Original permission request, including all request-specific fields.</summary>
     [JsonPropertyName("request")]
     public JsonElement Request { get; set; } = JsonElement.Parse("null");
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Managed-rule verdict for an approved permission request.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionPermissionsEvaluateManagedDenialResult
+{
+    /// <summary>Denial that replaces the approval; absent when managed rules allow the request.</summary>
+    [JsonInclude]
+    [JsonPropertyName("denial")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal PermissionDecision? Denial { get; set; }
+}
+
+/// <summary>Approved permission request to re-check against the session's current managed rules.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionPermissionsEvaluateManagedDenialRequest
+{
+    /// <summary>Original permission request, including all request-specific fields.</summary>
+    [JsonInclude]
+    [JsonPropertyName("request")]
+    internal JsonElement Request { get; set; } = JsonElement.Parse("null");
 
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
@@ -94179,6 +94243,18 @@ public sealed class PermissionsApi
         return await CopilotClient.InvokeRpcAsync<bool>(_session.Rpc, "session.permissions.managedReviewRequired", [rpcRequest], cancellationToken);
     }
 
+    /// <summary>Re-checks a permission request against the session's current managed rules after an approval, so an approval can clear a managed ask gate but never a managed deny.</summary>
+    /// <param name="request">Original permission request, including all request-specific fields.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Managed-rule verdict for an approved permission request.</returns>
+    internal async Task<SessionPermissionsEvaluateManagedDenialResult> EvaluateManagedDenialAsync(object? request, CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var rpcRequest = new SessionPermissionsEvaluateManagedDenialRequest { SessionId = _session.SessionId, Request = CopilotClient.ToJsonElementForWire(request) ?? JsonElement.Parse("null") };
+        return await CopilotClient.InvokeRpcAsync<SessionPermissionsEvaluateManagedDenialResult>(_session.Rpc, "session.permissions.evaluateManagedDenial", [rpcRequest], cancellationToken);
+    }
+
     /// <summary>Reads whether permission prompts must produce session events after pending original-host permission updates settle. Hosts use this authoritative state before a temporary permission provider takes ownership.</summary>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Whether permission prompts must produce session events.</returns>
@@ -97178,6 +97254,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(DiagnosticsReadResult))]
 [JsonSerializable(typeof(DiscoveredCanvas))]
 [JsonSerializable(typeof(DiscoveredExtension))]
+[JsonSerializable(typeof(DiscoveredExtensionCanvas))]
 [JsonSerializable(typeof(DiscoveredExtensionPlugin))]
 [JsonSerializable(typeof(DiscoveredExtensions))]
 [JsonSerializable(typeof(DiscoveredExtensionsDisableRequest))]
@@ -98550,6 +98627,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionOpenStateOptions))]
 [JsonSerializable(typeof(SessionOpenToolOptions))]
 [JsonSerializable(typeof(SessionPermissionsAdditionalDirectoriesListRequest))]
+[JsonSerializable(typeof(SessionPermissionsEvaluateManagedDenialRequest))]
+[JsonSerializable(typeof(SessionPermissionsEvaluateManagedDenialResult))]
 [JsonSerializable(typeof(SessionPermissionsGetAllowAllRequest))]
 [JsonSerializable(typeof(SessionPermissionsGetAllowAllResult))]
 [JsonSerializable(typeof(SessionPermissionsGetCapabilitiesRequest))]

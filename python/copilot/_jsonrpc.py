@@ -52,6 +52,15 @@ class _RequestCancelledError(Exception):
     """Raised when the peer cancels an incoming request."""
 
 
+def _wire_json_default(value: Any) -> Any:
+    # Untyped JSON fields such as a permission request can hold a generated
+    # dataclass; its to_dict() keeps class-level discriminators such as kind.
+    to_dict = getattr(value, "to_dict", None)
+    if callable(to_dict):
+        return to_dict()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def _is_dispatch_cancellation(error: BaseException) -> bool:
     """Whether ``error`` cancels the running dispatch task rather than reports a handler failure.
 
@@ -509,7 +518,9 @@ class JsonRpcClient:
                 raise ProcessExitedError(self._get_process_exit_error())
 
             def write_frame(payload: dict) -> None:
-                content_bytes = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                content_bytes = json.dumps(
+                    payload, separators=(",", ":"), default=_wire_json_default
+                ).encode("utf-8")
                 header = f"Content-Length: {len(content_bytes)}\r\n\r\n"
                 self.process.stdin.write(header.encode("utf-8"))
                 self.process.stdin.write(content_bytes)
