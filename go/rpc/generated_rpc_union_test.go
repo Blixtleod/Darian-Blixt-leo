@@ -302,6 +302,34 @@ func TestMCPToolResultPreservesNestedNumbers(t *testing.T) {
 	}
 }
 
+func TestMCPToolsPreservesNestedNumbers(t *testing.T) {
+	var tool MCPTools
+	if err := json.Unmarshal([]byte(`{
+		"name": "lookup",
+		"inputSchema": {"type": "object", "properties": {"id": {"type": "integer", "maximum": 9007199254740993}}},
+		"outputSchema": {"type": "object", "properties": {"count": {"type": "integer", "minimum": -9007199254740993}}},
+		"_meta": {"revision": 9007199254740993},
+		"additionalProperties": {"vendor": {"items": [9007199254740993, 1.234567890123456789]}}
+	}`), &tool); err != nil {
+		t.Fatalf("unmarshal MCP tool: %v", err)
+	}
+	checks := []struct {
+		name string
+		got  any
+		want any
+	}{
+		{"inputSchema maximum", tool.InputSchema["properties"].(map[string]any)["id"].(map[string]any)["maximum"], json.Number("9007199254740993")},
+		{"outputSchema minimum", tool.OutputSchema["properties"].(map[string]any)["count"].(map[string]any)["minimum"], json.Number("-9007199254740993")},
+		{"_meta revision", tool.Meta["revision"], json.Number("9007199254740993")},
+		{"additionalProperties items", tool.AdditionalProperties["vendor"].(map[string]any)["items"], []any{json.Number("9007199254740993"), json.Number("1.234567890123456789")}},
+	}
+	for _, check := range checks {
+		if !reflect.DeepEqual(check.got, check.want) {
+			t.Errorf("%s = %#v, want %#v", check.name, check.got, check.want)
+		}
+	}
+}
+
 func TestCommandsInvokeUnmarshalsSlashCommandInvocationResult(t *testing.T) {
 	clientToServerReader, clientToServerWriter := io.Pipe()
 	serverToClientReader, serverToClientWriter := io.Pipe()

@@ -67,6 +67,6 @@ rust_library(
         "@sdk_vendor__futures-core-0.3.34//:futures_core",
         "@sdk_vendor__http-1.5.0//:http",
         "@sdk_vendor__http-body-1.1.0//:http_body",
-        "@sdk_vendor__pin-project-lite-0.2.18//:pin_project_lite",
+        "@sdk_vendor__pin-project-lite-0.2.19//:pin_project_lite",
     ],
 )

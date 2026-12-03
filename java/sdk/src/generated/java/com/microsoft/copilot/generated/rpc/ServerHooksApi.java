@@ -37,4 +37,15 @@ public final class ServerHooksApi {
         return caller.invoke("hooks.discover", params, HooksDiscoverResult.class);
     }
 
+    /**
+     * Lists user and managed-policy hook actions from the server's configuration, including disabled user actions with their disable keys.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<HooksListResourcesResult> listResources(HooksListResourcesParams params) {
+        return caller.invoke("hooks.listResources", params, HooksListResourcesResult.class);
+    }
+
 }

@@ -4931,6 +4931,7 @@ class TestSessionConfigForwarding:
                             "wire_model": "my-finetune-v3",
                             "model_provider": "lm_studio",
                             "api_key_command": "credential-helper --profile sdk",
+                            "allow_request_rewrites": False,
                             "max_prompt_tokens": 100_000,
                             "max_output_tokens": 4096,
                             "transport": "websockets",
@@ -4950,6 +4951,8 @@ class TestSessionConfigForwarding:
             assert provider["modelProvider"] == "lm_studio"
             assert provider["apiKeyCommand"] == "credential-helper --profile sdk"
             assert "api_key_command" not in provider
+            assert provider["allowRequestRewrites"] is False
+            assert "allow_request_rewrites" not in provider
             assert model["maxPromptTokens"] == 100_000
             assert model["maxOutputTokens"] == 4096
             assert provider["transport"] == "websockets"
@@ -5007,6 +5010,7 @@ class TestSessionConfigForwarding:
             assert provider["baseUrl"] == "http://localhost:11434/v1"
             assert provider["modelProvider"] == "ollama"
             assert "apiKeyCommand" not in provider
+            assert "allowRequestRewrites" not in provider
         finally:
             await client.force_stop()
 

@@ -1762,6 +1762,10 @@ class MCPHTTPServerConfig(TypedDict, total=False):
 MCPServerConfig = MCPStdioServerConfig | MCPHTTPServerConfig
 
 
+class _MCPRawServerConfig(dict[str, Any]):
+    """An authored agent MCP server object that bypasses field translation."""
+
+
 class GitHubMcpToolConfig(TypedDict, total=False):
     """Configuration for the built-in GitHub MCP server.
 
@@ -2085,6 +2089,18 @@ class NamedProviderConfig(TypedDict, total=False):
     bearer_token: str
     azure: AzureProviderOptions  # Azure-specific options
     headers: dict[str, str]
+    # Controls request recovery for this provider. Defaults to True. When
+    # False, the runtime leaves input-window admission to the provider: it does
+    # not compact an already over-window request, truncate the current turn, or
+    # strip or downscale content to fit a client-side size estimate. A provider
+    # error never leads it to rewrite a request: no forced compaction, smaller
+    # learned limits, changed tools or reasoning options, final-retry attachment
+    # strip, or removed messages, attachments or replay items. Errors are
+    # retried only as the retry policy allows, and x-should-retry: false is
+    # final. Capability filtering, truncation of earlier turns and compaction
+    # started within the window still apply, and retries are not guaranteed to
+    # be byte-identical.
+    allow_request_rewrites: bool
     # Per-request bearer-token callback for this named BYOK provider. Never
     # serialized; the SDK sends hasBearerTokenProvider: true and answers the
     # runtime's providerToken.getToken requests. When set alongside

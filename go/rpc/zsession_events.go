@@ -2829,6 +2829,10 @@ type UserMessageData struct {
 	Delivery *UserMessageDelivery `json:"delivery,omitempty"`
 	// Whether the submitted prompt or attachments contain a task, before adding generated context such as timestamps; independent of timeline display text. Absent in older events.
 	HasSubmittedTask *bool `json:"hasSubmittedTask,omitempty"`
+	// Ordered host instructions delivered immediately after this message.
+	HostInstructionsAfter []HostInstructionData `json:"hostInstructionsAfter,omitzero"`
+	// Ordered host instructions delivered immediately before this message.
+	HostInstructionsBefore []HostInstructionData `json:"hostInstructionsBefore,omitzero"`
 	// CAPI interaction ID for correlating this user message with its turn
 	InteractionID *string `json:"interactionId,omitempty"`
 	// True when this user message was auto-injected by autopilot's continuation loop rather than typed by the user; used to distinguish autopilot-driven turns in telemetry.
@@ -4925,6 +4929,16 @@ type HookEndError struct {
 	Source *string `json:"source,omitempty"`
 	// Error stack trace, when available
 	Stack *string `json:"stack,omitempty"`
+}
+
+// A stored instruction supplied by the owning host. It is not a user message or fixed session policy.
+type HostInstructionData struct {
+	// Instruction text, as supplied by the host.
+	Content string `json:"content"`
+	// Identifier returned by `session.sendMessages`.
+	MessageID string `json:"messageId"`
+	// Model-facing role of the instruction.
+	Role HostInstructionRole `json:"role"`
 }
 
 // Exact runtime-owned question or reviewed plan paired with the typed response that settled it. A refusal records the question without an answer and never grants authority.
@@ -7353,6 +7367,16 @@ const (
 	HandoffSourceTypeLocal HandoffSourceType = "local"
 	// The handoff originated from a remote session.
 	HandoffSourceTypeRemote HandoffSourceType = "remote"
+)
+
+// Model-facing role of an instruction supplied by the owning host.
+type HostInstructionRole string
+
+const (
+	// Developer instruction supplied by the owning host.
+	HostInstructionRoleDeveloper HostInstructionRole = "developer"
+	// System instruction supplied by the owning host.
+	HostInstructionRoleSystem HostInstructionRole = "system"
 )
 
 // Controlled provenance for a typed runtime response. Only `human_response`, minted by a trusted direct-interaction ingress, is human authorization evidence.

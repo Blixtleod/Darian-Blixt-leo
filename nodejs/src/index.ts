@@ -496,6 +496,7 @@ export type {
     ModelPickerPriceCategory,
     ModelMessage,
     ModelWarningText,
+    ModelCustomModel,
     ModelCapabilitiesOverride,
     ModelCapabilitiesOverrideSupports,
     ModelCapabilitiesOverrideLimits,

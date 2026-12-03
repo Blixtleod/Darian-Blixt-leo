@@ -27,7 +27,9 @@ public record SkillsRemoveSourceInventory(
     /** Personal storage roots that the existing removal rules recognize. */
     @JsonProperty("personalSkillsDirs") List<String> personalSkillsDirs,
     /** Project storage root that the existing removal rules recognize. */
-    @JsonProperty("projectSkillsDir") String projectSkillsDir
+    @JsonProperty("projectSkillsDir") String projectSkillsDir,
+    /** Project and inherited discovery roots. When present, replaces projectSkillsDir. */
+    @JsonProperty("projectSkillsDirs") List<String> projectSkillsDirs
 ) {
 
     /**
@@ -52,6 +54,7 @@ public record SkillsRemoveSourceInventory(
         private List<SkillRemoveSourceEntry> skills;
         private List<String> personalSkillsDirs;
         private String projectSkillsDir;
+        private List<String> projectSkillsDirs;
 
         /**
          * Sets the {@code skills} property.
@@ -87,6 +90,17 @@ public record SkillsRemoveSourceInventory(
         }
 
         /**
+         * Sets the {@code projectSkillsDirs} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder projectSkillsDirs(List<String> value) {
+            this.projectSkillsDirs = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -96,7 +110,7 @@ public record SkillsRemoveSourceInventory(
             if (skills == null) throw new IllegalStateException("Missing required property: skills");
             if (personalSkillsDirs == null) throw new IllegalStateException("Missing required property: personalSkillsDirs");
             if (projectSkillsDir == null) throw new IllegalStateException("Missing required property: projectSkillsDir");
-            return new SkillsRemoveSourceInventory(skills, personalSkillsDirs, projectSkillsDir);
+            return new SkillsRemoveSourceInventory(skills, personalSkillsDirs, projectSkillsDir, projectSkillsDirs);
         }
     }
 }

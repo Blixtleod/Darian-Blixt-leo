@@ -30,7 +30,7 @@ import uuid
 import weakref
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from concurrent.futures import Future as ConcurrentFuture
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import cached_property
 from pathlib import Path
@@ -39,6 +39,7 @@ from typing import Any, ClassVar, Literal, NotRequired, TypedDict, cast, overloa
 
 from ._diagnostics import log_timing
 from ._ffi_runtime_host import FfiRuntimeHost
+from ._generated.rpc import AgentModelPolicy as _RpcAgentModelPolicy
 from ._generated.rpc import (
     ClientGlobalApiHandlers,
     ClientSessionApiHandlers,
@@ -171,6 +172,7 @@ from .session import (
     _await_handler_shutdown,
     _capture_handler_dispatch,
     _handler_awaits,
+    _MCPRawServerConfig,
     _PermissionHandlerFn,
     _tools_to_wire_definitions,
 )
@@ -524,7 +526,7 @@ def _validate_session_fs_config(config: SessionFsConfig) -> None:
 
 
 def _mcp_servers_to_wire(
-    servers: dict[str, Any],
+    servers: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Convert MCP server configs from public API format to wire format.
 
@@ -533,6 +535,9 @@ def _mcp_servers_to_wire(
     """
     wire: dict[str, Any] = {}
     for name, config in servers.items():
+        if isinstance(config, _MCPRawServerConfig):
+            wire[name] = config
+            continue
         if "working_directory" in config:
             config = {**config, "cwd": config["working_directory"]}
             del config["working_directory"]
@@ -5699,6 +5704,10 @@ class CopilotClient:
         from .host import _validate_options
 
         _validate_options(options)
+        options = replace(
+            options,
+            workspaces=list(options.workspaces) if options.workspaces is not None else None,
+        )
         client = await self._started_client()
         return await self._ahp_hosts.start(client, options)
 
@@ -6333,6 +6342,8 @@ class CopilotClient:
             wire["hasBearerTokenProvider"] = True
         if "headers" in provider:
             wire["headers"] = provider["headers"]
+        if "allow_request_rewrites" in provider:
+            wire["allowRequestRewrites"] = provider["allow_request_rewrites"]
         if "azure" in provider:
             azure = provider["azure"]
             wire_azure: dict[str, Any] = {}
@@ -6401,7 +6412,12 @@ class CopilotClient:
         if "model" in agent:
             wire_agent["model"] = agent["model"]
         if "model_policy" in agent:
-            wire_agent["modelPolicy"] = agent["model_policy"]
+            model_policy = agent["model_policy"]
+            wire_agent["modelPolicy"] = (
+                model_policy.value
+                if isinstance(model_policy, _RpcAgentModelPolicy)
+                else model_policy
+            )
         if "reasoning_effort" in agent:
             wire_agent["reasoningEffort"] = agent["reasoning_effort"]
         if "max_tool_turns" in agent:

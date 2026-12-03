@@ -31,6 +31,17 @@ public final class SessionUiApi {
     }
 
     /**
+     * Reads current UI callback availability from this runtime's session representation. Includes host-owned capabilities and attached providers without registering a provider. For remote sessions, reports this runtime's local UI callbacks, not the remote execution host's callbacks.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<UICallbackCapabilities> getCallbackCapabilities() {
+        return caller.invoke("session.ui.getCallbackCapabilities", java.util.Map.of("sessionId", this.sessionId), UICallbackCapabilities.class);
+    }
+
+    /**
      * Reads transient prompts and native service state for an attached conversation view.
      *
      * @apiNote This method is experimental and may change in a future version.

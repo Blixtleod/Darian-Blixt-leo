@@ -93,6 +93,17 @@ public final class ServerAgentsApi {
     }
 
     /**
+     * Parses supplied agent Markdown without file access or session state. Returns authored values, parser defaults, and warnings, or the complete validation error.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<AgentsParseMarkdownResult> parseMarkdown(AgentsParseMarkdownParams params) {
+        return caller.invoke("agents.parseMarkdown", params, AgentsParseMarkdownResult.class);
+    }
+
+    /**
      * Creates an agent file in the project or user agent directory without replacing an existing file. Returns validation and filesystem errors as author-visible outcomes.
      *
      * @apiNote This method is experimental and may change in a future version.

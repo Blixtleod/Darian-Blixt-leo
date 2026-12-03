@@ -130,6 +130,40 @@ async def test_optional_host_identity_is_forwarded_without_sdk_defaults(compute_
     }
 
 
+async def test_host_workspaces_are_forwarded_in_primary_order():
+    client, rpc = client_fixture()
+    connecting, finish_connect = asyncio.Event(), asyncio.Event()
+
+    async def delayed_client():
+        connecting.set()
+        await finish_connect.wait()
+        return rpc
+
+    client._started_client = delayed_client
+    workspaces = ["/runtime/primary", "/runtime/additional"]
+    pending = asyncio.create_task(
+        client.start_ahp_host(
+            AhpHostOptions(
+                authentication=AhpHostAuthentication("none"),
+                local_server=HostLocalServerOptions(),
+                workspaces=workspaces,
+            )
+        )
+    )
+    await connecting.wait()
+    try:
+        workspaces[:] = ["/runtime/replacement"]
+    finally:
+        finish_connect.set()
+    host = await pending
+    assert rpc.request.call_args.args[1] == {
+        "hostId": host.host_id,
+        "authentication": {"mode": "none"},
+        "localServer": {},
+        "workspaces": ["/runtime/primary", "/runtime/additional"],
+    }
+
+
 async def test_handle_uses_original_transport_and_forwards_every_disposal():
     client, rpc = client_fixture()
     exit_received = asyncio.Event()

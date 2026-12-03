@@ -72,21 +72,6 @@ public final class GeneratedConstructorMigrationGuard {
                     "Canonical serialization probe verifies normalization of null optional arguments and presence set."),
             new CompatibilityConstruction(
                     new Construction(
-                            "src/test/java/com/microsoft/copilot/ClientTurnIdCompatibilityTest.java",
-                            "com.microsoft.copilot.ClientTurnIdCompatibilityTest"
-                                    + "#userMessageConstructorWithClientTurnIdKeepsArgumentMeaning()V",
-                            "com.microsoft.copilot.generated.UserMessageEvent$UserMessageEventData",
-                            "(Ljava/util/List;Ljava/lang/String;Lcom/microsoft/copilot/generated/ResponsesReasoning;"
-                                    + "Lcom/microsoft/copilot/generated/ResponsesTextFormat;"
-                                    + "Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;"
-                                    + "Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/Boolean;"
-                                    + "Lcom/microsoft/copilot/generated/UserMessageDelivery;"
-                                    + "Lcom/microsoft/copilot/generated/UserMessageAgentMode;Ljava/lang/Boolean;"
-                                    + "Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
-                            "new"),
-                    "Canonical event constructor preserves clientTurnId and neighboring argument meanings."),
-            new CompatibilityConstruction(
-                    new Construction(
                             "src/test/java/com/microsoft/copilot/PluginWireCompatibilityTest.java",
                             "com.microsoft.copilot.PluginWireCompatibilityTest"
                                     + "#canonicalConstructorPreservesTeamWithoutVerifiedSource()V",

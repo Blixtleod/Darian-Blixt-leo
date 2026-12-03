@@ -212,13 +212,12 @@ preceding append interval. Deferred attempts wait for further journal growth
 rather than rebuilding on every write. Necessary replay state may grow, so
 this is not a constant-size file or disk-usage limit.
 
-History reads traverse complete predecessor archives, excluding contiguous
-`checkpoint: true` prefixes. Removing archive lines preserves surviving history
-without changing the head's checkpoint. Missing or malformed required data fails
-history reads, not head-only resume. Forks and archived rewinds materialize
-standalone transcripts that cannot reconnect discarded suffixes. Pagination
-locates event identities or expires shifted cursors. Copy linked archives when
-historical access is required.
+History reads exclude `checkpoint: true` prefixes and stop at deleted predecessors.
+Missing heads and malformed data remain errors.
+Removing archives or lines does not change head-only replay. Forks and archived
+rewinds use surviving checkpoints without reconnecting discarded suffixes.
+Pagination locates event identities or expires shifted cursors. Rotation never
+reuses deleted predecessor numbers. Keep linked archives for historical access.
 
 Custom session filesystem providers must implement atomic replacement through
 their existing `rename` operation and coordinate writers that share storage.

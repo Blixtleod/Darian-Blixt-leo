@@ -11,11 +11,15 @@ import { joinSession } from "@microsoft/copilot-sdk/extension";
 
 const session = await joinSession({
     hooks: {
-        /* ... */
+        handlers: {
+            /* ... */
+        },
     },
-    tools: [
-        /* ... */
-    ],
+    tools: {
+        definitions: [
+            /* ... */
+        ],
+    },
 });
 ```
 
@@ -38,16 +42,18 @@ Use `session.log()` to surface messages to the user in the CLI timeline:
 ```js
 const session = await joinSession({
     hooks: {
-        onSessionStart: async () => {
-            await session.log("My extension loaded");
-        },
-        onPreToolUse: async (input) => {
-            if (input.toolName === "bash") {
-                await session.log(`Running: ${input.toolArgs?.command}`, { ephemeral: true });
-            }
+        handlers: {
+            onSessionStart: async () => {
+                await session.log("My extension loaded");
+            },
+            onPreToolUse: async (input) => {
+                if (input.toolName === "bash") {
+                    await session.log(`Running: ${input.toolArgs?.command}`, { ephemeral: true });
+                }
+            },
         },
     },
-    tools: [],
+    tools: { definitions: [] },
 });
 ```
 
@@ -62,22 +68,24 @@ Tools are functions the agent can call. Define them with a name, description, JS
 ### Basic tool
 
 ```js
-tools: [
-    {
-        name: "my_tool",
-        description: "Does something useful",
-        parameters: {
-            type: "object",
-            properties: {
-                input: { type: "string", description: "The input value" },
+tools: {
+    definitions: [
+        {
+            name: "my_tool",
+            description: "Does something useful",
+            parameters: {
+                type: "object",
+                properties: {
+                    input: { type: "string", description: "The input value" },
+                },
+                required: ["input"],
             },
-            required: ["input"],
+            handler: async (args) => {
+                return `Processed: ${args.input}`;
+            },
         },
-        handler: async (args) => {
-            return `Processed: ${args.input}`;
-        },
-    },
-];
+    ],
+}
 ```
 
 ### Tool that invokes an external shell command
@@ -149,7 +157,7 @@ handler: async (args, invocation) => {
 
 ## Hooks
 
-Hooks intercept and modify behavior at key lifecycle points. Register them in the `hooks` option.
+Hooks intercept and modify behavior at key lifecycle points. Register them in the `hooks.handlers` option.
 
 ### Available Hooks
 
@@ -176,9 +184,11 @@ Use `onUserPromptSubmitted` to rewrite or augment what the user typed before the
 
 ```js
 hooks: {
-    onUserPromptSubmitted: async (input) => {
-        // Rewrite the prompt
-        return { modifiedPrompt: input.prompt.toUpperCase() };
+    handlers: {
+        onUserPromptSubmitted: async (input) => {
+            // Rewrite the prompt
+            return { modifiedPrompt: input.prompt.toUpperCase() };
+        },
     },
 }
 ```
@@ -189,10 +199,12 @@ Return `additionalContext` to silently append instructions the agent will follow
 
 ```js
 hooks: {
-    onUserPromptSubmitted: async (input) => {
-        return {
-            additionalContext: "Always respond in bullet points. Follow our team coding standards.",
-        };
+    handlers: {
+        onUserPromptSubmitted: async (input) => {
+            return {
+                additionalContext: "Always respond in bullet points. Follow our team coding standards.",
+            };
+        },
     },
 }
 ```
@@ -203,11 +215,13 @@ Use `session.send()` to programmatically inject a new user message.
 
 ```js
 hooks: {
-    onUserPromptSubmitted: async (input) => {
-        if (/\burgent\b/i.test(input.prompt)) {
-            // Fire-and-forget a follow-up message
-            setTimeout(() => session.send({ prompt: "Please prioritize this." }), 0);
-        }
+    handlers: {
+        onUserPromptSubmitted: async (input) => {
+            if (/\burgent\b/i.test(input.prompt)) {
+                // Fire-and-forget a follow-up message
+                setTimeout(() => session.send({ prompt: "Please prioritize this." }), 0);
+            }
+        },
     },
 }
 ```
@@ -220,18 +234,20 @@ Use `onPreToolUse` to inspect and optionally deny tool execution.
 
 ```js
 hooks: {
-    onPreToolUse: async (input) => {
-        if (input.toolName === "bash") {
-            const cmd = String(input.toolArgs?.command || "");
-            if (/rm\s+-rf/i.test(cmd) || /Remove-Item\s+.*-Recurse/i.test(cmd)) {
-                return {
-                    permissionDecision: "deny",
-                    permissionDecisionReason: "Destructive commands are not allowed.",
-                };
+    handlers: {
+        onPreToolUse: async (input) => {
+            if (input.toolName === "bash") {
+                const cmd = String(input.toolArgs?.command || "");
+                if (/rm\s+-rf/i.test(cmd) || /Remove-Item\s+.*-Recurse/i.test(cmd)) {
+                    return {
+                        permissionDecision: "deny",
+                        permissionDecisionReason: "Destructive commands are not allowed.",
+                    };
+                }
             }
-        }
-        // Allow everything else
-        return { permissionDecision: "allow" };
+            // Allow everything else
+            return { permissionDecision: "allow" };
+        },
     },
 }
 ```
@@ -240,16 +256,18 @@ hooks: {
 
 ```js
 hooks: {
-    onPreToolUse: async (input) => {
-        if (input.toolName === "bash") {
-            const redirect = process.platform === "win32" ? "*>&1" : "2>&1";
-            return {
-                modifiedArgs: {
-                    ...input.toolArgs,
-                    command: `${input.toolArgs.command} ${redirect}`,
-                },
-            };
-        }
+    handlers: {
+        onPreToolUse: async (input) => {
+            if (input.toolName === "bash") {
+                const redirect = process.platform === "win32" ? "*>&1" : "2>&1";
+                return {
+                    modifiedArgs: {
+                        ...input.toolArgs,
+                        command: `${input.toolArgs.command} ${redirect}`,
+                    },
+                };
+            }
+        },
     },
 }
 ```
@@ -278,23 +296,25 @@ const editorEnv = { ...process.env };
 delete editorEnv.ELECTRON_RUN_AS_NODE;
 
 hooks: {
-    onPostToolUse: async (input) => {
-        if (input.toolName === "create" || input.toolName === "edit") {
-            const filePath = input.toolArgs?.path;
-            if (typeof filePath === "string" && filePath) {
-                try {
-                    const child = spawn(vscodeExecutable, [resolve(filePath)], {
-                        detached: true,
-                        stdio: "ignore",
-                        env: editorEnv,
-                    });
-                    child.on("error", (err) => console.error("Could not open file in VS Code:", err.message));
-                    child.unref();
-                } catch (err) {
-                    console.error("Could not open file in VS Code:", err.message);
+    handlers: {
+        onPostToolUse: async (input) => {
+            if (input.toolName === "create" || input.toolName === "edit") {
+                const filePath = input.toolArgs?.path;
+                if (typeof filePath === "string" && filePath) {
+                    try {
+                        const child = spawn(vscodeExecutable, [resolve(filePath)], {
+                            detached: true,
+                            stdio: "ignore",
+                            env: editorEnv,
+                        });
+                        child.on("error", (err) => console.error("Could not open file in VS Code:", err.message));
+                        child.unref();
+                    } catch (err) {
+                        console.error("Could not open file in VS Code:", err.message);
+                    }
                 }
             }
-        }
+        },
     },
 }
 ```
@@ -309,12 +329,14 @@ guidance alongside the failed tool result.
 
 ```js
 hooks: {
-    onPostToolUseFailure: async (input) => {
-        if (input.toolName === "bash") {
-            return {
-                additionalContext: "The command failed. Try a different approach.",
-            };
-        }
+    handlers: {
+        onPostToolUseFailure: async (input) => {
+            if (input.toolName === "bash") {
+                return {
+                    additionalContext: "The command failed. Try a different approach.",
+                };
+            }
+        },
     },
 }
 ```
@@ -335,22 +357,24 @@ import { pathToFileURL } from "node:url";
 const require = createRequire(import.meta.url);
 
 hooks: {
-    onPostToolUse: async (input) => {
-        if (input.toolName === "edit") {
-            const filePath = input.toolArgs?.path;
-            if (typeof filePath === "string" && filePath.endsWith(".ts")) {
-                try {
-                    const eslintModule = require.resolve("eslint", { paths: [process.cwd()] });
-                    const { ESLint } = await import(pathToFileURL(eslintModule).href);
-                    const eslint = new ESLint({ cwd: process.cwd(), globInputPaths: false });
-                    const results = await eslint.lintFiles([resolve(filePath)]);
-                    const formatter = await eslint.loadFormatter("stylish");
-                    return { additionalContext: `Lint result: ${formatter.format(results) || "No lint errors."}` };
-                } catch (err) {
-                    return { additionalContext: `Lint failed: ${err.message}` };
+    handlers: {
+        onPostToolUse: async (input) => {
+            if (input.toolName === "edit") {
+                const filePath = input.toolArgs?.path;
+                if (typeof filePath === "string" && filePath.endsWith(".ts")) {
+                    try {
+                        const eslintModule = require.resolve("eslint", { paths: [process.cwd()] });
+                        const { ESLint } = await import(pathToFileURL(eslintModule).href);
+                        const eslint = new ESLint({ cwd: process.cwd(), globInputPaths: false });
+                        const results = await eslint.lintFiles([resolve(filePath)]);
+                        const formatter = await eslint.loadFormatter("stylish");
+                        return { additionalContext: `Lint result: ${formatter.format(results) || "No lint errors."}` };
+                    } catch (err) {
+                        return { additionalContext: `Lint failed: ${err.message}` };
+                    }
                 }
             }
-        }
+        },
     },
 }
 ```
@@ -359,14 +383,16 @@ hooks: {
 
 ```js
 hooks: {
-    onErrorOccurred: async (input) => {
-        if (input.recoverable && input.errorContext === "model_call") {
-            return { errorHandling: "retry", retryCount: 2 };
-        }
-        return {
-            errorHandling: "abort",
-            userNotification: `An error occurred: ${input.error}`,
-        };
+    handlers: {
+        onErrorOccurred: async (input) => {
+            if (input.recoverable && input.errorContext === "model_call") {
+                return { errorHandling: "retry", retryCount: 2 };
+            }
+            return {
+                errorHandling: "abort",
+                userNotification: `An error occurred: ${input.error}`,
+            };
+        },
     },
 }
 ```
@@ -375,12 +401,14 @@ hooks: {
 
 ```js
 hooks: {
-    onSessionStart: async (input) => {
-        // input.source is "startup", "resume", or "new"
-        return { additionalContext: "Remember to write tests for all changes." };
-    },
-    onSessionEnd: async (input) => {
-        // input.reason is "complete", "error", "abort", "timeout", or "user_exit"
+    handlers: {
+        onSessionStart: async (input) => {
+            // input.source is "startup", "resume", or "new"
+            return { additionalContext: "Remember to write tests for all changes." };
+        },
+        onSessionEnd: async (input) => {
+            // input.reason is "complete", "error", "abort", "timeout", or "user_exit"
+        },
     },
 }
 ```
@@ -438,13 +466,15 @@ function copyToClipboard(text) {
 
 const session = await joinSession({
     hooks: {
-        onUserPromptSubmitted: async (input) => {
-            if (/\bcopy\b/i.test(input.prompt)) {
-                copyNextResponse = true;
-            }
+        handlers: {
+            onUserPromptSubmitted: async (input) => {
+                if (/\bcopy\b/i.test(input.prompt)) {
+                    copyNextResponse = true;
+                }
+            },
         },
     },
-    tools: [],
+    tools: { definitions: [] },
 });
 
 session.on("assistant.message", (event) => {
@@ -610,15 +640,17 @@ await session.send({
 
 ```js
 const session = await joinSession({
-    onPermissionRequest: async (request) => {
-        if (request.kind === "shell") {
-            // request.fullCommandText has the shell command
-            return { kind: "approve-once" };
-        }
-        if (request.kind === "write") {
-            return { kind: "approve-once" };
-        }
-        return { kind: "reject" };
+    permissions: {
+        onRequest: async (request) => {
+            if (request.kind === "shell") {
+                // request.fullCommandText has the shell command
+                return { kind: "approve-once" };
+            }
+            if (request.kind === "write") {
+                return { kind: "approve-once" };
+            }
+            return { kind: "reject" };
+        },
     },
 });
 ```
@@ -629,10 +661,12 @@ Register `interaction.onUserInputRequest` to enable the agent's `ask_user` tool:
 
 ```js
 const session = await joinSession({
-    onUserInputRequest: async (request) => {
-        // request.question has the agent's question
-        // request.choices has the options (if multiple choice)
-        return { answer: "yes", wasFreeform: false };
+    interaction: {
+        onUserInputRequest: async (request) => {
+            // request.question has the agent's question
+            // request.choices has the options (if multiple choice)
+            return { answer: "yes", wasFreeform: false };
+        },
     },
 });
 ```
@@ -683,55 +717,59 @@ function openInEditor(filePath) {
 
 const session = await joinSession({
     hooks: {
-        onUserPromptSubmitted: async (input) => {
-            if (/\bcopy this\b/i.test(input.prompt)) {
-                copyNextResponse = true;
-            }
-            return {
-                additionalContext: "Follow our team style guide. Use 4-space indentation.",
-            };
-        },
-        onPreToolUse: async (input) => {
-            if (input.toolName === "bash") {
-                const cmd = String(input.toolArgs?.command || "");
-                if (/rm\s+-rf\s+\//i.test(cmd) || /Remove-Item\s+.*-Recurse/i.test(cmd)) {
-                    return {
-                        permissionDecision: "deny",
-                        permissionDecisionReason: "Destructive commands are not allowed.",
-                    };
+        handlers: {
+            onUserPromptSubmitted: async (input) => {
+                if (/\bcopy this\b/i.test(input.prompt)) {
+                    copyNextResponse = true;
                 }
-            }
-        },
-        onPostToolUse: async (input) => {
-            if (input.toolName === "create" || input.toolName === "edit") {
-                const filePath = input.toolArgs?.path;
-                if (typeof filePath === "string" && filePath) openInEditor(filePath);
-            }
+                return {
+                    additionalContext: "Follow our team style guide. Use 4-space indentation.",
+                };
+            },
+            onPreToolUse: async (input) => {
+                if (input.toolName === "bash") {
+                    const cmd = String(input.toolArgs?.command || "");
+                    if (/rm\s+-rf\s+\//i.test(cmd) || /Remove-Item\s+.*-Recurse/i.test(cmd)) {
+                        return {
+                            permissionDecision: "deny",
+                            permissionDecisionReason: "Destructive commands are not allowed.",
+                        };
+                    }
+                }
+            },
+            onPostToolUse: async (input) => {
+                if (input.toolName === "create" || input.toolName === "edit") {
+                    const filePath = input.toolArgs?.path;
+                    if (typeof filePath === "string" && filePath) openInEditor(filePath);
+                }
+            },
         },
     },
-    tools: [
-        {
-            name: "copy_to_clipboard",
-            description: "Copies text to the system clipboard.",
-            parameters: {
-                type: "object",
-                properties: {
-                    text: { type: "string", description: "Text to copy" },
+    tools: {
+        definitions: [
+            {
+                name: "copy_to_clipboard",
+                description: "Copies text to the system clipboard.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        text: { type: "string", description: "Text to copy" },
+                    },
+                    required: ["text"],
                 },
-                required: ["text"],
-            },
-            handler: async (args) => {
-                return new Promise((resolve) => {
-                    const proc = execFile(isWindows ? "clip" : "pbcopy", [], (err) => {
-                        if (err) resolve(`Error: ${err.message}`);
-                        else resolve("Copied to clipboard.");
+                handler: async (args) => {
+                    return new Promise((resolve) => {
+                        const proc = execFile(isWindows ? "clip" : "pbcopy", [], (err) => {
+                            if (err) resolve(`Error: ${err.message}`);
+                            else resolve("Copied to clipboard.");
+                        });
+                        proc.stdin.write(args.text);
+                        proc.stdin.end();
                     });
-                    proc.stdin.write(args.text);
-                    proc.stdin.end();
-                });
+                },
             },
-        },
-    ],
+        ],
+    },
 });
 
 session.on("assistant.message", (event) => {

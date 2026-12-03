@@ -1757,7 +1757,6 @@ crate::record_serde::wire_record!(McpConfigAddRequest {
 /// Extensible [`McpConfigAddRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`McpConfigAddOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -1765,7 +1764,7 @@ crate::record_serde::wire_record!(McpConfigAddRequest {
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpConfigAddOptions {
     #[serde(flatten)]
@@ -1843,7 +1842,6 @@ crate::record_serde::wire_record!(McpConfigDisableRequest { names: "names" });
 /// Extensible [`McpConfigDisableRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`McpConfigDisableOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -1851,7 +1849,7 @@ crate::record_serde::wire_record!(McpConfigDisableRequest { names: "names" });
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpConfigDisableOptions {
     #[serde(flatten)]
@@ -1894,7 +1892,6 @@ crate::record_serde::wire_record!(McpConfigEnableRequest { names: "names" });
 /// Extensible [`McpConfigEnableRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`McpConfigEnableOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -1902,7 +1899,7 @@ crate::record_serde::wire_record!(McpConfigEnableRequest { names: "names" });
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpConfigEnableOptions {
     #[serde(flatten)]
@@ -2146,7 +2143,6 @@ crate::record_serde::wire_record!(McpConfigRemoveRequest { auth_client_id_metada
 /// Extensible [`McpConfigRemoveRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`McpConfigRemoveOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -2154,7 +2150,7 @@ crate::record_serde::wire_record!(McpConfigRemoveRequest { auth_client_id_metada
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpConfigRemoveOptions {
     #[serde(flatten)]
@@ -2412,7 +2408,6 @@ impl std::fmt::Debug for McpDiscoveryOptions {
 /// Extensible [`McpDiscoverRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`McpDiscoverOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -2420,7 +2415,7 @@ impl std::fmt::Debug for McpDiscoveryOptions {
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpDiscoverOptions {
     #[serde(flatten)]
@@ -6170,7 +6165,6 @@ crate::record_serde::wire_record!(PluginsBuiltinSetRequest { paths: "paths" });
 /// Extensible [`PluginsBuiltinSetRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`PluginsBuiltinSetOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -6178,7 +6172,7 @@ crate::record_serde::wire_record!(PluginsBuiltinSetRequest { paths: "paths" });
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginsBuiltinSetOptions {
     #[serde(flatten)]
@@ -7509,7 +7503,6 @@ crate::record_serde::wire_record!(SkillsConfigSetSkillDisabledRequest {
 /// Extensible [`SkillsConfigSetSkillDisabledRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SkillsConfigSetSkillDisabledOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -7517,7 +7510,7 @@ crate::record_serde::wire_record!(SkillsConfigSetSkillDisabledRequest {
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsConfigSetSkillDisabledOptions {
     #[serde(flatten)]
@@ -7584,7 +7577,6 @@ crate::record_serde::wire_record!(SkillsDiscoverRequest { exclude_host_skills: "
 /// Extensible [`SkillsDiscoverRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SkillsDiscoverOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -7592,7 +7584,7 @@ crate::record_serde::wire_record!(SkillsDiscoverRequest { exclude_host_skills: "
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsDiscoverOptions {
     #[serde(flatten)]
@@ -7770,7 +7762,6 @@ crate::record_serde::wire_record!(SkillsGetDiscoveryPathsRequest { exclude_host_
 /// Extensible [`SkillsGetDiscoveryPathsRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SkillsGetDiscoveryPathsOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -7778,7 +7769,7 @@ crate::record_serde::wire_record!(SkillsGetDiscoveryPathsRequest { exclude_host_
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillsGetDiscoveryPathsOptions {
     #[serde(flatten)]
@@ -8046,14 +8037,12 @@ pub struct SkillsRemoveSourceInventory {
     pub personal_skills_dirs: Vec<String>,
     /// Project storage root that the existing removal rules recognize.
     pub project_skills_dir: String,
+    /// Project and inherited discovery roots. When present, replaces projectSkillsDir.
+    pub project_skills_dirs: Option<Vec<String>>,
     /// Local skills discovered before removal.
     pub skills: Vec<SkillRemoveSourceEntry>,
 }
-crate::record_serde::wire_record!(SkillsRemoveSourceInventory {
-    personal_skills_dirs: "personalSkillsDirs",
-    project_skills_dir: "projectSkillsDir",
-    skills: "skills"
-});
+crate::record_serde::wire_record!(SkillsRemoveSourceInventory { personal_skills_dirs: "personalSkillsDirs", project_skills_dir: "projectSkillsDir", project_skills_dirs: "projectSkillsDirs" if is_none, skills: "skills" });
 
 /// No directory registration matched. No files or settings changed.
 #[derive(Debug, Clone, Default)]

@@ -626,6 +626,8 @@ An error occurred during session processing.
 
 When a non-cancelled accepted user turn ends without visible output or another session error, the runtime emits `errorType: "query"` with `errorCode: "empty_turn"`. If static system messages and tool definitions exceed the model's context budget, the code is `"static_context_blocked"` instead. Use these codes to distinguish the conditions without parsing `message`. The static-context-blocked message does not suggest retrying the same turn.
 
+A turn whose request could not be brought under the model endpoint's size limit, before sending or after an HTTP 413, carries `errorCode: "request_too_large"`. The conversation only grows, so later requests in that session fail the same way until it is made smaller; the runtime stops a recurring schedule whose own tick failed this way.
+
 ### `session.compaction_start`
 
 Context window compaction has begun. **Data payload is empty (`{}`)**.

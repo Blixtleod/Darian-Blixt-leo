@@ -769,7 +769,6 @@ crate::record_serde::wire_record!(SandboxResetSessionChoicesRequest {
 /// Extensible [`SandboxResetSessionChoicesRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SandboxResetSessionChoicesOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -777,7 +776,7 @@ crate::record_serde::wire_record!(SandboxResetSessionChoicesRequest {
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SandboxResetSessionChoicesOptions {
     #[serde(flatten)]

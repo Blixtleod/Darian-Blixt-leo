@@ -11,6 +11,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.microsoft.copilot.CopilotExperimental;
+import java.util.List;
 import javax.annotation.processing.Generated;
 
 /**
@@ -41,8 +42,15 @@ public record HostStartParams(
     /** Ask the owning application to resume its durable AHP sessions. */
     @JsonProperty("resumeFactory") Boolean resumeFactory,
     /** Whether remote clients may create new sessions. Defaults to denied when omitted. Does not restrict owner work, publication, or existing sessions. */
-    @JsonProperty("allowCreatingNewSessions") Boolean allowCreatingNewSessions
+    @JsonProperty("allowCreatingNewSessions") Boolean allowCreatingNewSessions,
+    /** Exact absolute directories on the runtime host to serve through AHP, in default-directory order. Must be nonempty and cannot be combined with workspace. */
+    @JsonProperty("workspaces") List<String> workspaces
 ) {
+
+    /** Creates a record using the original positional parameters. */
+    public HostStartParams(String hostId, Object authentication, String computeId, String workspace, HostLocalServerOptions localServer, HostGitHubEnvironmentOptions gitHubEnvironment, Boolean sessionFactory, Boolean resumeFactory, Boolean allowCreatingNewSessions) {
+        this(hostId, authentication, computeId, workspace, localServer, gitHubEnvironment, sessionFactory, resumeFactory, allowCreatingNewSessions, null);
+    }
 
     /**
      * Creates a record positionally.
@@ -74,6 +82,7 @@ public record HostStartParams(
         private Boolean sessionFactory;
         private Boolean resumeFactory;
         private Boolean allowCreatingNewSessions;
+        private List<String> workspaces;
 
         /**
          * Sets the {@code hostId} property.
@@ -184,6 +193,18 @@ public record HostStartParams(
         }
 
         /**
+         * Sets the {@code workspaces} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder workspaces(List<String> value) {
+            this.workspaces = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -191,7 +212,7 @@ public record HostStartParams(
          */
         public HostStartParams build() {
             if (hostId == null) throw new IllegalStateException("Missing required property: hostId");
-            return new HostStartParams(hostId, authentication, computeId, workspace, localServer, gitHubEnvironment, sessionFactory, resumeFactory, allowCreatingNewSessions);
+            return new HostStartParams(hostId, authentication, computeId, workspace, localServer, gitHubEnvironment, sessionFactory, resumeFactory, allowCreatingNewSessions, workspaces);
         }
     }
 }

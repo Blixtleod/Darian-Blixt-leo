@@ -221,7 +221,7 @@ Graceful host disposal waits for AHP detach before reporting release. Omitting
 To restore durable application-owned sessions, also supply `resumeSession`.
 It receives `{ sessionId, config, signal }` (`AhpSessionResumeRequest`).
 Return the object from this client's `resumeSession(sessionId, { ...config,
-onPermissionRequest, ... })`, restoring your tools, hooks, and handlers.
+permissions: { ...config.permissions, onRequest }, ... })`, restoring your tools, hooks, and handlers.
 Alternatively, return a retained original session from this client when it
 still matches the requested identity and workspace.
 Only catalog entries marked as application-owned invoke this callback.
@@ -770,8 +770,7 @@ The generated `session.rpc.send` and `session.rpc.sendMessages` wrappers expose
 the full `responseFormat` contract when you need to set its name, description,
 or strict option rather than using the convenience defaults (`name: "response"`,
 `strict: true`).
-Each batch starts one run: the final returned message ID is its origin, preceding
-messages are context, and an empty batch has no origin. An immediate batch
+The last user message ID is the run's origin; an empty batch has no origin. An immediate batch
 steers the active run instead and retains its origin.
 The schema is not a persisted session default: autonomous resume-pending work
 after a restart does not restore it. A terminal tool that clears context ends
@@ -2016,6 +2015,7 @@ The SDK supports custom OpenAI-compatible API providers (BYOK - Bring Your Own K
 - `bearerToken?: string` - Bearer token for authentication (takes precedence over apiKey)
 - `wireApi?: "completions" | "responses"` - API format for OpenAI/Azure (default: "completions")
 - `azure?.apiVersion?: string` - Azure API version; when omitted, the runtime uses the GA versionless `v1` route
+- `allowRequestRewrites?: boolean` - Controls request recovery (default: true). Set `false` to leave input-window admission and retry decisions to the provider instead of having the runtime rewrite requests; see [BYOK](../docs/auth/byok.md#namedproviderconfig-fields)
 
 **Example with Ollama:**
 

@@ -655,6 +655,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     ),
     ("session.fleet.start", &["fleet", "start"]),
     ("session.agent.list", &["agent", "list"]),
+    (
+        "session.agent.getAvailableSnapshot",
+        &["agent", "getAvailableSnapshot"],
+    ),
     ("session.agent.setPrompt", &["agent", "setPrompt"]),
     (
         "session.agent.fetchRemotePrompt",
@@ -868,6 +872,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     (
         "session.telemetry.setFeatureOverrides",
         &["telemetry", "setFeatureOverrides"],
+    ),
+    (
+        "session.ui.getCallbackCapabilities",
+        &["ui", "getCallbackCapabilities"],
     ),
     ("session.ui.snapshot", &["ui", "snapshot"]),
     ("session.ui.ephemeralQuery", &["ui", "ephemeralQuery"]),
@@ -1102,6 +1110,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     (
         "session.history.listRewindPoints",
         &["history", "listRewindPoints"],
+    ),
+    (
+        "session.history.wasFileChangeTrackingActive",
+        &["history", "wasFileChangeTrackingActive"],
     ),
     (
         "session.history.previewRewind",
@@ -2620,6 +2632,35 @@ impl<'a> ClientRpcAgents<'a> {
         let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(rpc_methods::AGENTS_LOADFILEPROMPT, Some(wire_params))
+            .await
+    }
+
+    /// Parses supplied agent Markdown without file access or session state. Returns authored values, parser defaults, and warnings, or the complete validation error.
+    ///
+    /// Wire method: `agents.parseMarkdown`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Agent Markdown to validate without file access or session state.
+    ///
+    /// # Returns
+    ///
+    /// The parser outcome, including warnings or an accumulated validation error.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn parse_markdown(
+        &self,
+        params: AgentsParseMarkdownRequest,
+    ) -> Result<AgentsParseMarkdownResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::AGENTS_PARSEMARKDOWN, Some(wire_params))
             .await
     }
 
@@ -6717,6 +6758,35 @@ impl<'a> ClientRpcHooks<'a> {
             .call_typed(rpc_methods::HOOKS_DISCOVER, Some(wire_params))
             .await
     }
+
+    /// Lists user and managed-policy hook actions from the server's configuration, including disabled user actions with their disable keys.
+    ///
+    /// Wire method: `hooks.listResources`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Working directory and optional configuration directory for listing user and managed-policy hook resources.
+    ///
+    /// # Returns
+    ///
+    /// User and managed-policy hook actions from the server's configuration, including disabled user actions.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn list_resources(
+        &self,
+        params: HooksListResourcesRequest,
+    ) -> Result<HooksListResourcesResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::HOOKS_LISTRESOURCES, Some(wire_params))
+            .await
+    }
 }
 
 /// `host.*` RPCs.
@@ -6963,6 +7033,37 @@ impl<'a> ClientRpcHost<'a> {
     ///
     /// </div>
     pub async fn start(&self, params: HostStartRequest) -> Result<HostStartResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::HOST_START, Some(wire_params))
+            .await
+    }
+
+    /// Starts a connection-owned AHP host with explicit localServer and/or githubEnvironment transports as a supervised SDK participant.
+    ///
+    /// Wire method: `host.start`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Starts a supervised AHP host with at least one explicitly selected transport.
+    ///
+    /// # Returns
+    ///
+    /// Listener readiness, returned only after binding and the supervised participant's SDK handshake.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    ///
+    /// Accepts [`HostStartOptions`], including inputs added after [`HostStartRequest`].
+    pub async fn start_with_options(
+        &self,
+        params: HostStartOptions,
+    ) -> Result<HostStartResult, Error> {
         let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(rpc_methods::HOST_START, Some(wire_params))
@@ -18137,17 +18238,17 @@ impl<'a> SessionRpc<'a> {
             .await
     }
 
-    /// Sends zero or more user messages to the session in a single turn and returns their message IDs. All provided messages are appended to the conversation in order, then exactly one agent turn runs over the resulting history. When the list is empty, one turn runs over the existing history with no new user message. Remote-backed (Mission Control) sessions do not support this method and will return an error.
+    /// Appends messages in order and runs one agent turn over the resulting history. An empty batch runs over existing history. The owning in-process SDK host may mix user prompts with stored system and developer instructions on supported BYOK routes: OpenAI Chat Completions and Responses, Anthropic Messages, and Gemini Interactions. Mixed batches require at least one user prompt and cannot steer an in-flight turn. Remote-backed (Mission Control) sessions do not support this method.
     ///
     /// Wire method: `session.sendMessages`.
     ///
     /// # Parameters
     ///
-    /// * `params` - Parameters for sending zero or more user messages to the session in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
+    /// * `params` - Parameters for submitting an ordered batch of messages in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
     ///
     /// # Returns
     ///
-    /// Result of sending zero or more user messages
+    /// Result of sending an ordered batch of messages
     ///
     /// <div class="warning">
     ///
@@ -18168,17 +18269,17 @@ impl<'a> SessionRpc<'a> {
             .await
     }
 
-    /// Sends zero or more user messages to the session in a single turn and returns their message IDs. All provided messages are appended to the conversation in order, then exactly one agent turn runs over the resulting history. When the list is empty, one turn runs over the existing history with no new user message. Remote-backed (Mission Control) sessions do not support this method and will return an error.
+    /// Appends messages in order and runs one agent turn over the resulting history. An empty batch runs over existing history. The owning in-process SDK host may mix user prompts with stored system and developer instructions on supported BYOK routes: OpenAI Chat Completions and Responses, Anthropic Messages, and Gemini Interactions. Mixed batches require at least one user prompt and cannot steer an in-flight turn. Remote-backed (Mission Control) sessions do not support this method.
     ///
     /// Wire method: `session.sendMessages`.
     ///
     /// # Parameters
     ///
-    /// * `params` - Parameters for sending zero or more user messages to the session in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
+    /// * `params` - Parameters for submitting an ordered batch of messages in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
     ///
     /// # Returns
     ///
-    /// Result of sending zero or more user messages
+    /// Result of sending an ordered batch of messages
     ///
     /// <div class="warning">
     ///
@@ -18733,6 +18834,34 @@ impl<'a> SessionRpcAgent<'a> {
         self.session
             .client()
             .call_typed(rpc_methods::SESSION_AGENT_LIST, Some(wire_params))
+            .await
+    }
+
+    /// Reads the session's already loaded custom-agent definitions without running discovery, plugin admission, or publishing events. Applies the agents lockdown filter and preserves session order. Returns session-provided agents while the discovery cache is empty.
+    ///
+    /// Wire method: `session.agent.getAvailableSnapshot`.
+    ///
+    /// # Returns
+    ///
+    /// Already loaded custom-agent definitions without discovery, plugin admission, or events.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_available_snapshot(
+        &self,
+    ) -> Result<AgentAvailableSnapshotResult, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_AGENT_GETAVAILABLESNAPSHOT,
+                Some(wire_params),
+            )
             .await
     }
 
@@ -21375,13 +21504,17 @@ impl<'a> SessionRpcGitHubAuth<'a> {
             .await
     }
 
-    /// Refreshes Copilot account metadata for the current authentication.
+    /// Refreshes Copilot account metadata for the session's current authentication. With `apply` true or omitted, the session's authentication manager fetches the Copilot user, installs it as the session's authentication and publishes an authentication change, as before; a failed or superseded refresh returns `unavailable`, or `authentication-required` when the session has no authentication. With `apply` false, each call resolves the session's current credential and makes one new lookup against the credential's GitHub host, bounded to 15 seconds, without reading or writing cached or host-supplied Copilot user metadata and without other side effects. A missing, unsupported, or rejected credential, or a credential for another `host`, returns `authentication-required`. A changed account selection, logout, disposal, offline mode, timeout, redirect, or invalid response returns `unavailable` or `authentication-required` instead of an error. `userAgent` and `host` require `apply` false.
     ///
     /// Wire method: `session.gitHubAuth.refreshCopilotUser`.
     ///
+    /// # Parameters
+    ///
+    /// * `params` - Options for refreshing the Copilot user of the session's current authentication.
+    ///
     /// # Returns
     ///
-    /// Current authentication information, or null when no authentication is active.
+    /// Outcome of refreshing the Copilot user of the session's current authentication.
     ///
     /// <div class="warning">
     ///
@@ -21390,8 +21523,12 @@ impl<'a> SessionRpcGitHubAuth<'a> {
     /// SDK and CLI versions if your code depends on it.
     ///
     /// </div>
-    pub(crate) async fn refresh_copilot_user(&self) -> Result<SessionAuthInfoResult, Error> {
-        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+    pub(crate) async fn refresh_copilot_user(
+        &self,
+        params: SessionGitHubAuthRefreshCopilotUserRequest,
+    ) -> Result<SessionGitHubAuthRefreshCopilotUserResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
         self.session
             .client()
             .call_typed(
@@ -21732,6 +21869,34 @@ impl<'a> SessionRpcHistory<'a> {
             .client()
             .call_typed(
                 rpc_methods::SESSION_HISTORY_LISTREWINDPOINTS,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Reports whether the local session's state directory holds durable evidence that file-change tracking was active in an earlier run. A passive disk read: it does not enable tracking or wait for the session to become idle. Reports false for a session without a local state directory.
+    ///
+    /// Wire method: `session.history.wasFileChangeTrackingActive`.
+    ///
+    /// # Returns
+    ///
+    /// Whether the session's local state directory holds durable evidence of earlier file-change tracking.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn was_file_change_tracking_active(
+        &self,
+    ) -> Result<HistoryWasFileChangeTrackingActiveResult, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_HISTORY_WASFILECHANGETRACKINGACTIVE,
                 Some(wire_params),
             )
             .await
@@ -31282,6 +31447,32 @@ pub struct SessionRpcUi<'a> {
 }
 
 impl<'a> SessionRpcUi<'a> {
+    /// Reads current UI callback availability from this runtime's session representation. Includes host-owned capabilities and attached providers without registering a provider. For remote sessions, reports this runtime's local UI callbacks, not the remote execution host's callbacks.
+    ///
+    /// Wire method: `session.ui.getCallbackCapabilities`.
+    ///
+    /// # Returns
+    ///
+    /// Live UI callback availability on this runtime's session representation.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_callback_capabilities(&self) -> Result<UICallbackCapabilities, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_UI_GETCALLBACKCAPABILITIES,
+                Some(wire_params),
+            )
+            .await
+    }
+
     /// Reads transient prompts and native service state for an attached conversation view.
     ///
     /// Wire method: `session.ui.snapshot`.

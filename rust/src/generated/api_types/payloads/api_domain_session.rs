@@ -2171,7 +2171,7 @@ pub struct PermissionsConfigureParams {
     pub assisted_approval_instructions: Option<String>,
     /// Optional owner-authenticated per-source update to lifecycle-fenced session authority. Active grants from all sources are rendered together, in source order, to the Assisted Permissions judge, which alone interprets their statements and scope. Only the owning non-extension session connection, bound to the current session generation, may replace or revoke authority. Omit to leave unchanged. Hard runtime controls, mandatory policy, and later human restrictions still take precedence. Session-scoped only; hosts must reapply after resume.
     pub authenticated_authority: Option<AuthenticatedAuthorityUpdate>,
-    /// Declares whether this connection's registered permission handler applies non-human host policy to the tools and canvases this connection registered. When true, unattended Assisted Autopilot sends permission requests for those tools, and `open_canvas` and `invoke_canvas_action` requests whose target canvas this connection registered, to the handler before runtime Assisted Approval or unattended fallback can settle them. All other requests, including shell commands, file access, URLs, and tools or canvases registered by other connections or extensions, keep runtime settlement. Managed policy and other runtime enforcement still take precedence. Only the session's owning non-extension connection may set this field. The declaration ends when that connection detaches or the session is resumed, so hosts must reapply it after resume. Omit to leave unchanged; false clears it. Without a declaration, registered handlers are not consulted during unattended Assisted Autopilot. Remote sessions are not supported.
+    /// Declares whether this connection's registered permission handler applies non-human host policy to the tools and canvases this connection registered, and to extension launches a remembered consent covers. When true, unattended Assisted Autopilot sends permission requests for those tools, `open_canvas` and `invoke_canvas_action` requests whose target canvas this connection registered, and extension launches whose remembered consent the runtime verified but did not apply because the session is unattended, to the handler before runtime Assisted Approval or unattended fallback can settle them. All other requests, including shell commands, file access, URLs, tools or canvases registered by other connections or extensions, and extension launches without a remembered consent, keep runtime settlement. Managed policy and other runtime enforcement still take precedence. Only the session's owning non-extension connection may set this field. The declaration ends when that connection detaches or the session is resumed, so hosts must reapply it after resume. Omit to leave unchanged; false clears it. Without a declaration, registered handlers are not consulted during unattended Assisted Autopilot. Remote sessions are not supported.
     pub host_policy_permission_handler: Option<bool>,
     /// Declares a non-prompting host-policy callback that the runtime may call before the Assisted Permissions judge for eligible path, read, and custom-tool requests. Only the owning non-extension connection may set it. False disables the declaration. Hosts must reapply after resume. Remote sessions are not supported.
     pub host_policy_pre_check: Option<PermissionsConfigureHostPolicyPreCheck>,
@@ -4158,6 +4158,58 @@ pub struct SessionFsWriteFileRequest {
 }
 crate::record_serde::wire_record!(SessionFsWriteFileRequest { session_id: "sessionId", path: "path", content: "content", mode: "mode" if is_none });
 
+/// Options for refreshing the Copilot user of the session's current authentication.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionGitHubAuthRefreshCopilotUserRequest {
+    /// Whether to install the refreshed Copilot user as the session's authentication. When true or omitted, the session's authentication manager refreshes, installs and publishes the Copilot user. When false, one fresh lookup runs without side effects.
+    pub apply: Option<bool>,
+    /// GitHub host the session's credential must belong to, such as `https://github.com`. A credential for another host returns `authentication-required` without a network request. A scheme-less host matches its `https://` form. Requires `apply` false.
+    pub host: Option<String>,
+    /// User agent to send with a lookup that does not apply. Defaults to the session's authentication user agent. Requires `apply` false.
+    pub user_agent: Option<String>,
+}
+crate::record_serde::wire_record!(SessionGitHubAuthRefreshCopilotUserRequest { apply: "apply" if is_none, host: "host" if is_none, user_agent: "userAgent" if is_none });
+
+/// The refresh succeeded for the session's current authentication.
+#[derive(Debug, Clone, Default)]
+pub struct SessionGitHubAuthRefreshCopilotUserResultRefreshed {
+    /// Credential-free identity with the fetched Copilot user metadata.
+    pub auth_info: AuthIdentity,
+    /// Copilot user lookup outcome.
+    pub status: SessionGitHubAuthRefreshCopilotUserResultRefreshedStatus,
+}
+crate::record_serde::wire_record!(SessionGitHubAuthRefreshCopilotUserResultRefreshed {
+    auth_info: "authInfo",
+    status: "status"
+});
+
+/// The session has no usable GitHub credential for the requested host, or GitHub rejected the credential.
+#[derive(Debug, Clone, Default)]
+pub struct SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired {
+    /// Copilot user lookup outcome.
+    pub status: SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequiredStatus,
+}
+crate::record_serde::wire_record!(
+    SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired { status: "status" }
+);
+
+/// The refresh failed, timed out, ran offline, or the session's account selection changed during it.
+#[derive(Debug, Clone, Default)]
+pub struct SessionGitHubAuthRefreshCopilotUserResultUnavailable {
+    /// Copilot user lookup outcome.
+    pub status: SessionGitHubAuthRefreshCopilotUserResultUnavailableStatus,
+}
+crate::record_serde::wire_record!(SessionGitHubAuthRefreshCopilotUserResultUnavailable {
+    status: "status"
+});
+
 /// Requests confirmation before a handoff uses a different local repository.
 #[derive(Debug, Clone, Default)]
 pub struct SessionHandoffConfirmationRequest {
@@ -4273,7 +4325,6 @@ crate::record_serde::wire_record!(SessionImportRequest { default_working_directo
 /// Extensible [`SessionImportRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SessionImportOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -4281,7 +4332,7 @@ crate::record_serde::wire_record!(SessionImportRequest { default_working_directo
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionImportOptions {
     #[serde(flatten)]
@@ -7376,7 +7427,6 @@ crate::record_serde::wire_record!(SessionsImportSemanticRequest { client_name: "
 /// Extensible [`SessionsImportSemanticRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SessionsImportSemanticOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -7384,7 +7434,7 @@ crate::record_serde::wire_record!(SessionsImportSemanticRequest { client_name: "
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionsImportSemanticOptions {
     #[serde(flatten)]
@@ -7889,7 +7939,6 @@ crate::record_serde::wire_record!(SessionsReloadPluginHooksRequest { defer_repo_
 /// Extensible [`SessionsReloadPluginHooksRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SessionsReloadPluginHooksOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -7897,7 +7946,7 @@ crate::record_serde::wire_record!(SessionsReloadPluginHooksRequest { defer_repo_
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionsReloadPluginHooksOptions {
     #[serde(flatten)]
@@ -7972,7 +8021,6 @@ crate::record_serde::wire_record!(SessionsSaveRequest {
 /// Extensible [`SessionsSaveRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SessionsSaveOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -7980,7 +8028,7 @@ crate::record_serde::wire_record!(SessionsSaveRequest {
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionsSaveOptions {
     #[serde(flatten)]
@@ -13512,7 +13560,7 @@ pub struct SessionSendAndWaitResult {
 }
 crate::record_serde::wire_record!(SessionSendAndWaitResult { aborted: "aborted", completion_event_id: "completionEventId" if is_none, message_id: "messageId", response: "response" if is_none });
 
-/// Result of sending zero or more user messages
+/// Result of sending an ordered batch of messages
 ///
 /// <div class="warning">
 ///
@@ -13522,7 +13570,7 @@ crate::record_serde::wire_record!(SessionSendAndWaitResult { aborted: "aborted",
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct SessionSendMessagesResult {
-    /// Unique identifiers assigned to the messages, one per provided message in order. For a batch that starts a run, assistant messages use the final ID as originatingMessageId throughout that run, including tool iterations and stop-hook corrections. Immediate steering does not replace the active run's origin. Empty when no messages were provided; that run has no originatingMessageId.
+    /// Unique identifiers assigned to the messages, one per provided message in order. For a batch that starts a run, assistant messages use the last user message's ID as originatingMessageId throughout that run, including tool iterations and stop-hook corrections. Immediate steering does not replace the active run's origin. Empty when no messages were provided; that run has no originatingMessageId.
     pub message_ids: Vec<String>,
 }
 crate::record_serde::wire_record!(SessionSendMessagesResult {
@@ -13725,7 +13773,6 @@ crate::record_serde::wire_record!(SessionSandboxResetSessionChoicesParams {
 /// Extensible [`SessionSandboxResetSessionChoicesParams`], including inputs added after it was published.
 ///
 /// Required inputs are [`SessionSandboxResetSessionChoicesOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -13733,7 +13780,7 @@ crate::record_serde::wire_record!(SessionSandboxResetSessionChoicesParams {
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSandboxResetSessionChoicesOptions {
     #[serde(flatten)]
@@ -14155,23 +14202,6 @@ pub struct SessionGitHubAuthGetAllAuthAvailableParams {
     pub session_id: SessionId,
 }
 crate::record_serde::wire_record!(SessionGitHubAuthGetAllAuthAvailableParams {
-    session_id: "sessionId"
-});
-
-/// Identifies the target session.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct SessionGitHubAuthRefreshCopilotUserParams {
-    /// Target session identifier
-    pub session_id: SessionId,
-}
-crate::record_serde::wire_record!(SessionGitHubAuthRefreshCopilotUserParams {
     session_id: "sessionId"
 });
 
@@ -16047,6 +16077,38 @@ pub struct SessionAgentListResult {
     pub agents: Vec<AgentInfo>,
 }
 crate::record_serde::wire_record!(SessionAgentListResult { agents: "agents" });
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionAgentGetAvailableSnapshotParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionAgentGetAvailableSnapshotParams {
+    session_id: "sessionId"
+});
+
+/// Already loaded custom-agent definitions without discovery, plugin admission, or events.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionAgentGetAvailableSnapshotResult {
+    /// Available custom-agent definitions in session order, after the agents lockdown filter. Each record keeps the runtime-owned definition fields, including `hasPromptCallback` and `hasBuildSystemPrompt` markers for host-registered callbacks.
+    pub agents: Vec<serde_json::Value>,
+}
+crate::record_serde::wire_record!(SessionAgentGetAvailableSnapshotResult { agents: "agents" });
 
 /// The authored prompt of a remote custom agent.
 ///
@@ -18113,6 +18175,46 @@ crate::record_serde::wire_record!(SessionTelemetryReloadParams {
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
+pub(crate) struct SessionUiGetCallbackCapabilitiesParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionUiGetCallbackCapabilitiesParams {
+    session_id: "sessionId"
+});
+
+/// Live UI callback availability on this runtime's session representation.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionUiGetCallbackCapabilitiesResult {
+    /// Whether a canvas renderer is available.
+    pub canvas_renderer: bool,
+    /// Whether a structured input responder is available.
+    pub elicitation: bool,
+    /// Whether an interactive MCP Apps renderer is available.
+    pub mcp_apps: bool,
+}
+crate::record_serde::wire_record!(SessionUiGetCallbackCapabilitiesResult {
+    canvas_renderer: "canvasRenderer",
+    elicitation: "elicitation",
+    mcp_apps: "mcpApps"
+});
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
 pub struct SessionUiSnapshotParams {
     /// Target session identifier
     pub session_id: SessionId,
@@ -19733,6 +19835,41 @@ pub struct SessionHistoryListRewindPointsResult {
 }
 crate::record_serde::wire_record!(SessionHistoryListRewindPointsResult { file_change_tracking_enabled: "fileChangeTrackingEnabled", points: "points", unavailable_reason: "unavailableReason" if is_none });
 
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionHistoryWasFileChangeTrackingActiveParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionHistoryWasFileChangeTrackingActiveParams {
+    session_id: "sessionId"
+});
+
+/// Whether the session's local state directory holds durable evidence of earlier file-change tracking.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionHistoryWasFileChangeTrackingActiveResult {
+    /// True when file-change tracking was active in an earlier run of this session, so a resume can continue tracking without a capture gap.
+    #[doc(hidden)]
+    pub(crate) active: bool,
+}
+crate::record_serde::wire_record!(SessionHistoryWasFileChangeTrackingActiveResult {
+    active: "active"
+});
+
 /// Files and aggregate changes for a prospective rewind.
 ///
 /// <div class="warning">
@@ -20972,16 +21109,6 @@ pub(crate) type SessionGitHubAuthResolveCurrentStateResult = Option<SessionAuthS
 ///
 /// </div>
 pub type SessionGitHubAuthGetAllAuthAvailableResult = Vec<SessionAuthStatus>;
-
-/// Current authentication information, or null when no authentication is active.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-pub(crate) type SessionGitHubAuthRefreshCopilotUserResult = Option<AuthIdentity>;
 
 /// Whether the current authentication was logged out.
 ///
@@ -23439,6 +23566,81 @@ impl<'de> Deserialize<'de> for SessionFsSqliteTransactionErrorClass {
             _ => Self::Unknown,
         })
     }
+}
+
+/// Copilot user lookup outcome.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SessionGitHubAuthRefreshCopilotUserResultRefreshedStatus {
+    #[serde(rename = "refreshed")]
+    #[default]
+    Refreshed,
+}
+impl<'de> Deserialize<'de> for SessionGitHubAuthRefreshCopilotUserResultRefreshedStatus {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SessionGitHubAuthRefreshCopilotUserResultRefreshedStatus",
+            &["refreshed"],
+            None,
+        )?;
+        Ok(Self::Refreshed)
+    }
+}
+
+/// Copilot user lookup outcome.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequiredStatus {
+    #[serde(rename = "authentication-required")]
+    #[default]
+    AuthenticationRequired,
+}
+impl<'de> Deserialize<'de>
+    for SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequiredStatus
+{
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequiredStatus",
+            &["authentication-required"],
+            None,
+        )?;
+        Ok(Self::AuthenticationRequired)
+    }
+}
+
+/// Copilot user lookup outcome.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SessionGitHubAuthRefreshCopilotUserResultUnavailableStatus {
+    #[serde(rename = "unavailable")]
+    #[default]
+    Unavailable,
+}
+impl<'de> Deserialize<'de> for SessionGitHubAuthRefreshCopilotUserResultUnavailableStatus {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SessionGitHubAuthRefreshCopilotUserResultUnavailableStatus",
+            &["unavailable"],
+            None,
+        )?;
+        Ok(Self::Unavailable)
+    }
+}
+
+/// Outcome of refreshing the Copilot user of the session's current authentication.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SessionGitHubAuthRefreshCopilotUserResult {
+    Refreshed(SessionGitHubAuthRefreshCopilotUserResultRefreshed),
+    AuthenticationRequired(SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired),
+    Unavailable(SessionGitHubAuthRefreshCopilotUserResultUnavailable),
 }
 
 /// Step status.

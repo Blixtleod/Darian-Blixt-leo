@@ -120,18 +120,19 @@ public final class SessionGitHubAuthApi {
     }
 
     /**
-     * Refreshes Copilot account metadata for the current authentication.
-     *
-     * @return a future that completes with the {@code AuthIdentity} value,
-     *     or {@code null} when the result is absent. Callers must handle the
-     *     {@code null} completion value.
+     * Refreshes Copilot account metadata for the session's current authentication. With `apply` true or omitted, the session's authentication manager fetches the Copilot user, installs it as the session's authentication and publishes an authentication change, as before; a failed or superseded refresh returns `unavailable`, or `authentication-required` when the session has no authentication. With `apply` false, each call resolves the session's current credential and makes one new lookup against the credential's GitHub host, bounded to 15 seconds, without reading or writing cached or host-supplied Copilot user metadata and without other side effects. A missing, unsupported, or rejected credential, or a credential for another `host`, returns `authentication-required`. A changed account selection, logout, disposal, offline mode, timeout, redirect, or invalid response returns `unavailable` or `authentication-required` instead of an error. `userAgent` and `host` require `apply` false.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
-    CompletableFuture<AuthIdentity> refreshCopilotUser() {
-        return caller.invoke("session.gitHubAuth.refreshCopilotUser", java.util.Map.of("sessionId", this.sessionId), AuthIdentity.class);
+    CompletableFuture<SessionGitHubAuthRefreshCopilotUserResult> refreshCopilotUser(SessionGitHubAuthRefreshCopilotUserParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.gitHubAuth.refreshCopilotUser", _p, SessionGitHubAuthRefreshCopilotUserResult.class);
     }
 
     /**

@@ -12,6 +12,7 @@ internal static class ByokTestOptions
             ModelProvider = provider.ModelProvider, BaseUrl = provider.BaseUrl, ApiKey = provider.ApiKey,
             ApiKeyCommand = provider.ApiKeyCommand, BearerToken = provider.BearerToken,
             BearerTokenProvider = provider.BearerTokenProvider, Azure = provider.Azure, Headers = provider.Headers,
+            AllowRequestRewrites = provider.AllowRequestRewrites,
         }];
         options.Models = [new ProviderModelConfig
         {

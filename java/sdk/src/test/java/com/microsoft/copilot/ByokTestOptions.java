@@ -23,6 +23,7 @@ final class ByokTestOptions {
                 .setWireModel(provider.getWireModel());
         provider.getMaxPromptTokens().ifPresent(model::setMaxPromptTokens);
         provider.getMaxOutputTokens().ifPresent(model::setMaxOutputTokens);
+        provider.getAllowRequestRewrites().ifPresent(connection::setAllowRequestRewrites);
         return options.setDefaultProvider("byok").setProviders(List.of(connection)).setModels(List.of(model));
     }
 }

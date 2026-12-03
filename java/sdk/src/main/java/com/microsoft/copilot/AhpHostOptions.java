@@ -6,6 +6,7 @@ package com.microsoft.copilot;
 
 import com.microsoft.copilot.generated.rpc.HostGitHubEnvironmentOptions;
 import com.microsoft.copilot.generated.rpc.HostLocalServerOptions;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -21,6 +22,7 @@ public final class AhpHostOptions {
     private AhpHostAuthentication authentication;
     private String computeId;
     private String workspace;
+    private List<String> workspaces;
     private Boolean allowCreatingNewSessions;
     private HostLocalServerOptions localServer;
     private HostGitHubEnvironmentOptions githubEnvironment;
@@ -40,6 +42,7 @@ public final class AhpHostOptions {
         authentication = options.authentication;
         computeId = options.computeId;
         workspace = options.workspace;
+        workspaces = options.workspaces;
         allowCreatingNewSessions = options.allowCreatingNewSessions;
         localServer = options.localServer;
         githubEnvironment = options.githubEnvironment;
@@ -134,6 +137,28 @@ public final class AhpHostOptions {
      */
     public AhpHostOptions setWorkspace(String workspace) {
         this.workspace = workspace;
+        return this;
+    }
+
+    /**
+     * Gets the exact directories served through AHP, primary first.
+     *
+     * @return the absolute runtime-host paths, or {@code null} when not configured
+     */
+    public List<String> getWorkspaces() {
+        return workspaces;
+    }
+
+    /**
+     * Selects multiple exact directories without widening to a common ancestor.
+     *
+     * @param workspaces
+     *            nonempty absolute runtime-host paths, primary first, or
+     *            {@code null} for the runtime default
+     * @return these options
+     */
+    public AhpHostOptions setWorkspaces(List<String> workspaces) {
+        this.workspaces = workspaces == null ? null : List.copyOf(workspaces);
         return this;
     }
 

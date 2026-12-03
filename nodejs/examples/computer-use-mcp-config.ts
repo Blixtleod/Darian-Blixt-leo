@@ -42,7 +42,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             path: process.argv[3] ?? process.env.COPILOT_CLI_PATH,
             baseDirectory: directory,
             env: {
-                COPILOT_COMPUTER_USE_LINUX: "1",
                 COPILOT_COMPUTER_USE_EXAMPLE: "example-value",
             },
         }),

@@ -1390,7 +1390,6 @@ crate::record_serde::wire_record!(UserSettingsEditRequest { canonical_path: "can
 /// Extensible [`UserSettingsEditRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`UserSettingsEditOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -1398,7 +1397,7 @@ crate::record_serde::wire_record!(UserSettingsEditRequest { canonical_path: "can
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UserSettingsEditOptions {
     #[serde(flatten)]
@@ -1638,7 +1637,6 @@ crate::record_serde::wire_record!(UserSettingsLoadRepoRequest { context: "contex
 /// Extensible [`UserSettingsLoadRepoRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`UserSettingsLoadRepoOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -1646,7 +1644,7 @@ crate::record_serde::wire_record!(UserSettingsLoadRepoRequest { context: "contex
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserSettingsLoadRepoOptions {
     #[serde(flatten)]
@@ -2064,7 +2062,6 @@ crate::record_serde::wire_record!(UserSettingsProblemsRequest { sources: "source
 /// Extensible [`UserSettingsProblemsRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`UserSettingsProblemsOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -2072,7 +2069,7 @@ crate::record_serde::wire_record!(UserSettingsProblemsRequest { sources: "source
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserSettingsProblemsOptions {
     #[serde(flatten)]
@@ -2322,7 +2319,6 @@ crate::record_serde::wire_record!(UserSettingsValidateRequest { delete: "delete"
 /// Extensible [`UserSettingsValidateRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`UserSettingsValidateOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -2330,7 +2326,7 @@ crate::record_serde::wire_record!(UserSettingsValidateRequest { delete: "delete"
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserSettingsValidateOptions {
     #[serde(flatten)]

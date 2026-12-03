@@ -11,6 +11,7 @@ func byokInference(provider *copilot.ProviderConfig, options copilot.SessionInfe
 		ModelProvider: provider.ModelProvider, BaseURL: provider.BaseURL, APIKey: provider.APIKey,
 		APIKeyCommand: provider.APIKeyCommand, BearerToken: provider.BearerToken,
 		BearerTokenProvider: provider.BearerTokenProvider, Azure: provider.Azure, Headers: provider.Headers,
+		AllowRequestRewrites: provider.AllowRequestRewrites,
 	}}
 	model := provider.ModelID
 	if model == "" {

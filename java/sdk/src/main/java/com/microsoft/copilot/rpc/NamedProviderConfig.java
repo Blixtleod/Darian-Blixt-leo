@@ -6,6 +6,7 @@ package com.microsoft.copilot.rpc;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -101,6 +102,9 @@ public class NamedProviderConfig {
 
     @JsonProperty("headers")
     private Map<String, String> headers;
+
+    @JsonProperty("allowRequestRewrites")
+    private Boolean allowRequestRewrites;
 
     /**
      * Gets the unique provider name.
@@ -384,6 +388,42 @@ public class NamedProviderConfig {
      */
     public NamedProviderConfig setHeaders(Map<String, String> headers) {
         this.headers = headers;
+        return this;
+    }
+
+    /**
+     * Gets the request recovery setting for this provider.
+     *
+     * @return an {@link java.util.Optional} containing the setting, or
+     *         {@link java.util.Optional#empty()} if not set (the runtime defaults
+     *         to {@code true})
+     */
+    @JsonIgnore
+    public Optional<Boolean> getAllowRequestRewrites() {
+        return Optional.ofNullable(allowRequestRewrites);
+    }
+
+    /**
+     * Controls request recovery for this provider. Defaults to {@code true}. See
+     * {@link ProviderConfig#setAllowRequestRewrites(boolean)}.
+     *
+     * @param allowRequestRewrites
+     *            {@code false} to leave input-window admission to the provider and
+     *            prevent the runtime from rewriting requests to recover
+     * @return this config for method chaining
+     */
+    public NamedProviderConfig setAllowRequestRewrites(boolean allowRequestRewrites) {
+        this.allowRequestRewrites = allowRequestRewrites;
+        return this;
+    }
+
+    /**
+     * Clears the allowRequestRewrites setting, reverting to the default behavior.
+     *
+     * @return this instance for method chaining
+     */
+    public NamedProviderConfig clearAllowRequestRewrites() {
+        this.allowRequestRewrites = null;
         return this;
     }
 }

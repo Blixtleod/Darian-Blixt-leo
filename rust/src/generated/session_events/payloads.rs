@@ -3829,6 +3829,22 @@ pub struct SessionPermissionRecoveryData {
 }
 crate::record_serde::wire_record!(SessionPermissionRecoveryData { attempts: "attempts", episode_id: "episodeId", max_attempts: "maxAttempts", on_blocked: "onBlocked", owner_agent_id: "ownerAgentId" if is_none, owner_session_id: "ownerSessionId" if is_none, reason: "reason", run_state: "runState" if is_none, status: "status" });
 
+/// A stored instruction supplied by the owning host. It is not a user message or fixed session policy.
+#[derive(Debug, Clone, Default)]
+pub struct HostInstructionData {
+    /// Instruction text, as supplied by the host.
+    pub content: String,
+    /// Identifier returned by `session.sendMessages`.
+    pub message_id: String,
+    /// Model-facing role of the instruction.
+    pub role: HostInstructionRole,
+}
+crate::record_serde::wire_record!(HostInstructionData {
+    content: "content",
+    message_id: "messageId",
+    role: "role"
+});
+
 /// Original request-level and effective output format for a provider history boundary, in the session.send responseFormat shape; an absent format is plain text
 #[derive(Debug, Clone, Default)]
 pub struct ResponsesTextFormat {
@@ -3859,6 +3875,10 @@ pub struct UserMessageData {
     pub delivery: Option<UserMessageDelivery>,
     /// Whether the submitted prompt or attachments contain a task, before adding generated context such as timestamps; independent of timeline display text. Absent in older events.
     pub has_submitted_task: Option<bool>,
+    /// Ordered host instructions delivered immediately after this message.
+    pub host_instructions_after: Option<Vec<HostInstructionData>>,
+    /// Ordered host instructions delivered immediately before this message.
+    pub host_instructions_before: Option<Vec<HostInstructionData>>,
     /// CAPI interaction ID for correlating this user message with its turn
     pub interaction_id: Option<String>,
     /// True when this user message was auto-injected by autopilot's continuation loop rather than typed by the user; used to distinguish autopilot-driven turns in telemetry.
@@ -3882,7 +3902,7 @@ pub struct UserMessageData {
     /// The agent-loop turn ID that consumed this message; absent when no agent-loop turn consumed it
     pub turn_id: Option<String>,
 }
-crate::record_serde::wire_record!(UserMessageData { agent_authored: "agentAuthored" if is_none, agent_mode: "agentMode" if is_none, attachments: "attachments" if is_none, causal_dependencies: "causalDependencies" if is_none, client_turn_id: "clientTurnId" if is_none, content: "content", delivery: "delivery" if is_none, has_submitted_task: "hasSubmittedTask" if is_none, interaction_id: "interactionId" if is_none, is_autopilot_continuation: "isAutopilotContinuation" if is_none, message_id: "messageId" if is_none, native_document_path_fallback_paths: "nativeDocumentPathFallbackPaths" if is_none, parent_agent_task_id: "parentAgentTaskId" if is_none, responses_reasoning: "responsesReasoning" if is_none, responses_text_format: "responsesTextFormat" if is_none, source: "source" if is_none, supported_native_document_mime_types: "supportedNativeDocumentMimeTypes" if is_none, transformed_content: "transformedContent" if is_none, turn_id: "turnId" if is_none });
+crate::record_serde::wire_record!(UserMessageData { agent_authored: "agentAuthored" if is_none, agent_mode: "agentMode" if is_none, attachments: "attachments" if is_none, causal_dependencies: "causalDependencies" if is_none, client_turn_id: "clientTurnId" if is_none, content: "content", delivery: "delivery" if is_none, has_submitted_task: "hasSubmittedTask" if is_none, host_instructions_after: "hostInstructionsAfter" if is_none, host_instructions_before: "hostInstructionsBefore" if is_none, interaction_id: "interactionId" if is_none, is_autopilot_continuation: "isAutopilotContinuation" if is_none, message_id: "messageId" if is_none, native_document_path_fallback_paths: "nativeDocumentPathFallbackPaths" if is_none, parent_agent_task_id: "parentAgentTaskId" if is_none, responses_reasoning: "responsesReasoning" if is_none, responses_text_format: "responsesTextFormat" if is_none, source: "source" if is_none, supported_native_document_mime_types: "supportedNativeDocumentMimeTypes" if is_none, transformed_content: "transformedContent" if is_none, turn_id: "turnId" if is_none });
 
 /// Session event "pending_messages.modified". Empty payload; the event signals that the pending message queue has changed
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -12250,6 +12270,36 @@ impl<'de> Deserialize<'de> for UserMessageDelivery {
             0 => Self::Idle,
             1 => Self::Steering,
             2 => Self::Queued,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Model-facing role of an instruction supplied by the owning host.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum HostInstructionRole {
+    /// System instruction supplied by the owning host.
+    #[serde(rename = "system")]
+    System,
+    /// Developer instruction supplied by the owning host.
+    #[serde(rename = "developer")]
+    Developer,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for HostInstructionRole {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "HostInstructionRole",
+            &["system", "developer", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::System,
+            1 => Self::Developer,
             _ => Self::Unknown,
         })
     }

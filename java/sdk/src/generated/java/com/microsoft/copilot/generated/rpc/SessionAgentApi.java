@@ -60,6 +60,17 @@ public final class SessionAgentApi {
     }
 
     /**
+     * Reads the session's already loaded custom-agent definitions without running discovery, plugin admission, or publishing events. Applies the agents lockdown filter and preserves session order. Returns session-provided agents while the discovery cache is empty.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<AgentAvailableSnapshotResult> getAvailableSnapshot() {
+        return caller.invoke("session.agent.getAvailableSnapshot", java.util.Map.of("sessionId", this.sessionId), AgentAvailableSnapshotResult.class);
+    }
+
+    /**
      * Sets an in-memory authored prompt override for an available agent. For built-in agents, this replaces only the static base prompt while preserving runtime-owned dynamic prompt composition and behavior. The special `general-purpose` agent is not overrideable. Overrides are not persisted; resumed and forked sessions start without them, so the host must re-apply them.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

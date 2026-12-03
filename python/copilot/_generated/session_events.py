@@ -6966,6 +6966,33 @@ class HookStartData:
 
 
 @dataclass
+class HostInstructionData:
+    "A stored instruction supplied by the owning host. It is not a user message or fixed session policy."
+    content: str
+    message_id: str
+    role: HostInstructionRole
+
+    @staticmethod
+    def from_dict(obj: Any) -> "HostInstructionData":
+        assert isinstance(obj, dict)
+        content = from_str(obj.get("content"))
+        message_id = from_str(obj.get("messageId"))
+        role = parse_enum(HostInstructionRole, obj.get("role"))
+        return HostInstructionData(
+            content=content,
+            message_id=message_id,
+            role=role,
+        )
+
+    def to_dict(self) -> dict:
+        result: dict = {}
+        result["content"] = from_str(self.content)
+        result["messageId"] = from_str(self.message_id)
+        result["role"] = to_enum(HostInstructionRole, self.role)
+        return result
+
+
+@dataclass
 class HumanResponseRecordedData:
     "Durable request-correlated evidence for a typed response to a runtime-owned question or plan review."
     actor: HumanResponseActor
@@ -16618,6 +16645,8 @@ class UserMessageData:
     client_turn_id: str | None = None
     delivery: UserMessageDelivery | None = None
     has_submitted_task: bool | None = None
+    host_instructions_after: list[HostInstructionData] | None = field(default=None, kw_only=True)
+    host_instructions_before: list[HostInstructionData] | None = field(default=None, kw_only=True)
     interaction_id: str | None = None
     is_autopilot_continuation: bool | None = None
     message_id: str | None = None
@@ -16641,6 +16670,8 @@ class UserMessageData:
         client_turn_id = from_union([from_none, from_str], obj.get("clientTurnId"))
         delivery = from_union([from_none, lambda x: parse_enum(UserMessageDelivery, x)], obj.get("delivery"))
         has_submitted_task = from_union([from_none, from_bool], obj.get("hasSubmittedTask"))
+        host_instructions_after = from_union([from_none, lambda x: from_list(HostInstructionData.from_dict, x)], obj.get("hostInstructionsAfter"))
+        host_instructions_before = from_union([from_none, lambda x: from_list(HostInstructionData.from_dict, x)], obj.get("hostInstructionsBefore"))
         interaction_id = from_union([from_none, from_str], obj.get("interactionId"))
         is_autopilot_continuation = from_union([from_none, from_bool], obj.get("isAutopilotContinuation"))
         message_id = from_union([from_none, from_str], obj.get("messageId"))
@@ -16661,6 +16692,8 @@ class UserMessageData:
             client_turn_id=client_turn_id,
             delivery=delivery,
             has_submitted_task=has_submitted_task,
+            host_instructions_after=host_instructions_after,
+            host_instructions_before=host_instructions_before,
             interaction_id=interaction_id,
             is_autopilot_continuation=is_autopilot_continuation,
             message_id=message_id,
@@ -16691,6 +16724,10 @@ class UserMessageData:
             result["delivery"] = from_union([from_none, lambda x: to_enum(UserMessageDelivery, x)], self.delivery)
         if self.has_submitted_task is not None:
             result["hasSubmittedTask"] = from_union([from_none, from_bool], self.has_submitted_task)
+        if self.host_instructions_after is not None:
+            result["hostInstructionsAfter"] = from_union([from_none, lambda x: from_list(lambda x: to_class(HostInstructionData, x), x)], self.host_instructions_after)
+        if self.host_instructions_before is not None:
+            result["hostInstructionsBefore"] = from_union([from_none, lambda x: from_list(lambda x: to_class(HostInstructionData, x), x)], self.host_instructions_before)
         if self.interaction_id is not None:
             result["interactionId"] = from_union([from_none, from_str], self.interaction_id)
         if self.is_autopilot_continuation is not None:
@@ -17736,6 +17773,14 @@ class HandoffSourceType(Enum):
     REMOTE = "remote"
     # The handoff originated from a local session.
     LOCAL = "local"
+
+
+class HostInstructionRole(Enum):
+    "Model-facing role of an instruction supplied by the owning host."
+    # System instruction supplied by the owning host.
+    SYSTEM = "system"
+    # Developer instruction supplied by the owning host.
+    DEVELOPER = "developer"
 
 
 class HumanResponseActor(Enum):
@@ -19473,6 +19518,8 @@ __all__ = [
     "HookEndError",
     "HookProgressData",
     "HookStartData",
+    "HostInstructionData",
+    "HostInstructionRole",
     "HumanResponseActor",
     "HumanResponseAskUserAction",
     "HumanResponseRecordedData",

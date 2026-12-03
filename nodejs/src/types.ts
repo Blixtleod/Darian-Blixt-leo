@@ -28,6 +28,7 @@ import type {
 import type { CopilotSession } from "./session.js";
 import type { JsonValue } from "./workflow.js";
 import type {
+    AgentMarkdownJsonValue,
     ExtensionLaunchProviderHandler as GeneratedExtensionLaunchProvider,
     ExtensionSources,
     FusionTier,
@@ -187,6 +188,7 @@ export type {
     ModelPickerPriceCategory,
     ModelMessage,
     ModelWarningText,
+    ModelCustomModel,
     ModelBillingTokenPrices,
     ModelBillingTokenPricesLongContext,
 } from "./generated/rpc.js";
@@ -2425,6 +2427,34 @@ export interface MCPHTTPServerConfig extends MCPServerConfigBase {
  */
 export type MCPServerConfig = MCPStdioServerConfig | MCPHTTPServerConfig;
 
+// The ESM and CommonJS builds have distinct constructors but share this key.
+/** @internal */
+export const rawMcpServerConfig = Symbol.for("@microsoft/copilot-sdk/MCPRawServerConfig");
+
+/**
+ * An agent-specific MCP server object to send without translating its fields.
+ * Pass an internal parser result to reuse it as authored.
+ * @internal
+ */
+export class MCPRawServerConfig {
+    readonly #config: Readonly<Record<string, AgentMarkdownJsonValue>>;
+
+    constructor(config: AgentMarkdownJsonValue | undefined) {
+        if (!config || typeof config !== "object" || Array.isArray(config)) {
+            throw new TypeError("Expected an MCP server configuration object.");
+        }
+        this.#config = config;
+    }
+
+    get config(): Readonly<Record<string, AgentMarkdownJsonValue>> {
+        return this.#config;
+    }
+
+    get [rawMcpServerConfig](): Readonly<Record<string, AgentMarkdownJsonValue>> {
+        return this.config;
+    }
+}
+
 // ============================================================================
 // Custom Agent Configuration Types
 // ============================================================================
@@ -3314,6 +3344,21 @@ export interface NamedProviderConfig {
      * Custom HTTP headers to include in all outbound requests to the provider.
      */
     headers?: GeneratedNamedProviderConfig["headers"];
+
+    /**
+     * Controls request recovery for this provider. Defaults to `true`. When
+     * `false`, the runtime leaves input-window admission to the provider: it
+     * does not compact an already over-window request, truncate the current
+     * turn, or strip or downscale content to fit a client-side size estimate. A
+     * provider error never leads it to rewrite a request: no forced compaction,
+     * smaller learned limits, changed tools or reasoning options, final-retry
+     * attachment strip, or removed messages, attachments or replay items. Errors
+     * are retried only as the retry policy allows, and `x-should-retry: false`
+     * is final. Capability filtering, truncation of earlier turns and compaction
+     * started within the window still apply, and retries are not guaranteed to
+     * be byte-identical.
+     */
+    allowRequestRewrites?: boolean;
 }
 
 /**

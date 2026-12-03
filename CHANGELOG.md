@@ -47,6 +47,16 @@ The `session.skills_loaded` event includes optional `errors` and `warnings` arra
 
 **Java source break:** `SessionSkillsLoadedEventData` gains `warnings` and `errors` components. Java 21+ record patterns must include all three components (replace `SessionSkillsLoadedEventData(var skills)` with `SessionSkillsLoadedEventData(var skills, var warnings, var errors)`), and direct positional constructor callers must switch to `SessionSkillsLoadedEventData.builder()` or the current canonical constructor.
 
+### Fix: project skill removal roots and command identity
+
+Skill removal accepts optional `projectSkillsDirs` to search all project and inherited roots. When omitted, the singular `projectSkillsDir` retains its existing behavior. Session skill listings also expose optional `isCommand` so clients can exclude command files from directory-based removal.
+
+**Rust source break:** Exhaustive literals of the experimental `SkillsRemoveSourceInventory` must add `project_skills_dirs: None` to retain singular-root behavior, or `Some(roots)` to use multiple roots. Exhaustive `Skill` literals must add `is_command: Default::default()`. Literals using `..Default::default()` already accommodate these additions.
+
+**Go source break:** Unkeyed `rpc.SkillsRemoveSourceInventory` and `rpc.Skill` literals no longer compile after these fields are added. Migrate to keyed literals; omitting `ProjectSkillsDirs` retains singular-root behavior, and omitting `IsCommand` preserves its absence.
+
+**Java source break:** Positional construction of `SkillsRemoveSourceInventory` and `Skill` must include the new optional component. Prefer their named builders, which can omit `projectSkillsDirs` and `isCommand` while retaining the existing behavior.
+
 ### Bugfix: Java session event handlers no longer block the connection reader
 
 Java session event handlers now run on the client's executor rather than the connection reader. Events remain ordered and serialized within each session, but handlers for different sessions on the same client can run concurrently. Synchronize shared callback state when needed.

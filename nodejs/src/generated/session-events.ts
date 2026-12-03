@@ -973,6 +973,14 @@ export type UserMessageDelivery =
   /** Enqueued while the agent was busy; processed as its own run afterward. */
   | "queued";
 /**
+ * Model-facing role of an instruction supplied by the owning host.
+ */
+export type HostInstructionRole =
+  /** System instruction supplied by the owning host. */
+  | "system"
+  /** Developer instruction supplied by the owning host. */
+  | "developer";
+/**
  * Content-safe activity observed while a HydraFusion phase is running.
  */
 /** @experimental */
@@ -7623,6 +7631,14 @@ export interface UserMessageData {
    */
   hasSubmittedTask?: boolean;
   /**
+   * Ordered host instructions delivered immediately after this message.
+   */
+  hostInstructionsAfter?: HostInstructionData[];
+  /**
+   * Ordered host instructions delivered immediately before this message.
+   */
+  hostInstructionsBefore?: HostInstructionData[];
+  /**
    * CAPI interaction ID for correlating this user message with its turn
    */
   interactionId?: string;
@@ -8186,6 +8202,23 @@ export interface AttachmentSessionReference {
    * Attachment type discriminator.
    */
   type: "session_reference";
+}
+/**
+ * A stored instruction supplied by the owning host. It is not a user message or fixed session policy.
+ */
+export interface HostInstructionData {
+  /**
+   * Instruction text, as supplied by the host.
+   */
+  content: string;
+  /**
+   * Identifier returned by `session.sendMessages`.
+   */
+  messageId: string;
+  /**
+   * Model-facing role of the instruction.
+   */
+  role: HostInstructionRole;
 }
 /**
  * Original request-level and effective output format for a provider history boundary, in the session.send responseFormat shape; an absent format is plain text

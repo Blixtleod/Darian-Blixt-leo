@@ -35,6 +35,10 @@ public final class UserMessageEvent extends SessionEvent {
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record UserMessageEventData(
+        /** Ordered host instructions delivered immediately before this message. */
+        @JsonProperty("hostInstructionsBefore") List<HostInstructionData> hostInstructionsBefore,
+        /** Ordered host instructions delivered immediately after this message. */
+        @JsonProperty("hostInstructionsAfter") List<HostInstructionData> hostInstructionsAfter,
         /** IDs of accepted assistant messages that caused this delivered inter-agent prompt, referring to assistant.message.data.messageId across the agent tree. Captured when sending and retained through queued or immediate delivery. An empty list means no model-produced dependency; absence means provenance is unavailable. */
         @JsonProperty("causalDependencies") List<String> causalDependencies,
         /** The user's message text as displayed in the timeline */
@@ -94,6 +98,8 @@ public final class UserMessageEvent extends SessionEvent {
          */
         public static final class Builder {
             private Builder() {}
+            private List<HostInstructionData> hostInstructionsBefore;
+            private List<HostInstructionData> hostInstructionsAfter;
             private List<String> causalDependencies;
             private String content;
             private ResponsesReasoning responsesReasoning;
@@ -113,6 +119,28 @@ public final class UserMessageEvent extends SessionEvent {
             private String interactionId;
             private String turnId;
             private String parentAgentTaskId;
+
+            /**
+             * Sets the {@code hostInstructionsBefore} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder hostInstructionsBefore(List<HostInstructionData> value) {
+                this.hostInstructionsBefore = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code hostInstructionsAfter} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder hostInstructionsAfter(List<HostInstructionData> value) {
+                this.hostInstructionsAfter = value;
+                return this;
+            }
 
             /**
              * Sets the {@code causalDependencies} property.
@@ -331,7 +359,7 @@ public final class UserMessageEvent extends SessionEvent {
              */
             public UserMessageEventData build() {
                 if (content == null) throw new IllegalStateException("Missing required property: content");
-                return new UserMessageEventData(causalDependencies, content, responsesReasoning, responsesTextFormat, messageId, clientTurnId, transformedContent, hasSubmittedTask, attachments, supportedNativeDocumentMimeTypes, nativeDocumentPathFallbackPaths, source, agentAuthored, delivery, agentMode, isAutopilotContinuation, interactionId, turnId, parentAgentTaskId);
+                return new UserMessageEventData(hostInstructionsBefore, hostInstructionsAfter, causalDependencies, content, responsesReasoning, responsesTextFormat, messageId, clientTurnId, transformedContent, hasSubmittedTask, attachments, supportedNativeDocumentMimeTypes, nativeDocumentPathFallbackPaths, source, agentAuthored, delivery, agentMode, isAutopilotContinuation, interactionId, turnId, parentAgentTaskId);
             }
         }
     }

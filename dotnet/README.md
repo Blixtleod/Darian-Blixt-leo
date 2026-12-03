@@ -823,8 +823,7 @@ tool continuations in that run, not independent subsequent runs. An ordinary
 message ID, even if it arrives after the final model request and is promoted
 into a follow-up run. Specifying a new format on an immediate message is rejected,
 even while idle.
-Each batch starts one run: the final returned message ID is its origin, preceding
-messages are context, and an empty batch has no origin. An immediate batch
+The last user message ID is the run's origin; an empty batch has no origin. An immediate batch
 steers the active run instead and retains its origin.
 The schema is not a persisted session default: autonomous resume-pending work
 after a restart does not restore it. A terminal tool that clears context ends

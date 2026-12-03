@@ -31,14 +31,16 @@ public record DiscoveredHook(
     @JsonProperty("source") String source,
     /** Input project path for which this server-side action was resolved. Set on every row returned for project-scoped discovery, including repeated user and policy actions. */
     @JsonProperty("projectPath") String projectPath,
-    /** Whether this action is enabled under the server-side discovery settings. Concrete sessions may differ because they can add session-specific directories, plugins, or trust. False when its disable key is present in the user's disabled-hooks setting or disable-all settings suppress the action. */
+    /** Whether this action is enabled under the server-side discovery settings and managed hooks policy. Concrete sessions may differ because they can add session-specific directories, plugins, or trust. False when suppressed by managed hooks lockdown, `disableAllHooks`, or the user's `disabledHooks` setting. */
     @JsonProperty("enabled") Boolean enabled,
-    /** Durable content hash used by hook enablement. Identical actions may intentionally share this key. Omitted when changing the user's disabled-hooks setting cannot change the action's current server-discovered state, including managed-policy hooks, session-start prompt actions, actions suppressed by disable-all settings, and projectless plugin actions that require project-directory expansion. */
+    /** Durable content hash used by hook enablement. Identical actions may intentionally share this key. Omitted when changing the user's disabled-hooks setting cannot change the action's current server-discovered state, including managed-policy hooks, session-start prompt actions, actions blocked by managed hooks lockdown or suppressed by disable-all settings, and projectless plugin actions that require project-directory expansion. */
     @JsonProperty("disableKey") String disableKey,
     /** File URI of the document defining this action on the selected runtime host, not the command or script it executes. Inline hooks point to their containing settings document or plugin manifest. Omitted for sources without a backing file, such as registry policy. */
     @JsonProperty("definitionFileUri") String definitionFileUri,
     /** Opaque identity of the plugin owning this action. Matches plugins.list().plugins[].id and MCP effectiveSource.plugin.id on the same runtime host. Compare the complete value without parsing it. Omitted for non-plugin hooks. */
-    @JsonProperty("pluginId") String pluginId
+    @JsonProperty("pluginId") String pluginId,
+    /** The enabled state required by enterprise managed settings when managed policy controls this hook. True for managed-policy hooks and hooks of plugins strictly required by managed policy and loaded from the runtime-owned `installed-plugins` cache; false when managed hooks lockdown (`strictPluginOnlyCustomization` locking "hooks" or `allowManagedHooksOnly`) blocks this hook; omitted when managed settings do not control this hook. */
+    @JsonProperty("managedDesiredEnabled") Boolean managedDesiredEnabled
 ) {
 
     /**
@@ -69,6 +71,7 @@ public record DiscoveredHook(
         private String disableKey;
         private String definitionFileUri;
         private String pluginId;
+        private Boolean managedDesiredEnabled;
 
         /**
          * Sets the {@code id} property.
@@ -170,6 +173,17 @@ public record DiscoveredHook(
         }
 
         /**
+         * Sets the {@code managedDesiredEnabled} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder managedDesiredEnabled(Boolean value) {
+            this.managedDesiredEnabled = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -180,7 +194,7 @@ public record DiscoveredHook(
             if (hookType == null) throw new IllegalStateException("Missing required property: hookType");
             if (origin == null) throw new IllegalStateException("Missing required property: origin");
             if (enabled == null) throw new IllegalStateException("Missing required property: enabled");
-            return new DiscoveredHook(id, hookType, origin, source, projectPath, enabled, disableKey, definitionFileUri, pluginId);
+            return new DiscoveredHook(id, hookType, origin, source, projectPath, enabled, disableKey, definitionFileUri, pluginId, managedDesiredEnabled);
         }
     }
 }

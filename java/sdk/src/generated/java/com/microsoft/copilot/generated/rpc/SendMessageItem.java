@@ -14,7 +14,7 @@ import java.util.List;
 import javax.annotation.processing.Generated;
 
 /**
- * A single user message to append to the session as part of a `session.sendMessages` turn
+ * A message to append to the session as part of a `session.sendMessages` turn.
  *
  * @since 1.0.0
  */
@@ -22,8 +22,18 @@ import javax.annotation.processing.Generated;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SendMessageItem(
-    /** The user message text */
+    /** User prompt or, for `system` and `developer`, literal nonblank instruction text. */
     @JsonProperty("prompt") String prompt,
+    /** Defaults to `user`. Only the owning in-process SDK host can send `system` or
+`developer` on supported BYOK routes. These roles use only `prompt`, bypass
+user prompt hooks, and ignore all other message options. History preserves
+their role and position; they are not user inputs or fixed session policy.
+OpenAI Responses and Chat Completions routes with inline support send them
+in place. Other Chat Completions routes send them as leading system instructions.
+Anthropic Messages maps them to system instructions and may move them before
+the conversation; Gemini Interactions always moves them there. Moving
+instructions can invalidate the prompt cache. */
+    @JsonProperty("role") SendMessageRole role,
     /** If provided, this is shown in the timeline instead of `prompt` */
     @JsonProperty("displayPrompt") String displayPrompt,
     /** Optional attachments (files, directories, selections, blobs, GitHub references) to include with this message */
@@ -56,6 +66,7 @@ public record SendMessageItem(
     public static final class Builder {
         private Builder() {}
         private String prompt;
+        private SendMessageRole role;
         private String displayPrompt;
         private List<Object> attachments;
         private Boolean billable;
@@ -70,6 +81,17 @@ public record SendMessageItem(
          */
         public Builder prompt(String value) {
             this.prompt = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code role} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder role(SendMessageRole value) {
+            this.role = value;
             return this;
         }
 
@@ -136,7 +158,7 @@ public record SendMessageItem(
          */
         public SendMessageItem build() {
             if (prompt == null) throw new IllegalStateException("Missing required property: prompt");
-            return new SendMessageItem(prompt, displayPrompt, attachments, billable, requiredTool, source);
+            return new SendMessageItem(prompt, role, displayPrompt, attachments, billable, requiredTool, source);
         }
     }
 }

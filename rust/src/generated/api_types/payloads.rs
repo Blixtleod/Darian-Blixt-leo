@@ -736,6 +736,8 @@ pub mod rpc_methods {
     pub(crate) const CONNECT: &str = "connect";
     /// `hooks.discover`
     pub const HOOKS_DISCOVER: &str = "hooks.discover";
+    /// `hooks.listResources`
+    pub(crate) const HOOKS_LISTRESOURCES: &str = "hooks.listResources";
     /// `models.list`
     pub const MODELS_LIST: &str = "models.list";
     /// `models.getBuiltInCatalog`
@@ -898,6 +900,8 @@ pub mod rpc_methods {
     pub const AGENTS_GENERATEFILECONTENT: &str = "agents.generateFileContent";
     /// `agents.loadFilePrompt`
     pub(crate) const AGENTS_LOADFILEPROMPT: &str = "agents.loadFilePrompt";
+    /// `agents.parseMarkdown`
+    pub(crate) const AGENTS_PARSEMARKDOWN: &str = "agents.parseMarkdown";
     /// `agents.createFile`
     pub const AGENTS_CREATEFILE: &str = "agents.createFile";
     /// `agents.discover`
@@ -1599,6 +1603,9 @@ pub mod rpc_methods {
     pub const SESSION_FLEET_START: &str = "session.fleet.start";
     /// `session.agent.list`
     pub const SESSION_AGENT_LIST: &str = "session.agent.list";
+    /// `session.agent.getAvailableSnapshot`
+    pub(crate) const SESSION_AGENT_GETAVAILABLESNAPSHOT: &str =
+        "session.agent.getAvailableSnapshot";
     /// `session.agent.setPrompt`
     pub const SESSION_AGENT_SETPROMPT: &str = "session.agent.setPrompt";
     /// `session.agent.fetchRemotePrompt`
@@ -1799,6 +1806,9 @@ pub mod rpc_methods {
     pub const SESSION_TELEMETRY_RELOAD: &str = "session.telemetry.reload";
     /// `session.telemetry.setFeatureOverrides`
     pub const SESSION_TELEMETRY_SETFEATUREOVERRIDES: &str = "session.telemetry.setFeatureOverrides";
+    /// `session.ui.getCallbackCapabilities`
+    pub(crate) const SESSION_UI_GETCALLBACKCAPABILITIES: &str =
+        "session.ui.getCallbackCapabilities";
     /// `session.ui.snapshot`
     pub const SESSION_UI_SNAPSHOT: &str = "session.ui.snapshot";
     /// `session.ui.ephemeralQuery`
@@ -1963,6 +1973,9 @@ pub mod rpc_methods {
     pub const SESSION_HISTORY_TRUNCATE: &str = "session.history.truncate";
     /// `session.history.listRewindPoints`
     pub const SESSION_HISTORY_LISTREWINDPOINTS: &str = "session.history.listRewindPoints";
+    /// `session.history.wasFileChangeTrackingActive`
+    pub(crate) const SESSION_HISTORY_WASFILECHANGETRACKINGACTIVE: &str =
+        "session.history.wasFileChangeTrackingActive";
     /// `session.history.previewRewind`
     pub const SESSION_HISTORY_PREVIEWREWIND: &str = "session.history.previewRewind";
     /// `session.history.rewind`
@@ -2214,13 +2227,14 @@ pub use api_domain_shared::{
     McpPromptRole, McpResource, McpResourceAnnotations, McpResourceContent, McpResourceIcon,
     McpResourceTemplate, McpSamplingExecutionAction, McpServer, McpServerCardMediaType,
     McpServerFailureInfo, McpServerNeedsAuthInfo, McpServerOwnership, McpServerToolTokenBreakdown,
-    McpSetEnvValueModeDetails, McpTaskMetadata, McpToolResult, McpToolTokenCount, McpToolUi,
-    McpToolUiVisibility, McpTools, MemoryImportScope, MemoryImportStatus, Model,
-    ModelArtifactDetails, ModelBilling, ModelBillingPromo, ModelBillingTokenPrices,
-    ModelBillingTokenPricesLongContext, ModelCapabilities, ModelCapabilitiesLimits,
-    ModelCapabilitiesLimitsVision, ModelCapabilitiesOverride, ModelCapabilitiesOverrideLimits,
-    ModelCapabilitiesOverrideLimitsVision, ModelCapabilitiesOverrideSupports,
-    ModelCapabilitiesSupports, ModelDefaultResolutionBilling, ModelDefaultResolutionCatalogEntry,
+    McpSetEnvValueModeDetails, McpTaskMetadata, McpToolAnnotations, McpToolIcon, McpToolIconTheme,
+    McpToolResult, McpToolTokenCount, McpToolUi, McpToolUiVisibility, McpTools, MemoryImportScope,
+    MemoryImportStatus, Model, ModelArtifactDetails, ModelBilling, ModelBillingPromo,
+    ModelBillingTokenPrices, ModelBillingTokenPricesLongContext, ModelCapabilities,
+    ModelCapabilitiesLimits, ModelCapabilitiesLimitsVision, ModelCapabilitiesOverride,
+    ModelCapabilitiesOverrideLimits, ModelCapabilitiesOverrideLimitsVision,
+    ModelCapabilitiesOverrideSupports, ModelCapabilitiesSupports, ModelCustomModel,
+    ModelDefaultResolutionBilling, ModelDefaultResolutionCatalogEntry,
     ModelDefaultResolutionCustomModel, ModelDefaultResolutionIssue, ModelDefaultResolutionPolicy,
     ModelLoadAuthorizationError, ModelMessage, ModelPickerCategory, ModelPickerPriceCategory,
     ModelPickerSettingsContext, ModelPolicy, ModelPolicyState, ModelProviderAdapterDescriptor,
@@ -2489,29 +2503,36 @@ pub use api_domain_session::{
     SessionGitHubAuthGetStatusResult, SessionGitHubAuthLastAuthErrorsParams,
     SessionGitHubAuthLastAuthErrorsResult, SessionGitHubAuthLogoutParams,
     SessionGitHubAuthLogoutResult, SessionGitHubAuthLogoutUserResult,
-    SessionGitHubAuthRefreshCopilotUserParams, SessionGitHubAuthResolveCurrentAuthInfoParams,
-    SessionGitHubAuthResolveCurrentStateParams, SessionGitHubAuthSetCredentialsResult,
-    SessionHandoffConfirmationRequest, SessionHandoffConfirmationResponse,
-    SessionHandoffProgressNotification, SessionHistoryAbortManualCompactionParams,
-    SessionHistoryAbortManualCompactionResult, SessionHistoryCancelBackgroundCompactionParams,
-    SessionHistoryCancelBackgroundCompactionResult, SessionHistoryClearContextResult,
-    SessionHistoryCompactResult, SessionHistoryImportConversationParams,
-    SessionHistoryListRewindPointsParams, SessionHistoryListRewindPointsResult,
-    SessionHistoryPreviewRewindResult, SessionHistoryRewindResult,
-    SessionHistorySummarizeForHandoffParams, SessionHistorySummarizeForHandoffResult,
-    SessionHistoryTruncateResult, SessionHostUpdateControlsParams, SessionHostUpdateControlsResult,
-    SessionHostWatchCloseParams, SessionImportCounts, SessionImportOptions, SessionImportRequest,
-    SessionImportResult, SessionInstalledPlugin, SessionInstalledPluginSourceGitHub,
-    SessionInstalledPluginSourceGitHubSource, SessionInstalledPluginSourceLocal,
-    SessionInstalledPluginSourceLocalSource, SessionInstalledPluginSourceUrl,
-    SessionInstalledPluginSourceUrlSource, SessionInstructionsGetSourcesParams,
-    SessionInstructionsGetSourcesResult, SessionInstructionsReloadParams,
-    SessionInterruptMainTurnResult, SessionLimitPredictionBaselineData,
-    SessionLimitPredictionClientType, SessionLimitPredictionDetails, SessionLimitPredictionRequest,
-    SessionLimitPredictionResult, SessionLimitPredictionResultAvailable,
-    SessionLimitPredictionResultAvailableKind, SessionLimitPredictionResultUnavailable,
-    SessionLimitPredictionResultUnavailableKind, SessionLimitPredictionSource,
-    SessionLimitPredictionTier, SessionLimitPredictionTierOption,
+    SessionGitHubAuthRefreshCopilotUserRequest, SessionGitHubAuthRefreshCopilotUserResult,
+    SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired,
+    SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequiredStatus,
+    SessionGitHubAuthRefreshCopilotUserResultRefreshed,
+    SessionGitHubAuthRefreshCopilotUserResultRefreshedStatus,
+    SessionGitHubAuthRefreshCopilotUserResultUnavailable,
+    SessionGitHubAuthRefreshCopilotUserResultUnavailableStatus,
+    SessionGitHubAuthResolveCurrentAuthInfoParams, SessionGitHubAuthResolveCurrentStateParams,
+    SessionGitHubAuthSetCredentialsResult, SessionHandoffConfirmationRequest,
+    SessionHandoffConfirmationResponse, SessionHandoffProgressNotification,
+    SessionHistoryAbortManualCompactionParams, SessionHistoryAbortManualCompactionResult,
+    SessionHistoryCancelBackgroundCompactionParams, SessionHistoryCancelBackgroundCompactionResult,
+    SessionHistoryClearContextResult, SessionHistoryCompactResult,
+    SessionHistoryImportConversationParams, SessionHistoryListRewindPointsParams,
+    SessionHistoryListRewindPointsResult, SessionHistoryPreviewRewindResult,
+    SessionHistoryRewindResult, SessionHistorySummarizeForHandoffParams,
+    SessionHistorySummarizeForHandoffResult, SessionHistoryTruncateResult,
+    SessionHistoryWasFileChangeTrackingActiveParams, SessionHostUpdateControlsParams,
+    SessionHostUpdateControlsResult, SessionHostWatchCloseParams, SessionImportCounts,
+    SessionImportOptions, SessionImportRequest, SessionImportResult, SessionInstalledPlugin,
+    SessionInstalledPluginSourceGitHub, SessionInstalledPluginSourceGitHubSource,
+    SessionInstalledPluginSourceLocal, SessionInstalledPluginSourceLocalSource,
+    SessionInstalledPluginSourceUrl, SessionInstalledPluginSourceUrlSource,
+    SessionInstructionsGetSourcesParams, SessionInstructionsGetSourcesResult,
+    SessionInstructionsReloadParams, SessionInterruptMainTurnResult,
+    SessionLimitPredictionBaselineData, SessionLimitPredictionClientType,
+    SessionLimitPredictionDetails, SessionLimitPredictionRequest, SessionLimitPredictionResult,
+    SessionLimitPredictionResultAvailable, SessionLimitPredictionResultAvailableKind,
+    SessionLimitPredictionResultUnavailable, SessionLimitPredictionResultUnavailableKind,
+    SessionLimitPredictionSource, SessionLimitPredictionTier, SessionLimitPredictionTierOption,
     SessionLimitPredictionUnavailableReason, SessionList, SessionListFilter,
     SessionLoadDeferredRepoHooksResult, SessionLogResult, SessionLspDiagnoseParams,
     SessionLspDiagnoseResult, SessionLspListResult, SessionLspSetParams, SessionLspStartResult,
@@ -2811,15 +2832,16 @@ pub(crate) use api_domain_session::{
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccess,
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccessKind,
     PermissionsLocationsCleanupOrphanedResult, RemoteSessionPageEntry, RemoteSessionPageFailure,
+    SessionAgentGetAvailableSnapshotParams, SessionAgentGetAvailableSnapshotResult,
     SessionCustomizationsGetPolicyParams, SessionCustomizationsGetPolicyResult,
     SessionDiagnosticsLifecycleReadResult, SessionExtensionsConfigureHostRequest,
     SessionExtensionsConfigureHostResult, SessionExtensionsGetHostStateParams,
     SessionExtensionsGetHostStateResult, SessionExtensionsInspectServiceResult,
     SessionExtensionsSetManagementToolsEnabledRequest, SessionExtensionsShutdownParams,
     SessionFeatureFlagConfiguration, SessionFeatureFlagsMode,
-    SessionGitHubAuthGetCurrentAuthInfoResult, SessionGitHubAuthRefreshCopilotUserResult,
-    SessionGitHubAuthResolveCurrentAuthInfoResult, SessionGitHubAuthResolveCurrentStateResult,
-    SessionGitHubCreateSecretGistResult, SessionLoadedSkillSnapshotEntry,
+    SessionGitHubAuthGetCurrentAuthInfoResult, SessionGitHubAuthResolveCurrentAuthInfoResult,
+    SessionGitHubAuthResolveCurrentStateResult, SessionGitHubCreateSecretGistResult,
+    SessionHistoryWasFileChangeTrackingActiveResult, SessionLoadedSkillSnapshotEntry,
     SessionMcpInspectConfigurationRequest, SessionMcpInspectConfigurationResult,
     SessionMcpOauthAuthenticateParams, SessionMcpOauthAuthenticateResult,
     SessionMcpOauthCancelFlowParams, SessionMcpOauthDisposeStoreParams,
@@ -2840,7 +2862,8 @@ pub(crate) use api_domain_session::{
     SessionSandboxInvokeOwnedParams, SessionSandboxInvokeOwnedResult, SessionSkillInventoryEntry,
     SessionSkillResourceInstallRequest, SessionSkillResourceRemoveRequest,
     SessionSkillsGetLoadedSnapshotResult, SessionSkillsInspectInventoryResult,
-    SessionSkillsLoadedSnapshotResult, SessionUsageSetCodeChangesParams,
+    SessionSkillsLoadedSnapshotResult, SessionUiGetCallbackCapabilitiesParams,
+    SessionUiGetCallbackCapabilitiesResult, SessionUsageSetCodeChangesParams,
     SessionsListRemotePageRequest, SessionsListRemotePageResult,
 };
 
@@ -3613,8 +3636,8 @@ pub use api_domain_services::{
     HostRegisterSessionRequest, HostReleaseSessionResult, HostSessionCreateCallback,
     HostSessionCreateRequest, HostSessionCreateResult, HostSessionReleaseRequest,
     HostSessionReleasedNotification, HostSessionSummary, HostSetSessionCreationPolicyRequest,
-    HostSetSessionCreationPolicyResult, HostStartRequest, HostStartResult, HostTransportKind,
-    HostTransportProtocol, HostTransportRequest, HostTransportStartRequest,
+    HostSetSessionCreationPolicyResult, HostStartOptions, HostStartRequest, HostStartResult,
+    HostTransportKind, HostTransportProtocol, HostTransportRequest, HostTransportStartRequest,
     HostTransportStartResult, HostTransportsStartResult, HostTransportsStopResult,
     HostTransportsWaitResult, HostUnpublishSessionRequest, HostUnpublishSessionResult,
     HostUnregisterSessionRequest, HostUpdateControlsRequest, HostUpdateControlsResult,
@@ -3721,10 +3744,10 @@ pub use api_domain_services::{
     SecretsRemoveFilterValuesRequest, SecretsRemoveFilterValuesResult,
     SemanticMemoryConflictPolicy, SemanticMemoryImportCounts, SemanticMemoryImportItemResult,
     SemanticMemoryImportItemStatus, SendAndWaitResult, SendAttachmentsToMessageParams,
-    SendMessageItem, SendMessagesOptions, SendMessagesRequest, SendMessagesRequestResponseFormat,
-    SendMessagesRequestResponseFormatType, SendMessagesResult, SendMode, SendOptions, SendRequest,
-    SendRequestResponseFormat, SendRequestResponseFormatType, SendResult,
-    SendSystemNotificationRequest, SessionLogLevel, SessionWorkingDirectoryContext,
+    SendMessageItem, SendMessageRole, SendMessagesOptions, SendMessagesRequest,
+    SendMessagesRequestResponseFormat, SendMessagesRequestResponseFormatType, SendMessagesResult,
+    SendMode, SendOptions, SendRequest, SendRequestResponseFormat, SendRequestResponseFormatType,
+    SendResult, SendSystemNotificationRequest, SessionLogLevel, SessionWorkingDirectoryContext,
     ShellBuildInteractiveEnvironmentRequest, ShellBuildInteractiveEnvironmentResult,
     ShellCancelUserRequestedRequest, ShellExecRequest, ShellExecResult,
     ShellExecuteUserRequestedRequest, ShellKillRequest, ShellKillResult, ShellKillSignal,
@@ -3764,11 +3787,14 @@ pub use api_domain_services::{
     VisibilitySetRequest, VisibilitySetResult,
 };
 pub(crate) use api_domain_services::{
-    AgentsCustomAgentInitialModelDecisionParams, AgentsCustomAgentInitialModelDecisionResult,
-    AgentsGetAvailableBuiltinsRequest, AgentsGetAvailableBuiltinsResult,
-    AgentsGetBuiltinDefinitionRequest, AgentsGetBuiltinDefinitionResult,
-    AgentsGetBuiltinListingDefinitionRequest, AgentsGetBuiltinListingDefinitionResult,
-    AgentsGetBuiltinsResult, AhpSessionAdmissionCallbackRequest, AhpSessionAdmissionCallbackResult,
+    AgentAvailableSnapshotResult, AgentsCustomAgentInitialModelDecisionParams,
+    AgentsCustomAgentInitialModelDecisionResult, AgentsGetAvailableBuiltinsRequest,
+    AgentsGetAvailableBuiltinsResult, AgentsGetBuiltinDefinitionRequest,
+    AgentsGetBuiltinDefinitionResult, AgentsGetBuiltinListingDefinitionRequest,
+    AgentsGetBuiltinListingDefinitionResult, AgentsGetBuiltinsResult, AgentsParseMarkdownRequest,
+    AgentsParseMarkdownResult, AgentsParseMarkdownResultError, AgentsParseMarkdownResultErrorKind,
+    AgentsParseMarkdownResultSuccess, AgentsParseMarkdownResultSuccessKind,
+    AhpSessionAdmissionCallbackRequest, AhpSessionAdmissionCallbackResult,
     AhpSessionSendAdmissionRequest, BuiltinAgentSummary, CafeMetricsEmbeddedPackageIdentity,
     CafeMetricsLaunchScenario, CafeMetricsRecordCliReadyRequest,
     CafeMetricsRecordResumeResultRequest, CafeMetricsRelease, CafeMetricsResolveAdmissionRequest,
@@ -3789,25 +3815,26 @@ pub(crate) use api_domain_services::{
     FeedbackUploadSnapshot, FeedbackUploadStartRequest, FeedbackUploadStartResult,
     FeedbackUploadStatus, FolderTrustIsTrustedParams, GlobalStateLoadForConfigDirRequest,
     GlobalStateLoadForConfigDirResult, GlobalStateLoadResult, GlobalStateWriteKeyRequest,
-    HookInvokeRequest, HookInvokeResponse, HostApplicationCallbacksRegisterRequest,
-    HostEditorAttributionRequest, HostJsonRpcBootstrapOptions, HostManagedSessionOptions,
-    HostMcpOauthAuthorizationUrlRequest, HostMcpOauthFlowStatusRequest, HostMcpOauthStoreRequest,
-    HostMcpOauthStoreResult, HostMemorySnapshotRequest, HostMemorySnapshotResult,
-    HostPrepareMcpGitHubAuthRequest, HostPrepareMcpGitHubAuthResult,
-    HostReleaseSessionRetentionRequest, HostReleaseSessionRetentionResult,
-    HostRetainSessionRequest, HostRetainSessionResult, HostSessionCleanupError,
-    HostSessionCleanupErrorRendered, HostSessionCleanupErrorRenderedKind,
+    HistoryWasFileChangeTrackingActiveResult, HookInvokeRequest, HookInvokeResponse,
+    HookResourceRow, HooksListResourcesRequest, HooksListResourcesResult,
+    HostApplicationCallbacksRegisterRequest, HostEditorAttributionRequest,
+    HostJsonRpcBootstrapOptions, HostManagedSessionOptions, HostMcpOauthAuthorizationUrlRequest,
+    HostMcpOauthFlowStatusRequest, HostMcpOauthStoreRequest, HostMcpOauthStoreResult,
+    HostMemorySnapshotRequest, HostMemorySnapshotResult, HostPrepareMcpGitHubAuthRequest,
+    HostPrepareMcpGitHubAuthResult, HostReleaseSessionRetentionRequest,
+    HostReleaseSessionRetentionResult, HostRetainSessionRequest, HostRetainSessionResult,
+    HostSessionCleanupError, HostSessionCleanupErrorRendered, HostSessionCleanupErrorRenderedKind,
     HostSessionCleanupErrorRenderingFailure, HostSessionCleanupErrorRenderingFailureKind,
     HostSessionCleanupFailure, HostSessionCleanupRenderingFailure,
     HostSessionCleanupRenderingFailureKind, HostSessionCleanupRequest, HostSessionCleanupResult,
     HostSessionClosedRequest, HostSetForegroundSessionRequest, HostTelemetryConfiguration,
     HostTelemetryOptions, InstructionsDiscoverRepoSourcesRequest, InstructionsGetInitPromptResult,
     InstructionsInitPromptResult, LifecycleDiagnosticsReadRequest, LifecycleDiagnosticsReadResult,
-    LocationPermissionsCleanupResult, LoggedInUser, NameGenerateRequest, PersistenceBarrierParams,
-    PersistenceBarrierResult, RepoSettingsEditRequest, RepoSettingsEditResult,
-    RepoSettingsEditScope, RepoSettingsReadRawRequest, RepoSettingsReadRawResult,
-    RepoSettingsWriteAllRequest, RepoSettingsWriteKeyRequest, RepositoryDisabledNamesRequest,
-    SettingsEditResult, SettingsRedactValueForDisplayRequest, SettingsRedactValueForDisplayResult,
-    SettingsRemoveRawKeyRequest, SettingsRemoveRawKeyResult, UsageSetCodeChangesRequest,
-    UtilityPromptResult,
+    LocationPermissionsCleanupResult, LoggedInUser, NameGenerateRequest, ParsedAgentMarkdown,
+    PersistenceBarrierParams, PersistenceBarrierResult, RepoSettingsEditRequest,
+    RepoSettingsEditResult, RepoSettingsEditScope, RepoSettingsReadRawRequest,
+    RepoSettingsReadRawResult, RepoSettingsWriteAllRequest, RepoSettingsWriteKeyRequest,
+    RepositoryDisabledNamesRequest, SettingsEditResult, SettingsRedactValueForDisplayRequest,
+    SettingsRedactValueForDisplayResult, SettingsRemoveRawKeyRequest, SettingsRemoveRawKeyResult,
+    UICallbackCapabilities, UsageSetCodeChangesRequest, UtilityPromptResult,
 };

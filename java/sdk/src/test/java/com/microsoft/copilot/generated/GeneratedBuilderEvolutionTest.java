@@ -78,15 +78,25 @@ class GeneratedBuilderEvolutionTest {
     static void assertCanonicalConstructorOnly(Class<?> type) throws NoSuchMethodException {
         String name = type.getName();
         var constructors = type.getDeclaredConstructors();
-        assertEquals(1, constructors.length, name + " must expose only its canonical constructor");
         var components = Arrays.stream(type.getRecordComponents()).map(component -> component.getType())
                 .toArray(Class<?>[]::new);
         var canonical = type.getDeclaredConstructor(components);
-        assertEquals(canonical, constructors[0], name);
         assertFalse(canonical.isAnnotationPresent(Deprecated.class), name);
         if (java.lang.reflect.Modifier.isPublic(type.getModifiers())) {
             assertTrue(java.lang.reflect.Modifier.isPublic(canonical.getModifiers()), name);
         }
+        Set<java.lang.reflect.Constructor<?>> expected = Set.of(canonical);
+        if (type == com.microsoft.copilot.generated.rpc.HostStartParams.class) {
+            var compatibility = type.getDeclaredConstructor(String.class, Object.class, String.class, String.class,
+                    com.microsoft.copilot.generated.rpc.HostLocalServerOptions.class,
+                    com.microsoft.copilot.generated.rpc.HostGitHubEnvironmentOptions.class, Boolean.class,
+                    Boolean.class, Boolean.class);
+            assertTrue(java.lang.reflect.Modifier.isPublic(compatibility.getModifiers()), name);
+            assertFalse(compatibility.isAnnotationPresent(Deprecated.class), name);
+            expected = Set.of(canonical, compatibility);
+        }
+        assertEquals(expected, Set.of(constructors), name
+                + " must expose only its canonical constructor and any targeted published compatibility constructor");
     }
 
     @Test

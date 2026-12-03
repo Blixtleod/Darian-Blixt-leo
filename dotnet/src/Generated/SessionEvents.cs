@@ -5136,6 +5136,16 @@ public sealed partial class UserMessageData
     [JsonPropertyName("hasSubmittedTask")]
     public bool? HasSubmittedTask { get; set; }
 
+    /// <summary>Ordered host instructions delivered immediately after this message.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("hostInstructionsAfter")]
+    public HostInstructionData[]? HostInstructionsAfter { get; set; }
+
+    /// <summary>Ordered host instructions delivered immediately before this message.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("hostInstructionsBefore")]
+    public HostInstructionData[]? HostInstructionsBefore { get; set; }
+
     /// <summary>CAPI interaction ID for correlating this user message with its turn.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("interactionId")]
@@ -11601,6 +11611,23 @@ public partial class Attachment
     public virtual string Type { get; set; } = string.Empty;
 }
 
+
+/// <summary>A stored instruction supplied by the owning host. It is not a user message or fixed session policy.</summary>
+/// <remarks>Nested data type for <c>HostInstructionData</c>.</remarks>
+public sealed partial class HostInstructionData
+{
+    /// <summary>Instruction text, as supplied by the host.</summary>
+    [JsonPropertyName("content")]
+    public required string Content { get; set; }
+
+    /// <summary>Identifier returned by `session.sendMessages`.</summary>
+    [JsonPropertyName("messageId")]
+    public required string MessageId { get; set; }
+
+    /// <summary>Model-facing role of the instruction.</summary>
+    [JsonPropertyName("role")]
+    public required HostInstructionRole Role { get; set; }
+}
 
 /// <summary>Original request-level and effective output format for a provider history boundary, in the session.send responseFormat shape; an absent format is plain text.</summary>
 /// <remarks>Nested data type for <c>ResponsesTextFormat</c>.</remarks>
@@ -20321,6 +20348,67 @@ public readonly struct UserMessageDelivery : IEquatable<UserMessageDelivery>
     }
 }
 
+/// <summary>Model-facing role of an instruction supplied by the owning host.</summary>
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct HostInstructionRole : IEquatable<HostInstructionRole>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="HostInstructionRole"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="HostInstructionRole"/>.</param>
+    [JsonConstructor]
+    public HostInstructionRole(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="HostInstructionRole"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>System instruction supplied by the owning host.</summary>
+    public static HostInstructionRole System { get; } = new("system");
+
+    /// <summary>Developer instruction supplied by the owning host.</summary>
+    public static HostInstructionRole Developer { get; } = new("developer");
+
+    /// <summary>Returns a value indicating whether two <see cref="HostInstructionRole"/> instances are equivalent.</summary>
+    public static bool operator ==(HostInstructionRole left, HostInstructionRole right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="HostInstructionRole"/> instances are not equivalent.</summary>
+    public static bool operator !=(HostInstructionRole left, HostInstructionRole right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is HostInstructionRole other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(HostInstructionRole other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{HostInstructionRole}"/> for serializing <see cref="HostInstructionRole"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<HostInstructionRole>
+    {
+        /// <inheritdoc />
+        public override HostInstructionRole Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, HostInstructionRole value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(HostInstructionRole));
+        }
+    }
+}
+
 /// <summary>What the agent was doing when the user interrupted it.</summary>
 [JsonConverter(typeof(Converter))]
 [DebuggerDisplay("{Value,nq}")]
@@ -26907,6 +26995,7 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(HookProgressEvent))]
 [JsonSerializable(typeof(HookStartData))]
 [JsonSerializable(typeof(HookStartEvent))]
+[JsonSerializable(typeof(HostInstructionData))]
 [JsonSerializable(typeof(HumanResponseRecordedData))]
 [JsonSerializable(typeof(HumanResponseRecordedEvent))]
 [JsonSerializable(typeof(HumanResponseRecordedResponse))]

@@ -18,6 +18,20 @@ fn local_options() -> AhpHostOptions {
         .with_local_server(HostLocalServerOptions::default())
 }
 
+#[test]
+fn deserialized_host_start_options_preserve_additive_workspaces() {
+    let options: HostStartOptions = serde_json::from_value(json!({
+        "hostId": "host-1",
+        "workspaces": ["/runtime/primary", "/runtime/additional"]
+    }))
+    .unwrap();
+
+    assert_eq!(
+        serde_json::to_value(options).unwrap()["workspaces"],
+        json!(["/runtime/primary", "/runtime/additional"])
+    );
+}
+
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 mod factory_tests;
@@ -211,6 +225,35 @@ async fn github_and_combined_transports_preserve_optional_results() {
         assert_eq!(host.token, None);
         assert_eq!(host.pid, None);
     }
+}
+
+#[tokio::test]
+async fn explicit_host_workspace_is_forwarded() {
+    let (client, mut peer) = fixture();
+    let pending = start(
+        &client,
+        local_options().with_workspace("/runtime/workspace"),
+    );
+    let request = peer.request().await;
+    assert_eq!(request["params"]["workspace"], "/runtime/workspace");
+    peer.started(&request, None).await;
+    assert!(pending.await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn exact_host_workspaces_are_forwarded_in_primary_order() {
+    let (client, mut peer) = fixture();
+    let pending = start(
+        &client,
+        local_options().with_workspaces(["/runtime/primary", "/runtime/additional"]),
+    );
+    let request = peer.request().await;
+    assert_eq!(
+        request["params"]["workspaces"],
+        json!(["/runtime/primary", "/runtime/additional"])
+    );
+    peer.started(&request, None).await;
+    assert!(pending.await.unwrap().is_ok());
 }
 
 #[tokio::test]

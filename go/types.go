@@ -1607,10 +1607,16 @@ type SessionHooks struct {
 }
 
 // MCPServerConfig is implemented by MCP server configuration types.
-// Only MCPStdioServerConfig and MCPHTTPServerConfig implement this interface.
 type MCPServerConfig interface {
 	mcpServerConfig()
 }
+
+// mcpRawServerConfig sends an MCP server object without interpreting its fields.
+// Convert a server object from agents.parseMarkdown to this type to preserve
+// additional authored fields, including json.Number values, in session requests.
+type mcpRawServerConfig map[string]any
+
+func (mcpRawServerConfig) mcpServerConfig() {}
 
 // MCPStdioServerConfig configures a local/stdio MCP server.
 //
@@ -3369,6 +3375,18 @@ type ProviderConfig struct {
 	Azure *AzureProviderOptions `json:"azure,omitempty"`
 	// Headers are custom HTTP headers included in outbound provider requests.
 	Headers map[string]string `json:"headers,omitempty"`
+	// AllowRequestRewrites controls request recovery for this BYOK provider.
+	// Defaults to true when nil. When Bool(false), the runtime leaves
+	// input-window admission to the provider: it does not compact an already
+	// over-window request, truncate the current turn, or strip or downscale
+	// content to fit a client-side size estimate. A provider error never leads
+	// it to rewrite a request: no forced compaction, smaller learned limits,
+	// changed tools or reasoning options, final-retry attachment strip, or
+	// removed messages, attachments or replay items. Errors are retried only as
+	// the retry policy allows, and x-should-retry: false is final. Capability
+	// filtering, truncation of earlier turns and compaction started within the
+	// window still apply, and retries are not guaranteed to be byte-identical.
+	AllowRequestRewrites *bool `json:"allowRequestRewrites,omitempty"`
 	// ModelID is the well-known model name used by the runtime to look up
 	// agent configuration (tools, prompts, reasoning behavior) and default
 	// token limits. Also used as the wire model when WireModel is not set.
@@ -3541,6 +3559,9 @@ type NamedProviderConfig struct {
 	Azure *AzureProviderOptions `json:"azure,omitempty"`
 	// Headers are custom HTTP headers included in all outbound provider requests.
 	Headers map[string]string `json:"headers,omitempty"`
+	// AllowRequestRewrites controls request recovery for this provider.
+	// Defaults to true when nil. See ProviderConfig.AllowRequestRewrites.
+	AllowRequestRewrites *bool `json:"allowRequestRewrites,omitempty"`
 	// BearerTokenProvider resolves a bearer token on demand for this provider
 	// (managed-identity / on-demand auth). When set, the SDK strips the callback
 	// from the wire config and instead sends `hasBearerTokenProvider: true`; the

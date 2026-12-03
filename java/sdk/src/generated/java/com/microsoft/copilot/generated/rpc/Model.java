@@ -56,8 +56,12 @@ public record Model(
     @JsonProperty("warningMessages") List<ModelMessage> warningMessages,
     /** The native model provider that produced this model, as a neutral reference (opaque id, human-readable label, and provider kind). Preserved by `session.model.list` and `server.models.list` when supplied by the catalog producer; omitted for unattributed and configured BYOK models. This identifies the model source, not an account or agent harness. */
     @JsonProperty("provider") ModelProviderRef provider,
+    /** Enterprise or organization custom model metadata supplied by CAPI when the model is a configured custom model. Omitted for standard Copilot models. */
+    @JsonProperty("customModel") ModelCustomModel customModel,
     /** `true` for a utility model the runtime recognizes: a session on it sends every request as background work. Hosts can run background work, such as titles or summaries, in a session on a utility model. Present only when `models.list` was called with `includeUtilityModels: true`. */
-    @JsonProperty("utility") Boolean utility
+    @JsonProperty("utility") Boolean utility,
+    /** Issues reported for this model by the service or runtime, such as `missing_tool_calls` when a custom model does not support tool calling. Present only when at least one issue applies. */
+    @JsonProperty("issues") List<ModelMessage> issues
 ) {
 
     /**
@@ -95,7 +99,9 @@ public record Model(
         private List<ModelMessage> infoMessages;
         private List<ModelMessage> warningMessages;
         private ModelProviderRef provider;
+        private ModelCustomModel customModel;
         private Boolean utility;
+        private List<ModelMessage> issues;
 
         /**
          * Sets the {@code id} property.
@@ -274,6 +280,17 @@ public record Model(
         }
 
         /**
+         * Sets the {@code customModel} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder customModel(ModelCustomModel value) {
+            this.customModel = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code utility} property.
          * @param value the property value
          * @return this builder
@@ -281,6 +298,17 @@ public record Model(
          */
         public Builder utility(Boolean value) {
             this.utility = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code issues} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder issues(List<ModelMessage> value) {
+            this.issues = value;
             return this;
         }
 
@@ -294,7 +322,7 @@ public record Model(
             if (id == null) throw new IllegalStateException("Missing required property: id");
             if (name == null) throw new IllegalStateException("Missing required property: name");
             if (capabilities == null) throw new IllegalStateException("Missing required property: capabilities");
-            return new Model(id, name, capabilities, metadata, vendor, policy, billing, supportedReasoningEfforts, defaultReasoningEffort, supportedContextTiers, modelPickerCategory, modelPickerPriceCategory, warningText, infoMessages, warningMessages, provider, utility);
+            return new Model(id, name, capabilities, metadata, vendor, policy, billing, supportedReasoningEfforts, defaultReasoningEffort, supportedContextTiers, modelPickerCategory, modelPickerPriceCategory, warningText, infoMessages, warningMessages, provider, customModel, utility, issues);
         }
     }
 }

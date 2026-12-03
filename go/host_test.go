@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -148,6 +149,69 @@ func TestAhpHostWorkspaceIsForwardedWithoutSDKDefault(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestAhpHostWorkspacesAreForwardedInPrimaryOrder(t *testing.T) {
+	client, server, _ := ahpFixture(t)
+	connectionAcquired := make(chan struct{})
+	continueStartup := make(chan struct{})
+	releaseStartup := sync.OnceFunc(func() { close(continueStartup) })
+	t.Cleanup(releaseStartup)
+	client.testHookTransportAcquired = func() {
+		close(connectionAcquired)
+		<-continueStartup
+	}
+	requestWorkspaces := make(chan []string, 1)
+	server.SetRequestHandler("host.start", func(data json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
+		var params rpc.HostStartRequest
+		if err := json.Unmarshal(data, &params); err != nil {
+			t.Error(err)
+		}
+		requestWorkspaces <- params.Workspaces
+		result, _ := json.Marshal(map[string]any{"hostId": params.HostID})
+		return result, nil
+	})
+	workspaces := []string{"/runtime/primary", "/runtime/additional"}
+	started := make(chan error, 1)
+	go func() {
+		_, err := client.StartAhpHost(t.Context(), &AhpHostOptions{
+			Authentication: AhpHostAuthentication{Mode: "none"},
+			LocalServer:    &rpc.HostLocalServerOptions{},
+			Workspaces:     workspaces,
+		})
+		started <- err
+	}()
+	awaitAhpTest(t, connectionAcquired)
+	workspaces[0] = "/runtime/replacement"
+	releaseStartup()
+	if err := awaitAhpTest(t, started); err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitAhpTest(t, requestWorkspaces); !reflect.DeepEqual(got, []string{"/runtime/primary", "/runtime/additional"}) {
+		t.Errorf("workspaces = %v", got)
+	}
+}
+
+func TestAhpHostEmptyWorkspacesAreForwardedForRuntimeValidation(t *testing.T) {
+	client, server, _ := ahpFixture(t)
+	server.SetRequestHandler("host.start", func(data json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
+		var params map[string]any
+		if err := json.Unmarshal(data, &params); err != nil {
+			t.Error(err)
+		}
+		if got := params["workspaces"]; !reflect.DeepEqual(got, []any{}) {
+			t.Errorf("workspaces = %v", got)
+		}
+		result, _ := json.Marshal(map[string]any{"hostId": params["hostId"]})
+		return result, nil
+	})
+	if _, err := client.StartAhpHost(t.Context(), &AhpHostOptions{
+		Authentication: AhpHostAuthentication{Mode: "none"},
+		LocalServer:    &rpc.HostLocalServerOptions{},
+		Workspaces:     []string{},
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

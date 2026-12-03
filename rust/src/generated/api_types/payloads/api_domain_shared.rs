@@ -1242,6 +1242,8 @@ crate::record_serde::wire_record!(AutoTierMetadata { default_tier: "defaultTier"
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct NamedProviderConfig {
+    /// Controls request recovery for this BYOK provider. Defaults to `true`. See `ProviderConfig.allowRequestRewrites`.
+    pub allow_request_rewrites: Option<bool>,
     /// Static API key used to authenticate provider requests.
     pub api_key: Option<String>,
     /// Command run before each request to acquire a fresh API key. Failure
@@ -1271,7 +1273,7 @@ pub struct NamedProviderConfig {
     /// Wire API used to communicate with the provider.
     pub wire_api: Option<ProviderConfigWireApi>,
 }
-crate::record_serde::wire_record!(NamedProviderConfig { api_key: "apiKey" if is_none, api_key_command: "apiKeyCommand" if is_none, azure: "azure" if is_none, base_url: "baseUrl", bearer_token: "bearerToken" if is_none, has_bearer_token_provider: "hasBearerTokenProvider" if is_none, headers: "headers" if is_none, local_model: "localModel" if is_none, model_provider: "modelProvider" if is_none, name: "name", transport: "transport" if is_none, r#type: "type" if is_none, wire_api: "wireApi" if is_none });
+crate::record_serde::wire_record!(NamedProviderConfig { allow_request_rewrites: "allowRequestRewrites" if is_none, api_key: "apiKey" if is_none, api_key_command: "apiKeyCommand" if is_none, azure: "azure" if is_none, base_url: "baseUrl", bearer_token: "bearerToken" if is_none, has_bearer_token_provider: "hasBearerTokenProvider" if is_none, headers: "headers" if is_none, local_model: "localModel" if is_none, model_provider: "modelProvider" if is_none, name: "name", transport: "transport" if is_none, r#type: "type" if is_none, wire_api: "wireApi" if is_none });
 
 /// Provider and model rows prepared by provider discovery to save for future sessions.
 ///
@@ -4383,6 +4385,50 @@ crate::record_serde::wire_record!(McpIdeClientOperationProgress {
     token: "token"
 });
 
+/// Standard MCP tool annotations (spec `ToolAnnotations`). These are untrusted hints from the server.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct McpToolAnnotations {
+    /// If true, the tool may perform destructive updates; if false, only additive updates. Meaningful only when `readOnlyHint` is false. Defaults to true when absent.
+    pub destructive_hint: Option<bool>,
+    /// If true, repeated calls with the same arguments have no additional effect. Meaningful only when `readOnlyHint` is false. Defaults to false when absent.
+    pub idempotent_hint: Option<bool>,
+    /// If true, the tool may interact with an open world of external entities; if false, its domain is closed. Defaults to true when absent.
+    pub open_world_hint: Option<bool>,
+    /// If true, the tool does not modify its environment. Defaults to false when absent.
+    pub read_only_hint: Option<bool>,
+    /// Human-readable title for the tool.
+    pub title: Option<String>,
+}
+crate::record_serde::wire_record!(McpToolAnnotations { destructive_hint: "destructiveHint" if is_none, idempotent_hint: "idempotentHint" if is_none, open_world_hint: "openWorldHint" if is_none, read_only_hint: "readOnlyHint" if is_none, title: "title" if is_none });
+
+/// An MCP tool icon descriptor (spec `Icon`).
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct McpToolIcon {
+    /// Icon MIME type, when provided.
+    pub mime_type: Option<String>,
+    /// Sizes the icon is available at, such as `48x48` or `any`.
+    pub sizes: Option<Vec<String>>,
+    /// Icon URI: an HTTP(S) URL or a `data:` URI.
+    pub src: String,
+    /// Theme the icon is designed for, when provided.
+    pub theme: Option<McpToolIconTheme>,
+}
+crate::record_serde::wire_record!(McpToolIcon { mime_type: "mimeType" if is_none, sizes: "sizes" if is_none, src: "src", theme: "theme" if is_none });
+
 /// Normalized MCP Apps discovery metadata from a tool's `_meta.ui` block.
 ///
 /// <div class="warning">
@@ -4400,7 +4446,7 @@ pub struct McpToolUi {
 }
 crate::record_serde::wire_record!(McpToolUi { resource_uri: "resourceUri" if is_none, visibility: "visibility" if is_none });
 
-/// MCP tool metadata with tool name, optional description, and normalized MCP Apps discovery metadata.
+/// An MCP tool descriptor (spec `Tool`): name and optional title, description, input and output schemas, annotations, icons and metadata, plus normalized MCP Apps discovery metadata. Server-provided fields outside the standard descriptor shape are exposed under `additionalProperties`.
 ///
 /// <div class="warning">
 ///
@@ -4410,14 +4456,28 @@ crate::record_serde::wire_record!(McpToolUi { resource_uri: "resourceUri" if is_
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct McpTools {
+    /// Tool-level metadata (`_meta`), when provided.
+    pub meta: Option<HashMap<String, serde_json::Value>>,
+    /// Server-provided non-standard descriptor fields preserved from the MCP response.
+    pub additional_properties: Option<HashMap<String, serde_json::Value>>,
+    /// Behavior hints advertised by the server, when provided.
+    pub annotations: Option<McpToolAnnotations>,
     /// Tool description, when provided.
     pub description: Option<String>,
+    /// Icons associated with this tool, when provided.
+    pub icons: Option<Vec<McpToolIcon>>,
+    /// JSON Schema object describing the tool's input parameters.
+    pub input_schema: Option<HashMap<String, serde_json::Value>>,
     /// Tool name.
     pub name: String,
+    /// JSON Schema object describing the tool's structured output, when provided.
+    pub output_schema: Option<HashMap<String, serde_json::Value>>,
+    /// Human-readable display title, when provided. For display, prefer `title`, then `annotations.title`, then `name`.
+    pub title: Option<String>,
     /// Normalized MCP Apps discovery metadata. An empty object indicates that a valid `_meta.ui` block was present without recognized fields.
     pub ui: Option<McpToolUi>,
 }
-crate::record_serde::wire_record!(McpTools { description: "description" if is_none, name: "name", ui: "ui" if is_none });
+crate::record_serde::wire_record!(McpTools { meta: "_meta" if is_none, additional_properties: "additionalProperties" if is_none, annotations: "annotations" if is_none, description: "description" if is_none, icons: "icons" if is_none, input_schema: "inputSchema" if is_none, name: "name", output_schema: "outputSchema" if is_none, title: "title" if is_none, ui: "ui" if is_none });
 
 /// A pre-registered OAuth client for this attempt.
 ///
@@ -4949,6 +5009,27 @@ pub struct ModelBilling {
 }
 crate::record_serde::wire_record!(ModelBilling { discount_percent: "discountPercent" if is_none, multiplier: "multiplier" if is_none, promo: "promo" if is_none, token_prices: "tokenPrices" if is_none });
 
+/// Metadata describing an enterprise or organization custom model configured in Copilot.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelCustomModel {
+    /// Configured API key name associated with this custom model.
+    pub key_name: Option<String>,
+    /// Name of the enterprise or organization that owns this custom model.
+    pub owner_name: Option<String>,
+    /// Type of owner for this custom model, such as `enterprise` or `organization`.
+    pub owner_type: Option<String>,
+    /// Upstream model provider label for this custom model, such as `Azure OpenAI` or `Anthropic`.
+    pub provider: Option<String>,
+}
+crate::record_serde::wire_record!(ModelCustomModel { key_name: "keyName" if is_none, owner_name: "ownerName" if is_none, owner_type: "ownerType" if is_none, provider: "provider" if is_none });
+
 /// A service-published message about a model, carrying a stable machine-readable code alongside human-readable text.
 ///
 /// <div class="warning">
@@ -5015,12 +5096,16 @@ pub struct Model {
     pub billing: Option<ModelBilling>,
     /// Model capabilities and limits
     pub capabilities: ModelCapabilities,
+    /// Enterprise or organization custom model metadata supplied by CAPI when the model is a configured custom model. Omitted for standard Copilot models.
+    pub custom_model: Option<ModelCustomModel>,
     /// Default reasoning effort level (only present if model supports reasoning effort)
     pub default_reasoning_effort: Option<String>,
     /// Model identifier (e.g., "claude-sonnet-4.5")
     pub id: String,
     /// Informational notices the service published for this model, such as an upcoming change or a recommended alternative. Present only when the service published at least one notice. Hosts should surface these without implying anything is wrong with the model.
     pub info_messages: Option<Vec<ModelMessage>>,
+    /// Issues reported for this model by the service or runtime, such as `missing_tool_calls` when a custom model does not support tool calling. Present only when at least one issue applies.
+    pub issues: Option<Vec<ModelMessage>>,
     /// Provider-supplied model metadata. Keys and JSON-compatible values are preserved unchanged. This is factual metadata published by the model provider; it carries no picker or UX semantics.
     pub metadata: Option<HashMap<String, serde_json::Value>>,
     /// Model capability category for grouping in the model picker
@@ -5046,7 +5131,7 @@ pub struct Model {
     /// Warning text the service requires hosts to surface for this model. Present only when the service published at least one warning.
     pub warning_text: Option<ModelWarningText>,
 }
-crate::record_serde::wire_record!(Model { billing: "billing" if is_none, capabilities: "capabilities", default_reasoning_effort: "defaultReasoningEffort" if is_none, id: "id", info_messages: "infoMessages" if is_none, metadata: "metadata" if is_none, model_picker_category: "modelPickerCategory" if is_none, model_picker_price_category: "modelPickerPriceCategory" if is_none, name: "name", policy: "policy" if is_none, provider: "provider" if is_none, supported_context_tiers: "supportedContextTiers" if is_none, supported_reasoning_efforts: "supportedReasoningEfforts" if is_none, utility: "utility" if is_none, vendor: "vendor" if is_none, warning_messages: "warningMessages" if is_none, warning_text: "warningText" if is_none });
+crate::record_serde::wire_record!(Model { billing: "billing" if is_none, capabilities: "capabilities", custom_model: "customModel" if is_none, default_reasoning_effort: "defaultReasoningEffort" if is_none, id: "id", info_messages: "infoMessages" if is_none, issues: "issues" if is_none, metadata: "metadata" if is_none, model_picker_category: "modelPickerCategory" if is_none, model_picker_price_category: "modelPickerPriceCategory" if is_none, name: "name", policy: "policy" if is_none, provider: "provider" if is_none, supported_context_tiers: "supportedContextTiers" if is_none, supported_reasoning_efforts: "supportedReasoningEfforts" if is_none, utility: "utility" if is_none, vendor: "vendor" if is_none, warning_messages: "warningMessages" if is_none, warning_text: "warningText" if is_none });
 
 /// Default resolution only needs the catalog billing multiplier.
 ///
@@ -6355,6 +6440,8 @@ pub struct Skill {
     pub description: String,
     /// Whether the skill is currently enabled
     pub enabled: bool,
+    /// Whether this record is a command file rather than a directory-based skill. Command files must not be removed by deleting their parent directory.
+    pub is_command: Option<bool>,
     /// MCP server and skill resource address when source is 'mcp'. Contains no activation grants or internal verification metadata.
     pub mcp_origin: Option<McpSkillOrigin>,
     /// Unique identifier for the skill
@@ -6370,7 +6457,7 @@ pub struct Skill {
     /// Whether the skill can be invoked by the user as a slash command
     pub user_invocable: bool,
 }
-crate::record_serde::wire_record!(Skill { argument_hint: "argumentHint" if is_none, command_name: "commandName" if is_none, declared_name: "declaredName" if is_none, description: "description", enabled: "enabled", mcp_origin: "mcpOrigin" if is_none, name: "name", path: "path" if is_none, plugin_id: "pluginId" if is_none, plugin_name: "pluginName" if is_none, source: "source", user_invocable: "userInvocable" });
+crate::record_serde::wire_record!(Skill { argument_hint: "argumentHint" if is_none, command_name: "commandName" if is_none, declared_name: "declaredName" if is_none, description: "description", enabled: "enabled", is_command: "isCommand" if is_none, mcp_origin: "mcpOrigin" if is_none, name: "name", path: "path" if is_none, plugin_id: "pluginId" if is_none, plugin_name: "pluginName" if is_none, source: "source", user_invocable: "userInvocable" });
 
 /// Skill invocation record with name, path, content, allowed tools, and turn number.
 ///
@@ -11842,6 +11929,43 @@ pub enum McpIdeClientOperation {
     ListChanged(McpIdeClientOperationListChanged),
     Notification(McpIdeClientOperationNotification),
     Progress(McpIdeClientOperationProgress),
+}
+
+/// Theme an MCP icon is designed for.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum McpToolIconTheme {
+    /// The icon is designed for a light background.
+    #[serde(rename = "light")]
+    Light,
+    /// The icon is designed for a dark background.
+    #[serde(rename = "dark")]
+    Dark,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for McpToolIconTheme {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "McpToolIconTheme",
+            &["light", "dark", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Light,
+            1 => Self::Dark,
+            _ => Self::Unknown,
+        })
+    }
 }
 
 /// Consumer allowed to call an MCP tool.

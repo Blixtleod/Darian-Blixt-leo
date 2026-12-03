@@ -22,7 +22,7 @@ use crate::generated::api_types::{
     HostAuthenticationCancelledNotification, HostDisposeRequest, HostListSessionsRequest,
     HostListSessionsResult, HostPublishSessionRequest, HostPublishSessionResult,
     HostSessionCreateCallback, HostSessionReleasedNotification,
-    HostSetSessionCreationPolicyRequest, HostStartRequest, HostStartResult,
+    HostSetSessionCreationPolicyRequest, HostStartOptions, HostStartResult,
     HostUnpublishSessionRequest, HostUnpublishSessionResult, HostValidateAuthenticationRequest,
 };
 use crate::session::Session;
@@ -264,6 +264,9 @@ pub struct AhpHostOptions {
     /// Absolute directory on the runtime host to serve through AHP.
     /// Defaults to the runtime's configured working directory; process and session working directories are unchanged.
     pub workspace: Option<String>,
+    /// Exact absolute directories on the runtime host to serve through AHP, primary first.
+    /// Must be nonempty and cannot be combined with `workspace`.
+    pub workspaces: Option<Vec<String>>,
     /// Remote creation admission, independent of factories. None preserves the denied default.
     pub allow_creating_new_sessions: Option<bool>,
     /// Experimental local WebSocket listener configuration.
@@ -336,6 +339,15 @@ impl AhpHostOptions {
     /// Serve this absolute directory on the runtime host through AHP.
     pub fn with_workspace(mut self, workspace: impl Into<String>) -> Self {
         self.workspace = Some(workspace.into());
+        self
+    }
+
+    /// Serve these exact absolute directories through AHP, primary first.
+    pub fn with_workspaces(
+        mut self,
+        workspaces: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.workspaces = Some(workspaces.into_iter().map(Into::into).collect());
         self
     }
 
@@ -738,17 +750,32 @@ impl Client {
                 },
             );
         }
-        let start_options = HostStartRequest {
-            host_id,
-            authentication: Some(authentication.wire_policy()),
-            allow_creating_new_sessions: options.allow_creating_new_sessions,
-            compute_id: options.compute_id,
-            workspace: options.workspace,
-            local_server: options.local_server,
-            github_environment: options.github_environment,
-            session_factory,
-            resume_factory,
-        };
+        let mut start_options =
+            HostStartOptions::new(host_id).authentication(authentication.wire_policy());
+        if let Some(value) = options.allow_creating_new_sessions {
+            start_options = start_options.allow_creating_new_sessions(value);
+        }
+        if let Some(value) = options.compute_id {
+            start_options = start_options.compute_id(value);
+        }
+        if let Some(value) = options.workspace {
+            start_options = start_options.workspace(value);
+        }
+        if let Some(value) = options.workspaces {
+            start_options = start_options.workspaces(value);
+        }
+        if let Some(value) = options.local_server {
+            start_options = start_options.local_server(value);
+        }
+        if let Some(value) = options.github_environment {
+            start_options = start_options.github_environment(value);
+        }
+        if let Some(value) = session_factory {
+            start_options = start_options.session_factory(value);
+        }
+        if let Some(value) = resume_factory {
+            start_options = start_options.resume_factory(value);
+        }
         let request = self.inner.rpc.send_request_with_inline_callback(
             "host.start",
             Some(serde_json::to_value(start_options)?),

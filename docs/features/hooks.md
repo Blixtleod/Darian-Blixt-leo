@@ -41,6 +41,8 @@ Repository hooks and settings require workspace trust. Ambient user hooks requir
 
 Set `hooks.enableHostHooks: false` to stop user hooks (`$COPILOT_HOME/hooks/*.json` and `hooks` in `$COPILOT_HOME/settings.json`) and plugin hooks, including their startup prompts and hooks in the user and plugin custom agents Copilot discovers. Managed-policy hooks, hooks of plugins that managed policy requires, `hooks.handlers`, `hooks.directories`, hooks in agents from `agents.directories`, and repository hooks keep running. You can change it on create, resume, or through `session.rpc.options.update`; re-enabling reloads those hooks without replaying `sessionStart` hooks or startup prompts.
 
+In `client.rpc.hooks.discover`, each discovered hook carries `managedDesiredEnabled` when enterprise managed settings control it: `true` for managed-policy hooks and hooks of plugins strictly required by managed policy from the runtime-owned install cache (which continue running even when `hooks.enableHostHooks` is `false`), `false` when a managed hooks lockdown blocks the hook, and omitted otherwise.
+
 ## Repository hooks from additional directories
 
 Repository filesystem hooks are separate from the SDK callbacks described in
@@ -540,7 +542,54 @@ var session = await client.CreateSessionAsync(new CreateSessionOptions
 <details>
 <summary><strong>Java</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```java
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+
+import com.microsoft.copilot.rpc.PermissionHandler;
+import com.microsoft.copilot.rpc.CreateSessionOptions;
+import com.microsoft.copilot.rpc.SessionHooks;
+import com.microsoft.copilot.rpc.PreToolUseHookOutput;
+import com.microsoft.copilot.rpc.SessionHookOptions;
+import com.microsoft.copilot.rpc.SessionPermissionOptions;
+import com.microsoft.copilot.CopilotClient;
+import com.microsoft.copilot.rpc.CopilotClientMode;
+import com.microsoft.copilot.rpc.CopilotClientOptions;
+
+public class HooksReadOnlyAllowListExample {
+    public static void main(String[] args) throws Exception {
+        try (var client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT))) {
+            var readOnlyTools = Set
+                    .of("read_file", "glob", "grep", "view");
+
+            var hooks = new SessionHooks()
+                    .setOnPreToolUse((input, invocation) -> {
+                        if (!readOnlyTools
+                                .contains(input
+                                        .getToolName())) {
+                            return CompletableFuture
+                                    .completedFuture(PreToolUseHookOutput
+                                            .deny("Only read-only tools are allowed. \"" + input
+                                                    .getToolName() + "\" was blocked."));
+                        }
+                        return CompletableFuture
+                                .completedFuture(PreToolUseHookOutput
+                                        .allow());
+                    });
+
+            var session = client
+                    .createSession(new CreateSessionOptions()
+                            .setHooks(new SessionHookOptions()
+                                    .setHandlers(hooks))
+                            .setPermissions(new SessionPermissionOptions()
+                                    .setOnRequest(PermissionHandler.APPROVE_ALL)))
+                    .get();
+        }
+    }
+}
+```
+<!-- /docs-validate: hidden -->
 ```java
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -724,8 +773,93 @@ const session = await client.createSession({
 <details>
 <summary><strong>Python</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```python
+import json, aiofiles
+from copilot.session import PermissionDecisionApproveOnce
+from copilot import CopilotClient
 
+client = CopilotClient(mode="coding-agent")
+
+audit_log = []
+
+
+async def on_session_start(input_data, invocation):
+    audit_log.append(
+        {
+            "timestamp": input_data["timestamp"].isoformat(),
+            "session_id": invocation["session_id"],
+            "event": "session_start",
+        }
+    )
+    return None
+
+
+async def on_user_prompt_submitted(input_data, invocation):
+    audit_log.append(
+        {
+            "timestamp": input_data["timestamp"].isoformat(),
+            "session_id": invocation["session_id"],
+            "event": "user_prompt",
+            "prompt": input_data["prompt"],
+        }
+    )
+    return None
+
+
+async def on_pre_tool_use(input_data, invocation):
+    audit_log.append(
+        {
+            "timestamp": input_data["timestamp"].isoformat(),
+            "session_id": invocation["session_id"],
+            "event": "tool_call",
+            "tool_name": input_data["toolName"],
+            "tool_args": input_data["toolArgs"],
+        }
+    )
+    return {"permissionDecision": "allow"}
+
+
+async def on_post_tool_use(input_data, invocation):
+    audit_log.append(
+        {
+            "timestamp": input_data["timestamp"].isoformat(),
+            "session_id": invocation["session_id"],
+            "event": "tool_result",
+            "tool_name": input_data["toolName"],
+            "tool_result": input_data["toolResult"],
+        }
+    )
+    return None
+
+
+async def on_session_end(input_data, invocation):
+    audit_log.append(
+        {
+            "timestamp": input_data["timestamp"].isoformat(),
+            "session_id": invocation["session_id"],
+            "event": "session_end",
+        }
+    )
+    async with aiofiles.open(f"audit-{invocation['session_id']}.json", "w") as f:
+        await f.write(json.dumps(audit_log, indent=2))
+    return None
+
+
+session = await client.create_session(
+    permissions={"on_request": lambda req, inv: PermissionDecisionApproveOnce()},
+    hooks={
+        "handlers": {
+            "on_session_start": on_session_start,
+            "on_user_prompt_submitted": on_user_prompt_submitted,
+            "on_pre_tool_use": on_pre_tool_use,
+            "on_post_tool_use": on_post_tool_use,
+            "on_session_end": on_session_end,
+        }
+    },
+)
+```
+<!-- /docs-validate: hidden -->
 ```python
 import json, aiofiles
 from copilot.session import PermissionDecisionApproveOnce

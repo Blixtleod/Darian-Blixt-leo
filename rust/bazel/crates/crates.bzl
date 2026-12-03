@@ -1923,12 +1923,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__pin-project-lite-0.2.18",
-        sha256 = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752",
+        name = "sdk_vendor__pin-project-lite-0.2.19",
+        sha256 = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/pin-project-lite/0.2.18/download"],
-        strip_prefix = "pin-project-lite-0.2.18",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.pin-project-lite-0.2.18.bazel"),
+        urls = ["https://static.crates.io/crates/pin-project-lite/0.2.19/download"],
+        strip_prefix = "pin-project-lite-0.2.19",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.pin-project-lite-0.2.19.bazel"),
     )
 
     maybe(

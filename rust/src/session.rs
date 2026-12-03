@@ -1114,6 +1114,7 @@ pub struct Session {
     ahp_creation_config: ParkingLotMutex<Option<serde_json::Value>>,
     transcript_recovery: Option<TranscriptRecovery>,
     permission_mode_result: Option<PermissionsSetModeResult>,
+    created_from_events: Option<bool>,
     id: SessionId,
     cwd: PathBuf,
     workspace_path: Option<PathBuf>,
@@ -1239,6 +1240,19 @@ impl Session {
     /// Transcript repair proposed when this session was resumed, if any.
     pub fn transcript_recovery(&self) -> Option<&TranscriptRecovery> {
         self.transcript_recovery.as_ref()
+    }
+
+    /// Whether the runtime rebuilt this session from its persisted events.
+    ///
+    /// Internal to the Copilot CLI; not part of the public SDK API.
+    ///
+    /// Set only for a resumed session. A resume of a session that the runtime
+    /// still holds in memory reports how the runtime first loaded it: `false`
+    /// if a client created it there, `true` if a client resumed it from disk.
+    /// `None` for a created session, or when the runtime does not report it.
+    #[doc(hidden)]
+    pub fn created_from_events(&self) -> Option<bool> {
+        self.created_from_events
     }
 
     /// Outcome of the permission mode requested when this session was created
@@ -1479,8 +1493,9 @@ impl Session {
         self.send_inner(opts.into()).await
     }
 
-    async fn send_inner(&self, opts: MessageOptions) -> Result<String, Error> {
-        let params = self.create_send_params(opts).await?;
+    async fn send_inner(&self, mut opts: MessageOptions) -> Result<String, Error> {
+        let params = self.create_send_params(&mut opts).await?;
+        drop(opts);
         let rpc_start = Instant::now();
         let result = self.client.call("session.send", Some(params)).await?;
         let message_id = result
@@ -1497,33 +1512,36 @@ impl Session {
         Ok(message_id)
     }
 
-    async fn create_send_params(&self, opts: MessageOptions) -> Result<serde_json::Value, Error> {
+    async fn create_send_params(
+        &self,
+        opts: &mut MessageOptions,
+    ) -> Result<serde_json::Value, Error> {
         let mut params = serde_json::json!({
             "sessionId": self.id,
             "prompt": opts.prompt,
         });
-        if let Some(source) = opts.source {
+        if let Some(source) = &opts.source {
             params["source"] = serde_json::to_value(source)?;
         }
-        if let Some(m) = opts.mode {
+        if let Some(m) = &opts.mode {
             params["mode"] = serde_json::to_value(m)?;
         }
-        if let Some(am) = opts.agent_mode {
+        if let Some(am) = &opts.agent_mode {
             params["agentMode"] = serde_json::to_value(am)?;
         }
-        if let Some(mut a) = opts.attachments {
-            ensure_attachment_display_names(&mut a);
+        if let Some(a) = &mut opts.attachments {
+            ensure_attachment_display_names(a);
             params["attachments"] = serde_json::to_value(a)?;
         }
-        if let Some(headers) = opts.request_headers
+        if let Some(headers) = &opts.request_headers
             && !headers.is_empty()
         {
             params["requestHeaders"] = serde_json::to_value(headers)?;
         }
-        if let Some(display_prompt) = opts.display_prompt {
+        if let Some(display_prompt) = &opts.display_prompt {
             params["displayPrompt"] = serde_json::to_value(display_prompt)?;
         }
-        if let Some(client_turn_id) = opts.client_turn_id {
+        if let Some(client_turn_id) = &opts.client_turn_id {
             params["clientTurnId"] = serde_json::to_value(client_turn_id)?;
         }
         if opts.agent_authored == Some(true) {
@@ -1532,7 +1550,7 @@ impl Session {
         if let Some(limit) = opts.max_tool_turns {
             params["maxToolTurns"] = Value::from(limit);
         }
-        if let Some(schema) = opts.response_schema {
+        if let Some(schema) = &opts.response_schema {
             params["responseFormat"] = serde_json::json!({
                 "type": "json_schema",
                 "jsonSchema": { "name": "response", "strict": true, "schema": schema }
@@ -1540,8 +1558,8 @@ impl Session {
         }
         let trace_ctx = if opts.traceparent.is_some() || opts.tracestate.is_some() {
             TraceContext {
-                traceparent: opts.traceparent,
-                tracestate: opts.tracestate,
+                traceparent: opts.traceparent.clone(),
+                tracestate: opts.tracestate.clone(),
             }
         } else {
             self.client.resolve_trace_context().await
@@ -1586,13 +1604,13 @@ impl Session {
         &self,
         opts: impl Into<MessageOptions>,
     ) -> Result<Option<SessionEvent>, Error> {
-        let opts = opts.into();
+        let mut opts = opts.into();
         if opts.response_schema.is_some() {
             return self.send_and_wait_structured(opts).await.map(Some);
         }
         let duration = opts.wait_timeout.unwrap_or(Duration::from_secs(60));
         tokio::time::timeout(duration, async {
-            let params = self.create_send_params(opts.clone()).await?;
+            let params = self.create_send_params(&mut opts).await?;
             if let Some(completed) = self.send_with_completion(params).await? {
                 if completed.aborted {
                     return Err(structured_output_error(
@@ -1727,10 +1745,13 @@ impl Session {
         })
     }
 
-    async fn send_and_wait_structured(&self, opts: MessageOptions) -> Result<SessionEvent, Error> {
+    async fn send_and_wait_structured(
+        &self,
+        mut opts: MessageOptions,
+    ) -> Result<SessionEvent, Error> {
         let duration = opts.wait_timeout.unwrap_or(Duration::from_secs(60));
         tokio::time::timeout(duration, async {
-            let params = self.create_send_params(opts.clone()).await?;
+            let params = self.create_send_params(&mut opts).await?;
             if let Some(completed) = self.send_with_completion(params).await? {
                 if completed.aborted {
                     return Err(structured_output_error(
@@ -3120,6 +3141,7 @@ impl Client {
             ahp_creation_config: ParkingLotMutex::new(ahp_creation_config),
             transcript_recovery: None,
             permission_mode_result: create_result.permission_mode_result,
+            created_from_events: None,
             id: session_id,
             cwd: self.cwd().clone(),
             workspace_path: create_result.workspace_path,
@@ -3446,6 +3468,7 @@ impl Client {
             ahp_creation_config: ParkingLotMutex::new(ahp_creation_config),
             transcript_recovery: resume_result.transcript_recovery,
             permission_mode_result: resume_result.permission_mode_result,
+            created_from_events: resume_result.created_from_events,
             id: session_id,
             cwd: self.cwd().clone(),
             workspace_path: resume_result.workspace_path,

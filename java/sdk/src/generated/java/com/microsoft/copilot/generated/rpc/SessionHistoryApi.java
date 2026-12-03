@@ -103,6 +103,17 @@ public final class SessionHistoryApi {
     }
 
     /**
+     * Reports whether the local session's state directory holds durable evidence that file-change tracking was active in an earlier run. A passive disk read: it does not enable tracking or wait for the session to become idle. Reports false for a session without a local state directory.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<HistoryWasFileChangeTrackingActiveResult> wasFileChangeTrackingActive() {
+        return caller.invoke("session.history.wasFileChangeTrackingActive", java.util.Map.of("sessionId", this.sessionId), HistoryWasFileChangeTrackingActiveResult.class);
+    }
+
+    /**
      * Previews the files that a conversation-and-files rewind would restore.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

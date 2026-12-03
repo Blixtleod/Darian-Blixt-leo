@@ -792,6 +792,18 @@ type AcpTelemetryResult struct {
 	SelectionID *string `json:"selectionId,omitempty"`
 }
 
+// Already loaded custom-agent definitions without discovery, plugin admission, or events.
+// Experimental: AgentAvailableSnapshotResult is part of an experimental API and may change
+// or be removed.
+// Internal: AgentAvailableSnapshotResult is an internal SDK API and is not part of the
+// public surface.
+type AgentAvailableSnapshotResult struct {
+	// Available custom-agent definitions in session order, after the agents lockdown filter.
+	// Each record keeps the runtime-owned definition fields, including `hasPromptCallback` and
+	// `hasBuildSystemPrompt` markers for host-registered callbacks.
+	Agents []any `json:"agents"`
+}
+
 // Canonical directory where custom agents can be discovered or created, with scope,
 // preference, and optional project path.
 // Experimental: AgentDiscoveryPath is part of an experimental API and may change or be
@@ -1476,6 +1488,70 @@ type AgentsLoadFilePromptRequest struct {
 type AgentsLoadFilePromptResult struct {
 	// The Markdown body after the frontmatter.
 	Prompt string `json:"prompt"`
+}
+
+// Agent Markdown to validate without file access or session state.
+// Experimental: AgentsParseMarkdownRequest is part of an experimental API and may change or
+// be removed.
+// Internal: AgentsParseMarkdownRequest is an internal SDK API and is not part of the public
+// surface.
+type AgentsParseMarkdownRequest struct {
+	// The complete agent Markdown, including its frontmatter.
+	Markdown string `json:"markdown"`
+}
+
+// The parser outcome, including warnings or an accumulated validation error.
+// Experimental: AgentsParseMarkdownResult is part of an experimental API and may change or
+// be removed.
+// Internal: AgentsParseMarkdownResult is an internal SDK API and is not part of the public
+// surface.
+type AgentsParseMarkdownResult interface {
+	agentsParseMarkdownResult()
+	Kind() AgentsParseMarkdownResultKind
+}
+
+// Internal: RawAgentsParseMarkdownResultData is an internal SDK API and is not part of the
+// public surface.
+type RawAgentsParseMarkdownResultData struct {
+	Discriminator AgentsParseMarkdownResultKind
+	Raw           json.RawMessage
+}
+
+func (RawAgentsParseMarkdownResultData) agentsParseMarkdownResult() {}
+func (r RawAgentsParseMarkdownResultData) Kind() AgentsParseMarkdownResultKind {
+	return r.Discriminator
+}
+
+// Parsing or MCP configuration materialization failed.
+// Internal: AgentsParseMarkdownResultError is an internal SDK API and is not part of the
+// public surface.
+type AgentsParseMarkdownResultError struct {
+	// The complete error message, including all validation issues.
+	Message string `json:"message"`
+	// Empty on failure, matching the parser's legacy result.
+	Warnings []string `json:"warnings"`
+}
+
+func (AgentsParseMarkdownResultError) agentsParseMarkdownResult() {}
+func (AgentsParseMarkdownResultError) Kind() AgentsParseMarkdownResultKind {
+	return AgentsParseMarkdownResultKindError
+}
+
+// Parsing and MCP configuration materialization succeeded.
+// Internal: AgentsParseMarkdownResultSuccess is an internal SDK API and is not part of the
+// public surface.
+type AgentsParseMarkdownResultSuccess struct {
+	// The authored values with parser defaults applied.
+	// Internal: Agent is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Agent ParsedAgentMarkdown `json:"agent"`
+	// Warnings for ignored or unsupported fields, in parser order.
+	Warnings []string `json:"warnings"`
+}
+
+func (AgentsParseMarkdownResultSuccess) agentsParseMarkdownResult() {}
+func (AgentsParseMarkdownResultSuccess) Kind() AgentsParseMarkdownResultKind {
+	return AgentsParseMarkdownResultKindSuccess
 }
 
 // A proposed agent name.
@@ -7942,13 +8018,13 @@ type DiscoveredHook struct {
 	// Durable content hash used by hook enablement. Identical actions may intentionally share
 	// this key. Omitted when changing the user's disabled-hooks setting cannot change the
 	// action's current server-discovered state, including managed-policy hooks, session-start
-	// prompt actions, actions suppressed by disable-all settings, and projectless plugin
-	// actions that require project-directory expansion.
+	// prompt actions, actions blocked by managed hooks lockdown or suppressed by disable-all
+	// settings, and projectless plugin actions that require project-directory expansion.
 	DisableKey *string `json:"disableKey,omitempty"`
-	// Whether this action is enabled under the server-side discovery settings. Concrete
-	// sessions may differ because they can add session-specific directories, plugins, or trust.
-	// False when its disable key is present in the user's disabled-hooks setting or disable-all
-	// settings suppress the action.
+	// Whether this action is enabled under the server-side discovery settings and managed hooks
+	// policy. Concrete sessions may differ because they can add session-specific directories,
+	// plugins, or trust. False when suppressed by managed hooks lockdown, `disableAllHooks`, or
+	// the user's `disabledHooks` setting.
 	Enabled bool `json:"enabled"`
 	// Hook event that invokes this action.
 	HookType HookType `json:"hookType"`
@@ -7956,6 +8032,13 @@ type DiscoveredHook struct {
 	// the project, origin, source, event, action content, and duplicate ordinal are unchanged.
 	// This is row identity, not the key persisted in disabledHooks.
 	ID string `json:"id"`
+	// The enabled state required by enterprise managed settings when managed policy controls
+	// this hook. True for managed-policy hooks and hooks of plugins strictly required by
+	// managed policy and loaded from the runtime-owned `installed-plugins` cache; false when
+	// managed hooks lockdown (`strictPluginOnlyCustomization` locking "hooks" or
+	// `allowManagedHooksOnly`) blocks this hook; omitted when managed settings do not control
+	// this hook.
+	ManagedDesiredEnabled *bool `json:"managedDesiredEnabled,omitempty"`
 	// Configuration tier that contributed this hook action.
 	Origin HookOrigin `json:"origin"`
 	// Opaque identity of the plugin owning this action. Matches plugins.list().plugins[].id and
@@ -12146,6 +12229,20 @@ type HistoryTruncateResult struct {
 	EventsRemoved int64 `json:"eventsRemoved"`
 }
 
+// Whether the session's local state directory holds durable evidence of earlier file-change
+// tracking.
+// Experimental: HistoryWasFileChangeTrackingActiveResult is part of an experimental API and
+// may change or be removed.
+// Internal: HistoryWasFileChangeTrackingActiveResult is an internal SDK API and is not part
+// of the public surface.
+type HistoryWasFileChangeTrackingActiveResult struct {
+	// True when file-change tracking was active in an earlier run of this session, so a resume
+	// can continue tracking without a capture gap.
+	// Internal: Active is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Active bool `json:"active"`
+}
+
 // Runtime-owned wire payload for a server-to-client hook callback invocation.
 // Experimental: HookInvokeRequest is part of an experimental API and may change or be
 // removed.
@@ -12162,6 +12259,30 @@ type HookInvokeRequest struct {
 // Internal: HookInvokeResponse is an internal SDK API and is not part of the public surface.
 type HookInvokeResponse struct {
 	Output any `json:"output,omitempty"`
+}
+
+// One user or managed-policy hook action with its persisted enabled state.
+// Experimental: HookResourceRow is part of an experimental API and may change or be removed.
+// Internal: HookResourceRow is an internal SDK API and is not part of the public surface.
+type HookResourceRow struct {
+	// Display description of the hook action.
+	Description string `json:"description"`
+	// Durable content-hash key that user.settings.setHookDisabled accepts.
+	DisableKey string `json:"disableKey"`
+	// False when the user disabledHooks setting contains the disable key.
+	Enabled bool `json:"enabled"`
+	// Hook event name.
+	Event string `json:"event"`
+	// Loader identity of the hook action.
+	ID string `json:"id"`
+	// Index of the action within its source event.
+	Index int64 `json:"index"`
+	// Whether managed policy supplies the action. Policy actions cannot be disabled.
+	IsPolicy bool `json:"isPolicy"`
+	// Display name of the hook.
+	Name string `json:"name"`
+	// Source label. Absent when the loader supplies no source.
+	Source *string `json:"source,omitempty"`
 }
 
 // Optional project paths and host-exclusion behavior for server-scoped hook discovery.
@@ -12202,6 +12323,35 @@ type HooksDiscoverResult struct {
 	// although the source had a recoverable issue. Repository-settings warnings are prefixed
 	// with their project path when attribution is available.
 	Warnings []string `json:"warnings"`
+}
+
+// Working directory and optional configuration directory for listing user and
+// managed-policy hook resources.
+// Experimental: HooksListResourcesRequest is part of an experimental API and may change or
+// be removed.
+// Internal: HooksListResourcesRequest is an internal SDK API and is not part of the public
+// surface.
+type HooksListResourcesRequest struct {
+	// Copilot configuration directory whose settings and `hooks` directory to read, taking
+	// precedence over the server's own `COPILOT_HOME` and default home. Omit it, or pass an
+	// empty string, to read the directory the server resolved for itself.
+	ConfigDir *string `json:"configDir,omitempty"`
+	// Absolute working directory used as the hook source root and the repository root for
+	// managed-policy discovery.
+	WorkingDirectory string `json:"workingDirectory"`
+}
+
+// User and managed-policy hook actions from the server's configuration, including disabled
+// user actions.
+// Experimental: HooksListResourcesResult is part of an experimental API and may change or
+// be removed.
+// Internal: HooksListResourcesResult is an internal SDK API and is not part of the public
+// surface.
+type HooksListResourcesResult struct {
+	// Hook actions in loader order.
+	// Internal: Hooks is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Hooks []HookResourceRow `json:"hooks"`
 }
 
 // ACP host inputs. These values belong to the embedding application, not an incoming ACP
@@ -13376,6 +13526,9 @@ type HostStartRequest struct {
 	// Absolute directory on the runtime host to serve through AHP. Defaults to the runtime's
 	// configured working directory. Does not change process or session working directories.
 	Workspace *string `json:"workspace,omitempty"`
+	// Exact absolute directories on the runtime host to serve through AHP, in default-directory
+	// order. Must be nonempty and cannot be combined with workspace.
+	Workspaces []string `json:"workspaces,omitzero"`
 }
 
 // Listener readiness, returned only after binding and the supervised participant's SDK
@@ -13403,6 +13556,11 @@ type HostStartResult struct {
 type HostTelemetryConfiguration struct {
 	// Runtime telemetry service configuration serialized by the host.
 	HostConfigJSON string `json:"hostConfigJson"`
+	// Attach native runtime backtraces to N-API errors for the rest of this process. Defaults
+	// to false.
+	// Internal: NativeErrorBacktraces is part of the SDK's internal API surface and is not
+	// intended for external use.
+	NativeErrorBacktraces *bool `json:"nativeErrorBacktraces,omitempty"`
 	// Resolved application telemetry policy and attribution.
 	// Internal: Options is part of the SDK's internal API surface and is not intended for
 	// external use.
@@ -21128,18 +21286,68 @@ type MCPTaskMetadata struct {
 	Ttl *int64 `json:"ttl,omitempty"`
 }
 
+// Standard MCP tool annotations (spec `ToolAnnotations`). These are untrusted hints from
+// the server.
+// Experimental: MCPToolAnnotations is part of an experimental API and may change or be
+// removed.
+type MCPToolAnnotations struct {
+	// If true, the tool may perform destructive updates; if false, only additive updates.
+	// Meaningful only when `readOnlyHint` is false. Defaults to true when absent.
+	DestructiveHint *bool `json:"destructiveHint,omitempty"`
+	// If true, repeated calls with the same arguments have no additional effect. Meaningful
+	// only when `readOnlyHint` is false. Defaults to false when absent.
+	IdempotentHint *bool `json:"idempotentHint,omitempty"`
+	// If true, the tool may interact with an open world of external entities; if false, its
+	// domain is closed. Defaults to true when absent.
+	OpenWorldHint *bool `json:"openWorldHint,omitempty"`
+	// If true, the tool does not modify its environment. Defaults to false when absent.
+	ReadOnlyHint *bool `json:"readOnlyHint,omitempty"`
+	// Human-readable title for the tool.
+	Title *string `json:"title,omitempty"`
+}
+
+// An MCP tool icon descriptor (spec `Icon`).
+// Experimental: MCPToolIcon is part of an experimental API and may change or be removed.
+type MCPToolIcon struct {
+	// Icon MIME type, when provided.
+	MIMEType *string `json:"mimeType,omitempty"`
+	// Sizes the icon is available at, such as `48x48` or `any`.
+	Sizes []string `json:"sizes,omitzero"`
+	// Icon URI: an HTTP(S) URL or a `data:` URI.
+	Src string `json:"src"`
+	// Theme the icon is designed for, when provided.
+	Theme *MCPToolIconTheme `json:"theme,omitempty"`
+}
+
 // A standard MCP tool result.
 // Experimental: MCPToolResult is part of an experimental API and may change or be removed.
 type MCPToolResult map[string]any
 
-// MCP tool metadata with tool name, optional description, and normalized MCP Apps discovery
-// metadata.
+// An MCP tool descriptor (spec `Tool`): name and optional title, description, input and
+// output schemas, annotations, icons and metadata, plus normalized MCP Apps discovery
+// metadata. Server-provided fields outside the standard descriptor shape are exposed under
+// `additionalProperties`.
 // Experimental: MCPTools is part of an experimental API and may change or be removed.
 type MCPTools struct {
+	// Server-provided non-standard descriptor fields preserved from the MCP response.
+	AdditionalProperties map[string]any `json:"additionalProperties,omitzero"`
+	// Behavior hints advertised by the server, when provided.
+	Annotations *MCPToolAnnotations `json:"annotations,omitempty"`
 	// Tool description, when provided.
 	Description *string `json:"description,omitempty"`
+	// Icons associated with this tool, when provided.
+	Icons []MCPToolIcon `json:"icons,omitzero"`
+	// JSON Schema object describing the tool's input parameters.
+	InputSchema map[string]any `json:"inputSchema,omitzero"`
+	// Tool-level metadata (`_meta`), when provided.
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Tool name.
 	Name string `json:"name"`
+	// JSON Schema object describing the tool's structured output, when provided.
+	OutputSchema map[string]any `json:"outputSchema,omitzero"`
+	// Human-readable display title, when provided. For display, prefer `title`, then
+	// `annotations.title`, then `name`.
+	Title *string `json:"title,omitempty"`
 	// Normalized MCP Apps discovery metadata. An empty object indicates that a valid `_meta.ui`
 	// block was present without recognized fields.
 	UI *MCPToolUI `json:"ui,omitempty"`
@@ -21612,6 +21820,9 @@ type Model struct {
 	Billing *ModelBilling `json:"billing,omitempty"`
 	// Model capabilities and limits
 	Capabilities ModelCapabilities `json:"capabilities"`
+	// Enterprise or organization custom model metadata supplied by CAPI when the model is a
+	// configured custom model. Omitted for standard Copilot models.
+	CustomModel *ModelCustomModel `json:"customModel,omitempty"`
 	// Default reasoning effort level (only present if model supports reasoning effort)
 	DefaultReasoningEffort *string `json:"defaultReasoningEffort,omitempty"`
 	// Model identifier (e.g., "claude-sonnet-4.5")
@@ -21620,6 +21831,10 @@ type Model struct {
 	// a recommended alternative. Present only when the service published at least one notice.
 	// Hosts should surface these without implying anything is wrong with the model.
 	InfoMessages []ModelMessage `json:"infoMessages,omitzero"`
+	// Issues reported for this model by the service or runtime, such as `missing_tool_calls`
+	// when a custom model does not support tool calling. Present only when at least one issue
+	// applies.
+	Issues []ModelMessage `json:"issues,omitzero"`
 	// Provider-supplied model metadata. Keys and JSON-compatible values are preserved
 	// unchanged. This is factual metadata published by the model provider; it carries no picker
 	// or UX semantics.
@@ -21943,6 +22158,21 @@ type ModelContextTierOption struct {
 	Name string `json:"name"`
 	// Context-tier identifier accepted by model selection.
 	Value string `json:"value"`
+}
+
+// Metadata describing an enterprise or organization custom model configured in Copilot.
+// Experimental: ModelCustomModel is part of an experimental API and may change or be
+// removed.
+type ModelCustomModel struct {
+	// Configured API key name associated with this custom model.
+	KeyName *string `json:"keyName,omitempty"`
+	// Name of the enterprise or organization that owns this custom model.
+	OwnerName *string `json:"ownerName,omitempty"`
+	// Type of owner for this custom model, such as `enterprise` or `organization`.
+	OwnerType *string `json:"ownerType,omitempty"`
+	// Upstream model provider label for this custom model, such as `Azure OpenAI` or
+	// `Anthropic`.
+	Provider *string `json:"provider,omitempty"`
 }
 
 // Default resolution only needs the catalog billing multiplier.
@@ -23031,6 +23261,9 @@ type MoveMCPLoadingToBackgroundResult struct {
 // Experimental: NamedProviderConfig is part of an experimental API and may change or be
 // removed.
 type NamedProviderConfig struct {
+	// Controls request recovery for this BYOK provider. Defaults to `true`. See
+	// `ProviderConfig.allowRequestRewrites`.
+	AllowRequestRewrites *bool `json:"allowRequestRewrites,omitempty"`
 	// Static API key used to authenticate provider requests.
 	APIKey *string `json:"apiKey,omitempty"`
 	// Command run before each request to acquire a fresh API key. Failure
@@ -23308,6 +23541,50 @@ type OwnedSandboxGrantPathForRequestRequest struct {
 	// Identifier of the exact pending sandbox escalation permission request whose
 	// sandboxPathGrant to accept.
 	RequestID string `json:"requestId"`
+}
+
+// The authored values and parser defaults of an agent Markdown document.
+// Experimental: ParsedAgentMarkdown is part of an experimental API and may change or be
+// removed.
+// Internal: ParsedAgentMarkdown is an internal SDK API and is not part of the public
+// surface.
+type ParsedAgentMarkdown struct {
+	// Whether to defer tool loading.
+	DeferredToolLoading *bool `json:"deferredToolLoading,omitempty"`
+	// The required agent description.
+	Description string `json:"description"`
+	// Whether model-driven invocation is disabled. Defaults to false.
+	DisableModelInvocation bool `json:"disableModelInvocation"`
+	// The display name, which defaults to the authored name.
+	DisplayName string `json:"displayName"`
+	// Authored GitHub configuration, including additional authored properties.
+	GitHub map[string]any `json:"github,omitzero"`
+	// Normalized declarative hook actions, keyed by event name.
+	Hooks map[string][]map[string]any `json:"hooks,omitzero"`
+	// Whether to include repository custom instructions.
+	IncludeCustomInstructions *bool `json:"includeCustomInstructions,omitempty"`
+	// Materialized MCP server configurations, keyed by server name.
+	MCPServers map[string]any `json:"mcpServers,omitzero"`
+	// The scalar model name, absent when the author supplied a list.
+	Model *string `json:"model,omitempty"`
+	// Whether authored models are preferences or required constraints.
+	ModelPolicy *AgentModelPolicy `json:"modelPolicy,omitempty"`
+	// Authored model names in priority order, including a scalar as one entry.
+	Models []string `json:"models,omitzero"`
+	// The authored name, or the parser's empty default.
+	Name string `json:"name"`
+	// The Markdown body after the frontmatter.
+	Prompt string `json:"prompt"`
+	// The authored reasoning effort.
+	ReasoningEffort *string `json:"reasoningEffort,omitempty"`
+	// Skill names to preload.
+	Skills []string `json:"skills,omitzero"`
+	// Whether the authored tool list is strict.
+	StrictToolsList *bool `json:"strictToolsList,omitempty"`
+	// Allowed tool names. The default is all tools.
+	Tools []string `json:"tools"`
+	// Whether users can select the agent. Defaults to true.
+	UserInvocable bool `json:"userInvocable"`
 }
 
 // External tool call of the session or one of its sub-agents that is still waiting for
@@ -24504,17 +24781,20 @@ type PermissionsConfigureParams struct {
 	// after resume.
 	AuthenticatedAuthority *AuthenticatedAuthorityUpdate `json:"authenticatedAuthority,omitempty"`
 	// Declares whether this connection's registered permission handler applies non-human host
-	// policy to the tools and canvases this connection registered. When true, unattended
-	// Assisted Autopilot sends permission requests for those tools, and `open_canvas` and
-	// `invoke_canvas_action` requests whose target canvas this connection registered, to the
-	// handler before runtime Assisted Approval or unattended fallback can settle them. All
-	// other requests, including shell commands, file access, URLs, and tools or canvases
-	// registered by other connections or extensions, keep runtime settlement. Managed policy
-	// and other runtime enforcement still take precedence. Only the session's owning
-	// non-extension connection may set this field. The declaration ends when that connection
-	// detaches or the session is resumed, so hosts must reapply it after resume. Omit to leave
-	// unchanged; false clears it. Without a declaration, registered handlers are not consulted
-	// during unattended Assisted Autopilot. Remote sessions are not supported.
+	// policy to the tools and canvases this connection registered, and to extension launches a
+	// remembered consent covers. When true, unattended Assisted Autopilot sends permission
+	// requests for those tools, `open_canvas` and `invoke_canvas_action` requests whose target
+	// canvas this connection registered, and extension launches whose remembered consent the
+	// runtime verified but did not apply because the session is unattended, to the handler
+	// before runtime Assisted Approval or unattended fallback can settle them. All other
+	// requests, including shell commands, file access, URLs, tools or canvases registered by
+	// other connections or extensions, and extension launches without a remembered consent,
+	// keep runtime settlement. Managed policy and other runtime enforcement still take
+	// precedence. Only the session's owning non-extension connection may set this field. The
+	// declaration ends when that connection detaches or the session is resumed, so hosts must
+	// reapply it after resume. Omit to leave unchanged; false clears it. Without a declaration,
+	// registered handlers are not consulted during unattended Assisted Autopilot. Remote
+	// sessions are not supported.
 	HostPolicyPermissionHandler *bool `json:"hostPolicyPermissionHandler,omitempty"`
 	// Declares a non-prompting host-policy callback that the runtime may call before the
 	// Assisted Permissions judge for eligible path, read, and custom-tool requests. Only the
@@ -30960,7 +31240,7 @@ type SendAttachmentsToMessageParams struct {
 	InstanceID *string `json:"instanceId,omitempty"`
 }
 
-// A single user message to append to the session as part of a `session.sendMessages` turn
+// A message to append to the session as part of a `session.sendMessages` turn.
 // Experimental: SendMessageItem is part of an experimental API and may change or be removed.
 type SendMessageItem struct {
 	// Optional attachments (files, directories, selections, blobs, GitHub references) to
@@ -30973,11 +31253,21 @@ type SendMessageItem struct {
 	Billable *bool `json:"billable,omitempty"`
 	// If provided, this is shown in the timeline instead of `prompt`
 	DisplayPrompt *string `json:"displayPrompt,omitempty"`
-	// The user message text
+	// User prompt or, for `system` and `developer`, literal nonblank instruction text.
 	Prompt string `json:"prompt"`
 	// If set, the request will fail if the named tool is not available when this message is
 	// among the user messages at the start of the current exchange
 	RequiredTool *string `json:"requiredTool,omitempty"`
+	// Defaults to `user`. Only the owning in-process SDK host can send `system` or
+	// `developer` on supported BYOK routes. These roles use only `prompt`, bypass
+	// user prompt hooks, and ignore all other message options. History preserves
+	// their role and position; they are not user inputs or fixed session policy.
+	// OpenAI Responses and Chat Completions routes with inline support send them
+	// in place. Other Chat Completions routes send them as leading system instructions.
+	// Anthropic Messages maps them to system instructions and may move them before
+	// the conversation; Gemini Interactions always moves them there. Moving
+	// instructions can invalidate the prompt cache.
+	Role *SendMessageRole `json:"role,omitempty"`
 	// Optional provenance tag copied to the resulting user.message event. Must be `user`,
 	// `system`, `command-<command-id>` for command-originated messages, `schedule-<numeric-id>`
 	// for scheduled prompts, `agent-<agent-id>` for prompts sent by another agent, or
@@ -30989,9 +31279,8 @@ type SendMessageItem struct {
 	Source *string `json:"source,omitempty"`
 }
 
-// Parameters for sending zero or more user messages to the session in a single turn.
-// Remote-backed (Mission Control) sessions do not support this method and will return an
-// error.
+// Parameters for submitting an ordered batch of messages in a single turn. Remote-backed
+// (Mission Control) sessions do not support this method and will return an error.
 // Experimental: SendMessagesRequest is part of an experimental API and may change or be
 // removed.
 type SendMessagesRequest struct {
@@ -31013,11 +31302,9 @@ type SendMessagesRequest struct {
 	// Overrides the maximum logical model turns for the entire batch, including an empty batch.
 	// Zero permits no model turns. Not supported for immediate steering.
 	MaxToolTurns *int64 `json:"maxToolTurns,omitempty"`
-	// The user messages to append to the conversation, in order, before running one agent loop.
-	// When the batch starts a run, its final message is the primary initiating message; earlier
-	// messages provide context, not separate runs or replies. May be empty, in which case a
-	// single turn runs over the existing history with no new user message or
-	// originatingMessageId.
+	// Messages to append in order before running one agent loop. The last user message
+	// initiates the turn. An empty array runs over existing history. Batches with host
+	// instructions require a user message and do not support immediate delivery.
 	Messages []SendMessageItem `json:"messages"`
 	// How to deliver the messages. `enqueue` (default) appends to the message queue.
 	// `immediate` interjects during an in-progress turn.
@@ -31050,15 +31337,15 @@ type SendMessagesRequest struct {
 	Wait *bool `json:"wait,omitempty"`
 }
 
-// Result of sending zero or more user messages
+// Result of sending an ordered batch of messages
 // Experimental: SendMessagesResult is part of an experimental API and may change or be
 // removed.
 type SendMessagesResult struct {
 	// Unique identifiers assigned to the messages, one per provided message in order. For a
-	// batch that starts a run, assistant messages use the final ID as originatingMessageId
-	// throughout that run, including tool iterations and stop-hook corrections. Immediate
-	// steering does not replace the active run's origin. Empty when no messages were provided;
-	// that run has no originatingMessageId.
+	// batch that starts a run, assistant messages use the last user message's ID as
+	// originatingMessageId throughout that run, including tool iterations and stop-hook
+	// corrections. Immediate steering does not replace the active run's origin. Empty when no
+	// messages were provided; that run has no originatingMessageId.
 	MessageIDs []string `json:"messageIds"`
 }
 
@@ -32407,6 +32694,75 @@ type SessionGitHubAuthLogoutResult bool
 // Experimental: SessionGitHubAuthLogoutUserResult is part of an experimental API and may
 // change or be removed.
 type SessionGitHubAuthLogoutUserResult bool
+
+// Options for refreshing the Copilot user of the session's current authentication.
+// Experimental: SessionGitHubAuthRefreshCopilotUserRequest is part of an experimental API
+// and may change or be removed.
+type SessionGitHubAuthRefreshCopilotUserRequest struct {
+	// Whether to install the refreshed Copilot user as the session's authentication. When true
+	// or omitted, the session's authentication manager refreshes, installs and publishes the
+	// Copilot user. When false, one fresh lookup runs without side effects.
+	Apply *bool `json:"apply,omitempty"`
+	// GitHub host the session's credential must belong to, such as `https://github.com`. A
+	// credential for another host returns `authentication-required` without a network request.
+	// A scheme-less host matches its `https://` form. Requires `apply` false.
+	Host *string `json:"host,omitempty"`
+	// User agent to send with a lookup that does not apply. Defaults to the session's
+	// authentication user agent. Requires `apply` false.
+	UserAgent *string `json:"userAgent,omitempty"`
+}
+
+// Outcome of refreshing the Copilot user of the session's current authentication.
+// Experimental: SessionGitHubAuthRefreshCopilotUserResult is part of an experimental API
+// and may change or be removed.
+type SessionGitHubAuthRefreshCopilotUserResult interface {
+	sessionGitHubAuthRefreshCopilotUserResult()
+	Status() SessionGitHubAuthRefreshCopilotUserResultStatus
+}
+
+type RawSessionGitHubAuthRefreshCopilotUserResultData struct {
+	Discriminator SessionGitHubAuthRefreshCopilotUserResultStatus
+	Raw           json.RawMessage
+}
+
+func (RawSessionGitHubAuthRefreshCopilotUserResultData) sessionGitHubAuthRefreshCopilotUserResult() {}
+func (r RawSessionGitHubAuthRefreshCopilotUserResultData) Status() SessionGitHubAuthRefreshCopilotUserResultStatus {
+	return r.Discriminator
+}
+
+// The session has no usable GitHub credential for the requested host, or GitHub rejected
+// the credential.
+type SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired struct {
+}
+
+func (SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired) sessionGitHubAuthRefreshCopilotUserResult() {
+}
+func (SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired) Status() SessionGitHubAuthRefreshCopilotUserResultStatus {
+	return SessionGitHubAuthRefreshCopilotUserResultStatusAuthenticationRequired
+}
+
+// The refresh succeeded for the session's current authentication.
+type SessionGitHubAuthRefreshCopilotUserResultRefreshed struct {
+	// Credential-free identity with the fetched Copilot user metadata.
+	AuthInfo AuthIdentity `json:"authInfo"`
+}
+
+func (SessionGitHubAuthRefreshCopilotUserResultRefreshed) sessionGitHubAuthRefreshCopilotUserResult() {
+}
+func (SessionGitHubAuthRefreshCopilotUserResultRefreshed) Status() SessionGitHubAuthRefreshCopilotUserResultStatus {
+	return SessionGitHubAuthRefreshCopilotUserResultStatusRefreshed
+}
+
+// The refresh failed, timed out, ran offline, or the session's account selection changed
+// during it.
+type SessionGitHubAuthRefreshCopilotUserResultUnavailable struct {
+}
+
+func (SessionGitHubAuthRefreshCopilotUserResultUnavailable) sessionGitHubAuthRefreshCopilotUserResult() {
+}
+func (SessionGitHubAuthRefreshCopilotUserResultUnavailable) Status() SessionGitHubAuthRefreshCopilotUserResultStatus {
+	return SessionGitHubAuthRefreshCopilotUserResultStatusUnavailable
+}
 
 // Options for resolving the session credential owner's current identity without applying
 // credentials.
@@ -36746,6 +37102,20 @@ type SessionTelemetrySetFeatureOverridesResult struct {
 type SessionToolsReportProgressResult struct {
 }
 
+// Live UI callback availability on this runtime's session representation.
+// Experimental: SessionUIGetCallbackCapabilitiesResult is part of an experimental API and
+// may change or be removed.
+// Internal: SessionUIGetCallbackCapabilitiesResult is an internal SDK API and is not part
+// of the public surface.
+type SessionUIGetCallbackCapabilitiesResult struct {
+	// Whether a canvas renderer is available.
+	CanvasRenderer bool `json:"canvasRenderer"`
+	// Whether a structured input responder is available.
+	Elicitation bool `json:"elicitation"`
+	// Whether an interactive MCP Apps renderer is available.
+	MCPApps bool `json:"mcpApps"`
+}
+
 // Experimental: SessionUIRegisterDirectAutoModeSwitchHandlerRequest is part of an
 // experimental API and may change or be removed.
 type SessionUIRegisterDirectAutoModeSwitchHandlerRequest struct {
@@ -37554,6 +37924,9 @@ type Skill struct {
 	Description string `json:"description"`
 	// Whether the skill is currently enabled
 	Enabled bool `json:"enabled"`
+	// Whether this record is a command file rather than a directory-based skill. Command files
+	// must not be removed by deleting their parent directory.
+	IsCommand *bool `json:"isCommand,omitempty"`
 	// MCP server and skill resource address when source is 'mcp'. Contains no activation grants
 	// or internal verification metadata.
 	MCPOrigin *MCPSkillOrigin `json:"mcpOrigin,omitempty"`
@@ -38808,6 +39181,8 @@ type SkillsRemoveSourceInventory struct {
 	PersonalSkillsDirs []string `json:"personalSkillsDirs"`
 	// Project storage root that the existing removal rules recognize.
 	ProjectSkillsDir string `json:"projectSkillsDir"`
+	// Project and inherited discovery roots. When present, replaces projectSkillsDir.
+	ProjectSkillsDirs []string `json:"projectSkillsDirs,omitzero"`
 	// Local skills discovered before removal.
 	Skills []SkillRemoveSourceEntry `json:"skills"`
 }
@@ -40415,6 +40790,20 @@ type UIBackgroundAgentTask struct {
 	ToolCallID string `json:"toolCallId"`
 	// Task kind, always agent.
 	Type UIBackgroundAgentTaskType `json:"type"`
+}
+
+// Live UI callback availability on this runtime's session representation.
+// Experimental: UICallbackCapabilities is part of an experimental API and may change or be
+// removed.
+// Internal: UICallbackCapabilities is an internal SDK API and is not part of the public
+// surface.
+type UICallbackCapabilities struct {
+	// Whether a canvas renderer is available.
+	CanvasRenderer bool `json:"canvasRenderer"`
+	// Whether a structured input responder is available.
+	Elicitation bool `json:"elicitation"`
+	// Whether an interactive MCP Apps renderer is available.
+	MCPApps bool `json:"mcpApps"`
 }
 
 // Schema applied to each item in the array.
@@ -44046,6 +44435,16 @@ type AgentsCreateFileResultKind string
 const (
 	AgentsCreateFileResultKindError   AgentsCreateFileResultKind = "error"
 	AgentsCreateFileResultKindSuccess AgentsCreateFileResultKind = "success"
+)
+
+// Kind discriminator for AgentsParseMarkdownResult.
+// Internal: AgentsParseMarkdownResultKind is an internal SDK API and is not part of the
+// public surface.
+type AgentsParseMarkdownResultKind string
+
+const (
+	AgentsParseMarkdownResultKindError   AgentsParseMarkdownResultKind = "error"
+	AgentsParseMarkdownResultKindSuccess AgentsParseMarkdownResultKind = "success"
 )
 
 // A tool group that an agent file can enable.
@@ -48345,6 +48744,18 @@ const (
 	MCPSetEnvValueModeDetailsIndirect MCPSetEnvValueModeDetails = "indirect"
 )
 
+// Theme an MCP icon is designed for.
+// Experimental: MCPToolIconTheme is part of an experimental API and may change or be
+// removed.
+type MCPToolIconTheme string
+
+const (
+	// The icon is designed for a dark background.
+	MCPToolIconThemeDark MCPToolIconTheme = "dark"
+	// The icon is designed for a light background.
+	MCPToolIconThemeLight MCPToolIconTheme = "light"
+)
+
 // Consumer allowed to call an MCP tool.
 // Experimental: MCPToolUIVisibility is part of an experimental API and may change or be
 // removed.
@@ -50002,6 +50413,19 @@ const (
 	SendAgentModeShell SendAgentMode = "shell"
 )
 
+// Model-facing role of a message in a `session.sendMessages` batch.
+// Experimental: SendMessageRole is part of an experimental API and may change or be removed.
+type SendMessageRole string
+
+const (
+	// Developer instruction supplied by the owning host.
+	SendMessageRoleDeveloper SendMessageRole = "developer"
+	// System instruction supplied by the owning host.
+	SendMessageRoleSystem SendMessageRole = "system"
+	// Ordinary user prompt. This is the default when no role is supplied.
+	SendMessageRoleUser SendMessageRole = "user"
+)
+
 // How to deliver the message. `enqueue` (default) appends to the message queue. `immediate`
 // interjects during an in-progress turn.
 // Experimental: SendMode is part of an experimental API and may change or be removed.
@@ -50135,6 +50559,17 @@ const (
 	// The transport failed after the provider may have committed; retrying could duplicate
 	// effects.
 	SessionFSSqliteTransactionErrorClassPostCommitAmbiguous SessionFSSqliteTransactionErrorClass = "postCommitAmbiguous"
+)
+
+// Status discriminator for SessionGitHubAuthRefreshCopilotUserResult.
+// Experimental: SessionGitHubAuthRefreshCopilotUserResultStatus is part of an experimental
+// API and may change or be removed.
+type SessionGitHubAuthRefreshCopilotUserResultStatus string
+
+const (
+	SessionGitHubAuthRefreshCopilotUserResultStatusAuthenticationRequired SessionGitHubAuthRefreshCopilotUserResultStatus = "authentication-required"
+	SessionGitHubAuthRefreshCopilotUserResultStatusRefreshed              SessionGitHubAuthRefreshCopilotUserResultStatus = "refreshed"
+	SessionGitHubAuthRefreshCopilotUserResultStatusUnavailable            SessionGitHubAuthRefreshCopilotUserResultStatus = "unavailable"
 )
 
 // What initiated this compaction request, recorded as the `trigger` on the persisted
@@ -58161,6 +58596,28 @@ func (a *InternalServerAgentsAPI) LoadFilePrompt(ctx context.Context, params *Ag
 	return &result, nil
 }
 
+// ParseMarkdown parses supplied agent Markdown without file access or session state.
+// Returns authored values, parser defaults, and warnings, or the complete validation error.
+//
+// RPC method: agents.parseMarkdown.
+//
+// Parameters: Agent Markdown to validate without file access or session state.
+//
+// Returns: The parser outcome, including warnings or an accumulated validation error.
+// Internal: ParseMarkdown is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalServerAgentsAPI) ParseMarkdown(ctx context.Context, params *AgentsParseMarkdownRequest) (AgentsParseMarkdownResult, error) {
+	raw, err := a.client.Request(ctx, "agents.parseMarkdown", params)
+	if err != nil {
+		return nil, err
+	}
+	result, err := unmarshalAgentsParseMarkdownResult(raw)
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 // Experimental: InternalServerAhpAPI contains experimental APIs that may change or be
 // removed.
 type InternalServerAhpAPI internalServerAPI
@@ -60408,6 +60865,34 @@ func (a *InternalServerGlobalStateAPI) WriteKey(ctx context.Context, params *Glo
 		return nil, err
 	}
 	var result GlobalStateWriteKeyResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Experimental: InternalServerHooksAPI contains experimental APIs that may change or be
+// removed.
+type InternalServerHooksAPI internalServerAPI
+
+// ListResources lists user and managed-policy hook actions from the server's configuration,
+// including disabled user actions with their disable keys.
+//
+// RPC method: hooks.listResources.
+//
+// Parameters: Working directory and optional configuration directory for listing user and
+// managed-policy hook resources.
+//
+// Returns: User and managed-policy hook actions from the server's configuration, including
+// disabled user actions.
+// Internal: ListResources is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalServerHooksAPI) ListResources(ctx context.Context, params *HooksListResourcesRequest) (*HooksListResourcesResult, error) {
+	raw, err := a.client.Request(ctx, "hooks.listResources", params)
+	if err != nil {
+		return nil, err
+	}
+	var result HooksListResourcesResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
@@ -64967,6 +65452,7 @@ type InternalServerRPC struct {
 	GitHubRelease    *InternalServerGitHubReleaseAPI
 	GitHubRepository *InternalServerGitHubRepositoryAPI
 	GlobalState      *InternalServerGlobalStateAPI
+	Hooks            *InternalServerHooksAPI
 	Host             *InternalServerHostAPI
 	Instructions     *InternalServerInstructionsAPI
 	ManagedSettings  *InternalServerManagedSettingsAPI
@@ -65042,6 +65528,7 @@ func NewInternalServerRPC(client *jsonrpc2.Client) *InternalServerRPC {
 	r.GitHubRelease = (*InternalServerGitHubReleaseAPI)(&r.common)
 	r.GitHubRepository = (*InternalServerGitHubRepositoryAPI)(&r.common)
 	r.GlobalState = (*InternalServerGlobalStateAPI)(&r.common)
+	r.Hooks = (*InternalServerHooksAPI)(&r.common)
 	r.Host = (*InternalServerHostAPI)(&r.common)
 	r.Instructions = (*InternalServerInstructionsAPI)(&r.common)
 	r.ManagedSettings = (*InternalServerManagedSettingsAPI)(&r.common)
@@ -74587,19 +75074,20 @@ func (a *SessionRPC) Send(ctx context.Context, params *SendRequest) (*SendResult
 	return &result, nil
 }
 
-// SendMessages sends zero or more user messages to the session in a single turn and returns
-// their message IDs. All provided messages are appended to the conversation in order, then
-// exactly one agent turn runs over the resulting history. When the list is empty, one turn
-// runs over the existing history with no new user message. Remote-backed (Mission Control)
-// sessions do not support this method and will return an error.
+// SendMessages appends messages in order and runs one agent turn over the resulting
+// history. An empty batch runs over existing history. The owning in-process SDK host may
+// mix user prompts with stored system and developer instructions on supported BYOK routes:
+// OpenAI Chat Completions and Responses, Anthropic Messages, and Gemini Interactions. Mixed
+// batches require at least one user prompt and cannot steer an in-flight turn.
+// Remote-backed (Mission Control) sessions do not support this method.
 //
 // RPC method: session.sendMessages.
 //
-// Parameters: Parameters for sending zero or more user messages to the session in a single
-// turn. Remote-backed (Mission Control) sessions do not support this method and will return
-// an error.
+// Parameters: Parameters for submitting an ordered batch of messages in a single turn.
+// Remote-backed (Mission Control) sessions do not support this method and will return an
+// error.
 //
-// Returns: Result of sending zero or more user messages
+// Returns: Result of sending an ordered batch of messages
 // Experimental: SendMessages is an experimental API and may change or be removed in future
 // versions.
 func (a *SessionRPC) SendMessages(ctx context.Context, params *SendMessagesRequest) (*SendMessagesResult, error) {
@@ -74792,6 +75280,30 @@ func (a *InternalAgentAPI) FetchRemotePrompt(ctx context.Context, params *AgentF
 		return nil, err
 	}
 	var result AgentFetchRemotePromptResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// GetAvailableSnapshot reads the session's already loaded custom-agent definitions without
+// running discovery, plugin admission, or publishing events. Applies the agents lockdown
+// filter and preserves session order. Returns session-provided agents while the discovery
+// cache is empty.
+//
+// RPC method: session.agent.getAvailableSnapshot.
+//
+// Returns: Already loaded custom-agent definitions without discovery, plugin admission, or
+// events.
+// Internal: GetAvailableSnapshot is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalAgentAPI) GetAvailableSnapshot(ctx context.Context) (*AgentAvailableSnapshotResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.agent.getAvailableSnapshot", req)
+	if err != nil {
+		return nil, err
+	}
+	var result AgentAvailableSnapshotResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
@@ -75623,21 +76135,47 @@ func (a *InternalGitHubAuthAPI) LogoutUser(ctx context.Context, params *SessionA
 	return &result, nil
 }
 
-// RefreshCopilotUser refreshes Copilot account metadata for the current authentication.
+// RefreshCopilotUser refreshes Copilot account metadata for the session's current
+// authentication. With `apply` true or omitted, the session's authentication manager
+// fetches the Copilot user, installs it as the session's authentication and publishes an
+// authentication change, as before; a failed or superseded refresh returns `unavailable`,
+// or `authentication-required` when the session has no authentication. With `apply` false,
+// each call resolves the session's current credential and makes one new lookup against the
+// credential's GitHub host, bounded to 15 seconds, without reading or writing cached or
+// host-supplied Copilot user metadata and without other side effects. A missing,
+// unsupported, or rejected credential, or a credential for another `host`, returns
+// `authentication-required`. A changed account selection, logout, disposal, offline mode,
+// timeout, redirect, or invalid response returns `unavailable` or `authentication-required`
+// instead of an error. `userAgent` and `host` require `apply` false.
 //
 // RPC method: session.gitHubAuth.refreshCopilotUser.
 //
-// Returns: Current authentication information, or null when no authentication is active.
+// Parameters: Options for refreshing the Copilot user of the session's current
+// authentication.
+//
+// Returns: Outcome of refreshing the Copilot user of the session's current authentication.
+// Pass nil for params to use the default request options.
 // Internal: RefreshCopilotUser is part of the SDK's internal handshake/plumbing; external
 // callers should not use it.
-func (a *InternalGitHubAuthAPI) RefreshCopilotUser(ctx context.Context) (*AuthIdentity, error) {
+func (a *InternalGitHubAuthAPI) RefreshCopilotUser(ctx context.Context, params *SessionGitHubAuthRefreshCopilotUserRequest) (SessionGitHubAuthRefreshCopilotUserResult, error) {
 	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		if params.Apply != nil {
+			req["apply"] = *params.Apply
+		}
+		if params.Host != nil {
+			req["host"] = *params.Host
+		}
+		if params.UserAgent != nil {
+			req["userAgent"] = *params.UserAgent
+		}
+	}
 	raw, err := a.client.Request(ctx, "session.gitHubAuth.refreshCopilotUser", req)
 	if err != nil {
 		return nil, err
 	}
-	var result *AuthIdentity
-	if err := json.Unmarshal(raw, &result); err != nil {
+	result, err := unmarshalSessionGitHubAuthRefreshCopilotUserResult(raw)
+	if err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -75720,6 +76258,33 @@ func (a *InternalGitHubAuthAPI) SwitchToAuth(ctx context.Context, params *Sessio
 		return nil, err
 	}
 	var result SessionGitHubAuthSwitchToAuthResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Experimental: InternalHistoryAPI contains experimental APIs that may change or be removed.
+type InternalHistoryAPI internalSessionAPI
+
+// WasFileChangeTrackingActive reports whether the local session's state directory holds
+// durable evidence that file-change tracking was active in an earlier run. A passive disk
+// read: it does not enable tracking or wait for the session to become idle. Reports false
+// for a session without a local state directory.
+//
+// RPC method: session.history.wasFileChangeTrackingActive.
+//
+// Returns: Whether the session's local state directory holds durable evidence of earlier
+// file-change tracking.
+// Internal: WasFileChangeTrackingActive is part of the SDK's internal handshake/plumbing;
+// external callers should not use it.
+func (a *InternalHistoryAPI) WasFileChangeTrackingActive(ctx context.Context) (*HistoryWasFileChangeTrackingActiveResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.history.wasFileChangeTrackingActive", req)
+	if err != nil {
+		return nil, err
+	}
+	var result HistoryWasFileChangeTrackingActiveResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
@@ -77853,6 +78418,29 @@ func (a *InternalTaskAnalyticsAPI) FlushBeforeExit(ctx context.Context) (*Sessio
 // Experimental: InternalUIAPI contains experimental APIs that may change or be removed.
 type InternalUIAPI internalSessionAPI
 
+// GetCallbackCapabilities reads current UI callback availability from this runtime's
+// session representation. Includes host-owned capabilities and attached providers without
+// registering a provider. For remote sessions, reports this runtime's local UI callbacks,
+// not the remote execution host's callbacks.
+//
+// RPC method: session.ui.getCallbackCapabilities.
+//
+// Returns: Live UI callback availability on this runtime's session representation.
+// Internal: GetCallbackCapabilities is part of the SDK's internal handshake/plumbing;
+// external callers should not use it.
+func (a *InternalUIAPI) GetCallbackCapabilities(ctx context.Context) (*SessionUIGetCallbackCapabilitiesResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.ui.getCallbackCapabilities", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionUIGetCallbackCapabilitiesResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // HandleHumanAskUser resolves a pending elicitation request after direct interaction in the
 // trusted in-process client or authenticated owning host. Only a response to the built-in
 // ask_user tool becomes trusted human evidence; a decline or dismissal records the person's
@@ -78121,6 +78709,7 @@ type InternalSessionRPC struct {
 	Extensions     *InternalExtensionsAPI
 	GitHub         *InternalGitHubAPI
 	GitHubAuth     *InternalGitHubAuthAPI
+	History        *InternalHistoryAPI
 	Host           *InternalHostAPI
 	MCP            *InternalMCPAPI
 	MCPSource      *InternalMCPSourceAPI
@@ -78328,6 +78917,7 @@ func NewInternalSessionRPC(client *jsonrpc2.Client, sessionID string) *InternalS
 	r.Extensions = (*InternalExtensionsAPI)(&r.common)
 	r.GitHub = (*InternalGitHubAPI)(&r.common)
 	r.GitHubAuth = (*InternalGitHubAuthAPI)(&r.common)
+	r.History = (*InternalHistoryAPI)(&r.common)
 	r.Host = (*InternalHostAPI)(&r.common)
 	r.MCP = (*InternalMCPAPI)(&r.common)
 	r.MCPSource = (*InternalMCPSourceAPI)(&r.common)

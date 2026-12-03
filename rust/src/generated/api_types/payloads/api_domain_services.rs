@@ -207,6 +207,21 @@ pub struct AcpTelemetryRequest {
 }
 crate::record_serde::wire_record!(AcpTelemetryRequest { action: "action", preparation_id: "preparationId" if is_none, session_id: "sessionId" if is_none });
 
+/// Already loaded custom-agent definitions without discovery, plugin admission, or events.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentAvailableSnapshotResult {
+    /// Available custom-agent definitions in session order, after the agents lockdown filter. Each record keeps the runtime-owned definition fields, including `hasPromptCallback` and `hasBuildSystemPrompt` markers for host-registered callbacks.
+    pub agents: Vec<serde_json::Value>,
+}
+crate::record_serde::wire_record!(AgentAvailableSnapshotResult { agents: "agents" });
+
 /// Canonical directory where custom agents can be discovered or created, with scope, preference, and optional project path.
 ///
 /// <div class="warning">
@@ -1077,6 +1092,105 @@ pub struct AgentsLoadFilePromptResult {
     pub prompt: String,
 }
 crate::record_serde::wire_record!(AgentsLoadFilePromptResult { prompt: "prompt" });
+
+/// Agent Markdown to validate without file access or session state.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentsParseMarkdownRequest {
+    /// The complete agent Markdown, including its frontmatter.
+    pub markdown: String,
+}
+crate::record_serde::wire_record!(AgentsParseMarkdownRequest {
+    markdown: "markdown"
+});
+
+/// The authored values and parser defaults of an agent Markdown document.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ParsedAgentMarkdown {
+    /// Whether to defer tool loading.
+    pub deferred_tool_loading: Option<bool>,
+    /// The required agent description.
+    pub description: String,
+    /// Whether model-driven invocation is disabled. Defaults to false.
+    pub disable_model_invocation: bool,
+    /// The display name, which defaults to the authored name.
+    pub display_name: String,
+    /// Authored GitHub configuration, including additional authored properties.
+    pub github: Option<HashMap<String, serde_json::Value>>,
+    /// Normalized declarative hook actions, keyed by event name.
+    pub hooks: Option<HashMap<String, Vec<HashMap<String, serde_json::Value>>>>,
+    /// Whether to include repository custom instructions.
+    pub include_custom_instructions: Option<bool>,
+    /// Materialized MCP server configurations, keyed by server name.
+    pub mcp_servers: Option<HashMap<String, serde_json::Value>>,
+    /// The scalar model name, absent when the author supplied a list.
+    pub model: Option<String>,
+    /// Whether authored models are preferences or required constraints.
+    pub model_policy: Option<AgentModelPolicy>,
+    /// Authored model names in priority order, including a scalar as one entry.
+    pub models: Option<Vec<String>>,
+    /// The authored name, or the parser's empty default.
+    pub name: String,
+    /// The Markdown body after the frontmatter.
+    pub prompt: String,
+    /// The authored reasoning effort.
+    pub reasoning_effort: Option<String>,
+    /// Skill names to preload.
+    pub skills: Option<Vec<String>>,
+    /// Whether the authored tool list is strict.
+    pub strict_tools_list: Option<bool>,
+    /// Allowed tool names. The default is all tools.
+    pub tools: Vec<String>,
+    /// Whether users can select the agent. Defaults to true.
+    pub user_invocable: bool,
+}
+crate::record_serde::wire_record!(ParsedAgentMarkdown { deferred_tool_loading: "deferredToolLoading" if is_none, description: "description", disable_model_invocation: "disableModelInvocation", display_name: "displayName", github: "github" if is_none, hooks: "hooks" if is_none, include_custom_instructions: "includeCustomInstructions" if is_none, mcp_servers: "mcpServers" if is_none, model: "model" if is_none, model_policy: "modelPolicy" if is_none, models: "models" if is_none, name: "name", prompt: "prompt", reasoning_effort: "reasoningEffort" if is_none, skills: "skills" if is_none, strict_tools_list: "strictToolsList" if is_none, tools: "tools", user_invocable: "userInvocable" });
+
+/// Parsing and MCP configuration materialization succeeded.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentsParseMarkdownResultSuccess {
+    /// The authored values with parser defaults applied.
+    #[doc(hidden)]
+    pub(crate) agent: ParsedAgentMarkdown,
+    /// Agent Markdown validation outcome.
+    pub kind: AgentsParseMarkdownResultSuccessKind,
+    /// Warnings for ignored or unsupported fields, in parser order.
+    pub warnings: Vec<String>,
+}
+crate::record_serde::wire_record!(AgentsParseMarkdownResultSuccess {
+    agent: "agent",
+    kind: "kind",
+    warnings: "warnings"
+});
+
+/// Parsing or MCP configuration materialization failed.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentsParseMarkdownResultError {
+    /// Agent Markdown validation outcome.
+    pub kind: AgentsParseMarkdownResultErrorKind,
+    /// The complete error message, including all validation issues.
+    pub message: String,
+    /// Empty on failure, matching the parser's legacy result.
+    pub warnings: Vec<String>,
+}
+crate::record_serde::wire_record!(AgentsParseMarkdownResultError {
+    kind: "kind",
+    message: "message",
+    warnings: "warnings"
+});
 
 /// A proposed agent name.
 ///
@@ -6693,14 +6807,16 @@ crate::record_serde::wire_record!(DiscoveredExtensionsEnableRequest { ids: "ids"
 pub struct DiscoveredHook {
     /// File URI of the document defining this action on the selected runtime host, not the command or script it executes. Inline hooks point to their containing settings document or plugin manifest. Omitted for sources without a backing file, such as registry policy.
     pub definition_file_uri: Option<String>,
-    /// Durable content hash used by hook enablement. Identical actions may intentionally share this key. Omitted when changing the user's disabled-hooks setting cannot change the action's current server-discovered state, including managed-policy hooks, session-start prompt actions, actions suppressed by disable-all settings, and projectless plugin actions that require project-directory expansion.
+    /// Durable content hash used by hook enablement. Identical actions may intentionally share this key. Omitted when changing the user's disabled-hooks setting cannot change the action's current server-discovered state, including managed-policy hooks, session-start prompt actions, actions blocked by managed hooks lockdown or suppressed by disable-all settings, and projectless plugin actions that require project-directory expansion.
     pub disable_key: Option<String>,
-    /// Whether this action is enabled under the server-side discovery settings. Concrete sessions may differ because they can add session-specific directories, plugins, or trust. False when its disable key is present in the user's disabled-hooks setting or disable-all settings suppress the action.
+    /// Whether this action is enabled under the server-side discovery settings and managed hooks policy. Concrete sessions may differ because they can add session-specific directories, plugins, or trust. False when suppressed by managed hooks lockdown, `disableAllHooks`, or the user's `disabledHooks` setting.
     pub enabled: bool,
     /// Hook event that invokes this action.
     pub hook_type: HookType,
     /// Deterministic identifier for this server-discovered action row. It remains stable while the project, origin, source, event, action content, and duplicate ordinal are unchanged. This is row identity, not the key persisted in disabledHooks.
     pub id: String,
+    /// The enabled state required by enterprise managed settings when managed policy controls this hook. True for managed-policy hooks and hooks of plugins strictly required by managed policy and loaded from the runtime-owned `installed-plugins` cache; false when managed hooks lockdown (`strictPluginOnlyCustomization` locking "hooks" or `allowManagedHooksOnly`) blocks this hook; omitted when managed settings do not control this hook.
+    pub managed_desired_enabled: Option<bool>,
     /// Configuration tier that contributed this hook action.
     pub origin: HookOrigin,
     /// Opaque identity of the plugin owning this action. Matches plugins.list().plugins[].id and MCP effectiveSource.plugin.id on the same runtime host. Compare the complete value without parsing it. Omitted for non-plugin hooks.
@@ -6710,7 +6826,7 @@ pub struct DiscoveredHook {
     /// Human-readable source label, such as a hook file path, settings source, or plugin name.
     pub source: Option<String>,
 }
-crate::record_serde::wire_record!(DiscoveredHook { definition_file_uri: "definitionFileUri" if is_none, disable_key: "disableKey" if is_none, enabled: "enabled", hook_type: "hookType", id: "id", origin: "origin", plugin_id: "pluginId" if is_none, project_path: "projectPath" if is_none, source: "source" if is_none });
+crate::record_serde::wire_record!(DiscoveredHook { definition_file_uri: "definitionFileUri" if is_none, disable_key: "disableKey" if is_none, enabled: "enabled", hook_type: "hookType", id: "id", managed_desired_enabled: "managedDesiredEnabled" if is_none, origin: "origin", plugin_id: "pluginId" if is_none, project_path: "projectPath" if is_none, source: "source" if is_none });
 
 /// Models offered for agent conversations by one provider instance. Adapters exclude known-incompatible models, but retain candidates with unknown capabilities. Listing does not guarantee compatibility.
 ///
@@ -7116,7 +7232,6 @@ crate::record_serde::wire_record!(EnvironmentsListRequest { kind: "kind" if is_n
 /// Extensible [`EnvironmentsListRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`EnvironmentsListOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -7124,7 +7239,7 @@ crate::record_serde::wire_record!(EnvironmentsListRequest { kind: "kind" if is_n
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentsListOptions {
     #[serde(flatten)]
@@ -8830,6 +8945,22 @@ pub struct HistoryTruncateResult {
 }
 crate::record_serde::wire_record!(HistoryTruncateResult { checkpoint_cleanup_error: "checkpointCleanupError" if is_none, checkpoint_cleanup_failed: "checkpointCleanupFailed" if is_none, events_removed: "eventsRemoved" });
 
+/// Whether the session's local state directory holds durable evidence of earlier file-change tracking.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HistoryWasFileChangeTrackingActiveResult {
+    /// True when file-change tracking was active in an earlier run of this session, so a resume can continue tracking without a capture gap.
+    #[doc(hidden)]
+    pub(crate) active: bool,
+}
+crate::record_serde::wire_record!(HistoryWasFileChangeTrackingActiveResult { active: "active" });
+
 /// Runtime-owned wire payload for a server-to-client hook callback invocation.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HookInvokeRequest {
@@ -8849,6 +8980,37 @@ pub(crate) struct HookInvokeResponse {
     pub output: Option<serde_json::Value>,
 }
 crate::record_serde::wire_record!(HookInvokeResponse { output: "output" if is_none });
+
+/// One user or managed-policy hook action with its persisted enabled state.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HookResourceRow {
+    /// Display description of the hook action.
+    pub description: String,
+    /// Durable content-hash key that user.settings.setHookDisabled accepts.
+    pub disable_key: String,
+    /// False when the user disabledHooks setting contains the disable key.
+    pub enabled: bool,
+    /// Hook event name.
+    pub event: String,
+    /// Loader identity of the hook action.
+    pub id: String,
+    /// Index of the action within its source event.
+    pub index: i64,
+    /// Whether managed policy supplies the action. Policy actions cannot be disabled.
+    pub is_policy: bool,
+    /// Display name of the hook.
+    pub name: String,
+    /// Source label. Absent when the loader supplies no source.
+    pub source: Option<String>,
+}
+crate::record_serde::wire_record!(HookResourceRow { description: "description", disable_key: "disableKey", enabled: "enabled", event: "event", id: "id", index: "index", is_policy: "isPolicy", name: "name", source: "source" if is_none });
 
 /// Optional project paths and host-exclusion behavior for server-scoped hook discovery.
 ///
@@ -8891,6 +9053,39 @@ crate::record_serde::wire_record!(HooksDiscoverResult {
     hooks: "hooks",
     warnings: "warnings"
 });
+
+/// Working directory and optional configuration directory for listing user and managed-policy hook resources.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HooksListResourcesRequest {
+    /// Copilot configuration directory whose settings and `hooks` directory to read, taking precedence over the server's own `COPILOT_HOME` and default home. Omit it, or pass an empty string, to read the directory the server resolved for itself.
+    pub config_dir: Option<String>,
+    /// Absolute working directory used as the hook source root and the repository root for managed-policy discovery.
+    pub working_directory: String,
+}
+crate::record_serde::wire_record!(HooksListResourcesRequest { config_dir: "configDir" if is_none, working_directory: "workingDirectory" });
+
+/// User and managed-policy hook actions from the server's configuration, including disabled user actions.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HooksListResourcesResult {
+    /// Hook actions in loader order.
+    #[doc(hidden)]
+    pub(crate) hooks: Vec<HookResourceRow>,
+}
+crate::record_serde::wire_record!(HooksListResourcesResult { hooks: "hooks" });
 
 /// ACP host inputs. These values belong to the embedding application, not an incoming ACP client.
 ///
@@ -10171,6 +10366,99 @@ pub struct HostStartRequest {
 }
 crate::record_serde::wire_record!(HostStartRequest { allow_creating_new_sessions: "allowCreatingNewSessions" if is_none, authentication: "authentication" if is_none, compute_id: "computeId" if is_none, github_environment: "githubEnvironment" if is_none, host_id: "hostId", local_server: "localServer" if is_none, resume_factory: "resumeFactory" if is_none, session_factory: "sessionFactory" if is_none, workspace: "workspace" if is_none });
 
+/// Extensible [`HostStartRequest`], including inputs added after it was published.
+///
+/// Required inputs are [`HostStartOptions::new`] arguments; optional inputs have fluent setters.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostStartOptions {
+    #[serde(flatten)]
+    legacy: HostStartRequest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspaces: Option<Vec<String>>,
+}
+
+impl HostStartOptions {
+    /// Creates options with the required inputs.
+    pub fn new(host_id: impl Into<String>) -> Self {
+        Self {
+            legacy: HostStartRequest {
+                host_id: host_id.into(),
+                authentication: None,
+                compute_id: None,
+                workspace: None,
+                local_server: None,
+                github_environment: None,
+                session_factory: None,
+                resume_factory: None,
+                allow_creating_new_sessions: None,
+            },
+            workspaces: None,
+        }
+    }
+
+    /// Explicit admission policy, required by the runtime before hosting. Optional in the wire DTO only to preserve generated client construction.
+    pub fn authentication(mut self, value: serde_json::Value) -> Self {
+        self.legacy.authentication = Some(value);
+        self
+    }
+
+    /// Stable application identity selecting its durable host catalog. Defaults to the persisted runtime compute GUID; must agree with githubEnvironment.computeId when both are supplied.
+    pub fn compute_id(mut self, value: impl Into<String>) -> Self {
+        self.legacy.compute_id = Some(value.into());
+        self
+    }
+
+    /// Absolute directory on the runtime host to serve through AHP. Defaults to the runtime's configured working directory. Does not change process or session working directories.
+    pub fn workspace(mut self, value: impl Into<String>) -> Self {
+        self.legacy.workspace = Some(value.into());
+        self
+    }
+
+    /// Enables a local WebSocket listener.
+    pub fn local_server(mut self, value: HostLocalServerOptions) -> Self {
+        self.legacy.local_server = Some(value);
+        self
+    }
+
+    /// Registers a GitHub Mission Control environment and enables its relay transport.
+    pub fn github_environment(mut self, value: HostGitHubEnvironmentOptions) -> Self {
+        self.legacy.github_environment = Some(value);
+        self
+    }
+
+    /// Ask the owning SDK application to materialize AHP sessions.
+    pub fn session_factory(mut self, value: bool) -> Self {
+        self.legacy.session_factory = Some(value);
+        self
+    }
+
+    /// Ask the owning application to resume its durable AHP sessions.
+    pub fn resume_factory(mut self, value: bool) -> Self {
+        self.legacy.resume_factory = Some(value);
+        self
+    }
+
+    /// Whether remote clients may create new sessions. Defaults to denied when omitted. Does not restrict owner work, publication, or existing sessions.
+    pub fn allow_creating_new_sessions(mut self, value: bool) -> Self {
+        self.legacy.allow_creating_new_sessions = Some(value);
+        self
+    }
+
+    /// Exact absolute directories on the runtime host to serve through AHP, in default-directory order. Must be nonempty and cannot be combined with workspace.
+    pub fn workspaces(mut self, value: Vec<String>) -> Self {
+        self.workspaces = Some(value);
+        self
+    }
+}
+
 /// Listener readiness, returned only after binding and the supervised participant's SDK handshake.
 ///
 /// <div class="warning">
@@ -10235,14 +10523,14 @@ crate::record_serde::wire_record!(HostTelemetryOptions {
 pub(crate) struct HostTelemetryConfiguration {
     /// Runtime telemetry service configuration serialized by the host.
     pub host_config_json: String,
+    /// Attach native runtime backtraces to N-API errors for the rest of this process. Defaults to false.
+    #[doc(hidden)]
+    pub(crate) native_error_backtraces: Option<bool>,
     /// Resolved application telemetry policy and attribution.
     #[doc(hidden)]
     pub(crate) options: HostTelemetryOptions,
 }
-crate::record_serde::wire_record!(HostTelemetryConfiguration {
-    host_config_json: "hostConfigJson",
-    options: "options"
-});
+crate::record_serde::wire_record!(HostTelemetryConfiguration { host_config_json: "hostConfigJson", native_error_backtraces: "nativeErrorBacktraces" if is_none, options: "options" });
 
 /// Selects a transport owned by this SDK connection.
 ///
@@ -14961,7 +15249,7 @@ pub struct SendAttachmentsToMessageParams {
 }
 crate::record_serde::wire_record!(SendAttachmentsToMessageParams { attachments: "attachments", instance_id: "instanceId" if is_none });
 
-/// A single user message to append to the session as part of a `session.sendMessages` turn
+/// A message to append to the session as part of a `session.sendMessages` turn.
 ///
 /// <div class="warning">
 ///
@@ -14978,15 +15266,25 @@ pub struct SendMessageItem {
     pub(crate) billable: Option<bool>,
     /// If provided, this is shown in the timeline instead of `prompt`
     pub display_prompt: Option<String>,
-    /// The user message text
+    /// User prompt or, for `system` and `developer`, literal nonblank instruction text.
     pub prompt: String,
     /// If set, the request will fail if the named tool is not available when this message is among the user messages at the start of the current exchange
     pub required_tool: Option<String>,
+    /// Defaults to `user`. Only the owning in-process SDK host can send `system` or
+    /// `developer` on supported BYOK routes. These roles use only `prompt`, bypass
+    /// user prompt hooks, and ignore all other message options. History preserves
+    /// their role and position; they are not user inputs or fixed session policy.
+    /// OpenAI Responses and Chat Completions routes with inline support send them
+    /// in place. Other Chat Completions routes send them as leading system instructions.
+    /// Anthropic Messages maps them to system instructions and may move them before
+    /// the conversation; Gemini Interactions always moves them there. Moving
+    /// instructions can invalidate the prompt cache.
+    pub role: Option<SendMessageRole>,
     /// Optional provenance tag copied to the resulting user.message event. Must be `user`, `system`, `command-<command-id>` for command-originated messages, `schedule-<numeric-id>` for scheduled prompts, `agent-<agent-id>` for prompts sent by another agent, or `automation-<automation-id>` for turns a host sends on behalf of an automation the user configured. An automation turn defines the session's task like a user message but carries no human authority.
     #[doc(hidden)]
     pub(crate) source: Option<String>,
 }
-crate::record_serde::wire_record!(SendMessageItem { attachments: "attachments" if is_none, billable: "billable" if is_none, display_prompt: "displayPrompt" if is_none, prompt: "prompt", required_tool: "requiredTool" if is_none, source: "source" if is_none });
+crate::record_serde::wire_record!(SendMessageItem { attachments: "attachments" if is_none, billable: "billable" if is_none, display_prompt: "displayPrompt" if is_none, prompt: "prompt", required_tool: "requiredTool" if is_none, role: "role" if is_none, source: "source" if is_none });
 
 #[derive(Debug, Clone, Default)]
 pub struct SendMessagesRequestResponseFormat {
@@ -15000,7 +15298,7 @@ crate::record_serde::wire_record!(SendMessagesRequestResponseFormat {
     r#type: "type"
 });
 
-/// Parameters for sending zero or more user messages to the session in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
+/// Parameters for submitting an ordered batch of messages in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
 ///
 /// <div class="warning">
 ///
@@ -15014,7 +15312,7 @@ pub struct SendMessagesRequest {
     pub agent_mode: Option<SendAgentMode>,
     /// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
     pub client_turn_id: Option<String>,
-    /// The user messages to append to the conversation, in order, before running one agent loop. When the batch starts a run, its final message is the primary initiating message; earlier messages provide context, not separate runs or replies. May be empty, in which case a single turn runs over the existing history with no new user message or originatingMessageId.
+    /// Messages to append in order before running one agent loop. The last user message initiates the turn. An empty array runs over existing history. Batches with host instructions require a user message and do not support immediate delivery.
     pub messages: Vec<SendMessageItem>,
     /// How to deliver the messages. `enqueue` (default) appends to the message queue. `immediate` interjects during an in-progress turn.
     pub mode: Option<SendMode>,
@@ -15036,7 +15334,6 @@ crate::record_serde::wire_record!(SendMessagesRequest { agent_mode: "agentMode" 
 /// Extensible [`SendMessagesRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SendMessagesOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -15044,7 +15341,7 @@ crate::record_serde::wire_record!(SendMessagesRequest { agent_mode: "agentMode" 
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendMessagesOptions {
     #[serde(flatten)]
@@ -15134,7 +15431,7 @@ impl SendMessagesOptions {
     }
 }
 
-/// Result of sending zero or more user messages
+/// Result of sending an ordered batch of messages
 ///
 /// <div class="warning">
 ///
@@ -15144,7 +15441,7 @@ impl SendMessagesOptions {
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct SendMessagesResult {
-    /// Unique identifiers assigned to the messages, one per provided message in order. For a batch that starts a run, assistant messages use the final ID as originatingMessageId throughout that run, including tool iterations and stop-hook corrections. Immediate steering does not replace the active run's origin. Empty when no messages were provided; that run has no originatingMessageId.
+    /// Unique identifiers assigned to the messages, one per provided message in order. For a batch that starts a run, assistant messages use the last user message's ID as originatingMessageId throughout that run, including tool iterations and stop-hook corrections. Immediate steering does not replace the active run's origin. Empty when no messages were provided; that run has no originatingMessageId.
     pub message_ids: Vec<String>,
 }
 crate::record_serde::wire_record!(SendMessagesResult {
@@ -15215,7 +15512,6 @@ crate::record_serde::wire_record!(SendRequest { agent_authored: "agentAuthored" 
 /// Extensible [`SendRequest`], including inputs added after it was published.
 ///
 /// Required inputs are [`SendOptions::new`] arguments; optional inputs have fluent setters.
-/// Input-only: it serialises to the flat wire request and is not deserialisable.
 ///
 /// <div class="warning">
 ///
@@ -15223,7 +15519,7 @@ crate::record_serde::wire_record!(SendRequest { agent_authored: "agentAuthored" 
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendOptions {
     #[serde(flatten)]
@@ -15919,6 +16215,29 @@ pub struct TelemetrySetFeatureOverridesRequest {
 }
 crate::record_serde::wire_record!(TelemetrySetFeatureOverridesRequest {
     features: "features"
+});
+
+/// Live UI callback availability on this runtime's session representation.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct UICallbackCapabilities {
+    /// Whether a canvas renderer is available.
+    pub canvas_renderer: bool,
+    /// Whether a structured input responder is available.
+    pub elicitation: bool,
+    /// Whether an interactive MCP Apps renderer is available.
+    pub mcp_apps: bool,
+}
+crate::record_serde::wire_record!(UICallbackCapabilities {
+    canvas_renderer: "canvasRenderer",
+    elicitation: "elicitation",
+    mcp_apps: "mcpApps"
 });
 
 /// Selectable option for a UI elicitation multi-select array item, with submitted value and display label.
@@ -18791,6 +19110,59 @@ impl<'de> Deserialize<'de> for AgentsCreateFileResultErrorKind {
 pub enum AgentsCreateFileResult {
     Success(AgentsCreateFileResultSuccess),
     Error(AgentsCreateFileResultError),
+}
+
+/// Agent Markdown validation outcome.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum AgentsParseMarkdownResultSuccessKind {
+    #[serde(rename = "success")]
+    #[default]
+    Success,
+}
+impl<'de> Deserialize<'de> for AgentsParseMarkdownResultSuccessKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AgentsParseMarkdownResultSuccessKind",
+            &["success"],
+            None,
+        )?;
+        Ok(Self::Success)
+    }
+}
+
+/// Agent Markdown validation outcome.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum AgentsParseMarkdownResultErrorKind {
+    #[serde(rename = "error")]
+    #[default]
+    Error,
+}
+impl<'de> Deserialize<'de> for AgentsParseMarkdownResultErrorKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AgentsParseMarkdownResultErrorKind",
+            &["error"],
+            None,
+        )?;
+        Ok(Self::Error)
+    }
+}
+
+/// The parser outcome, including warnings or an accumulated validation error.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum AgentsParseMarkdownResult {
+    Success(AgentsParseMarkdownResultSuccess),
+    Error(AgentsParseMarkdownResultError),
 }
 
 /// Reason an agent name cannot be used for spawn.
@@ -25534,6 +25906,47 @@ impl<'de> Deserialize<'de> for SecretFilterFormat {
         Ok(match index {
             0 => Self::Text,
             1 => Self::Json,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Model-facing role of a message in a `session.sendMessages` batch.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SendMessageRole {
+    /// Ordinary user prompt. This is the default when no role is supplied.
+    #[serde(rename = "user")]
+    User,
+    /// System instruction supplied by the owning host.
+    #[serde(rename = "system")]
+    System,
+    /// Developer instruction supplied by the owning host.
+    #[serde(rename = "developer")]
+    Developer,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for SendMessageRole {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SendMessageRole",
+            &["user", "system", "developer", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::User,
+            1 => Self::System,
+            2 => Self::Developer,
             _ => Self::Unknown,
         })
     }

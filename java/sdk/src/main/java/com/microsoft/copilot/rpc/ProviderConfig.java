@@ -10,6 +10,7 @@ import java.util.Map;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.util.Optional;
 import java.util.OptionalInt;
 
 /**
@@ -70,6 +71,9 @@ public class ProviderConfig {
 
     @JsonProperty("headers")
     private Map<String, String> headers;
+
+    @JsonProperty("allowRequestRewrites")
+    private Boolean allowRequestRewrites;
 
     @JsonProperty("modelId")
     private String modelId;
@@ -356,6 +360,52 @@ public class ProviderConfig {
      */
     public ProviderConfig setHeaders(Map<String, String> headers) {
         this.headers = headers;
+        return this;
+    }
+
+    /**
+     * Gets the request recovery setting for this BYOK provider.
+     *
+     * @return an {@link java.util.Optional} containing the setting, or
+     *         {@link java.util.Optional#empty()} if not set (the runtime defaults
+     *         to {@code true})
+     */
+    @JsonIgnore
+    public Optional<Boolean> getAllowRequestRewrites() {
+        return Optional.ofNullable(allowRequestRewrites);
+    }
+
+    /**
+     * Controls request recovery for this BYOK provider. Defaults to {@code true}.
+     * <p>
+     * When {@code false}, the runtime leaves input-window admission to the
+     * provider: it does not compact an already over-window request, truncate the
+     * current turn, or strip or downscale content to fit a client-side size
+     * estimate. A provider error never leads it to rewrite a request: no forced
+     * compaction, smaller learned limits, changed tools or reasoning options,
+     * final-retry attachment strip, or removed messages, attachments or replay
+     * items. Errors are retried only as the retry policy allows, and
+     * {@code x-should-retry: false} is final. Capability filtering, truncation of
+     * earlier turns and compaction started within the window still apply, and
+     * retries are not guaranteed to be byte-identical.
+     *
+     * @param allowRequestRewrites
+     *            {@code false} to leave input-window admission to the provider and
+     *            prevent the runtime from rewriting requests to recover
+     * @return this config for method chaining
+     */
+    public ProviderConfig setAllowRequestRewrites(boolean allowRequestRewrites) {
+        this.allowRequestRewrites = allowRequestRewrites;
+        return this;
+    }
+
+    /**
+     * Clears the allowRequestRewrites setting, reverting to the default behavior.
+     *
+     * @return this instance for method chaining
+     */
+    public ProviderConfig clearAllowRequestRewrites() {
+        this.allowRequestRewrites = null;
         return this;
     }
 

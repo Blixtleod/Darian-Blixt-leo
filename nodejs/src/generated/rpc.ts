@@ -13,6 +13,11 @@ import type { AbortReason, AgentModelPolicy, AssistedApprovalAssessment, Attachm
 import type { LifecycleDiagnosticEvent } from "./lifecycle-diagnostics.js";
 
 import type { PermissionRequest } from "./session-events.js";
+/** Parsed agent configuration JSON. Integers outside JavaScript's safe range use bigint.
+ * @internal
+ */
+export type AgentMarkdownJsonValue = null | boolean | number | bigint | string | AgentMarkdownJsonValue[] | { [key: string]: AgentMarkdownJsonValue };
+
 /** A value that can be represented losslessly on the SDK JSON wire. */
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
@@ -571,6 +576,43 @@ export type AgentsCreateFileResult =
       message: string;
       /**
        * Agent file creation outcome.
+       */
+      kind: "error";
+    };
+/**
+ * The parser outcome, including warnings or an accumulated validation error.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AgentsParseMarkdownResult".
+ */
+/** @experimental */
+/** @internal */
+export type AgentsParseMarkdownResult =
+  | {
+      /**
+       * The authored values with parser defaults applied.
+       */
+      agent: ParsedAgentMarkdown;
+      /**
+       * Warnings for ignored or unsupported fields, in parser order.
+       */
+      warnings: string[];
+      /**
+       * Agent Markdown validation outcome.
+       */
+      kind: "success";
+    }
+  | {
+      /**
+       * Empty on failure, matching the parser's legacy result.
+       */
+      warnings: string[];
+      /**
+       * The complete error message, including all validation issues.
+       */
+      message: string;
+      /**
+       * Agent Markdown validation outcome.
        */
       kind: "error";
     };
@@ -6648,6 +6690,18 @@ export type McpInstallationResult =
   | CatalogNegotiationRefusedError
   | CatalogInvalidRequestError;
 /**
+ * Theme an MCP icon is designed for.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "McpToolIconTheme".
+ */
+/** @experimental */
+export type McpToolIconTheme =
+  /** The icon is designed for a light background. */
+  | "light"
+  /** The icon is designed for a dark background. */
+  | "dark";
+/**
  * Consumer allowed to call an MCP tool.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -8927,6 +8981,20 @@ export type SecretFilterFormat =
   /** Redacts decoded JSON values. Malformed JSON uses plain-text redaction. */
   | "json";
 /**
+ * Model-facing role of a message in a `session.sendMessages` batch.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SendMessageRole".
+ */
+/** @experimental */
+export type SendMessageRole =
+  /** Ordinary user prompt. This is the default when no role is supplied. */
+  | "user"
+  /** System instruction supplied by the owning host. */
+  | "system"
+  /** Developer instruction supplied by the owning host. */
+  | "developer";
+/**
  * Current authentication information, or null when no authentication is active.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -9036,6 +9104,36 @@ export type SessionFsSqliteTransactionErrorClass =
   | "fatal"
   /** The transport failed after the provider may have committed; retrying could duplicate effects. */
   | "postCommitAmbiguous";
+/**
+ * Outcome of refreshing the Copilot user of the session's current authentication.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionGitHubAuthRefreshCopilotUserResult".
+ */
+/** @experimental */
+export type SessionGitHubAuthRefreshCopilotUserResult =
+  | {
+      /**
+       * Credential-free identity with the fetched Copilot user metadata.
+       */
+      authInfo: AuthIdentity;
+      /**
+       * Copilot user lookup outcome.
+       */
+      status: "refreshed";
+    }
+  | {
+      /**
+       * Copilot user lookup outcome.
+       */
+      status: "authentication-required";
+    }
+  | {
+      /**
+       * Copilot user lookup outcome.
+       */
+      status: "unavailable";
+    };
 /**
  * Handoff step.
  *
@@ -12682,6 +12780,20 @@ export interface AcpTelemetryRequest {
   sessionId?: string;
 }
 /**
+ * Already loaded custom-agent definitions without discovery, plugin admission, or events.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AgentAvailableSnapshotResult".
+ */
+/** @experimental */
+/** @internal */
+export interface AgentAvailableSnapshotResult {
+  /**
+   * Available custom-agent definitions in session order, after the agents lockdown filter. Each record keeps the runtime-owned definition fields, including `hasPromptCallback` and `hasBuildSystemPrompt` markers for host-registered callbacks.
+   */
+  agents: JsonValue[];
+}
+/**
  * Canonical directory where custom agents can be discovered or created, with scope, preference, and optional project path.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -13650,6 +13762,106 @@ export interface AgentsLoadFilePromptResult {
    * The Markdown body after the frontmatter.
    */
   prompt: string;
+}
+/**
+ * Agent Markdown to validate without file access or session state.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AgentsParseMarkdownRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface AgentsParseMarkdownRequest {
+  /**
+   * The complete agent Markdown, including its frontmatter.
+   */
+  markdown: string;
+}
+/**
+ * The authored values and parser defaults of an agent Markdown document.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ParsedAgentMarkdown".
+ */
+/** @experimental */
+/** @internal */
+export interface ParsedAgentMarkdown {
+  /**
+   * The authored name, or the parser's empty default.
+   */
+  name: string;
+  /**
+   * The display name, which defaults to the authored name.
+   */
+  displayName: string;
+  /**
+   * The required agent description.
+   */
+  description: string;
+  /**
+   * Allowed tool names. The default is all tools.
+   */
+  tools: string[];
+  /**
+   * The Markdown body after the frontmatter.
+   */
+  prompt: string;
+  /**
+   * Materialized MCP server configurations, keyed by server name.
+   */
+  mcpServers?: {
+    [k: string]: AgentMarkdownJsonValue | undefined;
+  };
+  /**
+   * Whether model-driven invocation is disabled. Defaults to false.
+   */
+  disableModelInvocation: boolean;
+  /**
+   * Whether users can select the agent. Defaults to true.
+   */
+  userInvocable: boolean;
+  /**
+   * The scalar model name, absent when the author supplied a list.
+   */
+  model?: string;
+  /**
+   * Authored model names in priority order, including a scalar as one entry.
+   */
+  models?: string[];
+  /**
+   * Whether authored models are preferences or required constraints.
+   */
+  modelPolicy?: AgentModelPolicy;
+  /**
+   * The authored reasoning effort.
+   */
+  reasoningEffort?: string;
+  /**
+   * Authored GitHub configuration, including additional authored properties.
+   */
+  github?: {
+    [k: string]: AgentMarkdownJsonValue | undefined;
+  };
+  /**
+   * Skill names to preload.
+   */
+  skills?: string[];
+  /**
+   * Whether to defer tool loading.
+   */
+  deferredToolLoading?: boolean;
+  /**
+   * Whether the authored tool list is strict.
+   */
+  strictToolsList?: boolean;
+  /**
+   * Whether to include repository custom instructions.
+   */
+  includeCustomInstructions?: boolean;
+  /**
+   * Normalized declarative hook actions, keyed by event name.
+   */
+  hooks?: Record<string, Record<string, AgentMarkdownJsonValue>[]>;
 }
 /**
  * A proposed agent name.
@@ -15621,6 +15833,10 @@ export interface NamedProviderConfig {
    * Whether the host supplies bearer tokens dynamically.
    */
   hasBearerTokenProvider?: boolean;
+  /**
+   * Controls request recovery for this BYOK provider. Defaults to `true`. See `ProviderConfig.allowRequestRewrites`.
+   */
+  allowRequestRewrites?: boolean;
 }
 /**
  * Observable outcome of a scoped registration change.
@@ -21245,11 +21461,11 @@ export interface DiscoveredHook {
    */
   projectPath?: string;
   /**
-   * Whether this action is enabled under the server-side discovery settings. Concrete sessions may differ because they can add session-specific directories, plugins, or trust. False when its disable key is present in the user's disabled-hooks setting or disable-all settings suppress the action.
+   * Whether this action is enabled under the server-side discovery settings and managed hooks policy. Concrete sessions may differ because they can add session-specific directories, plugins, or trust. False when suppressed by managed hooks lockdown, `disableAllHooks`, or the user's `disabledHooks` setting.
    */
   enabled: boolean;
   /**
-   * Durable content hash used by hook enablement. Identical actions may intentionally share this key. Omitted when changing the user's disabled-hooks setting cannot change the action's current server-discovered state, including managed-policy hooks, session-start prompt actions, actions suppressed by disable-all settings, and projectless plugin actions that require project-directory expansion.
+   * Durable content hash used by hook enablement. Identical actions may intentionally share this key. Omitted when changing the user's disabled-hooks setting cannot change the action's current server-discovered state, including managed-policy hooks, session-start prompt actions, actions blocked by managed hooks lockdown or suppressed by disable-all settings, and projectless plugin actions that require project-directory expansion.
    */
   disableKey?: string;
   /**
@@ -21260,6 +21476,10 @@ export interface DiscoveredHook {
    * Opaque identity of the plugin owning this action. Matches plugins.list().plugins[].id and MCP effectiveSource.plugin.id on the same runtime host. Compare the complete value without parsing it. Omitted for non-plugin hooks.
    */
   pluginId?: string;
+  /**
+   * The enabled state required by enterprise managed settings when managed policy controls this hook. True for managed-policy hooks and hooks of plugins strictly required by managed policy and loaded from the runtime-owned `installed-plugins` cache; false when managed hooks lockdown (`strictPluginOnlyCustomization` locking "hooks" or `allowManagedHooksOnly`) blocks this hook; omitted when managed settings do not control this hook.
+   */
+  managedDesiredEnabled?: boolean;
 }
 /**
  * MCP server discovered by `mcp.discover`, with config source, optional plugin source, transport type, and enabled state.
@@ -27154,6 +27374,24 @@ export interface HistoryTruncateResult {
   checkpointCleanupError?: string;
 }
 /**
+ * Whether the session's local state directory holds durable evidence of earlier file-change tracking.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "HistoryWasFileChangeTrackingActiveResult".
+ */
+/** @experimental */
+/** @internal */
+export interface HistoryWasFileChangeTrackingActiveResult {
+  /**
+   * True when file-change tracking was active in an earlier run of this session, so a resume can continue tracking without a capture gap.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  active: boolean;
+}
+/**
  * Runtime-owned wire payload for a server-to-client hook callback invocation.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -27176,6 +27414,52 @@ export interface HookInvokeRequest {
 /** @internal */
 export interface HookInvokeResponse {
   output?: JsonValue;
+}
+/**
+ * One user or managed-policy hook action with its persisted enabled state.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "HookResourceRow".
+ */
+/** @experimental */
+/** @internal */
+export interface HookResourceRow {
+  /**
+   * Loader identity of the hook action.
+   */
+  id: string;
+  /**
+   * Hook event name.
+   */
+  event: string;
+  /**
+   * Source label. Absent when the loader supplies no source.
+   */
+  source?: string;
+  /**
+   * Whether managed policy supplies the action. Policy actions cannot be disabled.
+   */
+  isPolicy: boolean;
+  /**
+   * Index of the action within its source event.
+   */
+  index: number;
+  /**
+   * Display name of the hook.
+   */
+  name: string;
+  /**
+   * Display description of the hook action.
+   */
+  description: string;
+  /**
+   * Durable content-hash key that user.settings.setHookDisabled accepts.
+   */
+  disableKey: string;
+  /**
+   * False when the user disabledHooks setting contains the disable key.
+   */
+  enabled: boolean;
 }
 /**
  * Optional project paths and host-exclusion behavior for server-scoped hook discovery.
@@ -27218,6 +27502,38 @@ export interface HooksDiscoverResult {
    * Errors for hook sources or actions that could not be loaded, making the result partially incomplete. Other valid actions are still returned. Project-resolution and repository-settings errors are prefixed with their project path.
    */
   errors: string[];
+}
+/**
+ * Working directory and optional configuration directory for listing user and managed-policy hook resources.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "HooksListResourcesRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface HooksListResourcesRequest {
+  /**
+   * Absolute working directory used as the hook source root and the repository root for managed-policy discovery.
+   */
+  workingDirectory: string;
+  /**
+   * Copilot configuration directory whose settings and `hooks` directory to read, taking precedence over the server's own `COPILOT_HOME` and default home. Omit it, or pass an empty string, to read the directory the server resolved for itself.
+   */
+  configDir?: string;
+}
+/**
+ * User and managed-policy hook actions from the server's configuration, including disabled user actions.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "HooksListResourcesResult".
+ */
+/** @experimental */
+/** @internal */
+export interface HooksListResourcesResult {
+  /**
+   * Hook actions in loader order.
+   */
+  hooks: HookResourceRow[];
 }
 /**
  * ACP host inputs. These values belong to the embedding application, not an incoming ACP client.
@@ -28522,6 +28838,10 @@ export interface HostStartRequest {
    * Whether remote clients may create new sessions. Defaults to denied when omitted. Does not restrict owner work, publication, or existing sessions.
    */
   allowCreatingNewSessions?: boolean;
+  /**
+   * Exact absolute directories on the runtime host to serve through AHP, in default-directory order. Must be nonempty and cannot be combined with workspace.
+   */
+  workspaces?: string[];
 }
 /**
  * Listener readiness, returned only after binding and the supervised participant's SDK handshake.
@@ -28569,6 +28889,14 @@ export interface HostTelemetryConfiguration {
    * Runtime telemetry service configuration serialized by the host.
    */
   hostConfigJson: string;
+  /**
+   * Attach native runtime backtraces to N-API errors for the rest of this process. Defaults to false.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  nativeErrorBacktraces?: boolean;
 }
 /**
  * Resolved attribution and policy for an application-owned runtime.
@@ -34284,7 +34612,7 @@ export interface McpListToolsResult {
   tools: McpTools[];
 }
 /**
- * MCP tool metadata with tool name, optional description, and normalized MCP Apps discovery metadata.
+ * An MCP tool descriptor (spec `Tool`): name and optional title, description, input and output schemas, annotations, icons and metadata, plus normalized MCP Apps discovery metadata. Server-provided fields outside the standard descriptor shape are exposed under `additionalProperties`.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "McpTools".
@@ -34296,13 +34624,103 @@ export interface McpTools {
    */
   name: string;
   /**
+   * Human-readable display title, when provided. For display, prefer `title`, then `annotations.title`, then `name`.
+   */
+  title?: string;
+  /**
    * Tool description, when provided.
    */
   description?: string;
   /**
+   * JSON Schema object describing the tool's input parameters.
+   */
+  inputSchema?: {
+    [k: string]: JsonValue | undefined;
+  };
+  /**
+   * JSON Schema object describing the tool's structured output, when provided.
+   */
+  outputSchema?: {
+    [k: string]: JsonValue | undefined;
+  };
+  /**
+   * Behavior hints advertised by the server, when provided.
+   */
+  annotations?: McpToolAnnotations;
+  /**
+   * Icons associated with this tool, when provided.
+   */
+  icons?: McpToolIcon[];
+  /**
+   * Tool-level metadata (`_meta`), when provided.
+   */
+  _meta?: {
+    [k: string]: JsonValue | undefined;
+  };
+  /**
    * Normalized MCP Apps discovery metadata. An empty object indicates that a valid `_meta.ui` block was present without recognized fields.
    */
   ui?: McpToolUi;
+  /**
+   * Server-provided non-standard descriptor fields preserved from the MCP response.
+   */
+  additionalProperties?: {
+    [k: string]: JsonValue | undefined;
+  };
+}
+/**
+ * Standard MCP tool annotations (spec `ToolAnnotations`). These are untrusted hints from the server.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "McpToolAnnotations".
+ */
+/** @experimental */
+export interface McpToolAnnotations {
+  /**
+   * Human-readable title for the tool.
+   */
+  title?: string;
+  /**
+   * If true, the tool does not modify its environment. Defaults to false when absent.
+   */
+  readOnlyHint?: boolean;
+  /**
+   * If true, the tool may perform destructive updates; if false, only additive updates. Meaningful only when `readOnlyHint` is false. Defaults to true when absent.
+   */
+  destructiveHint?: boolean;
+  /**
+   * If true, repeated calls with the same arguments have no additional effect. Meaningful only when `readOnlyHint` is false. Defaults to false when absent.
+   */
+  idempotentHint?: boolean;
+  /**
+   * If true, the tool may interact with an open world of external entities; if false, its domain is closed. Defaults to true when absent.
+   */
+  openWorldHint?: boolean;
+}
+/**
+ * An MCP tool icon descriptor (spec `Icon`).
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "McpToolIcon".
+ */
+/** @experimental */
+export interface McpToolIcon {
+  /**
+   * Icon URI: an HTTP(S) URL or a `data:` URI.
+   */
+  src: string;
+  /**
+   * Icon MIME type, when provided.
+   */
+  mimeType?: string;
+  /**
+   * Sizes the icon is available at, such as `48x48` or `any`.
+   */
+  sizes?: string[];
+  /**
+   * Theme the icon is designed for, when provided.
+   */
+  theme?: McpToolIconTheme;
 }
 /**
  * Normalized MCP Apps discovery metadata from a tool's `_meta.ui` block.
@@ -37429,9 +37847,17 @@ export interface Model {
    */
   provider?: ModelProviderRef;
   /**
+   * Enterprise or organization custom model metadata supplied by CAPI when the model is a configured custom model. Omitted for standard Copilot models.
+   */
+  customModel?: ModelCustomModel;
+  /**
    * `true` for a utility model the runtime recognizes: a session on it sends every request as background work. Hosts can run background work, such as titles or summaries, in a session on a utility model. Present only when `models.list` was called with `includeUtilityModels: true`.
    */
   utility?: boolean;
+  /**
+   * Issues reported for this model by the service or runtime, such as `missing_tool_calls` when a custom model does not support tool calling. Present only when at least one issue applies.
+   */
+  issues?: ModelMessage[];
 }
 /**
  * Policy state (if applicable)
@@ -37607,6 +38033,31 @@ export interface ModelMessage {
    * Human-readable message text intended for display to the user.
    */
   message: string;
+}
+/**
+ * Metadata describing an enterprise or organization custom model configured in Copilot.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelCustomModel".
+ */
+/** @experimental */
+export interface ModelCustomModel {
+  /**
+   * Name of the enterprise or organization that owns this custom model.
+   */
+  ownerName?: string;
+  /**
+   * Type of owner for this custom model, such as `enterprise` or `organization`.
+   */
+  ownerType?: string;
+  /**
+   * Configured API key name associated with this custom model.
+   */
+  keyName?: string;
+  /**
+   * Upstream model provider label for this custom model, such as `Azure OpenAI` or `Anthropic`.
+   */
+  provider?: string;
 }
 /**
  * Managed, repository, and CLI model overrides to overlay onto the session at startup.
@@ -40918,7 +41369,7 @@ export interface PermissionsConfigureParams {
    */
   authenticatedAuthority?: AuthenticatedAuthorityUpdate;
   /**
-   * Declares whether this connection's registered permission handler applies non-human host policy to the tools and canvases this connection registered. When true, unattended Assisted Autopilot sends permission requests for those tools, and `open_canvas` and `invoke_canvas_action` requests whose target canvas this connection registered, to the handler before runtime Assisted Approval or unattended fallback can settle them. All other requests, including shell commands, file access, URLs, and tools or canvases registered by other connections or extensions, keep runtime settlement. Managed policy and other runtime enforcement still take precedence. Only the session's owning non-extension connection may set this field. The declaration ends when that connection detaches or the session is resumed, so hosts must reapply it after resume. Omit to leave unchanged; false clears it. Without a declaration, registered handlers are not consulted during unattended Assisted Autopilot. Remote sessions are not supported.
+   * Declares whether this connection's registered permission handler applies non-human host policy to the tools and canvases this connection registered, and to extension launches a remembered consent covers. When true, unattended Assisted Autopilot sends permission requests for those tools, `open_canvas` and `invoke_canvas_action` requests whose target canvas this connection registered, and extension launches whose remembered consent the runtime verified but did not apply because the session is unattended, to the handler before runtime Assisted Approval or unattended fallback can settle them. All other requests, including shell commands, file access, URLs, tools or canvases registered by other connections or extensions, and extension launches without a remembered consent, keep runtime settlement. Managed policy and other runtime enforcement still take precedence. Only the session's owning non-extension connection may set this field. The declaration ends when that connection detaches or the session is resumed, so hosts must reapply it after resume. Omit to leave unchanged; false clears it. Without a declaration, registered handlers are not consulted during unattended Assisted Autopilot. Remote sessions are not supported.
    */
   hostPolicyPermissionHandler?: boolean;
   /**
@@ -47466,7 +47917,7 @@ export interface SendAttachmentsToMessageParams {
   attachments: PushAttachment[];
 }
 /**
- * A single user message to append to the session as part of a `session.sendMessages` turn
+ * A message to append to the session as part of a `session.sendMessages` turn.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "SendMessageItem".
@@ -47474,9 +47925,21 @@ export interface SendAttachmentsToMessageParams {
 /** @experimental */
 export interface SendMessageItem {
   /**
-   * The user message text
+   * User prompt or, for `system` and `developer`, literal nonblank instruction text.
    */
   prompt: string;
+  /**
+   * Defaults to `user`. Only the owning in-process SDK host can send `system` or
+   * `developer` on supported BYOK routes. These roles use only `prompt`, bypass
+   * user prompt hooks, and ignore all other message options. History preserves
+   * their role and position; they are not user inputs or fixed session policy.
+   * OpenAI Responses and Chat Completions routes with inline support send them
+   * in place. Other Chat Completions routes send them as leading system instructions.
+   * Anthropic Messages maps them to system instructions and may move them before
+   * the conversation; Gemini Interactions always moves them there. Moving
+   * instructions can invalidate the prompt cache.
+   */
+  role?: SendMessageRole;
   /**
    * If provided, this is shown in the timeline instead of `prompt`
    */
@@ -47503,7 +47966,7 @@ export interface SendMessageItem {
   source?: string;
 }
 /**
- * Parameters for sending zero or more user messages to the session in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
+ * Parameters for submitting an ordered batch of messages in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "SendMessagesRequest".
@@ -47515,7 +47978,7 @@ export interface SendMessagesRequest {
    */
   maxToolTurns?: number;
   /**
-   * The user messages to append to the conversation, in order, before running one agent loop. When the batch starts a run, its final message is the primary initiating message; earlier messages provide context, not separate runs or replies. May be empty, in which case a single turn runs over the existing history with no new user message or originatingMessageId.
+   * Messages to append in order before running one agent loop. The last user message initiates the turn. An empty array runs over existing history. Batches with host instructions require a user message and do not support immediate delivery.
    */
   messages: SendMessageItem[];
   /**
@@ -47558,7 +48021,7 @@ export interface SendMessagesRequest {
   wait?: boolean;
 }
 /**
- * Result of sending zero or more user messages
+ * Result of sending an ordered batch of messages
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "SendMessagesResult".
@@ -47566,7 +48029,7 @@ export interface SendMessagesRequest {
 /** @experimental */
 export interface SendMessagesResult {
   /**
-   * Unique identifiers assigned to the messages, one per provided message in order. For a batch that starts a run, assistant messages use the final ID as originatingMessageId throughout that run, including tool iterations and stop-hook corrections. Immediate steering does not replace the active run's origin. Empty when no messages were provided; that run has no originatingMessageId.
+   * Unique identifiers assigned to the messages, one per provided message in order. For a batch that starts a run, assistant messages use the last user message's ID as originatingMessageId throughout that run, including tool iterations and stop-hook corrections. Immediate steering does not replace the active run's origin. Empty when no messages were provided; that run has no originatingMessageId.
    */
   messageIds: string[];
 }
@@ -48807,6 +49270,27 @@ export interface SessionFsWriteFileRequest {
    * Optional POSIX-style mode for newly created files
    */
   mode?: number;
+}
+/**
+ * Options for refreshing the Copilot user of the session's current authentication.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionGitHubAuthRefreshCopilotUserRequest".
+ */
+/** @experimental */
+export interface SessionGitHubAuthRefreshCopilotUserRequest {
+  /**
+   * Whether to install the refreshed Copilot user as the session's authentication. When true or omitted, the session's authentication manager refreshes, installs and publishes the Copilot user. When false, one fresh lookup runs without side effects.
+   */
+  apply?: boolean;
+  /**
+   * User agent to send with a lookup that does not apply. Defaults to the session's authentication user agent. Requires `apply` false.
+   */
+  userAgent?: string;
+  /**
+   * GitHub host the session's credential must belong to, such as `https://github.com`. A credential for another host returns `authentication-required` without a network request. A scheme-less host matches its `https://` form. Requires `apply` false.
+   */
+  host?: string;
 }
 /**
  * Requests confirmation before a handoff uses a different local repository.
@@ -53712,6 +54196,10 @@ export interface Skill {
    */
   commandName?: string;
   /**
+   * Whether this record is a command file rather than a directory-based skill. Command files must not be removed by deleting their parent directory.
+   */
+  isCommand?: boolean;
+  /**
    * Description of what the skill does
    */
   description: string;
@@ -54740,6 +55228,10 @@ export interface SkillsRemoveSourceInventory {
    * Project storage root that the existing removal rules recognize.
    */
   projectSkillsDir: string;
+  /**
+   * Project and inherited discovery roots. When present, replaces projectSkillsDir.
+   */
+  projectSkillsDirs?: string[];
 }
 /**
  * Direct removal result. The caller persists discovery and disabled settings.
@@ -56640,6 +57132,28 @@ export interface UIBackgroundAgentTask {
    * Event source when the task derives from history.
    */
   source?: string;
+}
+/**
+ * Live UI callback availability on this runtime's session representation.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "UICallbackCapabilities".
+ */
+/** @experimental */
+/** @internal */
+export interface UICallbackCapabilities {
+  /**
+   * Whether a structured input responder is available.
+   */
+  elicitation: boolean;
+  /**
+   * Whether an interactive MCP Apps renderer is available.
+   */
+  mcpApps: boolean;
+  /**
+   * Whether a canvas renderer is available.
+   */
+  canvasRenderer: boolean;
 }
 /**
  * Multi-select string field where each option pairs a value with a display label.
@@ -61195,6 +61709,14 @@ export interface HostConfigureTelemetryRequest {
    * Runtime telemetry service configuration serialized by the host.
    */
   hostConfigJson: string;
+  /**
+   * Attach native runtime backtraces to N-API errors for the rest of this process. Defaults to false.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  nativeErrorBacktraces?: boolean;
 }
 /**
  * Empty acknowledgement for a completed host lifecycle operation.
@@ -65673,6 +66195,28 @@ export interface SessionCommandsListRequest {
    * Include commands registered by protocol clients, including SDK clients and extensions
    */
   includeClientCommands?: boolean;
+}
+/**
+ * Live UI callback availability on this runtime's session representation.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionUiGetCallbackCapabilitiesResult".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionUiGetCallbackCapabilitiesResult {
+  /**
+   * Whether a structured input responder is available.
+   */
+  elicitation: boolean;
+  /**
+   * Whether an interactive MCP Apps renderer is available.
+   */
+  mcpApps: boolean;
+  /**
+   * Whether a canvas renderer is available.
+   */
+  canvasRenderer: boolean;
 }
 
 /** @experimental */
@@ -70863,6 +71407,18 @@ export function createInternalServerRpc(connection: MessageConnection) {
         connect: async (params: ConnectRequest): Promise<ConnectResult> =>
             connection.sendRequest("connect", params),
         /** @experimental */
+        hooks: {
+            /**
+             * Lists user and managed-policy hook actions from the server's configuration, including disabled user actions with their disable keys.
+             *
+             * @param params Working directory and optional configuration directory for listing user and managed-policy hook resources.
+             *
+             * @returns User and managed-policy hook actions from the server's configuration, including disabled user actions.
+             */
+            listResources: async (params: HooksListResourcesRequest): Promise<HooksListResourcesResult> =>
+                connection.sendRequest("hooks.listResources", params),
+        },
+        /** @experimental */
         providersSource: {
             /**
              * Forwards a saved-model addition over the original authenticated local attachment to its owning server. Requires private CLI-host admission and fails if that attachment is no longer active; never saves to the controller as a fallback.
@@ -71094,6 +71650,15 @@ export function createInternalServerRpc(connection: MessageConnection) {
              */
             loadFilePrompt: async (params: AgentsLoadFilePromptRequest): Promise<AgentsLoadFilePromptResult> =>
                 connection.sendRequest("agents.loadFilePrompt", params),
+            /**
+             * Parses supplied agent Markdown without file access or session state. Returns authored values, parser defaults, and warnings, or the complete validation error.
+             *
+             * @param params Agent Markdown to validate without file access or session state.
+             *
+             * @returns The parser outcome, including warnings or an accumulated validation error.
+             */
+            parseMarkdown: async (params: AgentsParseMarkdownRequest): Promise<AgentsParseMarkdownResult> =>
+                connection.sendRequest("agents.parseMarkdown", params),
             /**
              * Lists the agents this runtime ships, by name. A consumer separating shipped agents from ones the user or a plugin authored should compare against these names rather than against `AgentInfo.source`: an authored agent may carry the `builtin` source while not being one of these, and the runtime treats the two as separate questions. `disableableNames` is the subset a user may turn off, which a client needs to decide whether to offer a toggle. `yamlBasedNames` is the subset backed by a shipped YAML definition, which a client needs before asking the runtime to load one.
              *
@@ -72441,11 +73006,11 @@ export function createSessionRpc(connection: MessageConnection, sessionId: strin
             return connection.sendRequest("session.send", { ...params, sessionId });
         },
         /**
-         * Sends zero or more user messages to the session in a single turn and returns their message IDs. All provided messages are appended to the conversation in order, then exactly one agent turn runs over the resulting history. When the list is empty, one turn runs over the existing history with no new user message. Remote-backed (Mission Control) sessions do not support this method and will return an error.
+         * Appends messages in order and runs one agent turn over the resulting history. An empty batch runs over existing history. The owning in-process SDK host may mix user prompts with stored system and developer instructions on supported BYOK routes: OpenAI Chat Completions and Responses, Anthropic Messages, and Gemini Interactions. Mixed batches require at least one user prompt and cannot steer an in-flight turn. Remote-backed (Mission Control) sessions do not support this method.
          *
-         * @param params Parameters for sending zero or more user messages to the session in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
+         * @param params Parameters for submitting an ordered batch of messages in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
          *
-         * @returns Result of sending zero or more user messages
+         * @returns Result of sending an ordered batch of messages
          *
          * @experimental
          */
@@ -75166,12 +75731,14 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
             getAllAuthAvailable: async (): Promise<SessionGitHubAuthGetAllAuthAvailableResult> =>
                 connection.sendRequest("session.gitHubAuth.getAllAuthAvailable", { sessionId }),
             /**
-             * Refreshes Copilot account metadata for the current authentication.
+             * Refreshes Copilot account metadata for the session's current authentication. With `apply` true or omitted, the session's authentication manager fetches the Copilot user, installs it as the session's authentication and publishes an authentication change, as before; a failed or superseded refresh returns `unavailable`, or `authentication-required` when the session has no authentication. With `apply` false, each call resolves the session's current credential and makes one new lookup against the credential's GitHub host, bounded to 15 seconds, without reading or writing cached or host-supplied Copilot user metadata and without other side effects. A missing, unsupported, or rejected credential, or a credential for another `host`, returns `authentication-required`. A changed account selection, logout, disposal, offline mode, timeout, redirect, or invalid response returns `unavailable` or `authentication-required` instead of an error. `userAgent` and `host` require `apply` false.
              *
-             * @returns Current authentication information, or null when no authentication is active.
+             * @param params Options for refreshing the Copilot user of the session's current authentication.
+             *
+             * @returns Outcome of refreshing the Copilot user of the session's current authentication.
              */
-            refreshCopilotUser: async (): Promise<SessionAuthInfoResult> =>
-                connection.sendRequest("session.gitHubAuth.refreshCopilotUser", { sessionId }),
+            refreshCopilotUser: async (params: SessionGitHubAuthRefreshCopilotUserRequest): Promise<SessionGitHubAuthRefreshCopilotUserResult> =>
+                connection.sendRequest("session.gitHubAuth.refreshCopilotUser", { ...params, sessionId }),
             /**
              * Logs in a GitHub user through the internal session host.
              *
@@ -75292,6 +75859,13 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
         },
         /** @experimental */
         agent: {
+            /**
+             * Reads the session's already loaded custom-agent definitions without running discovery, plugin admission, or publishing events. Applies the agents lockdown filter and preserves session order. Returns session-provided agents while the discovery cache is empty.
+             *
+             * @returns Already loaded custom-agent definitions without discovery, plugin admission, or events.
+             */
+            getAvailableSnapshot: async (): Promise<AgentAvailableSnapshotResult> =>
+                connection.sendRequest("session.agent.getAvailableSnapshot", { sessionId }),
             /**
              * Fetches the authored prompt of a remote custom agent with the session's credentials. Session prompt overrides do not apply. The result omits the prompt when the service does not find the agent.
              *
@@ -75435,6 +76009,13 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
         /** @experimental */
         ui: {
             /**
+             * Reads current UI callback availability from this runtime's session representation. Includes host-owned capabilities and attached providers without registering a provider. For remote sessions, reports this runtime's local UI callbacks, not the remote execution host's callbacks.
+             *
+             * @returns Live UI callback availability on this runtime's session representation.
+             */
+            getCallbackCapabilities: async (): Promise<SessionUiGetCallbackCapabilitiesResult> =>
+                connection.sendRequest("session.ui.getCallbackCapabilities", { sessionId }),
+            /**
              * Resolves a pending elicitation request after direct interaction in the trusted in-process client or authenticated owning host. Only a response to the built-in ask_user tool becomes trusted human evidence; a decline or dismissal records the person's refusal, which grants nothing.
              *
              * @param params Pending elicitation request ID and the user's response (accept/decline/cancel + form values).
@@ -75504,6 +76085,16 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             evaluatePredicate: async (params: SessionSettingsEvaluatePredicateRequest): Promise<SessionSettingsEvaluatePredicateResult> =>
                 connection.sendRequest("session.settings.evaluatePredicate", { ...params, sessionId }),
+        },
+        /** @experimental */
+        history: {
+            /**
+             * Reports whether the local session's state directory holds durable evidence that file-change tracking was active in an earlier run. A passive disk read: it does not enable tracking or wait for the session to become idle. Reports false for a session without a local state directory.
+             *
+             * @returns Whether the session's local state directory holds durable evidence of earlier file-change tracking.
+             */
+            wasFileChangeTrackingActive: async (): Promise<HistoryWasFileChangeTrackingActiveResult> =>
+                connection.sendRequest("session.history.wasFileChangeTrackingActive", { sessionId }),
         },
         /** @experimental */
         queue: {

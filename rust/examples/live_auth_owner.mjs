@@ -26,7 +26,7 @@ const { values } = parseArgs({
 if (values.help || !values.root) {
     console.log(
         "Usage: node src/sdk/rust/examples/live_auth_owner.mjs --root <isolated-directory> " +
-            "[--runtime <runtime.node>] [--cli-native <cli-native.node>] [--scenario live|configured|recovery|session|hmac|api-token|cycle|isolation|subscriptions|utility|background|catalog|server-catalog|independent-utility]\n" +
+            "[--runtime <runtime.node>] [--cli-native <cli-native.node>] [--scenario live|configured|recovery|session|hmac|api-token|cycle|isolation|subscriptions|background|catalog|server-catalog|independent-utility]\n" +
             "Use a dedicated directory. This offline example uses synthetic credentials only.",
     );
 } else {
@@ -57,7 +57,6 @@ async function main() {
             "cycle",
             "isolation",
             "subscriptions",
-            "utility",
             "background",
             "catalog",
             "server-catalog",
@@ -120,7 +119,6 @@ async function main() {
         "cycle",
         "isolation",
         "subscriptions",
-        "utility",
         "background",
         "catalog",
         "server-catalog",
@@ -137,12 +135,6 @@ async function main() {
         configDir,
         disableAutoLogin: !sessionFixture,
         startupEnvironment: {
-            ...(["utility", "background"].includes(values.scenario)
-                ? {
-                      UTILITY_EXPLICIT_TOKEN: "ghs_synthetic_utility_explicit",
-                      UTILITY_SECOND_TOKEN: "ghs_synthetic_utility_second",
-                  }
-                : {}),
             ...(values.scenario === "hmac"
                 ? { CAPI_HMAC_KEY: "sdk-owner-hmac-key", COPILOT_API_URL: sessionFixture.url }
                 : values.scenario === "api-token"
@@ -280,8 +272,8 @@ async function main() {
             owner.dispose();
             revoked = true;
             for (const manual of [false, true]) {
-                const outcome = await runtime.modelGenerateSessionName({
-                    host: { sessionId, copilotUrl: sessionFixture.url, cwd: root },
+                const outcome = await generateSessionName(cliNative, {
+                    sessionId,
                     userMessage: "Show independent session utility authentication",
                     manual,
                 });
@@ -295,64 +287,14 @@ async function main() {
                 owner.dispose();
                 revoked = true;
             });
-            const outcome = await runtime.modelGenerateSessionName({
-                host: { sessionId, copilotUrl: sessionFixture.url, cwd: root },
+            const outcome = await generateSessionName(cliNative, {
+                sessionId,
                 userMessage: "Show inherited utility authentication",
             });
             assert(revoked, "The inherited utility must request its catalog before revocation");
             assert.equal(outcome.kind, "unavailable");
             assert.equal(sessionFixture.completionCount(), 0, "A revoked owner must prevent background HTTP dispatch");
             console.log("Inherited utility: revocation prevented completion dispatch");
-            const explicit = await runtime.modelGenerateSessionName({
-                host: {
-                    authInfo: { type: "env", host: "https://owner.example", envVar: "UTILITY_EXPLICIT_TOKEN" },
-                    sessionId,
-                    copilotUrl: sessionFixture.url,
-                    cwd: root,
-                },
-                userMessage: "Show independent utility authentication",
-            });
-            assert.equal(
-                explicit.value,
-                "Independent Utility Authentication",
-                JSON.stringify({
-                    outcome: explicit,
-                    requests: sessionFixture.requestCount(),
-                    paths: sessionFixture.requestPaths(),
-                    completions: sessionFixture.completionCount(),
-                }),
-            );
-            assert(sessionFixture.completionCount() > 0, "An independent credential must still dispatch");
-            console.log("Explicit utility: independent completion succeeded");
-        } else if (values.scenario === "utility") {
-            sessionId = await createExampleSession(cliNative, root);
-            const input = {
-                host: {
-                    authInfo: {
-                        type: "env",
-                        host: "https://owner.example",
-                        envVar: "UTILITY_EXPLICIT_TOKEN",
-                        copilotUser: { login: "utility-explicit" },
-                    },
-                    copilotUrl: sessionFixture.url,
-                    sessionId,
-                    cwd: root,
-                },
-                userMessage: "Show explicit utility authentication",
-            };
-            const before = sessionFixture.requestCount();
-            await runtime.modelGenerateSessionName(input);
-            assert(sessionFixture.requestCount() > before, "The utility must request its model catalog");
-            sessionFixture.assertCredential("ghs_synthetic_utility_explicit");
-            console.log("Utility catalog: explicit credential");
-            owner.dispose();
-            revoked = true;
-            input.host.authInfo.envVar = "UTILITY_SECOND_TOKEN";
-            const after = sessionFixture.requestCount();
-            await runtime.modelGenerateSessionName({ ...input, manual: true });
-            assert(sessionFixture.requestCount() > after, "Explicit utility auth must survive owner revocation");
-            sessionFixture.assertCredential("ghs_synthetic_utility_second");
-            console.log("Utility catalog: independent after owner revocation");
         } else {
             if (sessionFixture) {
                 let hostDirectory;
@@ -776,6 +718,10 @@ async function verifyCredentialIsolation(cli, root, fixture) {
     }
 }
 
+async function generateSessionName(cli, params) {
+    return JSON.parse(await cli.cliRuntimeCall("session.name.generate", JSON.stringify(params)));
+}
+
 async function createExampleSession(cli, root, options = {}) {
     const created = JSON.parse(
         await cli.cliRuntimeCall(
@@ -994,7 +940,6 @@ async function createSessionFixture(root) {
         tokenFile,
         url: `http://127.0.0.1:${server.address().port}`,
         requestCount: () => requests.length,
-        requestPaths: () => requests.map((request) => request.path),
         completionCount: () => requests.filter((request) => request.path === "/responses").length,
         beforeCatalog(callback) {
             beforeCatalog = callback;

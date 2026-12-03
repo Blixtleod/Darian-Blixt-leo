@@ -16,7 +16,7 @@ import java.util.Map;
 import javax.annotation.processing.Generated;
 
 /**
- * Parameters for sending zero or more user messages to the session in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
+ * Parameters for submitting an ordered batch of messages in a single turn. Remote-backed (Mission Control) sessions do not support this method and will return an error.
  *
  * @apiNote This method is experimental and may change in a future version.
  * @since 1.0.0
@@ -30,7 +30,7 @@ public record SessionSendMessagesParams(
     @JsonProperty("sessionId") String sessionId,
     /** Overrides the maximum logical model turns for the entire batch, including an empty batch. Zero permits no model turns. Not supported for immediate steering. */
     @JsonProperty("maxToolTurns") Long maxToolTurns,
-    /** The user messages to append to the conversation, in order, before running one agent loop. When the batch starts a run, its final message is the primary initiating message; earlier messages provide context, not separate runs or replies. May be empty, in which case a single turn runs over the existing history with no new user message or originatingMessageId. */
+    /** Messages to append in order before running one agent loop. The last user message initiates the turn. An empty array runs over existing history. Batches with host instructions require a user message and do not support immediate delivery. */
     @JsonProperty("messages") List<SendMessageItem> messages,
     /** How to deliver the messages. `enqueue` (default) appends to the message queue. `immediate` interjects during an in-progress turn. */
     @JsonProperty("mode") SendMode mode,

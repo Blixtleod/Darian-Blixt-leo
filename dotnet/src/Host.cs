@@ -75,6 +75,8 @@ public sealed class AhpHostOptions
     public string? ComputeId { get; init; }
     /// <summary>Absolute directory on the runtime host to serve through AHP. Defaults to the runtime's configured working directory; does not change process or session working directories.</summary>
     public string? Workspace { get; init; }
+    /// <summary>Exact absolute directories on the runtime host to serve through AHP, primary first. Must be nonempty and cannot be combined with Workspace.</summary>
+    public IReadOnlyList<string>? Workspaces { get; init; }
     /// <summary>Local WebSocket transport settings; absent disables the local listener.</summary>
     public HostLocalServerOptions? LocalServer { get; init; }
     /// <summary>GitHub Mission Control transport settings, with required Name and ComputeId; absent disables it.</summary>
@@ -196,22 +198,26 @@ public sealed partial class CopilotClient
         } : null;
         if (localServer is null && githubEnvironment is null)
             throw new ArgumentException("At least one AHP transport must be configured", nameof(options));
+        var workspaces = options.Workspaces?.ToArray();
         var connection = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var hostId = Guid.NewGuid().ToString();
         lock (_ahpGate) _ahpHosts.Add(hostId, options);
         var rpc = connection.Server.Host;
-        var startup = rpc.StartAsync(
-            hostId: hostId,
-            authentication: wireAuthentication,
-            computeId: options.ComputeId,
-            workspace: options.Workspace,
-            allowCreatingNewSessions: options.AllowCreatingNewSessions,
-            localServer: localServer,
-            githubEnvironment: githubEnvironment,
-            sessionFactory: options.CreateSession is not null ? true : null,
-            resumeFactory: options.ResumeSession is not null ? true : null,
-            cancellationToken: CancellationToken.None);
+        var request = new HostStartRequest
+        {
+            HostId = hostId,
+            Authentication = wireAuthentication,
+            ComputeId = options.ComputeId,
+            Workspace = options.Workspace,
+            Workspaces = workspaces,
+            AllowCreatingNewSessions = options.AllowCreatingNewSessions,
+            LocalServer = localServer,
+            GitHubEnvironment = githubEnvironment,
+            SessionFactory = options.CreateSession is not null ? true : null,
+            ResumeFactory = options.ResumeSession is not null ? true : null
+        };
+        var startup = rpc.StartAsync(request, CancellationToken.None);
         try
         {
             var info = await startup.WaitAsync(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);

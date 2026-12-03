@@ -183,6 +183,8 @@ class AhpHostOptions:
     ``workspace`` is an absolute directory on the runtime host to serve through
     AHP. Omission uses the runtime's configured working directory; it does not
     change process or session working directories.
+    ``workspaces`` selects multiple exact absolute directories, primary first.
+    It must be nonempty and cannot be combined with ``workspace``.
     """
 
     local_server: HostLocalServerOptions | None = None
@@ -196,6 +198,7 @@ class AhpHostOptions:
     # None preserves the denied default; independent of session factories.
     allow_creating_new_sessions: bool | None = None
     workspace: str | None = None
+    workspaces: list[str] | None = None
 
 
 def _validate_options(options: AhpHostOptions) -> None:
@@ -351,6 +354,7 @@ class _AhpHostManager:
     async def start(self, rpc: JsonRpcClient, options: AhpHostOptions) -> AhpHost:
         _validate_options(options)
         options = copy.copy(options)
+        workspaces = list(options.workspaces) if options.workspaces is not None else None
         assert options.authentication is not None
         authentication: dict[str, Any] = {"mode": options.authentication.mode}
         if options.authentication.mode == "custom":
@@ -362,6 +366,7 @@ class _AhpHostManager:
             "authentication": authentication,
             "computeId": options.compute_id,
             "workspace": options.workspace,
+            "workspaces": workspaces,
             "allowCreatingNewSessions": options.allow_creating_new_sessions,
             "localServer": (
                 options.local_server.to_dict() if options.local_server is not None else None

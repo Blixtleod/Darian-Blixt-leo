@@ -101,6 +101,9 @@ type AhpHostOptions struct {
 	// Workspace is an absolute directory on the runtime host to serve through AHP.
 	// Nil uses the runtime's configured working directory; process and session working directories are unchanged.
 	Workspace *string
+	// Workspaces are exact absolute directories on the runtime host, primary first.
+	// The list must be nonempty and cannot be combined with Workspace.
+	Workspaces []string
 	// LocalServer explicitly enables the local WebSocket listener.
 	LocalServer *rpc.HostLocalServerOptions
 	// GitHubEnvironment registers the host with Mission Control; Name, ComputeID,
@@ -214,13 +217,16 @@ func (c *Client) StartAhpHost(ctx context.Context, options *AhpHostOptions) (*Ah
 	if options.Authentication.Mode != rpc.HostAuthenticationModeGitHub && options.GitHubEnvironment != nil {
 		return nil, errors.New("githubEnvironment requires github authentication")
 	}
+	opts := *options
+	if options.Workspaces != nil {
+		opts.Workspaces = append([]string{}, options.Workspaces...)
+	}
 	if _, err := c.ensureConnected(ctx); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	opts := *options
 	c.startStopMux.RLock()
 	if c.RPC == nil {
 		c.startStopMux.RUnlock()
@@ -241,6 +247,7 @@ func (c *Client) StartAhpHost(ctx context.Context, options *AhpHostOptions) (*Ah
 		Authentication: authentication,
 		HostID:         hostID, ComputeID: opts.ComputeID, LocalServer: opts.LocalServer,
 		Workspace:                opts.Workspace,
+		Workspaces:               opts.Workspaces,
 		GitHubEnvironment:        opts.GitHubEnvironment,
 		AllowCreatingNewSessions: opts.AllowCreatingNewSessions,
 	}

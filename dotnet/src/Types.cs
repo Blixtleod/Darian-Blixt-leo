@@ -3372,6 +3372,23 @@ public sealed class ProviderConfig
     public IDictionary<string, string>? Headers { get; set; }
 
     /// <summary>
+    /// Controls request recovery for this BYOK provider.
+    /// Defaults to <see langword="true"/> when <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// When <see langword="false"/>, the runtime leaves input-window admission to the provider: it
+    /// does not compact an already over-window request, truncate the current turn, or strip or
+    /// downscale content to fit a client-side size estimate. A provider error never leads it to
+    /// rewrite a request: no forced compaction, smaller learned limits, changed tools or reasoning
+    /// options, final-retry attachment strip, or removed messages, attachments or replay items.
+    /// Errors are retried only as the retry policy allows, and <c>x-should-retry: false</c> is final.
+    /// Capability filtering, truncation of earlier turns and compaction started within the window
+    /// still apply, and retries are not guaranteed to be byte-identical.
+    /// </remarks>
+    [JsonPropertyName("allowRequestRewrites")]
+    public bool? AllowRequestRewrites { get; set; }
+
+    /// <summary>
     /// Well-known model name used by the runtime to look up agent configuration
     /// (tools, prompts, reasoning behavior) and default token limits. Also used
     /// as the wire model when <see cref="WireModel"/> is not set.
@@ -3586,6 +3603,16 @@ public sealed class NamedProviderConfig
     /// </summary>
     [JsonPropertyName("headers")]
     public IDictionary<string, string>? Headers { get; set; }
+
+    /// <summary>
+    /// Controls request recovery for this provider.
+    /// Defaults to <see langword="true"/> when <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// See <see cref="ProviderConfig.AllowRequestRewrites"/>.
+    /// </remarks>
+    [JsonPropertyName("allowRequestRewrites")]
+    public bool? AllowRequestRewrites { get; set; }
 }
 
 /// <summary>

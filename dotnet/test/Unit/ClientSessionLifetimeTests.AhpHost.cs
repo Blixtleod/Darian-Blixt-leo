@@ -99,7 +99,14 @@ public sealed partial class ClientSessionLifetimeTests
         };
         var local = new HostLocalServerOptions { Hostname = "127.0.0.1", Port = 0, Token = "original", RequireConnectionToken = true };
         var github = new HostGitHubEnvironmentOptions { Name = "original", ComputeId = "compute", RequireConnectionBinding = false };
-        var pending = client.StartAhpHostAsync(new() { Authentication = new AhpHostAuthentication.GitHub(), LocalServer = local, GitHubEnvironment = github });
+        var workspaces = new List<string> { "/runtime/primary", "/runtime/additional" };
+        var pending = client.StartAhpHostAsync(new()
+        {
+            Authentication = new AhpHostAuthentication.GitHub(),
+            LocalServer = local,
+            GitHubEnvironment = github,
+            Workspaces = workspaces
+        });
         await connecting.Task.WaitAsync(TimeSpan.FromSeconds(10));
         try
         {
@@ -110,6 +117,8 @@ public sealed partial class ClientSessionLifetimeTests
             github.Name = "";
             github.ComputeId = "";
             github.RequireConnectionBinding = true;
+            workspaces.Clear();
+            workspaces.Add("/runtime/replacement");
         }
         finally
         {
@@ -126,6 +135,10 @@ public sealed partial class ClientSessionLifetimeTests
         Assert.Equal("original", githubSettings.GetProperty("name").GetString());
         Assert.Equal("compute", githubSettings.GetProperty("computeId").GetString());
         Assert.False(githubSettings.GetProperty("requireConnectionBinding").GetBoolean());
+        Assert.Equal(
+            ["/runtime/primary", "/runtime/additional"],
+            request.GetProperty("workspaces").EnumerateArray().Select(value => value.GetString())
+        );
     }
 
     [Theory]
@@ -184,6 +197,59 @@ public sealed partial class ClientSessionLifetimeTests
             Assert.False(request.TryGetProperty("workspace", out _));
         else
             Assert.Equal(workspace, request.GetProperty("workspace").GetString());
+    }
+
+    [Fact]
+    public async Task Ahp_Forwards_Exact_Workspaces_In_Primary_Order()
+    {
+        await using var server = await FakeCopilotServer.StartAsync();
+        await using var client = new CopilotClient(new() { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp(server.Host, server.Port) });
+        await using var host = await client.StartAhpHostAsync(new()
+        {
+            Authentication = new AhpHostAuthentication.None(),
+            LocalServer = new(),
+            Workspaces = ["/runtime/primary", "/runtime/additional"],
+        });
+        var request = Assert.Single(server.Requests, request => request.Method == "host.start").Params;
+        Assert.Equal(
+            ["/runtime/primary", "/runtime/additional"],
+            request.GetProperty("workspaces").EnumerateArray().Select(value => value.GetString())
+        );
+    }
+
+    [Fact]
+    public async Task Ahp_Start_Preserves_Transport_And_Factory_Options()
+    {
+        await using var server = await FakeCopilotServer.StartAsync();
+        await using var client = new CopilotClient(new() { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp(server.Host, server.Port) });
+        await client.StartAsync();
+        var local = new HostLocalServerOptions { Port = 12345 };
+        var github = new HostGitHubEnvironmentOptions { Name = "host", ComputeId = "compute" };
+
+        await client.Rpc.Host.StartAsync("transports", localServer: local, githubEnvironment: github,
+            sessionFactory: true, resumeFactory: false, cancellationToken: CancellationToken.None);
+        await client.Rpc.Host.StartAsync("defaults");
+        await client.Rpc.Host.StartAsync("compute-host", computeId: "compute",
+            localServer: local, githubEnvironment: github, sessionFactory: true,
+            resumeFactory: false, cancellationToken: CancellationToken.None);
+
+        var requests = server.Requests.Where(request => request.Method == "host.start").ToArray();
+        Assert.Equal(3, requests.Length);
+        var transports = requests[0].Params;
+        Assert.Equal("transports", transports.GetProperty("hostId").GetString());
+        Assert.False(transports.TryGetProperty("computeId", out _));
+        Assert.Equal("defaults", requests[1].Params.GetProperty("hostId").GetString());
+        Assert.False(requests[1].Params.TryGetProperty("localServer", out _));
+        var compute = requests[2].Params;
+        Assert.Equal("compute-host", compute.GetProperty("hostId").GetString());
+        Assert.Equal("compute", compute.GetProperty("computeId").GetString());
+        foreach (var parameters in new[] { transports, compute })
+        {
+            Assert.Equal(12345, parameters.GetProperty("localServer").GetProperty("port").GetInt32());
+            Assert.Equal("compute", parameters.GetProperty("githubEnvironment").GetProperty("computeId").GetString());
+            Assert.True(parameters.GetProperty("sessionFactory").GetBoolean());
+            Assert.False(parameters.GetProperty("resumeFactory").GetBoolean());
+        }
     }
 
     [Fact]

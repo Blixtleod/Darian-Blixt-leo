@@ -67,8 +67,8 @@ Discovery rules:
 import { joinSession } from "@microsoft/copilot-sdk/extension";
 
 await joinSession({
-    tools: [], // Optional — custom tools
-    hooks: {}, // Optional — lifecycle hooks
+    tools: { definitions: [] }, // Optional — custom tools
+    hooks: { handlers: {} }, // Optional — lifecycle hooks
 });
 ```
 
@@ -77,32 +77,34 @@ await joinSession({
 ## Registering Tools
 
 ```js
-tools: [
-    {
-        name: "tool_name", // Required. Must be globally unique across all extensions.
-        description: "What it does", // Required. Shown to the agent in tool descriptions.
-        parameters: {
-            // Optional. JSON Schema for the arguments.
-            type: "object",
-            properties: {
-                arg1: { type: "string", description: "..." },
+tools: {
+    definitions: [
+        {
+            name: "tool_name", // Required. Must be globally unique across all extensions.
+            description: "What it does", // Required. Shown to the agent in tool descriptions.
+            parameters: {
+                // Optional. JSON Schema for the arguments.
+                type: "object",
+                properties: {
+                    arg1: { type: "string", description: "..." },
+                },
+                required: ["arg1"],
             },
-            required: ["arg1"],
+            handler: async (args, invocation) => {
+                // args: parsed arguments matching the schema
+                // invocation.sessionId: current session ID
+                // invocation.toolCallId: unique call ID
+                // invocation.toolName: this tool's name
+                //
+                // Return value: string or ToolResultObject
+                //   string → treated as success
+                //   { textResultForLlm, resultType } → structured result
+                //     resultType: "success" | "failure" | "rejected" | "denied" | "timeout"
+                return `Result: ${args.arg1}`;
+            },
         },
-        handler: async (args, invocation) => {
-            // args: parsed arguments matching the schema
-            // invocation.sessionId: current session ID
-            // invocation.toolCallId: unique call ID
-            // invocation.toolName: this tool's name
-            //
-            // Return value: string or ToolResultObject
-            //   string → treated as success
-            //   { textResultForLlm, resultType } → structured result
-            //     resultType: "success" | "failure" | "rejected" | "denied" | "timeout"
-            return `Result: ${args.arg1}`;
-        },
-    },
-];
+    ],
+}
 ```
 
 **Constraints:**
@@ -118,18 +120,20 @@ tools: [
 
 ```js
 hooks: {
-    onUserPromptSubmitted: async (input, invocation) => { ... },
-    onUserPromptTransformed: async (input, invocation) => { ... },
-    onPreToolUse: async (input, invocation) => { ... },
-    onPreMcpToolCall: async (input, invocation) => { ... },
-    onPostToolUse: async (input, invocation) => { ... },
-    onPostToolUseFailure: async (input, invocation) => { ... },
-    onSessionStart: async (input, invocation) => { ... },
-    onSessionEnd: async (input, invocation) => { ... },
-    onErrorOccurred: async (input, invocation) => { ... },
-    onAgentStop: async (input, invocation) => { ... },
-    onSubagentStart: async (input, invocation) => { ... },
-    onSubagentStop: async (input, invocation) => { ... },
+    handlers: {
+        onUserPromptSubmitted: async (input, invocation) => { ... },
+        onUserPromptTransformed: async (input, invocation) => { ... },
+        onPreToolUse: async (input, invocation) => { ... },
+        onPreMcpToolCall: async (input, invocation) => { ... },
+        onPostToolUse: async (input, invocation) => { ... },
+        onPostToolUseFailure: async (input, invocation) => { ... },
+        onSessionStart: async (input, invocation) => { ... },
+        onSessionEnd: async (input, invocation) => { ... },
+        onErrorOccurred: async (input, invocation) => { ... },
+        onAgentStop: async (input, invocation) => { ... },
+        onSubagentStart: async (input, invocation) => { ... },
+        onSubagentStop: async (input, invocation) => { ... },
+    },
 }
 ```
 

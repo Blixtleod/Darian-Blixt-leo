@@ -5481,15 +5481,32 @@ func TestClient_ForwardsCustomAgentsPresenceToSessionRequests(t *testing.T) {
 		{"empty", []CustomAgentConfig{}, []any{}},
 		{"one agent", []CustomAgentConfig{{Name: "alpha", Prompt: "you are alpha"}},
 			[]any{map[string]any{"name": "alpha", "prompt": "you are alpha"}}},
+		{"agent MCP servers", []CustomAgentConfig{{
+			Name: "alpha", Prompt: "you are alpha",
+			MCPServers: map[string]MCPServerConfig{
+				"authored": mcpRawServerConfig{"command": "review-tools", "type": "stdio", "revision": json.Number("9007199254740993")},
+				"typed":    MCPStdioServerConfig{Command: "typed-tools", Tools: []string{}},
+			},
+		}}, []any{map[string]any{
+			"name": "alpha", "prompt": "you are alpha",
+			"mcpServers": map[string]any{
+				"authored": map[string]any{"command": "review-tools", "type": "stdio", "revision": json.Number("9007199254740993")},
+				"typed":    map[string]any{"command": "typed-tools", "type": "stdio", "tools": []any{}},
+			},
+		}}},
 	}
 
 	assertCustomAgents := func(t *testing.T, params json.RawMessage, want any) {
 		t.Helper()
-		var m map[string]any
-		if err := json.Unmarshal(params, &m); err != nil {
+		var payload struct {
+			Agents map[string]any `json:"agents"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(params))
+		decoder.UseNumber()
+		if err := decoder.Decode(&payload); err != nil {
 			t.Fatalf("Failed to unmarshal: %v", err)
 		}
-		got, ok := sessionWireGroup(m, "agents")["definitions"]
+		got, ok := payload.Agents["definitions"]
 		if want == nil {
 			if ok {
 				t.Errorf("Expected customAgents to be omitted, got %v", got)

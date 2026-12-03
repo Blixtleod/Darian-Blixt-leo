@@ -3,10 +3,49 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Message, type ResponseMessage } from "vscode-jsonrpc/node";
-import type { LocalModelDescriptor, LocalModelsSnapshot } from "./generated/rpc.js";
+import type {
+    AgentsParseMarkdownResult,
+    LocalModelDescriptor,
+    LocalModelsSnapshot,
+} from "./generated/rpc.js";
 import { parseTrajectoryJson, rawHistoryResponse } from "./taskAnalyticsJson.js";
 import { exactSettingsResponse, settingsResponseMethods as settings } from "./settingsJson.js";
 import { assertStrictJson } from "./jsonValue.js";
+
+const opaqueAgentFields = new Set(["mcpServers", "hooks"]);
+
+async function encodeSessionWithAgents(message: Message): Promise<string> {
+    const paths = new WeakMap<object, string[]>();
+    const integers: { path: string[]; value: bigint }[] = [];
+    const text = JSON.stringify(message, function (this: object, key, value: unknown): unknown {
+        const parent = paths.get(this);
+        const path = parent ? [...parent, key] : [];
+        if (
+            typeof value === "bigint" &&
+            path[0] === "params" &&
+            path[1] === "agents" &&
+            path[2] === "definitions" &&
+            opaqueAgentFields.has(path[4])
+        ) {
+            integers.push({ path, value });
+            return null;
+        }
+        if (value !== null && typeof value === "object") paths.set(value, path);
+        return value;
+    });
+    if (integers.length === 0) return text;
+
+    // Let native JSON.stringify handle the rest of the message, including toJSON,
+    // then restore exact integers by path without relying on Node's JSON.rawJSON.
+    const json = await import("lossless-json");
+    const encoded = json.parse(text) as Record<string, unknown>;
+    for (const { path, value } of integers) {
+        let parent = encoded;
+        for (const key of path.slice(0, -1)) parent = parent[key] as Record<string, unknown>;
+        parent[path[path.length - 1]] = value;
+    }
+    return json.stringify(encoded)!;
+}
 
 /** @internal */
 export function createLocalModelJsonCodec() {
@@ -44,6 +83,15 @@ export function createLocalModelJsonCodec() {
     return {
         async encode(message: Message): Promise<string> {
             const method = Message.isRequest(message) ? message.method : undefined;
+            if (
+                (method === "session.create" || method === "session.resume") &&
+                Array.isArray(
+                    (message as { params?: { agents?: { definitions?: unknown } } }).params?.agents
+                        ?.definitions
+                )
+            ) {
+                return encodeSessionWithAgents(message);
+            }
             const rawHistory =
                 method === "session.getMessages" &&
                 (message as { params?: { [rawHistoryResponse]?: boolean } }).params?.[
@@ -57,6 +105,7 @@ export function createLocalModelJsonCodec() {
                     modelRequests.has(method) ||
                     settings.has(method) ||
                     settingsWrites.has(method) ||
+                    method === "agents.parseMarkdown" ||
                     rawHistory ||
                     analytics)
                     ? await import("lossless-json")
@@ -139,6 +188,7 @@ export function createLocalModelJsonCodec() {
                 json &&
                 (snapshots.has(message.method) ||
                     message.method === "localModels.prepare" ||
+                    message.method === "agents.parseMarkdown" ||
                     settings.has(message.method) ||
                     rawHistory)
             ) {
@@ -174,6 +224,17 @@ export function createLocalModelJsonCodec() {
                     ? Number(value)
                     : value;
             }) as ResponseMessage;
+            if (method === "agents.parseMarkdown") {
+                const result = message.result as AgentsParseMarkdownResult;
+                const source = precise.result as AgentsParseMarkdownResult;
+                if (result.kind === "success" && source.kind === "success") {
+                    for (const field of ["github", "mcpServers"] as const) {
+                        if (field in source.agent) result.agent[field] = source.agent[field];
+                    }
+                    if ("hooks" in source.agent) result.agent.hooks = source.agent.hooks;
+                }
+                return message;
+            }
             if (settings.has(method)) {
                 const containsBigInt = (value: unknown): boolean =>
                     typeof value === "bigint" ||

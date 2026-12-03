@@ -1353,6 +1353,7 @@ The SDK supports custom OpenAI-compatible API providers (BYOK - Bring Your Own K
 - `bearer_token` (str): Bearer token for authentication (takes precedence over `api_key`)
 - `wire_api` (str): API format for OpenAI/Azure - `"completions"` or `"responses"` (default: `"completions"`)
 - `azure` (dict): Azure-specific options with `api_version`; when omitted, the runtime uses the GA versionless `v1` route
+- `allow_request_rewrites` (bool): Controls request recovery (default: `True`). Set `False` to leave input-window admission and retry decisions to the provider instead of having the runtime rewrite requests; see [BYOK](../docs/auth/byok.md#namedproviderconfig-fields)
 
 **Example with Ollama:**
 

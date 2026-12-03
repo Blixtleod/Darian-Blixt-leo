@@ -89,6 +89,11 @@ export interface AhpHostOptions {
      * Defaults to the runtime's configured working directory; does not change process or session working directories.
      */
     workspace?: string;
+    /**
+     * Exact absolute directories on the runtime host to serve through AHP, primary first.
+     * Must be nonempty and cannot be combined with workspace.
+     */
+    workspaces?: string[];
     /** Enable a local WebSocket listener; an empty object selects loopback defaults. */
     localServer?: HostLocalServerOptions;
     /** Register a Mission Control environment and enable remote WPS connections; requires github authentication. */

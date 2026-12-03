@@ -90,6 +90,7 @@ import type { CopilotRequestHandler } from "./copilotRequestHandler.js";
 import { getTraceContext } from "./telemetry.js";
 import { toJsonSchema } from "./schema.js";
 import { ToolSet } from "./toolSet.js";
+import { rawMcpServerConfig, type MCPRawServerConfig } from "./types.js";
 import type {
     AutoModeSwitchRequest,
     AutoModeSwitchResponse,
@@ -620,11 +621,14 @@ function extractBearerTokenProviders(providers: readonly NamedProviderConfig[] |
  * wire format (cwd) expected by the runtime.
  */
 function toWireMcpServers(
-    mcpServers: Record<string, MCPServerConfig> | undefined
+    mcpServers: Record<string, MCPServerConfig | MCPRawServerConfig> | undefined
 ): Record<string, unknown> | undefined {
     if (!mcpServers) return undefined;
     return Object.fromEntries(
         Object.entries(mcpServers).map(([name, server]) => {
+            if (rawMcpServerConfig in server) {
+                return [name, server[rawMcpServerConfig]];
+            }
             if ("workingDirectory" in server) {
                 const { workingDirectory, ...rest } = server;
                 return [name, { ...rest, cwd: workingDirectory }];
@@ -3690,6 +3694,7 @@ export class CopilotClient {
         if (!options?.localServer && !options?.githubEnvironment) {
             throw new Error("At least one of localServer or githubEnvironment is required");
         }
+        const workspaces = options.workspaces ? [...options.workspaces] : undefined;
         await this.getStartedConnection();
         const rpc = this.rpc;
         const hostId = randomUUID();
@@ -3733,6 +3738,7 @@ export class CopilotClient {
                         : { mode: authentication.mode },
                 computeId,
                 workspace,
+                workspaces,
                 localServer,
                 githubEnvironment,
                 sessionFactory: createSession ? true : undefined,

@@ -17,9 +17,9 @@ class ClientTurnIdCompatibilityTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Test
-    void userMessageConstructorWithClientTurnIdKeepsArgumentMeaning() {
-        var data = new UserMessageEventData(null, "hi", null, null, "message-1", "host-turn-1", null, null, null, null,
-                null, "user", null, UserMessageDelivery.STEERING, null, null, null, "turn-1", null);
+    void userMessageBuilderWithClientTurnIdPreservesIdentityAndOmitsUnsetFields() {
+        var data = UserMessageEventData.builder().content("hi").messageId("message-1").clientTurnId("host-turn-1")
+                .source("user").delivery(UserMessageDelivery.STEERING).turnId("turn-1").build();
 
         assertEquals("message-1", data.messageId());
         assertEquals("host-turn-1", data.clientTurnId());

@@ -158,6 +158,8 @@ type (
 	HookEndError                                                   = rpc.HookEndError
 	HookProgressData                                               = rpc.HookProgressData
 	HookStartData                                                  = rpc.HookStartData
+	HostInstructionData                                            = rpc.HostInstructionData
+	HostInstructionRole                                            = rpc.HostInstructionRole
 	HumanResponseActor                                             = rpc.HumanResponseActor
 	HumanResponseAskUserAction                                     = rpc.HumanResponseAskUserAction
 	HumanResponseRecordedData                                      = rpc.HumanResponseRecordedData
@@ -731,6 +733,8 @@ const (
 	FusionTurnKindUser                                                   = rpc.FusionTurnKindUser
 	HandoffSourceTypeLocal                                               = rpc.HandoffSourceTypeLocal
 	HandoffSourceTypeRemote                                              = rpc.HandoffSourceTypeRemote
+	HostInstructionRoleDeveloper                                         = rpc.HostInstructionRoleDeveloper
+	HostInstructionRoleSystem                                            = rpc.HostInstructionRoleSystem
 	HumanResponseActorHostAutomation                                     = rpc.HumanResponseActorHostAutomation
 	HumanResponseActorHumanResponse                                      = rpc.HumanResponseActorHumanResponse
 	HumanResponseActorUnknown                                            = rpc.HumanResponseActorUnknown

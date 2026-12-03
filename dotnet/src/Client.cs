@@ -3874,17 +3874,23 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             if (_sessionOperations.Count > 0)
             {
                 // UUID prefixes are resolved against persisted sessions before publication.
-                foreach (var operation in _sessionOperations.OrderByDescending(operation => operation.SessionId.Length))
+                SessionOperation? match = null;
+                foreach (var operation in _sessionOperations)
                 {
-                    if (operation.Session is { } pending
+                    if ((match is null || operation.SessionId.Length > match.SessionId.Length)
+                        && operation.Session is { } pending
                         && _connectionTask?.Status == System.Threading.Tasks.TaskStatus.RanToCompletion
                         && ReferenceEquals(_connectionTask.Result.Rpc, operation.Rpc)
                         && (string.Equals(sessionId, pending.SessionId, StringComparison.Ordinal)
                             || (IsUuidSessionId(sessionId) && IsUuidSessionId(pending.SessionId)
                                 && string.Equals(sessionId, pending.SessionId, StringComparison.OrdinalIgnoreCase))))
                     {
-                        return pending;
+                        match = operation;
                     }
+                }
+                if (match is not null)
+                {
+                    return match.Session;
                 }
             }
 

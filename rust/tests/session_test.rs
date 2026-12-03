@@ -1577,6 +1577,57 @@ async fn create_and_resume_forward_permission_mode_and_surface_the_result() {
 }
 
 #[tokio::test]
+async fn resume_reports_created_from_events_and_create_reports_none() {
+    use copilot_sdk::types::ResumeSessionOptions;
+
+    for (resume, reported) in [
+        (false, Some(true)),
+        (true, Some(true)),
+        (true, Some(false)),
+        (true, None),
+    ] {
+        let (client, mut server_read, mut server_write) = make_client();
+        let open = Box::pin(async {
+            if resume {
+                client
+                    .resume_session(ResumeSessionOptions::new(SessionId::from(
+                        "created-from-events",
+                    )))
+                    .await
+            } else {
+                client.create_session(CreateSessionOptions::default()).await
+            }
+        });
+        let server = Box::pin(async {
+            let request = read_framed(&mut server_read).await;
+            let mut body = serde_json::json!({ "sessionId": requested_session_id(&request) });
+            if let Some(created) = reported {
+                body["createdFromEvents"] = Value::Bool(created);
+            }
+            let response = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request["id"],
+                "result": body,
+            });
+            write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
+            if resume {
+                respond_to_reload(&mut server_read, &mut server_write).await;
+            }
+        });
+
+        let (session, ()) = timeout(TIMEOUT, Box::pin(async { tokio::join!(open, server) }))
+            .await
+            .unwrap();
+        let expected = if resume { reported } else { None };
+        assert_eq!(
+            session.unwrap().created_from_events(),
+            expected,
+            "resume = {resume}, reported = {reported:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn create_session_omits_unset_diagnostics() {
     let (_session, _server, request) = create_session_pair_capturing(|cfg| cfg).await;
     assert!(request["params"].get("diagnostics").is_none());

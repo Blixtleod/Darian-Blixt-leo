@@ -6,11 +6,66 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"reflect"
 	"testing"
 
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/jsonrpc2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
+
+func TestAgentsParseMarkdownPreservesOpaqueNumbers(t *testing.T) {
+	const document = `{"description":"Authoring","disableModelInvocation":false,"displayName":"Author","github":{"revision":9007199254740993,"nested":[null,true,-9007199254740993]},"hooks":{"preToolUse":[{"options":{"revision":9007199254740993,"nested":[18446744073709551615]}}]},"mcpServers":{"local":{"config":{"revision":9007199254740993,"nested":[1.234567890123456789]}}},"name":"author","prompt":"Help.","tools":["*"],"userInvocable":true}`
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+	client := jsonrpc2.NewClient(clientConn, clientConn)
+	server := jsonrpc2.NewClient(serverConn, serverConn)
+	server.SetRequestHandler("agents.parseMarkdown", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
+		return json.RawMessage(`{"kind":"success","agent":` + document + `,"warnings":[]}`), nil
+	})
+	client.Start()
+	server.Start()
+	defer client.Stop()
+	defer server.Stop()
+	result, err := rpc.NewInternalServerRPC(client).Agents.ParseMarkdown(t.Context(), &rpc.AgentsParseMarkdownRequest{Markdown: "supplied agent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	success, ok := result.(*rpc.AgentsParseMarkdownResultSuccess)
+	if !ok {
+		t.Fatalf("parse result = %T, want success", result)
+	}
+	encoded, err := json.Marshal(success.Agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decode := func(data []byte) map[string]any {
+		t.Helper()
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		var value map[string]any
+		if err := decoder.Decode(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	want, got := decode([]byte(document)), decode(encoded)
+	for _, field := range []string{"github", "mcpServers", "hooks"} {
+		if !reflect.DeepEqual(got[field], want[field]) {
+			t.Errorf("%s changed before the author could save it:\ngot: %#v\nwant: %#v\nwire: %s", field, got[field], want[field], encoded)
+		}
+	}
+	config := copilot.CustomAgentConfig{Name: success.Agent.Name, Prompt: success.Agent.Prompt, Hooks: success.Agent.Hooks}
+	request, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotHooks := decode(request)["hooks"]; !reflect.DeepEqual(gotHooks, want["hooks"]) {
+		t.Errorf("session agent hooks = %#v, want %#v", gotHooks, want["hooks"])
+	}
+}
 
 func TestNormalizedSettingsPreserveWriteValues(t *testing.T) {
 	const document = `{"voice":{"negative":-9007199254740993,"maximum":18446744073709551615,"nested":[9007199254740993,null,1.25]}}`

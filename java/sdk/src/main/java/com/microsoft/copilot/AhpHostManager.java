@@ -127,7 +127,7 @@ final class AhpHostManager {
         var policy = snapshot.getAuthentication();
         return rpc
                 .start(HostStartParams.builder().hostId(host.id).computeId(snapshot.getComputeId())
-                        .workspace(snapshot.getWorkspace())
+                        .workspace(snapshot.getWorkspace()).workspaces(snapshot.getWorkspaces())
                         .authentication("custom".equals(policy.mode())
                                 ? Map.of("mode", policy.mode(), "requireIdentity", policy.requireIdentity())
                                 : Map.of("mode", policy.mode()))

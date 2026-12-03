@@ -959,6 +959,27 @@ impl CustomAgentConfig {
         self
     }
 
+    /// Use the optional hooks returned by the internal agent Markdown parser.
+    #[allow(dead_code, reason = "internal agent-authoring configuration")]
+    pub(crate) fn with_parsed_hooks(
+        mut self,
+        hooks: Option<HashMap<String, Vec<HashMap<String, Value>>>>,
+    ) -> Self {
+        self.hooks = hooks.map(|events| {
+            events
+                .into_iter()
+                .map(|(event, actions)| {
+                    let actions = actions
+                        .into_iter()
+                        .map(|action| action.into_iter().collect())
+                        .collect();
+                    (event, actions)
+                })
+                .collect()
+        });
+        self
+    }
+
     /// Construct a custom agent configuration with the required `name`
     /// and `prompt` fields populated.
     ///
@@ -1686,6 +1707,19 @@ pub struct ProviderConfig {
     /// hit, the model stops generating and returns a truncated response.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<i64>,
+    /// Controls request recovery for this BYOK provider. Defaults to `true`.
+    /// When `false`, the runtime leaves input-window admission to the
+    /// provider: it does not compact an already over-window request, truncate
+    /// the current turn, or strip or downscale content to fit a client-side
+    /// size estimate. A provider error never leads it to rewrite a request: no
+    /// forced compaction, smaller learned limits, changed tools or reasoning
+    /// options, final-retry attachment strip, or removed messages, attachments
+    /// or replay items. Errors are retried only as the retry policy allows, and
+    /// `x-should-retry: false` is final. Capability filtering, truncation of
+    /// earlier turns and compaction started within the window still apply, and
+    /// retries are not guaranteed to be byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_request_rewrites: Option<bool>,
 }
 
 impl std::fmt::Debug for ProviderConfig {
@@ -1713,6 +1747,7 @@ impl std::fmt::Debug for ProviderConfig {
             .field("wire_model", &self.wire_model)
             .field("max_prompt_tokens", &self.max_prompt_tokens)
             .field("max_output_tokens", &self.max_output_tokens)
+            .field("allow_request_rewrites", &self.allow_request_rewrites)
             .finish()
     }
 }
@@ -1824,6 +1859,13 @@ impl ProviderConfig {
     /// hit, the model stops generating and returns a truncated response.
     pub fn with_max_output_tokens(mut self, max: i64) -> Self {
         self.max_output_tokens = Some(max);
+        self
+    }
+
+    /// Set request recovery for this provider. See
+    /// [`allow_request_rewrites`](Self::allow_request_rewrites).
+    pub fn with_allow_request_rewrites(mut self, allow: bool) -> Self {
+        self.allow_request_rewrites = Some(allow);
         self
     }
 }
@@ -1990,6 +2032,10 @@ pub struct NamedProviderConfig {
     /// Custom HTTP headers included in outbound provider requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headers: Option<HashMap<String, String>>,
+    /// Controls request recovery for this provider. Defaults to `true`. See
+    /// [`ProviderConfig::allow_request_rewrites`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_request_rewrites: Option<bool>,
 }
 
 impl std::fmt::Debug for NamedProviderConfig {
@@ -2010,6 +2056,7 @@ impl std::fmt::Debug for NamedProviderConfig {
             .field("has_bearer_token_provider", &self.has_bearer_token_provider)
             .field("azure", &self.azure)
             .field("headers", &self.headers)
+            .field("allow_request_rewrites", &self.allow_request_rewrites)
             .finish()
     }
 }
@@ -2095,6 +2142,13 @@ impl NamedProviderConfig {
     /// Set the custom HTTP headers attached to outbound provider requests.
     pub fn with_headers(mut self, headers: HashMap<String, String>) -> Self {
         self.headers = Some(headers);
+        self
+    }
+
+    /// Set request recovery for this provider. See
+    /// [`ProviderConfig::allow_request_rewrites`].
+    pub fn with_allow_request_rewrites(mut self, allow: bool) -> Self {
+        self.allow_request_rewrites = Some(allow);
         self
     }
 }
@@ -5463,6 +5517,9 @@ pub(crate) struct ResumeSessionResult {
     /// Outcome of the requested [`SessionPermissionOptions::mode`].
     #[serde(default)]
     pub permission_mode_result: Option<PermissionsSetModeResult>,
+    /// Whether the runtime rebuilt the session from its persisted events.
+    #[serde(default)]
+    pub created_from_events: Option<bool>,
 }
 
 /// Severity level for [`Session::log`](crate::session::Session::log) messages.

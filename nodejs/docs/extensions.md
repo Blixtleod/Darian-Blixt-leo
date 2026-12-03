@@ -113,11 +113,15 @@ Extensions use `@microsoft/copilot-sdk` for all interactions with the CLI:
 import { joinSession } from "@microsoft/copilot-sdk/extension";
 
 const session = await joinSession({
-    tools: [
-        /* ... */
-    ],
+    tools: {
+        definitions: [
+            /* ... */
+        ],
+    },
     hooks: {
-        /* ... */
+        handlers: {
+            /* ... */
+        },
     },
 });
 ```

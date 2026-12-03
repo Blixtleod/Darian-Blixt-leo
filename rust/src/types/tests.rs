@@ -460,6 +460,55 @@ fn mcp_servers_serialize_defer_tools() {
 }
 
 #[test]
+fn custom_agent_serializes_typed_mcp_and_parsed_hooks_on_create_and_resume() {
+    let hooks = std::collections::HashMap::from([(
+        "postToolUse".into(),
+        vec![std::collections::HashMap::from([(
+            "revision".into(),
+            json!(9007199254740993_u64),
+        )])],
+    )]);
+    let agent = super::CustomAgentConfig::new("authored", "Review")
+        .with_parsed_hooks(Some(hooks))
+        .with_mcp_servers(
+            [(
+                "typed".into(),
+                McpServerConfig::Stdio(McpStdioServerConfig {
+                    command: "node".into(),
+                    tools: Some(vec![]),
+                    ..Default::default()
+                }),
+            )]
+            .into_iter()
+            .collect(),
+        );
+    let create = CreateSessionOptions::default()
+        .with_agents(|group| group.with_definitions([agent.clone()]))
+        .into_wire(None)
+        .unwrap()
+        .0;
+    let resume = ResumeSessionOptions::new(SessionId::new("authored"))
+        .with_agents(|group| group.with_definitions([agent]))
+        .into_wire()
+        .unwrap()
+        .0;
+    for payload in [
+        serde_json::to_value(create).unwrap(),
+        serde_json::to_value(resume).unwrap(),
+    ] {
+        let servers = &payload["agents"]["definitions"][0]["mcpServers"];
+        assert_eq!(
+            payload["agents"]["definitions"][0]["hooks"]["postToolUse"][0]["revision"],
+            json!(9007199254740993_u64)
+        );
+        assert_eq!(
+            servers,
+            &json!({ "typed": { "type": "stdio", "command": "node", "tools": [] } })
+        );
+    }
+}
+
+#[test]
 fn provider_config_api_key_command_round_trips_and_is_optional() {
     let command = "credential-helper --profile sdk";
     let provider = ProviderConfig::new("https://models.example.test").with_api_key_command(command);

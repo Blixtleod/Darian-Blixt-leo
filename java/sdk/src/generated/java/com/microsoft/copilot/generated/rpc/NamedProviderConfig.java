@@ -51,6 +51,8 @@ authentication takes precedence. */
     @JsonProperty("modelProvider") ProviderConfigModelProvider modelProvider,
     /** Whether the host supplies bearer tokens dynamically. */
     @JsonProperty("hasBearerTokenProvider") Boolean hasBearerTokenProvider,
+    /** Controls request recovery for this BYOK provider. Defaults to `true`. See `ProviderConfig.allowRequestRewrites`. */
+    @JsonProperty("allowRequestRewrites") Boolean allowRequestRewrites,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -87,6 +89,7 @@ authentication takes precedence. */
         private Map<String, String> headers;
         private ProviderConfigModelProvider modelProvider;
         private Boolean hasBearerTokenProvider;
+        private Boolean allowRequestRewrites;
 
         /**
          * Sets the {@code name} property.
@@ -233,6 +236,17 @@ authentication takes precedence. */
         }
 
         /**
+         * Sets the {@code allowRequestRewrites} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder allowRequestRewrites(Boolean value) {
+            this.allowRequestRewrites = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -243,7 +257,7 @@ authentication takes precedence. */
             if (baseUrl == null) throw new IllegalStateException("Missing required property: baseUrl");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence5 && localModel == null) $explicitNulls.add("localModel");
-            return new NamedProviderConfig(name, type, wireApi, transport, baseUrl, localModel, apiKey, apiKeyCommand, bearerToken, azure, headers, modelProvider, hasBearerTokenProvider, $explicitNulls);
+            return new NamedProviderConfig(name, type, wireApi, transport, baseUrl, localModel, apiKey, apiKeyCommand, bearerToken, azure, headers, modelProvider, hasBearerTokenProvider, allowRequestRewrites, $explicitNulls);
         }
     }
 
@@ -263,7 +277,7 @@ authentication takes precedence. */
             if (!tree.isObject()) return context.reportInputMismatch(NamedProviderConfig.class, "Expected a JSON object");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("localModel") && tree.get("localModel").isNull()) $explicitNulls.add("localModel");
-            return new NamedProviderConfig(readProperty(context, tree, "name", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "type", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigType>() {}), readProperty(context, tree, "wireApi", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigWireApi>() {}), readProperty(context, tree, "transport", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigTransport>() {}), readProperty(context, tree, "baseUrl", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "localModel", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "apiKey", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "apiKeyCommand", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "bearerToken", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "azure", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigAzure>() {}), readProperty(context, tree, "headers", new com.fasterxml.jackson.core.type.TypeReference<Map<String, String>>() {}), readProperty(context, tree, "modelProvider", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigModelProvider>() {}), readProperty(context, tree, "hasBearerTokenProvider", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), $explicitNulls);
+            return new NamedProviderConfig(readProperty(context, tree, "name", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "type", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigType>() {}), readProperty(context, tree, "wireApi", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigWireApi>() {}), readProperty(context, tree, "transport", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigTransport>() {}), readProperty(context, tree, "baseUrl", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "localModel", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "apiKey", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "apiKeyCommand", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "bearerToken", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "azure", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigAzure>() {}), readProperty(context, tree, "headers", new com.fasterxml.jackson.core.type.TypeReference<Map<String, String>>() {}), readProperty(context, tree, "modelProvider", new com.fasterxml.jackson.core.type.TypeReference<ProviderConfigModelProvider>() {}), readProperty(context, tree, "hasBearerTokenProvider", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "allowRequestRewrites", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

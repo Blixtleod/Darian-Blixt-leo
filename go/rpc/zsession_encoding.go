@@ -1111,6 +1111,8 @@ func (r *UserMessageData) UnmarshalJSON(data []byte) error {
 		Content                          string                `json:"content"`
 		Delivery                         *UserMessageDelivery  `json:"delivery,omitempty"`
 		HasSubmittedTask                 *bool                 `json:"hasSubmittedTask,omitempty"`
+		HostInstructionsAfter            []HostInstructionData `json:"hostInstructionsAfter,omitzero"`
+		HostInstructionsBefore           []HostInstructionData `json:"hostInstructionsBefore,omitzero"`
 		InteractionID                    *string               `json:"interactionId,omitempty"`
 		IsAutopilotContinuation          *bool                 `json:"isAutopilotContinuation,omitempty"`
 		MessageID                        *string               `json:"messageId,omitempty"`
@@ -1143,6 +1145,8 @@ func (r *UserMessageData) UnmarshalJSON(data []byte) error {
 	r.Content = raw.Content
 	r.Delivery = raw.Delivery
 	r.HasSubmittedTask = raw.HasSubmittedTask
+	r.HostInstructionsAfter = raw.HostInstructionsAfter
+	r.HostInstructionsBefore = raw.HostInstructionsBefore
 	r.InteractionID = raw.InteractionID
 	r.IsAutopilotContinuation = raw.IsAutopilotContinuation
 	r.MessageID = raw.MessageID

@@ -29,6 +29,8 @@ public record Skill(
     @JsonProperty("declaredName") String declaredName,
     /** Canonical slash command name used to invoke the skill, without the leading '/' */
     @JsonProperty("commandName") String commandName,
+    /** Whether this record is a command file rather than a directory-based skill. Command files must not be removed by deleting their parent directory. */
+    @JsonProperty("isCommand") Boolean isCommand,
     /** Description of what the skill does */
     @JsonProperty("description") String description,
     /** Source location type (e.g., project, personal-copilot, plugin, builtin) */
@@ -70,6 +72,7 @@ public record Skill(
         private String name;
         private String declaredName;
         private String commandName;
+        private Boolean isCommand;
         private String description;
         private SkillSource source;
         private McpSkillOrigin mcpOrigin;
@@ -120,6 +123,17 @@ public record Skill(
          */
         public Builder commandName(String value) {
             this.commandName = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code isCommand} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder isCommand(Boolean value) {
+            this.isCommand = value;
             return this;
         }
 
@@ -223,7 +237,7 @@ public record Skill(
             if (source == null) throw new IllegalStateException("Missing required property: source");
             if (userInvocable == null) throw new IllegalStateException("Missing required property: userInvocable");
             if (enabled == null) throw new IllegalStateException("Missing required property: enabled");
-            return new Skill(pluginId, name, declaredName, commandName, description, source, mcpOrigin, userInvocable, enabled, path, pluginName, argumentHint);
+            return new Skill(pluginId, name, declaredName, commandName, isCommand, description, source, mcpOrigin, userInvocable, enabled, path, pluginName, argumentHint);
         }
     }
 }

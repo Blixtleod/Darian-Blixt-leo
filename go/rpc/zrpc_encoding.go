@@ -767,6 +767,76 @@ func (r AgentsCreateFileResultSuccess) MarshalJSON() ([]byte, error) {
 	})
 }
 
+func unmarshalAgentsParseMarkdownResult(data []byte) (AgentsParseMarkdownResult, error) {
+	if string(data) == "null" {
+		return nil, nil
+	}
+	type rawUnion struct {
+		Kind AgentsParseMarkdownResultKind `json:"kind"`
+	}
+	var raw rawUnion
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+
+	switch raw.Kind {
+	case AgentsParseMarkdownResultKindError:
+		var d AgentsParseMarkdownResultError
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AgentsParseMarkdownResultKindSuccess:
+		var d AgentsParseMarkdownResultSuccess
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	default:
+		return &RawAgentsParseMarkdownResultData{Discriminator: raw.Kind, Raw: data}, nil
+	}
+}
+
+func (r RawAgentsParseMarkdownResultData) MarshalJSON() ([]byte, error) {
+	if r.Raw != nil {
+		return r.Raw, nil
+	}
+	return json.Marshal(struct {
+		Kind AgentsParseMarkdownResultKind `json:"kind"`
+	}{
+		Kind: r.Discriminator,
+	})
+}
+
+func (r AgentsParseMarkdownResultError) MarshalJSON() ([]byte, error) {
+	type alias AgentsParseMarkdownResultError
+	return json.Marshal(struct {
+		Kind AgentsParseMarkdownResultKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
+func (r *ParsedAgentMarkdown) UnmarshalJSON(data []byte) error {
+	type wire ParsedAgentMarkdown
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode((*wire)(r))
+}
+
+func (r AgentsParseMarkdownResultSuccess) MarshalJSON() ([]byte, error) {
+	type alias AgentsParseMarkdownResultSuccess
+	return json.Marshal(struct {
+		Kind AgentsParseMarkdownResultKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
 func unmarshalAhpConnectionTransport(data []byte) (AhpConnectionTransport, error) {
 	if string(data) == "null" {
 		return nil, nil
@@ -6475,6 +6545,7 @@ func (r *HostStartRequest) UnmarshalJSON(data []byte) error {
 		ResumeFactory            *bool                         `json:"resumeFactory,omitempty"`
 		SessionFactory           *bool                         `json:"sessionFactory,omitempty"`
 		Workspace                *string                       `json:"workspace,omitempty"`
+		Workspaces               []string                      `json:"workspaces,omitzero"`
 	}
 	var raw rawHostStartRequest
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -6495,6 +6566,7 @@ func (r *HostStartRequest) UnmarshalJSON(data []byte) error {
 	r.ResumeFactory = raw.ResumeFactory
 	r.SessionFactory = raw.SessionFactory
 	r.Workspace = raw.Workspace
+	r.Workspaces = raw.Workspaces
 	return nil
 }
 
@@ -8849,6 +8921,13 @@ func (r *MCPInstallPlan) UnmarshalJSON(data []byte) error {
 		}
 	}
 	return nil
+}
+
+func (r *MCPTools) UnmarshalJSON(data []byte) error {
+	type wire MCPTools
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode((*wire)(r))
 }
 
 func unmarshalMCPOauthFlowStore(data []byte) (MCPOauthFlowStore, error) {
@@ -13470,6 +13549,7 @@ func (r *SendMessageItem) UnmarshalJSON(data []byte) error {
 		DisplayPrompt *string           `json:"displayPrompt,omitempty"`
 		Prompt        string            `json:"prompt"`
 		RequiredTool  *string           `json:"requiredTool,omitempty"`
+		Role          *SendMessageRole  `json:"role,omitempty"`
 		Source        *string           `json:"source,omitempty"`
 	}
 	var raw rawSendMessageItem
@@ -13490,6 +13570,7 @@ func (r *SendMessageItem) UnmarshalJSON(data []byte) error {
 	r.DisplayPrompt = raw.DisplayPrompt
 	r.Prompt = raw.Prompt
 	r.RequiredTool = raw.RequiredTool
+	r.Role = raw.Role
 	r.Source = raw.Source
 	return nil
 }
@@ -13742,6 +13823,86 @@ func (r SessionFSReaddirWithTypesResult) MarshalJSON() ([]byte, error) {
 		r.Entries = []SessionFSReaddirWithTypesEntry{}
 	}
 	return json.Marshal(wire(r))
+}
+
+func unmarshalSessionGitHubAuthRefreshCopilotUserResult(data []byte) (SessionGitHubAuthRefreshCopilotUserResult, error) {
+	if string(data) == "null" {
+		return nil, nil
+	}
+	type rawUnion struct {
+		Status SessionGitHubAuthRefreshCopilotUserResultStatus `json:"status"`
+	}
+	var raw rawUnion
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+
+	switch raw.Status {
+	case SessionGitHubAuthRefreshCopilotUserResultStatusAuthenticationRequired:
+		var d SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case SessionGitHubAuthRefreshCopilotUserResultStatusRefreshed:
+		var d SessionGitHubAuthRefreshCopilotUserResultRefreshed
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case SessionGitHubAuthRefreshCopilotUserResultStatusUnavailable:
+		var d SessionGitHubAuthRefreshCopilotUserResultUnavailable
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	default:
+		return &RawSessionGitHubAuthRefreshCopilotUserResultData{Discriminator: raw.Status, Raw: data}, nil
+	}
+}
+
+func (r RawSessionGitHubAuthRefreshCopilotUserResultData) MarshalJSON() ([]byte, error) {
+	if r.Raw != nil {
+		return r.Raw, nil
+	}
+	return json.Marshal(struct {
+		Status SessionGitHubAuthRefreshCopilotUserResultStatus `json:"status"`
+	}{
+		Status: r.Discriminator,
+	})
+}
+
+func (r SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired) MarshalJSON() ([]byte, error) {
+	type alias SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired
+	return json.Marshal(struct {
+		Status SessionGitHubAuthRefreshCopilotUserResultStatus `json:"status"`
+		alias
+	}{
+		Status: r.Status(),
+		alias:  alias(r),
+	})
+}
+
+func (r SessionGitHubAuthRefreshCopilotUserResultRefreshed) MarshalJSON() ([]byte, error) {
+	type alias SessionGitHubAuthRefreshCopilotUserResultRefreshed
+	return json.Marshal(struct {
+		Status SessionGitHubAuthRefreshCopilotUserResultStatus `json:"status"`
+		alias
+	}{
+		Status: r.Status(),
+		alias:  alias(r),
+	})
+}
+
+func (r SessionGitHubAuthRefreshCopilotUserResultUnavailable) MarshalJSON() ([]byte, error) {
+	type alias SessionGitHubAuthRefreshCopilotUserResultUnavailable
+	return json.Marshal(struct {
+		Status SessionGitHubAuthRefreshCopilotUserResultStatus `json:"status"`
+		alias
+	}{
+		Status: r.Status(),
+		alias:  alias(r),
+	})
 }
 
 func (r *SessionHistoryImportConversationRequest) UnmarshalJSON(data []byte) error {
