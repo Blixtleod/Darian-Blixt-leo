@@ -51,6 +51,17 @@ public final class ServerModelsApi {
     }
 
     /**
+     * Resolves a trusted host's captured selection using its local provider context without changing a session.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelResolveSelectionResult> resolveSelection(ModelsResolveSelectionParams params) {
+        return caller.invoke("models.resolveSelection", params, ModelResolveSelectionResult.class);
+    }
+
+    /**
      * Returns the running runtime's complete catalog of well-known built-in model IDs without authentication or network access.
      *
      * @apiNote This method is experimental and may change in a future version.
@@ -59,6 +70,28 @@ public final class ServerModelsApi {
     @CopilotExperimental
     public CompletableFuture<ModelsGetBuiltInCatalogResult> getBuiltInCatalog() {
         return caller.invoke("models.getBuiltInCatalog", java.util.Map.of(), ModelsGetBuiltInCatalogResult.class);
+    }
+
+    /**
+     * Resolves the model, Auto routing profile, reasoning effort, and context tier a host's first session starts with, from the command-line, settings, and environment sources the host gathered. Command-line values win over settings, and settings win over the environment. Rejects a command-line Auto routing profile with a concrete model, an unknown profile, or a command-line profile the host cannot route on. An ambient profile the host cannot route on is ignored and reported in `autoTierFallbackNotice`. Needs no session, credentials, or network access.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelsResolveStartupConfigurationResult> resolveStartupConfiguration(ModelsResolveStartupConfigurationParams params) {
+        return caller.invoke("models.resolveStartupConfiguration", params, ModelsResolveStartupConfigurationResult.class);
+    }
+
+    /**
+     * Validates the model, reasoning effort, and plan-mode selection a trusted in-process CLI host gathered for a non-interactive session before its first turn. Reads the calling host's state for `sessionId`, claims an explicit command-line reasoning effort, and records the plan-mode Auto fallback.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelsResolveHeadlessConfigurationResult> resolveHeadlessConfiguration(ModelsResolveHeadlessConfigurationParams params) {
+        return caller.invoke("models.resolveHeadlessConfiguration", params, ModelsResolveHeadlessConfigurationResult.class);
     }
 
     /**
@@ -83,6 +116,17 @@ public final class ServerModelsApi {
     @CopilotExperimental
     public CompletableFuture<ModelsListTokenPriceUnitsResult> listTokenPriceUnits(ModelsListTokenPriceUnitsParams params) {
         return caller.invoke("models.listTokenPriceUnits", params == null ? java.util.Map.of() : params, ModelsListTokenPriceUnitsResult.class);
+    }
+
+    /**
+     * Reads Auto picker availability from the controller's local session snapshot.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<Boolean> hostAutoAvailability(ModelsHostAutoAvailabilityParams params) {
+        return caller.invoke("models.hostAutoAvailability", params, Boolean.class);
     }
 
 }

@@ -10,78 +10,87 @@ package com.microsoft.copilot.generated.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
- * Live UI callback availability on this runtime's session representation.
+ * Repository context of the working directory that would host a resumed remote session.
+ *
+ * @apiNote This type is experimental and may change in a future version.
  *
  * @since 1.0.0
  */
+@CopilotExperimental
 @javax.annotation.processing.Generated("copilot-sdk-codegen")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
-record UICallbackCapabilities(
-    /** Whether a structured input responder is available. */
-    @JsonProperty("elicitation") Boolean elicitation,
-    /** Whether an interactive MCP Apps renderer is available. */
-    @JsonProperty("mcpApps") Boolean mcpApps,
-    /** Whether a canvas renderer is available. */
-    @JsonProperty("canvasRenderer") Boolean canvasRenderer
+record CloudTasksResumeWorkingDirectory(
+    /** Repository host type, for example `github`. */
+    @JsonProperty("hostType") String hostType,
+    /** Repository in `owner/name` form. */
+    @JsonProperty("repository") String repository,
+    /** Checked-out branch. */
+    @JsonProperty("branch") String branch
 ) {
 
     /**
      * Creates a record positionally.
      * Use {@link #builder()} for named construction.
      */
-    UICallbackCapabilities {}
+    CloudTasksResumeWorkingDirectory {}
 
     /**
      * Returns a named builder.
      * @return a new builder
      * @since 2.0.0
      */
+    @com.microsoft.copilot.CopilotExperimental
     public static Builder builder() { return new Builder(); }
 
     /**
      * Named construction for this record.
      * @since 2.0.0
      */
+    @com.microsoft.copilot.CopilotExperimental
     public static final class Builder {
         private Builder() {}
-        private Boolean elicitation;
-        private Boolean mcpApps;
-        private Boolean canvasRenderer;
+        private String hostType;
+        private String repository;
+        private String branch;
 
         /**
-         * Sets the {@code elicitation} property.
+         * Sets the {@code hostType} property.
          * @param value the property value
          * @return this builder
          * @since 2.0.0
          */
-        public Builder elicitation(Boolean value) {
-            this.elicitation = value;
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder hostType(String value) {
+            this.hostType = value;
             return this;
         }
 
         /**
-         * Sets the {@code mcpApps} property.
+         * Sets the {@code repository} property.
          * @param value the property value
          * @return this builder
          * @since 2.0.0
          */
-        public Builder mcpApps(Boolean value) {
-            this.mcpApps = value;
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder repository(String value) {
+            this.repository = value;
             return this;
         }
 
         /**
-         * Sets the {@code canvasRenderer} property.
+         * Sets the {@code branch} property.
          * @param value the property value
          * @return this builder
          * @since 2.0.0
          */
-        public Builder canvasRenderer(Boolean value) {
-            this.canvasRenderer = value;
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder branch(String value) {
+            this.branch = value;
             return this;
         }
 
@@ -91,11 +100,8 @@ record UICallbackCapabilities(
          * @throws IllegalStateException if a required property is missing
          * @since 2.0.0
          */
-        public UICallbackCapabilities build() {
-            if (elicitation == null) throw new IllegalStateException("Missing required property: elicitation");
-            if (mcpApps == null) throw new IllegalStateException("Missing required property: mcpApps");
-            if (canvasRenderer == null) throw new IllegalStateException("Missing required property: canvasRenderer");
-            return new UICallbackCapabilities(elicitation, mcpApps, canvasRenderer);
+        public CloudTasksResumeWorkingDirectory build() {
+            return new CloudTasksResumeWorkingDirectory(hostType, repository, branch);
         }
     }
 }

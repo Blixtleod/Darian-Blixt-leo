@@ -28,7 +28,18 @@ record SessionModelClearStartupSeedParams(
     @JsonProperty("sessionId") String sessionId,
     @JsonProperty("expectedModel") String expectedModel,
     /** Provider captured with the startup seed; omission matches only an unqualified seed. */
-    @JsonProperty("expectedProviderId") String expectedProviderId
+    @JsonProperty("expectedProviderId") String expectedProviderId,
+    /** Session-scoped default-model assignment. When present, the runtime first installs the
+session's standard model inputs (`expectedModel` as the saved settings model, plus
+`configProviderId`, `isStaff` and `gptDefaultModelEnabled`) and then clears the seed, so the
+clear never resolves against empty inputs. The install happens even when the seed is kept. */
+    @JsonProperty("sessionModelOverride") String sessionModelOverride,
+    /** Saved settings provider installed with `sessionModelOverride`; ignored without it. */
+    @JsonProperty("configProviderId") String configProviderId,
+    /** Staff flag installed with `sessionModelOverride`; omission means false. */
+    @JsonProperty("isStaff") Boolean isStaff,
+    /** GPT default-model experiment flag installed with `sessionModelOverride`; omission means false. */
+    @JsonProperty("gptDefaultModelEnabled") Boolean gptDefaultModelEnabled
 ) {
 
     /**
@@ -55,6 +66,10 @@ record SessionModelClearStartupSeedParams(
         private String sessionId;
         private String expectedModel;
         private String expectedProviderId;
+        private String sessionModelOverride;
+        private String configProviderId;
+        private Boolean isStaff;
+        private Boolean gptDefaultModelEnabled;
 
         /**
          * Sets the {@code sessionId} property.
@@ -93,6 +108,54 @@ record SessionModelClearStartupSeedParams(
         }
 
         /**
+         * Sets the {@code sessionModelOverride} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder sessionModelOverride(String value) {
+            this.sessionModelOverride = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code configProviderId} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder configProviderId(String value) {
+            this.configProviderId = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code isStaff} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder isStaff(Boolean value) {
+            this.isStaff = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code gptDefaultModelEnabled} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder gptDefaultModelEnabled(Boolean value) {
+            this.gptDefaultModelEnabled = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -100,7 +163,7 @@ record SessionModelClearStartupSeedParams(
          */
         public SessionModelClearStartupSeedParams build() {
             if (expectedModel == null) throw new IllegalStateException("Missing required property: expectedModel");
-            return new SessionModelClearStartupSeedParams(sessionId, expectedModel, expectedProviderId);
+            return new SessionModelClearStartupSeedParams(sessionId, expectedModel, expectedProviderId, sessionModelOverride, configProviderId, isStaff, gptDefaultModelEnabled);
         }
     }
 }

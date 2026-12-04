@@ -6,6 +6,7 @@ using Microsoft.Copilot.Rpc;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Net.Http.Headers;
 using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -57,6 +58,8 @@ public sealed class CopilotRequestContext
         InteractionType = original.InteractionType;
         Transport = original.Transport;
         CancellationToken = original.CancellationToken;
+        Traceparent = original.Traceparent;
+        Tracestate = original.Tracestate;
         WebSocketResponse = original.WebSocketResponse;
     }
 
@@ -100,6 +103,11 @@ public sealed class CopilotRequestContext
     /// down too.
     /// </summary>
     public CancellationToken CancellationToken { get; init; }
+
+    /// <summary>The trace context of the model call that issued the request.</summary>
+    internal string? Traceparent { get; init; }
+
+    internal string? Tracestate { get; init; }
 
     internal LlmWebSocketResponseBridge? WebSocketResponse { get; set; }
 }
@@ -472,6 +480,23 @@ public class CopilotWebSocketForwarder : CopilotWebSocketHandler
 /// requests the runtime issues (for both CAPI and BYOK providers). Subclass and
 /// override <see cref="SendRequestAsync"/> or <see cref="OpenWebSocketAsync"/>.
 /// </summary>
+/// <remarks>
+/// When OpenTelemetry tracing is active, the handler for an HTTP request runs under a
+/// <c>copilot.request_handler</c> <see cref="System.Diagnostics.Activity"/> from the
+/// <c>microsoft.copilot</c> source, parented to the CLI's span for the model call that issued
+/// the request (the turn's <c>chat</c> span, or for tool-issued calls such as image generation,
+/// the call's own span under the owning tool's span), so <see cref="HttpClient"/>
+/// adds <c>traceparent</c> to the forwarded request as it does for any request made under an
+/// activity. Add the <c>microsoft.copilot</c> source to your tracer provider to export this
+/// activity; otherwise it only carries context, and spans started under it have an unexported
+/// parent. To send requests without <c>traceparent</c>, pass an <see cref="HttpClient"/> whose
+/// <c>SocketsHttpHandler.ActivityHeadersPropagator</c> is
+/// <c>DistributedContextPropagator.CreateNoOutputPropagator()</c>. Any <c>traceparent</c> and
+/// <c>tracestate</c> the runtime itself added for the call remain in
+/// <see cref="CopilotRequestContext.Headers"/> and on the request passed to
+/// <see cref="SendRequestAsync"/>, but on .NET 5 and later the base implementation removes them
+/// before sending so the context <see cref="HttpClient"/> propagates is used instead.
+/// </remarks>
 [Experimental(Diagnostics.Experimental)]
 public class CopilotRequestHandler
 {
@@ -482,6 +507,10 @@ public class CopilotRequestHandler
     // when it expires, so HttpClient's 100-second default would only cut off
     // requests the runtime is still willing to wait for.
     private static readonly HttpClient s_sharedHttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
+
+    // HttpClient sends W3C trace context by default on .NET 5 and later; elsewhere (e.g. .NET
+    // Framework) it may send none unless instrumentation adds it.
+    private static readonly bool s_httpClientPropagatesTraceContext = Environment.Version.Major >= 5;
 
     private readonly HttpClient _httpClient;
 
@@ -509,8 +538,31 @@ public class CopilotRequestHandler
     /// calling <c>base</c>, mutate the returned response after, or replace the
     /// call entirely.
     /// </summary>
-    protected virtual Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CopilotRequestContext ctx) =>
-        _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ctx.CancellationToken);
+    protected virtual Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CopilotRequestContext ctx)
+    {
+        // With wire propagation on, the runtime adds the model call's own trace context to the
+        // headers. HttpClient keeps trace headers it finds rather than sending its own, so drop
+        // the runtime's unchanged ones to let HttpClient's propagator decide what the upstream sees.
+        // Keep the state with a traceparent an override supplied, since it accompanies that parent.
+        if (s_httpClientPropagatesTraceContext)
+        {
+            RemoveIfUnchanged(request.Headers, "traceparent", ctx.Traceparent);
+            if (!request.Headers.Contains("traceparent"))
+            {
+                RemoveIfUnchanged(request.Headers, "tracestate", ctx.Tracestate);
+            }
+        }
+
+        return _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ctx.CancellationToken);
+    }
+
+    private static void RemoveIfUnchanged(HttpRequestHeaders headers, string name, string? value)
+    {
+        if (value is not null && headers.TryGetValues(name, out var values) && values.SequenceEqual([value]))
+        {
+            headers.Remove(name);
+        }
+    }
 
     /// <summary>
     /// Open the upstream WebSocket connection. Override to return a custom
@@ -1148,6 +1200,8 @@ internal sealed class LlmInferenceAdapter(CopilotRequestHandler handler, Func<Se
             InteractionType = request.InteractionType,
             Transport = transport,
             CancellationToken = exchange.Abort.Token,
+            Traceparent = request.Traceparent,
+            Tracestate = request.Tracestate,
         };
 
         // Return from httpRequestStart immediately (after registering state) so
@@ -1234,7 +1288,13 @@ internal sealed class LlmInferenceAdapter(CopilotRequestHandler handler, Func<Se
     {
         try
         {
-            await _handler.HandleAsync(exchange).ConfigureAwait(false);
+            // Like tool and hook handlers, run under the model call's trace context so
+            // HttpClient and other instrumentation continue that trace.
+            using (TelemetryHelpers.RestoreHandlerTraceContext(exchange.Context.Traceparent, exchange.Context.Tracestate, "copilot.request_handler"))
+            {
+                await _handler.HandleAsync(exchange).ConfigureAwait(false);
+            }
+
             if (!exchange.Finished)
             {
                 await FinalizeAsync(exchange, 502, "LLM inference handler returned without finalising the response (call ResponseBody.EndAsync() or .ErrorAsync()).", code: null).ConfigureAwait(false);

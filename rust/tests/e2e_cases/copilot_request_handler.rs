@@ -11,6 +11,8 @@
 //!   HTTP and WebSocket traffic to local upstreams (streaming round-trip).
 //! - `threads_session_id_into_inference` — the runtime threads its session id
 //!   into inference requests for both CAPI and BYOK sessions.
+//! - `reports_chat_span_traceparent_to_handler` — inference requests carry the
+//!   W3C `traceparent` of the exported `chat` span in the request context.
 //! - `surfaces_handler_errors` — a handler that returns `Err` surfaces a
 //!   transport error rather than hanging the turn.
 //! - `observes_runtime_driven_cancel` — a handler that blocks until the consumer
@@ -31,10 +33,11 @@ use copilot_sdk::handler::ApproveAllHandler;
 use copilot_sdk::rpc::{QueueWithdrawMessageRequest, SendMode, SendRequest};
 use copilot_sdk::session_events::{AssistantMessageData, UserMessageData};
 use copilot_sdk::{
-    CopilotHttpRequest, CopilotHttpResponse, CopilotRequestContext, CopilotRequestError,
+    Client, CopilotHttpRequest, CopilotHttpResponse, CopilotRequestContext, CopilotRequestError,
     CopilotRequestHandler, CopilotWebSocketForwarder, CopilotWebSocketHandler,
     CopilotWebSocketResponse, CreateSessionOptions, DeliveryMode, MessageOptions, MessageSource,
-    ProviderConfig, SessionEvent, forward_http,
+    OtelExporterType, ProviderConfig, RuntimeConnection, SessionEvent, TelemetryConfig,
+    forward_http,
 };
 use futures_util::{SinkExt, StreamExt};
 use http::header::{HeaderName, HeaderValue};
@@ -45,7 +48,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
 
 use super::support::{
-    capi_meta_body, collect_until_idle, is_inference_url, with_e2e_context_no_snapshot,
+    DEFAULT_TEST_TOKEN, capi_meta_body, collect_until_idle, is_inference_url,
+    with_e2e_context_no_snapshot,
 };
 
 const SYNTHETIC_TEXT: &str = "OK from the synthetic stream.";
@@ -599,6 +603,7 @@ struct InterceptedRequest {
     parent_agent_id: Option<String>,
     agent_invocation_id: Option<String>,
     interaction_type: Option<String>,
+    traceparent: Option<String>,
 }
 
 impl RecordingHandler {
@@ -627,6 +632,7 @@ impl CopilotRequestHandler for RecordingHandler {
             parent_agent_id: ctx.parent_agent_id.clone(),
             agent_invocation_id: ctx.agent_invocation_id.clone(),
             interaction_type: ctx.interaction_type.clone(),
+            traceparent: ctx.traceparent.clone(),
         });
         if is_inference_url(&request.url) {
             Ok(synth_inference_response(
@@ -813,6 +819,87 @@ async fn threads_session_id_into_inference() {
             );
 
             client.stop().await.expect("stop client");
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn reports_chat_span_traceparent_to_handler() {
+    with_e2e_context_no_snapshot(|ctx| {
+        Box::pin(async move {
+            ctx.set_default_copilot_user();
+            let handler = Arc::new(RecordingHandler::default());
+            let telemetry_path = ctx.work_dir().join("request-handler-trace.jsonl");
+            // Per-client telemetry needs a runtime process of its own, so this runs over
+            // stdio even when the suite defaults to in-process.
+            let client = Client::start(
+                ctx.client_options_with_transport(RuntimeConnection::for_spawned_stdio(
+                    Default::default(),
+                ))
+                .with_github(|group| group.with_token(DEFAULT_TEST_TOKEN))
+                .with_models(|group| group.with_request_handler(handler.clone()))
+                .with_observability(|group| {
+                    group.with_telemetry(
+                        TelemetryConfig::new()
+                            .with_file_path(&telemetry_path)
+                            .with_exporter_type(OtelExporterType::File)
+                            .with_source_name("rust-request-handler-trace-e2e"),
+                    )
+                }),
+            )
+            .await
+            .expect("start client");
+
+            let session = client
+                .create_session(ctx.approve_all_session_config())
+                .await
+                .expect("create session");
+            let result = session_send(&session).await;
+            let _ = session.disconnect().await;
+            assert!(
+                assistant_text(&result).contains("OK from the synthetic"),
+                "expected synthetic content in reply, got {:?}",
+                assistant_text(&result)
+            );
+            // Stopping the client flushes the file exporter.
+            client.stop().await.expect("stop client");
+
+            let entries = super::telemetry::read_telemetry_entries(&telemetry_path);
+            let chat_spans: Vec<_> = entries
+                .iter()
+                .filter(|entry| {
+                    entry["type"] == "span"
+                        && entry["attributes"]["gen_ai.operation.name"] == "chat"
+                })
+                .collect();
+
+            let inference = handler.inference_records();
+            assert!(
+                !inference.is_empty(),
+                "expected at least one intercepted inference request"
+            );
+            for record in &inference {
+                let traceparent = record.traceparent.as_deref().unwrap_or_default();
+                let parts: Vec<_> = traceparent.split('-').collect();
+                let is_hex = |s: &str, len: usize| {
+                    s.len() == len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                };
+                assert!(
+                    parts.len() == 4
+                        && parts[0] == "00"
+                        && is_hex(parts[1], 32)
+                        && is_hex(parts[2], 16)
+                        && is_hex(parts[3], 2),
+                    "unexpected traceparent {traceparent:?}"
+                );
+                assert!(
+                    chat_spans
+                        .iter()
+                        .any(|span| span["traceId"] == parts[1] && span["spanId"] == parts[2]),
+                    "no exported chat span matches traceparent {traceparent}"
+                );
+            }
         })
     })
     .await;

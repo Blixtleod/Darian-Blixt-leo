@@ -18,10 +18,12 @@ import {
 import { createInternalSessionRpc, createSessionRpc } from "./generated/rpc.js";
 import { assertStrictJson, validateMaxToolTurns } from "./jsonValue.js";
 import type {
+    AgentMetadataModel,
     ClientSessionApiHandlers,
     CanvasActionInvokeResult,
     CurrentToolMetadata,
     McpOauthPendingRequestResponse,
+    Model,
     ProtocolExternalToolDefinition,
     WorkflowAgentOptions as WireWorkflowAgentOptions,
     WorkflowLogLine,
@@ -149,6 +151,22 @@ function copyDefinedWorkflowAgentOption<TKey extends Exclude<keyof WorkflowAgent
     if (value !== undefined) {
         target[key] = value as PrivateWorkflowAgentTransportOptions[TKey];
     }
+}
+
+function toAgentMetadataModel(model: AgentMetadataModel & Partial<Model>): AgentMetadataModel {
+    if (!model.capabilities) {
+        return model;
+    }
+    return {
+        id: model.id,
+        name: model.name,
+        vendor: model.vendor,
+        family: model.family,
+        supportedEndpoints: model.supportedEndpoints,
+        billingMultiplier: model.billingMultiplier ?? model.billing?.multiplier,
+        reasoningEfforts: model.reasoningEfforts ?? model.supportedReasoningEfforts,
+        adaptiveThinking: model.adaptiveThinking ?? model.capabilities.supports?.adaptive_thinking,
+    };
 }
 
 /**
@@ -882,7 +900,18 @@ export class CopilotSession {
     /** @internal */
     private get internalRpc(): ReturnType<typeof createInternalSessionRpc> {
         if (!this._internalRpc) {
-            this._internalRpc = createInternalSessionRpc(this.connection, this.sessionId);
+            const rpc = createInternalSessionRpc(this.connection, this.sessionId);
+            const startMetadataGeneration = rpc.agent.startMetadataGeneration;
+            rpc.agent.startMetadataGeneration = (params) =>
+                startMetadataGeneration(
+                    Array.isArray(params.availableModels)
+                        ? {
+                              ...params,
+                              availableModels: params.availableModels.map(toAgentMetadataModel),
+                          }
+                        : params
+                );
+            this._internalRpc = rpc;
         }
         return this._internalRpc;
     }

@@ -876,6 +876,15 @@ internal sealed class SessionFeatureFlagConfiguration
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class HostConfigureSessionDefaultsRequest
 {
+    /// <summary>
+    /// Additional secret environment variable names. The runtime strips them from shell, MCP,
+    /// extension and hook environments, and redacts their values. Applied before host startup.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("additionalEnvVarNamesToFilterFromShellsAndMcp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal IList<string>? AdditionalEnvVarNamesToFilterFromShellsAndMcp { get; set; }
+
     /// <summary>Additional MCP server defaults. Explicit session entries take precedence.</summary>
     [JsonPropertyName("additionalMcpServers")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -1022,6 +1031,15 @@ internal sealed class HostConfigureSessionDefaultsRequest
     [JsonPropertyName("persistUnnamedSessions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? PersistUnnamedSessions { get; set; }
+
+    /// <summary>
+    /// When true, start one best-effort background PowerShell prompt resolution as this configuration is applied.
+    /// It has no effect off Windows or when a resolution is already reusable or in flight. False or omitted starts nothing.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("powerShellPromptPrewarm")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal bool? PowerShellPromptPrewarm { get; set; }
 
     /// <summary>Refuse cold resume when another live process owns the session. Claims before reading history.</summary>
     [JsonPropertyName("rejectResumeOfSessionInUse")]
@@ -8652,7 +8670,7 @@ public sealed class SessionOpenFilesystemOptions
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? AdditionalDirectories { get; set; }
 
-    /// <summary>Opt in to capturing file changes for session rewind and session diff. Capture cannot reconstruct changes made before it was enabled. On create it starts capture from the first turn. It is also honored on resume: for a session that already has tracked prior turns, tracking continues automatically even if this is omitted; passing it on resume additionally enables tracking for an eligible session that has no prior root turn yet. Resuming a session whose prior root turns were never tracked has no restorable baseline, so tracking stays disabled for it and rewind reports file change tracking as unavailable; the resume itself still succeeds, so sessions that predate tracking remain loadable. The opt-in is only rejected when the session can never track (a subagent session, or one without local session storage). It is intentionally absent from the mutable options update because enabling it after edits have occurred would create an incomplete, misleading baseline. Subagents share the parent session's capture store and are not tracked as separate rewind points: a file a subagent writes is attributed to whichever root user turn was open when the capture was staged, just before the tool body ran. A turn cannot open while a staged capture is still in flight, so a subagent tool that staged under the spawning turn stays attributed to it however late the write lands, while a capture it stages after the user's next message belongs to that later turn. Attribution decides which turn's rewind point counts and file preview include that write; it does not narrow which rewinds revert it, because a rewind restores every capture from the selected turn onward, so the earlier spawning turn reverts it as well.</summary>
+    /// <summary>Opt in to capturing file changes for session rewind and session diff. Capture cannot reconstruct changes made before it was enabled. On create it starts capture from the first turn. It is also honored on resume: for a session that already has tracked prior turns, tracking continues automatically even if this is omitted; passing it on resume additionally enables tracking for an eligible session that has no prior root turn yet. Resuming a session whose prior root turns were never tracked has no restorable baseline, so tracking stays disabled for it and rewind reports file change tracking as unavailable; the resume itself still succeeds, so sessions that predate tracking remain loadable. The opt-in is only rejected when the session can never track (a subagent session, or one without local session storage). It is intentionally absent from the mutable options update because enabling it after edits have occurred would create an incomplete, misleading baseline. Subagents share the parent session's capture store and are not tracked as separate rewind points: a file a subagent writes is attributed to whichever root user turn was open when the write landed. A capture is staged just before the tool body runs; when the user's next message opens a turn while that capture is still in flight, the capture is split there, so writes before the message stay with the earlier turn and later writes belong to the new one. Attribution decides which turn's rewind point counts and file preview include that write; it does not narrow which rewinds revert it, because a rewind restores every capture from the selected turn onward, so the earlier spawning turn reverts it as well.</summary>
     [JsonPropertyName("trackFileChanges")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? TrackFileChanges { get; set; }
@@ -17160,6 +17178,11 @@ internal sealed class ManagedSettingsIngestResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? ServerSandboxFloor { get; set; }
 
+    /// <summary>Whether `serverSandboxFloor` came from in-memory forced-refresh evidence whose `enabled: true` remains advisory on hosts without sandbox support unless another layer sets `failIfUnavailable: true`.</summary>
+    [JsonPropertyName("serverSandboxFloorAdvisory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ServerSandboxFloorAdvisory { get; set; }
+
     /// <summary>A server-managed policy is known to exist even though `serverResponse` is intentionally unset. Consumers should OR this with the presence of `serverResponse` when deciding whether the device is managed, so a fresh start during an outage still applies the fail-closed gates instead of treating the device as unmanaged.</summary>
     [JsonPropertyName("serverSourceFound")]
     public bool ServerSourceFound { get; set; }
@@ -18973,6 +18996,228 @@ public sealed class ModelsListRequest
     public bool? StreamerMode { get; set; }
 }
 
+/// <summary>Selection facts without mutating the session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelsResolveSelectionResult
+{
+    /// <summary>Resolved model ID, if available.</summary>
+    [JsonPropertyName("modelId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelId { get; set; }
+
+    /// <summary>Resolved provider ID, if available.</summary>
+    [JsonPropertyName("providerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProviderId { get; set; }
+
+    /// <summary>Source of the selected model.</summary>
+    [JsonPropertyName("source")]
+    public string Source { get; set; } = string.Empty;
+}
+
+/// <summary>Selected model facts captured before resolution.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelResolveSelectionCurrent
+{
+    /// <summary>Selected model ID.</summary>
+    [JsonPropertyName("modelId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelId { get; set; }
+
+    /// <summary>Selected provider ID.</summary>
+    [JsonPropertyName("providerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProviderId { get; set; }
+
+    /// <summary>Selected reasoning effort.</summary>
+    [JsonPropertyName("reasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReasoningEffort { get; set; }
+}
+
+/// <summary>Host environment fields that affect model selection.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelResolveSelectionEnvironment
+{
+    /// <summary>Agent model from the environment.</summary>
+    [JsonPropertyName("agentModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentModel { get; set; }
+
+    /// <summary>Whether alternate providers are enabled.</summary>
+    [JsonPropertyName("altProvidersEnabled")]
+    public bool AltProvidersEnabled { get; set; }
+
+    /// <summary>Model from the environment.</summary>
+    [JsonPropertyName("model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; set; }
+}
+
+/// <summary>Default resolution only needs the catalog billing multiplier.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelDefaultResolutionBilling
+{
+    /// <summary>Cost multiplier used by the default ordering.</summary>
+    [JsonPropertyName("multiplier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Multiplier { get; set; }
+}
+
+/// <summary>A captured catalog advisory. Unknown fields do not affect model resolution.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelDefaultResolutionIssue
+{
+    /// <summary>Advisory code. Missing or non-string input reads as an empty string.</summary>
+    [JsonPropertyName("code")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Code { get; set; }
+
+    /// <summary>Advisory text. Missing or non-string input reads as an empty string.</summary>
+    [JsonPropertyName("message")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Message { get; set; }
+}
+
+/// <summary>Policy state from the caller's catalog.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelDefaultResolutionPolicy
+{
+    /// <summary>Model policy state, when supplied.</summary>
+    [JsonPropertyName("state")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? State { get; set; }
+}
+
+/// <summary>Catalog facts used to resolve the selected model.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelResolveSelectionCatalogEntry
+{
+    /// <summary>Billing facts used for default selection.</summary>
+    [JsonPropertyName("billing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ModelDefaultResolutionBilling? Billing { get; set; }
+
+    /// <summary>Presence identifies a custom model.</summary>
+    [JsonPropertyName("custom_model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IDictionary<string, JsonElement>? CustomModel { get; set; }
+
+    /// <summary>Model identifier.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Availability and limitation advisories.</summary>
+    [JsonPropertyName("issues")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<ModelDefaultResolutionIssue>? Issues { get; set; }
+
+    /// <summary>Whether this model is eligible for picker fallback.</summary>
+    [JsonPropertyName("model_picker_enabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ModelPickerEnabled { get; set; }
+
+    /// <summary>Provider identity attached to this model.</summary>
+    [JsonPropertyName("modelProviderId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelProviderId { get; set; }
+
+    /// <summary>Display name for diagnostic messages.</summary>
+    [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; set; }
+
+    /// <summary>Catalog policy state.</summary>
+    [JsonPropertyName("policy")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ModelDefaultResolutionPolicy? Policy { get; set; }
+
+    /// <summary>Preview state used for family aliases.</summary>
+    [JsonPropertyName("preview")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Preview { get; set; }
+
+    /// <summary>Provider metadata, including a fallback provider identity.</summary>
+    [JsonPropertyName("provider")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Provider { get; set; }
+}
+
+/// <summary>User settings that affect model selection.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelResolveSelectionSettings
+{
+    /// <summary>Saved reasoning effort.</summary>
+    [JsonPropertyName("effortLevel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EffortLevel { get; set; }
+
+    /// <summary>Saved model ID.</summary>
+    [JsonPropertyName("model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; set; }
+
+    /// <summary>Saved provider ID.</summary>
+    [JsonPropertyName("modelProviderId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelProviderId { get; set; }
+}
+
+/// <summary>Captured host inputs for resolving a session's selected model.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelsResolveSelectionRequest
+{
+    /// <summary>Whether Auto is available.</summary>
+    [JsonPropertyName("autoAvailable")]
+    public bool AutoAvailable { get; set; }
+
+    /// <summary>Explicit command-line selection.</summary>
+    [JsonPropertyName("cliModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CliModel { get; set; }
+
+    /// <summary>The model selection captured before resolution.</summary>
+    [JsonPropertyName("current")]
+    public ModelResolveSelectionCurrent Current { get => field ??= new(); set; }
+
+    /// <summary>The calling host's model environment snapshot.</summary>
+    [JsonPropertyName("environment")]
+    public ModelResolveSelectionEnvironment Environment { get => field ??= new(); set; }
+
+    /// <summary>Whether the GPT default experiment is enabled.</summary>
+    [JsonPropertyName("gptDefaultEnabled")]
+    public bool GptDefaultEnabled { get; set; }
+
+    /// <summary>The calling host's staff status.</summary>
+    [JsonPropertyName("isStaff")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsStaff { get; set; }
+
+    /// <summary>The captured catalog, or absent when no catalog was loaded.</summary>
+    [JsonPropertyName("models")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<ModelResolveSelectionCatalogEntry>? Models { get; set; }
+
+    /// <summary>The calling host's provider context identity.</summary>
+    [JsonPropertyName("providerContextId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProviderContextId { get; set; }
+
+    /// <summary>Provider model IDs in discovery order.</summary>
+    [JsonPropertyName("providerDiscoveredModelIds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? ProviderDiscoveredModelIds { get; set; }
+
+    /// <summary>The session model experiment assignment.</summary>
+    [JsonPropertyName("sessionModelOverride")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SessionModelOverride { get; set; }
+
+    /// <summary>The effective user settings snapshot.</summary>
+    [JsonPropertyName("settings")]
+    public ModelResolveSelectionSettings Settings { get => field ??= new(); set; }
+}
+
 /// <summary>A well-known model in the runtime's built-in catalog.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class BuiltInModelCatalogEntry
@@ -18989,6 +19234,278 @@ public sealed class BuiltInModelCatalog
     /// <summary>Built-in model entries.</summary>
     [JsonPropertyName("models")]
     public IList<BuiltInModelCatalogEntry> Models { get => field ??= []; set; }
+}
+
+/// <summary>The model, Auto routing profile, reasoning effort, and context tier a host's first session starts with.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelsResolveStartupConfigurationResult
+{
+    /// <summary>Notice to show when a configured profile the host cannot route on was ignored.</summary>
+    [JsonPropertyName("autoTierFallbackNotice")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AutoTierFallbackNotice { get; set; }
+
+    /// <summary>Runnable Auto routing profile. Omitted when a configured profile was ignored.</summary>
+    [JsonPropertyName("initialAutoTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InitialAutoTier { get; set; }
+
+    /// <summary>Whether the Auto routing profile came from the command line or the environment rather than settings. Resume applies only an explicit profile.</summary>
+    [JsonPropertyName("initialAutoTierIsExplicit")]
+    public bool InitialAutoTierIsExplicit { get; set; }
+
+    /// <summary>Context tier the session starts with.</summary>
+    [JsonPropertyName("initialContextTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InitialContextTier { get; set; }
+
+    /// <summary>Model the session starts with, when one was named.</summary>
+    [JsonPropertyName("initialModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InitialModel { get; set; }
+
+    /// <summary>Provider ID paired with a settings-selected model.</summary>
+    [JsonPropertyName("initialProviderId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InitialProviderId { get; set; }
+
+    /// <summary>Reasoning effort the session starts with.</summary>
+    [JsonPropertyName("initialReasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InitialReasoningEffort { get; set; }
+
+    /// <summary>Whether the selected provider defines reasoning-effort semantics.</summary>
+    [JsonPropertyName("usesProviderDefinedReasoningEffort")]
+    public bool UsesProviderDefinedReasoningEffort { get; set; }
+}
+
+/// <summary>The model selection sources a host gathered before it creates its first session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelsResolveStartupConfigurationRequest
+{
+    /// <summary>Model the host pins for its agent, which owns reasoning-effort semantics when set.</summary>
+    [JsonPropertyName("agentModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentModel { get; set; }
+
+    /// <summary>Whether alternative model providers are enabled.</summary>
+    [JsonPropertyName("altProvidersEnabled")]
+    public bool AltProvidersEnabled { get; set; }
+
+    /// <summary>Auto routing profile named on the command line.</summary>
+    [JsonPropertyName("cliAutoTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CliAutoTier { get; set; }
+
+    /// <summary>Context tier named on the command line.</summary>
+    [JsonPropertyName("cliContextTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CliContextTier { get; set; }
+
+    /// <summary>Model named on the command line.</summary>
+    [JsonPropertyName("cliModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CliModel { get; set; }
+
+    /// <summary>Reasoning effort named on the command line.</summary>
+    [JsonPropertyName("cliReasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CliReasoningEffort { get; set; }
+
+    /// <summary>Auto routing profile named in the merged settings.</summary>
+    [JsonPropertyName("configAutoTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfigAutoTier { get; set; }
+
+    /// <summary>Context tier named in the merged settings.</summary>
+    [JsonPropertyName("configContextTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfigContextTier { get; set; }
+
+    /// <summary>Fusion tier named in the merged settings, unwrapped from its overridable form. A Fusion tier outranks the settings Auto routing profile.</summary>
+    [JsonPropertyName("configFusionTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfigFusionTier { get; set; }
+
+    /// <summary>Model named in the merged settings.</summary>
+    [JsonPropertyName("configModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfigModel { get; set; }
+
+    /// <summary>Provider ID the merged settings pair with their model.</summary>
+    [JsonPropertyName("configProviderId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfigProviderId { get; set; }
+
+    /// <summary>Reasoning effort named in the merged settings.</summary>
+    [JsonPropertyName("configReasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfigReasoningEffort { get; set; }
+
+    /// <summary>Whether dynamic Auto routing is available to the session the host will create. Omitted means unavailable.</summary>
+    [JsonPropertyName("dynamicAutoTiersEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DynamicAutoTiersEnabled { get; set; }
+
+    /// <summary>Auto routing profile named in the environment.</summary>
+    [JsonPropertyName("environmentAutoTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EnvironmentAutoTier { get; set; }
+
+    /// <summary>Model named in the environment.</summary>
+    [JsonPropertyName("environmentModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EnvironmentModel { get; set; }
+
+    /// <summary>Model family the merged settings select.</summary>
+    [JsonPropertyName("modelFamily")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelFamily { get; set; }
+
+    /// <summary>Whether the host configured a custom model provider.</summary>
+    [JsonPropertyName("providerConfigured")]
+    public bool ProviderConfigured { get; set; }
+}
+
+/// <summary>A message the host shows before its first turn.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelsHeadlessConfigurationMessage
+{
+    /// <summary>Message level: `info` or `warning`.</summary>
+    [JsonPropertyName("level")]
+    public string Level { get; set; } = string.Empty;
+
+    /// <summary>Message text.</summary>
+    [JsonPropertyName("text")]
+    public string Text { get; set; } = string.Empty;
+}
+
+/// <summary>The validated model, reasoning effort, and plan-mode selection for a non-interactive first turn.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelsResolveHeadlessConfigurationResult
+{
+    /// <summary>Model the turn runs on.</summary>
+    [JsonPropertyName("effectiveModel")]
+    public string EffectiveModel { get; set; } = string.Empty;
+
+    /// <summary>Error that stops the run, when the selection is not valid.</summary>
+    [JsonPropertyName("fatalError")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FatalError { get; set; }
+
+    /// <summary>Messages to show before the turn.</summary>
+    [JsonPropertyName("messages")]
+    public IList<ModelsHeadlessConfigurationMessage> Messages { get => field ??= []; set; }
+
+    /// <summary>Plan-mode context tier.</summary>
+    [JsonPropertyName("planContextTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlanContextTier { get; set; }
+
+    /// <summary>Validated plan-mode model.</summary>
+    [JsonPropertyName("planModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlanModel { get; set; }
+
+    /// <summary>Validated plan-mode reasoning effort.</summary>
+    [JsonPropertyName("planReasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlanReasoningEffort { get; set; }
+
+    /// <summary>Reasoning effort the turn runs with.</summary>
+    [JsonPropertyName("reasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReasoningEffort { get; set; }
+
+    /// <summary>Model the host must switch the session to, when it differs from the selection.</summary>
+    [JsonPropertyName("switchModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SwitchModel { get; set; }
+}
+
+/// <summary>The model selection a non-interactive host validates before its first turn.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelsResolveHeadlessConfigurationRequest
+{
+    /// <summary>Model the host pins for its agent, which owns reasoning-effort semantics when set.</summary>
+    [JsonPropertyName("agentModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentModel { get; set; }
+
+    /// <summary>Whether alternative model providers are enabled.</summary>
+    [JsonPropertyName("altProvidersEnabled")]
+    public bool AltProvidersEnabled { get; set; }
+
+    /// <summary>Model named on the command line.</summary>
+    [JsonPropertyName("cliModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CliModel { get; set; }
+
+    /// <summary>Reasoning effort named on the command line.</summary>
+    [JsonPropertyName("cliReasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CliReasoningEffort { get; set; }
+
+    /// <summary>Reasoning effort named in the merged settings.</summary>
+    [JsonPropertyName("configReasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfigReasoningEffort { get; set; }
+
+    /// <summary>Agent mode the session starts in.</summary>
+    [JsonPropertyName("initialAgentMode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InitialAgentMode { get; set; }
+
+    /// <summary>Model the session had before the host selected one.</summary>
+    [JsonPropertyName("initialModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InitialModel { get; set; }
+
+    /// <summary>Model family the merged settings select.</summary>
+    [JsonPropertyName("modelFamily")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelFamily { get; set; }
+
+    /// <summary>Model entries from a successful `session.model.list`. Omitted when the host has no catalog.</summary>
+    [JsonPropertyName("models")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<JsonElement>? Models { get; set; }
+
+    /// <summary>Context tier named in the merged settings for plan mode.</summary>
+    [JsonPropertyName("planContextTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlanContextTier { get; set; }
+
+    /// <summary>Model named in the merged settings for plan mode.</summary>
+    [JsonPropertyName("planModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlanModel { get; set; }
+
+    /// <summary>Reasoning effort named in the merged settings for plan mode.</summary>
+    [JsonPropertyName("planReasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlanReasoningEffort { get; set; }
+
+    /// <summary>Whether the host configured a custom model provider.</summary>
+    [JsonPropertyName("providerConfigured")]
+    public bool ProviderConfigured { get; set; }
+
+    /// <summary>Model the host selected for the session.</summary>
+    [JsonPropertyName("selectedModel")]
+    public string SelectedModel { get; set; } = string.Empty;
+
+    /// <summary>Session the host runs the turn in.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>Reasoning effort the session currently holds.</summary>
+    [JsonPropertyName("sessionReasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SessionReasoningEffort { get; set; }
+
+    /// <summary>Whether the user has token-based billing.</summary>
+    [JsonPropertyName("tokenBasedBilling")]
+    public bool TokenBasedBilling { get; set; }
 }
 
 /// <summary>The unit one model's published token prices are quoted in.</summary>
@@ -19036,6 +19553,15 @@ public sealed class ModelsListTokenPriceUnitsRequest
     [JsonPropertyName("streamerMode")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? StreamerMode { get; set; }
+}
+
+/// <summary>Selects the controller's local session projection for an Auto picker read.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelsHostAutoAvailabilityRequest
+{
+    /// <summary>Session identifier in the controller's runtime.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
 }
 
 /// <summary>Observable outcome of a scoped registration change.</summary>
@@ -19672,6 +20198,10 @@ public partial class DecisionAnswerScore : DecisionAnswer
     [JsonPropertyName("score")]
     public required double Score { get; set; }
 
+    /// <summary>True when another level has exactly the same probability as `level`. Check this, not only `confidence`.</summary>
+    [JsonPropertyName("tied")]
+    public required bool Tied { get; set; }
+
     /// <summary>The backend's own confidence, which may use a different formula. Diagnostic only.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("vendorConfidence")]
@@ -19840,9 +20370,10 @@ public partial class DecisionQuestionBoolean : DecisionQuestion
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class DecisionOption
 {
-    /// <summary>When this option applies.</summary>
+    /// <summary>Optional description of when this option applies.</summary>
     [JsonPropertyName("description")]
-    public string Description { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; set; }
 
     /// <summary>Identifier returned when the model picks this option. Letters, digits and `._:/@-`, 1-64 characters. The model reads it, so it must not hold anything the caller would not put in the context.</summary>
     [JsonPropertyName("value")]
@@ -19866,7 +20397,7 @@ public partial class DecisionQuestionChoice : DecisionQuestion
     [JsonPropertyName("name")]
     public required string Name { get; set; }
 
-    /// <summary>Candidate answers. Values must be unique identifiers; the model reads both value and description.</summary>
+    /// <summary>Candidate answers. Values must be unique identifiers; the model reads value and any description.</summary>
     [JsonPropertyName("options")]
     public required IList<DecisionOption> Options { get; set; }
 }
@@ -19875,9 +20406,10 @@ public partial class DecisionQuestionChoice : DecisionQuestion
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class DecisionLevel
 {
-    /// <summary>When this level applies.</summary>
+    /// <summary>Optional description of when this level applies.</summary>
     [JsonPropertyName("description")]
-    public string Description { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; set; }
 
     /// <summary>Short, unique name of the level, such as `Low`.</summary>
     [JsonPropertyName("label")]
@@ -28868,6 +29400,39 @@ internal sealed class GitHubReleaseDownloadProgressRequest
     public long RequestId { get; set; }
 }
 
+/// <summary>Session metadata and the first nonempty environment id carried by the task.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CloudTasksBuildSessionMetadataResult
+{
+    /// <summary>Environment id from the task's sessions, or null when none is present.</summary>
+    [JsonPropertyName("environmentId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EnvironmentId { get; set; }
+
+    /// <summary>Metadata the host registers for the new remote session.</summary>
+    [JsonPropertyName("metadata")]
+    public RemoteSessionMetadataValue Metadata { get => field ??= new(); set; }
+}
+
+/// <summary>Inputs for reconstructing host metadata from an accepted cloud task.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CloudTasksBuildSessionMetadataRequest
+{
+    /// <summary>Account owner used when the repository has no nonempty owner.</summary>
+    [JsonPropertyName("owner")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Owner { get; set; }
+
+    /// <summary>Repository supplied when the host created the task.</summary>
+    [JsonPropertyName("repository")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteSessionRepository? Repository { get; set; }
+
+    /// <summary>Task record returned by Mission Control; service-owned fields remain unrestricted.</summary>
+    [JsonPropertyName("task")]
+    public JsonElement Task { get; set; } = JsonElement.Parse("null");
+}
+
 /// <summary>The outcome of starting a cloud task. A rejected request and a failed one are reported separately: `reason` and `message` describe a request the service declined, while `statusCode` and `errorMessage` describe the HTTP call itself and appear only when one was actually made.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class CloudTasksCreateResult
@@ -29528,6 +30093,206 @@ internal sealed class CloudTasksResolveTaskIdParams
     /// <summary>Identifier of the cloud task to resolve.</summary>
     [JsonPropertyName("taskId")]
     public string TaskId { get; set; } = string.Empty;
+}
+
+/// <summary>One step of resume-target resolution. Read `kind` before any other field. A caller that rejects a `session` candidate calls again with the matching skip flag or ignored identifier.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CloudTasksResolveResumeTargetResult
+{
+    /// <summary>True when the caller must create a local session that hosts the remote session, instead of resuming a persisted one.</summary>
+    [JsonPropertyName("createLocal")]
+    public bool CreateLocal { get; set; }
+
+    /// <summary>Repository of the current working directory. Present only when `kind` is `repo-mismatch`.</summary>
+    [JsonPropertyName("current")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Current { get; set; }
+
+    /// <summary>Why the cloud lookup produced less than it could have, for logging. It can accompany a successful outcome, so it is not a failure signal.</summary>
+    [JsonPropertyName("diagnostic")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Diagnostic { get; set; }
+
+    /// <summary>Machine-readable classification of the failure, when the service supplied one. Treat an unrecognized value as a generic failure.</summary>
+    [JsonPropertyName("errorKind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ErrorKind { get; set; }
+
+    /// <summary>Human-readable explanation of a failed Mission Control call. Resolution still reports its outcome.</summary>
+    [JsonPropertyName("errorMessage")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ErrorMessage { get; set; }
+
+    /// <summary>The error body the service returned, preserved verbatim so a host can surface the service's own message.</summary>
+    [JsonPropertyName("errorPayloadJson")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ErrorPayloadJson { get; set; }
+
+    /// <summary>HTTP status code of the failed call, when one was received.</summary>
+    [JsonPropertyName("errorStatusCode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ErrorStatusCode { get; set; }
+
+    /// <summary>Existing Mission Control session identifier for a hosted remote session, when the task already has one.</summary>
+    [JsonPropertyName("existingMcSessionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExistingMcSessionId { get; set; }
+
+    /// <summary>Repository the remote session expects. Present only when `kind` is `repo-mismatch`.</summary>
+    [JsonPropertyName("expected")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Expected { get; set; }
+
+    /// <summary>Outcome: `session` when a session to open matched, `handoff` when the remote session must be handed off, `repo-mismatch` when the remote session belongs to another repository, and `not-found` when nothing matched.</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>Mission Control task identifier for a hosted remote session.</summary>
+    [JsonPropertyName("mcTaskId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? McTaskId { get; set; }
+
+    /// <summary>The remote session record, serialized. Present only when `kind` is `handoff`. It is carried as text because its shape is the service's own.</summary>
+    [JsonPropertyName("metadataJson")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MetadataJson { get; set; }
+
+    /// <summary>True when the value resolved to an existing local session, remote session, or known but unresumable task.</summary>
+    [JsonPropertyName("resolvedToExisting")]
+    public bool ResolvedToExisting { get; set; }
+
+    /// <summary>Identifier of the session to open. Present only when `kind` is `session`.</summary>
+    [JsonPropertyName("sessionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SessionId { get; set; }
+
+    /// <summary>Where the session candidate came from: `exact-local`, `task-local`, `task-api-local`, or `hosted-remote`.</summary>
+    [JsonPropertyName("sessionSource")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SessionSource { get; set; }
+
+    /// <summary>Warning to show before the caller hosts the remote session.</summary>
+    [JsonPropertyName("warning")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Warning { get; set; }
+}
+
+/// <summary>Repository context of the working directory that would host a resumed remote session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CloudTasksResumeWorkingDirectory
+{
+    /// <summary>Checked-out branch.</summary>
+    [JsonPropertyName("branch")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Branch { get; set; }
+
+    /// <summary>Repository host type, for example `github`.</summary>
+    [JsonPropertyName("hostType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HostType { get; set; }
+
+    /// <summary>Repository in `owner/name` form.</summary>
+    [JsonPropertyName("repository")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repository { get; set; }
+}
+
+/// <summary>Identifies one resume value to resolve to an openable session, the credential for its Mission Control steps, and the candidates the caller has already rejected.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CloudTasksResolveResumeTargetParams
+{
+    /// <summary>Whether a task with no recorded CLI run can be hosted locally. Set it when the caller resumes with a remote session.</summary>
+    [JsonPropertyName("allowEmptyCliTask")]
+    public bool AllowEmptyCliTask { get; set; }
+
+    /// <summary>Retained credential owner used to renew credentials for this request. Omit it to resolve the default credential for `authInfo`.</summary>
+    [JsonPropertyName("authContextId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AuthContextId { get; set; }
+
+    /// <summary>Account identity for the Mission Control steps. The runtime resolves the current token for each request. Omit it to run only the local lookups.</summary>
+    [JsonPropertyName("authInfo")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? AuthInfo { get; set; }
+
+    /// <summary>Overrides the GitHub API base URL the task lookup goes to. Intended for testing against a non-production service; omit it in normal use.</summary>
+    [JsonPropertyName("debugGithubApiUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DebugGitHubApiUrl { get; set; }
+
+    /// <summary>Whether the caller can open a cloud session. When false, a task that resolves only to a remote run is reported as unresumable.</summary>
+    [JsonPropertyName("hasRemoteSessionManager")]
+    public bool HasRemoteSessionManager { get; set; }
+
+    /// <summary>The resume value to resolve: a local session identifier or prefix, or a cloud task identifier.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Local session identifiers the caller has already rejected, so resolution skips them and returns the next candidate. Pass the identifiers accumulated across earlier calls.</summary>
+    [JsonPropertyName("ignoredLocalSessionIds")]
+    public IList<string> IgnoredLocalSessionIds { get => field ??= []; set; }
+
+    /// <summary>Name of the embedding client, reported to Mission Control so the service can attribute the request.</summary>
+    [JsonPropertyName("integrationId")]
+    public string IntegrationId { get; set; } = string.Empty;
+
+    /// <summary>Directory holding persisted session state to scan for a local match. Omit it to use the default session home.</summary>
+    [JsonPropertyName("sessionsHome")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SessionsHome { get; set; }
+
+    /// <summary>Skip the exact and prefix local-session lookups, because the caller already rejected their candidate.</summary>
+    [JsonPropertyName("skipExactLocal")]
+    public bool SkipExactLocal { get; set; }
+
+    /// <summary>Skip the local lookup by task identifier, because the caller already rejected its candidate.</summary>
+    [JsonPropertyName("skipTaskLocal")]
+    public bool SkipTaskLocal { get; set; }
+
+    /// <summary>Working-directory repository context used to check whether a remote session can be hosted here. Omit it when the caller has no context.</summary>
+    [JsonPropertyName("workingDirectory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CloudTasksResumeWorkingDirectory? WorkingDirectory { get; set; }
+}
+
+/// <summary>Metadata for a reconstructed remote session, after explicit overrides apply.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CloudTasksResolveSessionFacetsResult
+{
+    /// <summary>Nonempty task expiration timestamp; the host retains its own Date override.</summary>
+    [JsonPropertyName("staleAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StaleAt { get; set; }
+
+    /// <summary>Resolved session state, including an explicit empty-string override.</summary>
+    [JsonPropertyName("state")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? State { get; set; }
+
+    /// <summary>Resolved task type, absent when neither a task nor an override exists.</summary>
+    [JsonPropertyName("taskType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TaskType { get; set; }
+}
+
+/// <summary>Resolves task-derived metadata before a host reconstructs a remote session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CloudTasksResolveSessionFacetsRequest
+{
+    /// <summary>Explicit session state that takes precedence over the task's state.</summary>
+    [JsonPropertyName("state")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? State { get; set; }
+
+    /// <summary>Mission Control task record, with its service-owned fields preserved.</summary>
+    [JsonPropertyName("task")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Task { get; set; }
+
+    /// <summary>Explicit task type that takes precedence over the task's collaborators.</summary>
+    [JsonPropertyName("taskType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TaskType { get; set; }
 }
 
 /// <summary>CAFE startup result.</summary>
@@ -32501,41 +33266,6 @@ internal sealed class SessionModelResolveDefaultResult
     public string? Warning { get; set; }
 }
 
-/// <summary>Default resolution only needs the catalog billing multiplier.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public sealed class ModelDefaultResolutionBilling
-{
-    /// <summary>Cost multiplier used by the default ordering.</summary>
-    [JsonPropertyName("multiplier")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public double? Multiplier { get; set; }
-}
-
-/// <summary>A captured catalog advisory. Unknown fields do not affect model resolution.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public sealed class ModelDefaultResolutionIssue
-{
-    /// <summary>Advisory code. Missing or non-string input reads as an empty string.</summary>
-    [JsonPropertyName("code")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Code { get; set; }
-
-    /// <summary>Advisory text. Missing or non-string input reads as an empty string.</summary>
-    [JsonPropertyName("message")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Message { get; set; }
-}
-
-/// <summary>Policy state from the caller's catalog.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public sealed class ModelDefaultResolutionPolicy
-{
-    /// <summary>Model policy state, when supplied.</summary>
-    [JsonPropertyName("state")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? State { get; set; }
-}
-
 /// <summary>
 /// Catalog facts used by default resolution, with the original catalog field names.
 /// Other catalog fields do not affect resolution and are ignored on input.
@@ -32667,119 +33397,6 @@ internal sealed class SessionModelResolveSelectionResult
     public string Source { get; set; } = string.Empty;
 }
 
-/// <summary>Selected model facts captured before resolution.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public sealed class ModelResolveSelectionCurrent
-{
-    /// <summary>Selected model ID.</summary>
-    [JsonPropertyName("modelId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? ModelId { get; set; }
-
-    /// <summary>Selected provider ID.</summary>
-    [JsonPropertyName("providerId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? ProviderId { get; set; }
-
-    /// <summary>Selected reasoning effort.</summary>
-    [JsonPropertyName("reasoningEffort")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? ReasoningEffort { get; set; }
-}
-
-/// <summary>Host environment fields that affect model selection.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public sealed class ModelResolveSelectionEnvironment
-{
-    /// <summary>Agent model from the environment.</summary>
-    [JsonPropertyName("agentModel")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? AgentModel { get; set; }
-
-    /// <summary>Whether alternate providers are enabled.</summary>
-    [JsonPropertyName("altProvidersEnabled")]
-    public bool AltProvidersEnabled { get; set; }
-
-    /// <summary>Model from the environment.</summary>
-    [JsonPropertyName("model")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Model { get; set; }
-}
-
-/// <summary>Catalog facts used to resolve the selected model.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public sealed class ModelResolveSelectionCatalogEntry
-{
-    /// <summary>Billing facts used for default selection.</summary>
-    [JsonPropertyName("billing")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ModelDefaultResolutionBilling? Billing { get; set; }
-
-    /// <summary>Presence identifies a custom model.</summary>
-    [JsonPropertyName("custom_model")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IDictionary<string, JsonElement>? CustomModel { get; set; }
-
-    /// <summary>Model identifier.</summary>
-    [JsonPropertyName("id")]
-    public string Id { get; set; } = string.Empty;
-
-    /// <summary>Availability and limitation advisories.</summary>
-    [JsonPropertyName("issues")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IList<ModelDefaultResolutionIssue>? Issues { get; set; }
-
-    /// <summary>Whether this model is eligible for picker fallback.</summary>
-    [JsonPropertyName("model_picker_enabled")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? ModelPickerEnabled { get; set; }
-
-    /// <summary>Provider identity attached to this model.</summary>
-    [JsonPropertyName("modelProviderId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? ModelProviderId { get; set; }
-
-    /// <summary>Display name for diagnostic messages.</summary>
-    [JsonPropertyName("name")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Name { get; set; }
-
-    /// <summary>Catalog policy state.</summary>
-    [JsonPropertyName("policy")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ModelDefaultResolutionPolicy? Policy { get; set; }
-
-    /// <summary>Preview state used for family aliases.</summary>
-    [JsonPropertyName("preview")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? Preview { get; set; }
-
-    /// <summary>Provider metadata, including a fallback provider identity.</summary>
-    [JsonPropertyName("provider")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public JsonElement? Provider { get; set; }
-}
-
-/// <summary>User settings that affect model selection.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public sealed class ModelResolveSelectionSettings
-{
-    /// <summary>Saved reasoning effort.</summary>
-    [JsonPropertyName("effortLevel")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? EffortLevel { get; set; }
-
-    /// <summary>Saved model ID.</summary>
-    [JsonPropertyName("model")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Model { get; set; }
-
-    /// <summary>Saved provider ID.</summary>
-    [JsonPropertyName("modelProviderId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? ModelProviderId { get; set; }
-}
-
 /// <summary>Captured host inputs for resolving a session's selected model.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SessionModelResolveSelectionRequest
@@ -32875,6 +33492,15 @@ internal sealed class ModelStartupAdmissionRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ClaimEnablement { get; set; }
 
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionModelIsAutoAvailableForPickerRequest
+{
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
     public string SessionId { get; set; } = string.Empty;
@@ -33289,6 +33915,11 @@ internal sealed class SessionModelClearStartupSeedResult
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SessionModelClearStartupSeedRequest
 {
+    /// <summary>Saved settings provider installed with `sessionModelOverride`; ignored without it.</summary>
+    [JsonPropertyName("configProviderId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfigProviderId { get; set; }
+
     /// <summary>Gets or sets the <c>expectedModel</c> value.</summary>
     [JsonPropertyName("expectedModel")]
     public string ExpectedModel { get; set; } = string.Empty;
@@ -33298,9 +33929,29 @@ internal sealed class SessionModelClearStartupSeedRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExpectedProviderId { get; set; }
 
+    /// <summary>GPT default-model experiment flag installed with `sessionModelOverride`; omission means false.</summary>
+    [JsonPropertyName("gptDefaultModelEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? GptDefaultModelEnabled { get; set; }
+
+    /// <summary>Staff flag installed with `sessionModelOverride`; omission means false.</summary>
+    [JsonPropertyName("isStaff")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsStaff { get; set; }
+
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
     public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Session-scoped default-model assignment. When present, the runtime first installs the
+    /// session's standard model inputs (`expectedModel` as the saved settings model, plus
+    /// `configProviderId`, `isStaff` and `gptDefaultModelEnabled`) and then clears the seed, so the
+    /// clear never resolves against empty inputs. The install happens even when the seed is kept.
+    /// </summary>
+    [JsonPropertyName("sessionModelOverride")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SessionModelOverride { get; set; }
 }
 
 /// <summary>The applied host allowlist and effective session model policy after intersection.</summary>
@@ -33441,10 +34092,110 @@ public sealed class SessionModelGetSelectionPolicyResult
     public bool Ready { get; set; }
 }
 
-/// <summary>Identifies the target session.</summary>
+/// <summary>A caller-owned catalog and the model whose policy is requested.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelSelectionSnapshot
+{
+    /// <summary>
+    /// Ordered catalog entries, such as the list from `session.model.list` or `models.list`.
+    /// All entries must be valid. Duplicate identifiers use the first entry.
+    /// An entry without raw `capabilities.supports.reasoning_effort` uses its
+    /// `supportedReasoningEfforts` and `defaultReasoningEffort` when present.
+    /// </summary>
+    [JsonPropertyName("catalog")]
+    public IList<JsonElement> Catalog { get => field ??= []; set; }
+
+    /// <summary>Model identifier to resolve against the catalog.</summary>
+    [JsonPropertyName("modelId")]
+    public string ModelId { get; set; } = string.Empty;
+}
+
+/// <summary>Optional caller inputs for model selection policy.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SessionModelGetSelectionPolicyRequest
 {
+    /// <summary>
+    /// Evaluate this snapshot instead of the session's cached and registered models.
+    /// The session's model-family override is not applied. The result is ready and has one entry
+    /// for the requested ID, even when the catalog lacks it; that entry does not establish model availability.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("snapshot")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal ModelSelectionSnapshot? Snapshot { get; set; }
+}
+
+/// <summary>Optional caller inputs for model selection policy.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionModelGetSelectionPolicyRequestWithSession
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Evaluate this snapshot instead of the session's cached and registered models.
+    /// The session's model-family override is not applied. The result is ready and has one entry
+    /// for the requested ID, even when the catalog lacks it; that entry does not establish model availability.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("snapshot")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal ModelSelectionSnapshot? Snapshot { get; set; }
+}
+
+/// <summary>Repository restrictions without the session's separate host allowlist.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class RepositoryAllowedModelPolicy
+{
+    /// <summary>Replacement for a restricted model, when the policy specifies one.</summary>
+    [JsonInclude]
+    [JsonPropertyName("fallbackModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? FallbackModel { get; set; }
+
+    /// <summary>Allowed model identifier patterns.</summary>
+    [JsonInclude]
+    [JsonPropertyName("globs")]
+    internal IList<string> Globs { get => field ??= []; set; }
+
+    /// <summary>Policy origin: default, local, or empty.</summary>
+    [JsonInclude]
+    [JsonPropertyName("source")]
+    internal string Source { get; set; } = string.Empty;
+
+    /// <summary>Runtime display label for the policy origin.</summary>
+    [JsonInclude]
+    [JsonPropertyName("sourceLabel")]
+    internal string SourceLabel { get; set; } = string.Empty;
+}
+
+/// <summary>Repository policy and the runtime's process-wide missing-directory notice.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionModelGetRepositoryPolicyResult
+{
+    /// <summary>Canonical repository restrictions for the supplied directory.</summary>
+    [JsonInclude]
+    [JsonPropertyName("policy")]
+    internal RepositoryAllowedModelPolicy Policy { get => field ??= new(); set; }
+
+    /// <summary>Missing-directory notice, returned only once per runtime process.</summary>
+    [JsonInclude]
+    [JsonPropertyName("warning")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? Warning { get; set; }
+}
+
+/// <summary>Directory supplied by a host for a repository policy read.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionModelGetRepositoryPolicyRequest
+{
+    /// <summary>Host directory to inspect. Missing or empty means deny all, not the session directory.</summary>
+    [JsonInclude]
+    [JsonPropertyName("cwd")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? Cwd { get; set; }
+
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
     public string SessionId { get; set; } = string.Empty;
@@ -33495,7 +34246,7 @@ public sealed class ModelGetReasoningSummariesResult
     [JsonPropertyName("clearRedundantSetting")]
     public bool ClearRedundantSetting { get; set; }
 
-    /// <summary>Whether the session's reasoning-summaries experiment assignment has settled. False means this read does not wait for a pending assignment and reports the experiment-derived fields conservatively: `showHiddenHint` is false and `visibility` falls back to `persistedShowReasoning`, or is omitted when none was supplied. A host that wants the assigned answer re-reads until this is true.</summary>
+    /// <summary>Whether the session's reasoning-summaries experiment assignment has settled or its wait has expired. While false, this read does not wait for a pending assignment and reports the experiment-derived fields conservatively. `showHiddenHint` is false, and `visibility` falls back to `persistedShowReasoning` or is omitted when none was supplied. True can report a fallback after the wait expires; a late assignment can change the policy on a subsequent read.</summary>
     [JsonPropertyName("experimentSettled")]
     public bool ExperimentSettled { get; set; }
 
@@ -42760,6 +43511,150 @@ internal sealed class SessionAgentReloadRequest
     public string SessionId { get; set; } = string.Empty;
 }
 
+/// <summary>A metadata attempt owned by the accepting connection and session incarnation.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class AgentMetadataGeneration
+{
+    /// <summary>The runtime-generated attempt identifier.</summary>
+    [JsonPropertyName("generationId")]
+    public string GenerationId { get; set; } = string.Empty;
+}
+
+/// <summary>Model facts used to select an agent metadata model and preserve inherited reasoning effort.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class AgentMetadataModel
+{
+    /// <summary>The catalog's resolved adaptive thinking capability.</summary>
+    [JsonPropertyName("adaptiveThinking")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AdaptiveThinkingSupport? AdaptiveThinking { get; set; }
+
+    /// <summary>The billing multiplier, when the catalog supplies one.</summary>
+    [JsonPropertyName("billingMultiplier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? BillingMultiplier { get; set; }
+
+    /// <summary>The model family reported by the catalog.</summary>
+    [JsonPropertyName("family")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Family { get; set; }
+
+    /// <summary>The model identifier from the caller's displayed model list.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>The model display name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The reasoning effort levels reported by the catalog.</summary>
+    [JsonPropertyName("reasoningEfforts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? ReasoningEfforts { get; set; }
+
+    /// <summary>The supported provider endpoints used to interpret reasoning capabilities.</summary>
+    [JsonPropertyName("supportedEndpoints")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? SupportedEndpoints { get; set; }
+
+    /// <summary>The catalog vendor used to interpret local reasoning capabilities.</summary>
+    [JsonPropertyName("vendor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Vendor { get; set; }
+}
+
+/// <summary>Accepts one metadata attempt under the bound session's model, provider, and renewable credential owner.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class AgentStartMetadataGenerationRequest
+{
+    /// <summary>The displayed models. Omission uses the session cache; an empty list remains empty before BYOK models are merged.</summary>
+    [JsonPropertyName("availableModels")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<AgentMetadataModel>? AvailableModels { get; set; }
+
+    /// <summary>The user's description of the agent to create.</summary>
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = string.Empty;
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>The validated metadata or the existing model-generation error.</summary>
+/// <remarks>Polymorphic base type discriminated by <c>kind</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonPolymorphic(
+    TypeDiscriminatorPropertyName = "kind",
+    UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToBaseType)]
+[JsonDerivedType(typeof(AgentMetadataGenerationResultSuccess), "success")]
+[JsonDerivedType(typeof(AgentMetadataGenerationResultError), "error")]
+internal partial class AgentMetadataGenerationResult
+{
+    /// <summary>The type discriminator.</summary>
+    [JsonPropertyName("kind")]
+    public virtual string Kind { get; set; } = string.Empty;
+}
+
+
+/// <summary>Validated metadata for a custom agent.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class AgentGeneratedMetadata
+{
+    /// <summary>The nonempty agent description.</summary>
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = string.Empty;
+
+    /// <summary>The nonempty agent instructions.</summary>
+    [JsonPropertyName("instructions")]
+    public string Instructions { get; set; } = string.Empty;
+
+    /// <summary>The nonempty agent name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>The model returned valid metadata.</summary>
+/// <remarks>The <c>success</c> variant of <see cref="AgentMetadataGenerationResult"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal partial class AgentMetadataGenerationResultSuccess : AgentMetadataGenerationResult
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Kind => "success";
+
+    /// <summary>The validated agent metadata.</summary>
+    [JsonPropertyName("agent")]
+    public required AgentGeneratedMetadata Agent { get; set; }
+}
+
+/// <summary>Generation failed or was cancelled.</summary>
+/// <remarks>The <c>error</c> variant of <see cref="AgentMetadataGenerationResult"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal partial class AgentMetadataGenerationResultError : AgentMetadataGenerationResult
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Kind => "error";
+
+    /// <summary>The error message to display to the author.</summary>
+    [JsonPropertyName("message")]
+    public required string Message { get; set; }
+}
+
+/// <summary>Identifies an accepted metadata attempt for result consumption or cancellation.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class AgentMetadataGenerationRequest
+{
+    /// <summary>The runtime-generated attempt identifier.</summary>
+    [JsonPropertyName("generationId")]
+    public string GenerationId { get; set; } = string.Empty;
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
 /// <summary>Identifier assigned to the newly started background agent task.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class TasksStartAgentResult
@@ -44964,6 +45859,15 @@ internal sealed class SessionManagedSettingsGetCurrentSnapshotRequest
 
 /// <summary>Identifies the target session.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionManagedSettingsEmitResolvedSnapshotRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SessionManagedSettingsAwaitAppliedRequest
 {
     /// <summary>Target session identifier.</summary>
@@ -45196,6 +46100,15 @@ public sealed class ProviderStatus
 /// <summary>Identifies the target session.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SessionProviderGetStatusRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionProviderGetSelectedModelUsageStatusRequest
 {
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
@@ -47913,13 +48826,13 @@ internal sealed class TelemetrySetFeatureOverridesRequest
     public string SessionId { get; set; } = string.Empty;
 }
 
-/// <summary>Live UI callback availability on this runtime's session representation.</summary>
+/// <summary>UI capabilities of this runtime's session representation, named as in `SessionCapabilities.ui`.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-internal sealed class SessionUiGetCallbackCapabilitiesResult
+internal sealed class LocalSessionUICapabilities
 {
     /// <summary>Whether a canvas renderer is available.</summary>
-    [JsonPropertyName("canvasRenderer")]
-    public bool CanvasRenderer { get; set; }
+    [JsonPropertyName("canvases")]
+    public bool Canvases { get; set; }
 
     /// <summary>Whether a structured input responder is available.</summary>
     [JsonPropertyName("elicitation")]
@@ -47930,9 +48843,18 @@ internal sealed class SessionUiGetCallbackCapabilitiesResult
     public bool McpApps { get; set; }
 }
 
+/// <summary>This runtime's current session capabilities, in the `SessionCapabilities` shape.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionCapabilitiesGetLocalResult
+{
+    /// <summary>UI capabilities of this runtime's session representation.</summary>
+    [JsonPropertyName("ui")]
+    public LocalSessionUICapabilities Ui { get => field ??= new(); set; }
+}
+
 /// <summary>Identifies the target session.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-internal sealed class SessionUiGetCallbackCapabilitiesRequest
+internal sealed class SessionCapabilitiesGetLocalRequest
 {
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
@@ -50973,6 +51895,61 @@ internal sealed class SessionMetadataIsProcessingRequest
     public string SessionId { get; set; } = string.Empty;
 }
 
+/// <summary>Identifying metadata held by the live session, read without workspace I/O or execution-directory restoration.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class MetadataGetLiveMetadataResult
+{
+    /// <summary>Whether the host granted authoritative trust to the session's workspace. False when trust comes only from persisted folder-trust state.</summary>
+    [JsonInclude]
+    [JsonPropertyName("authoritativeWorkspaceTrust")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal bool? AuthoritativeWorkspaceTrust { get; set; }
+
+    /// <summary>SDK client name that identifies the session's consumer, when one is set.</summary>
+    [JsonInclude]
+    [JsonPropertyName("clientName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? ClientName { get; set; }
+
+    /// <summary>ID of the parent session that spawned this detached session, when the session is detached.</summary>
+    [JsonInclude]
+    [JsonPropertyName("detachedFromSpawningParentSessionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? DetachedFromSpawningParentSessionId { get; set; }
+
+    /// <summary>Whether runtime discovery of supported configuration is enabled for the session.</summary>
+    [JsonInclude]
+    [JsonPropertyName("enableConfigDiscovery")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal bool? EnableConfigDiscovery { get; set; }
+
+    /// <summary>Repository name in the session's current options, when one is set.</summary>
+    [JsonInclude]
+    [JsonPropertyName("repositoryName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? RepositoryName { get; set; }
+
+    /// <summary>ISO 8601 time when the session started.</summary>
+    [JsonInclude]
+    [JsonPropertyName("startTime")]
+    internal string StartTime { get; set; } = string.Empty;
+
+    /// <summary>Current session summary, when one is set.</summary>
+    [JsonInclude]
+    [JsonPropertyName("summary")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? Summary { get; set; }
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionMetadataGetLiveMetadataRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
 /// <summary>Current activity flags for the session.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class SessionActivity
@@ -50984,6 +51961,11 @@ public sealed class SessionActivity
     /// <summary>Whether the session currently has active work, including running turns or tasks.</summary>
     [JsonPropertyName("hasActiveWork")]
     public bool HasActiveWork { get; set; }
+
+    /// <summary>Compute demand for idle detection, separate from cancellability. Absent on older runtimes; callers must fall back to hasActiveWork or abortable. Idle-safe human waits require durable prompt suspension and restoration.</summary>
+    [JsonPropertyName("needsCompute")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? NeedsCompute { get; set; }
 }
 
 /// <summary>Identifies the target session.</summary>
@@ -55047,6 +56029,16 @@ public sealed class LlmInferenceHttpRequestStartRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SessionId { get; set; }
 
+    /// <summary>W3C Trace Context traceparent for the OpenTelemetry span of the model call that issued this request: the turn's `chat` span, or for tool-issued calls such as image generation, the call's own span under the owning tool's span. Present when OpenTelemetry tracing is active for the session; absent for WebSocket requests and requests outside a traced model call. `headers` carries it only when the runtime itself propagates trace context to the provider, so forward it to continue the trace.</summary>
+    [JsonPropertyName("traceparent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Traceparent { get; set; }
+
+    /// <summary>W3C Trace Context tracestate accompanying `traceparent`, when the span has one.</summary>
+    [JsonPropertyName("tracestate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Tracestate { get; set; }
+
     /// <summary>Transport the runtime would otherwise use for this request. `http` (the default when absent) covers plain HTTP and SSE responses; `websocket` indicates a full-duplex message channel where each body chunk maps to one WebSocket message and the `binary` flag distinguishes text from binary frames. The SDK consumer uses this to decide whether to service the request with an HTTP client or a WebSocket client. It is the one piece of request metadata the consumer cannot reliably infer from the URL or headers alone.</summary>
     [JsonPropertyName("transport")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -56036,10 +57028,10 @@ public readonly struct DecisionErrorKind : IEquatable<DecisionErrorKind>
     public override bool Equals(object? obj) => obj is DecisionErrorKind other && Equals(other);
 
     /// <inheritdoc />
-    public bool Equals(DecisionErrorKind other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+    public bool Equals(DecisionErrorKind other) => string.Equals(Value, other.Value, StringComparison.Ordinal);
 
     /// <inheritdoc />
-    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+    public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Value);
 
     /// <inheritdoc />
     public override string ToString() => Value;
@@ -66178,6 +67170,9 @@ public readonly struct CatalogUnavailableReason : IEquatable<CatalogUnavailableR
 
     /// <summary>The requested saved feed, or generated feed strategy or key, does not exist.</summary>
     public static CatalogUnavailableReason FeedNotFound { get; } = new("feed-not-found");
+
+    /// <summary>Managed policy could not be checked for the selected session, so the operation failed closed.</summary>
+    public static CatalogUnavailableReason PolicyUnavailable { get; } = new("policy-unavailable");
 
     /// <summary>Returns a value indicating whether two <see cref="CatalogUnavailableReason"/> instances are equivalent.</summary>
     public static bool operator ==(CatalogUnavailableReason left, CatalogUnavailableReason right) => left.Equals(right);
@@ -80131,10 +81126,18 @@ public sealed class ServerHostApi
     /// <param name="builtinSkillsDirectory">Directory that contains host-provided built-in skills.</param>
     /// <param name="eventsLogDirectory">Optional destination for session event logs.</param>
     /// <param name="eventsLogIncludesSubagents">Include subagent events in the configured event logs.</param>
+    /// <param name="powerShellPromptPrewarm">
+    /// When true, start one best-effort background PowerShell prompt resolution as this configuration is applied.
+    /// It has no effect off Windows or when a resolution is already reusable or in flight. False or omitted starts nothing.
+    /// </param>
+    /// <param name="additionalEnvVarNamesToFilterFromShellsAndMcp">
+    /// Additional secret environment variable names. The runtime strips them from shell, MCP,
+    /// extension and hook environments, and redacts their values. Applied before host startup.
+    /// </param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
-    internal async Task ConfigureSessionDefaultsAsync(string? configDirectory = null, string? workingDirectory = null, string? integrationId = null, bool? applicationTelemetry = null, IList<string>? sessionCapabilities = null, string? extensionSdkPath = null, string? bundledExtensionSdkPath = null, bool? mcpAppsRequestEnabled = null, bool? allowAllMcpServerInstructions = null, bool? requireManagedSettings = null, SessionLifecycleMode? sessionLifecycleMode = null, bool? persistUnnamedSessions = null, bool? claimSessionOnResume = null, bool? rejectResumeOfSessionInUse = null, object? featureFlags = null, object? experimentalFeatureFlags = null, object? nonExperimentalFeatureFlags = null, SessionFeatureFlagConfiguration? featureFlagConfiguration = null, bool? contextManagementToolsConfigPreference = null, bool? contextManagementToolsSubagentsConfigPreference = null, RuntimeHostExpAudience? expAudience = null, bool? connectorsHostOverride = null, object? managedMcpExpOverride = null, bool? managedMcpHostOverride = null, bool? connectorsHostConfigPreference = null, IDictionary<string, string>? connectorFlagEnvironment = null, string? modelFamily = null, IEnumerable<object?>? builtinPlugins = null, IEnumerable<object?>? additionalPlugins = null, IDictionary<string, JsonElement>? additionalMcpServers = null, string? builtinSkillsDirectory = null, string? eventsLogDirectory = null, bool? eventsLogIncludesSubagents = null, CancellationToken cancellationToken = default)
+    internal async Task ConfigureSessionDefaultsAsync(string? configDirectory = null, string? workingDirectory = null, string? integrationId = null, bool? applicationTelemetry = null, IList<string>? sessionCapabilities = null, string? extensionSdkPath = null, string? bundledExtensionSdkPath = null, bool? mcpAppsRequestEnabled = null, bool? allowAllMcpServerInstructions = null, bool? requireManagedSettings = null, SessionLifecycleMode? sessionLifecycleMode = null, bool? persistUnnamedSessions = null, bool? claimSessionOnResume = null, bool? rejectResumeOfSessionInUse = null, object? featureFlags = null, object? experimentalFeatureFlags = null, object? nonExperimentalFeatureFlags = null, SessionFeatureFlagConfiguration? featureFlagConfiguration = null, bool? contextManagementToolsConfigPreference = null, bool? contextManagementToolsSubagentsConfigPreference = null, RuntimeHostExpAudience? expAudience = null, bool? connectorsHostOverride = null, object? managedMcpExpOverride = null, bool? managedMcpHostOverride = null, bool? connectorsHostConfigPreference = null, IDictionary<string, string>? connectorFlagEnvironment = null, string? modelFamily = null, IEnumerable<object?>? builtinPlugins = null, IEnumerable<object?>? additionalPlugins = null, IDictionary<string, JsonElement>? additionalMcpServers = null, string? builtinSkillsDirectory = null, string? eventsLogDirectory = null, bool? eventsLogIncludesSubagents = null, bool? powerShellPromptPrewarm = null, IList<string>? additionalEnvVarNamesToFilterFromShellsAndMcp = null, CancellationToken cancellationToken = default)
     {
-        var request = new HostConfigureSessionDefaultsRequest { ConfigDirectory = configDirectory, WorkingDirectory = workingDirectory, IntegrationId = integrationId, ApplicationTelemetry = applicationTelemetry, SessionCapabilities = sessionCapabilities, ExtensionSdkPath = extensionSdkPath, BundledExtensionSdkPath = bundledExtensionSdkPath, McpAppsRequestEnabled = mcpAppsRequestEnabled, AllowAllMcpServerInstructions = allowAllMcpServerInstructions, RequireManagedSettings = requireManagedSettings, SessionLifecycleMode = sessionLifecycleMode, PersistUnnamedSessions = persistUnnamedSessions, ClaimSessionOnResume = claimSessionOnResume, RejectResumeOfSessionInUse = rejectResumeOfSessionInUse, FeatureFlags = CopilotClient.ToJsonElementForWire(featureFlags), ExperimentalFeatureFlags = CopilotClient.ToJsonElementForWire(experimentalFeatureFlags), NonExperimentalFeatureFlags = CopilotClient.ToJsonElementForWire(nonExperimentalFeatureFlags), FeatureFlagConfiguration = featureFlagConfiguration, ContextManagementToolsConfigPreference = contextManagementToolsConfigPreference, ContextManagementToolsSubagentsConfigPreference = contextManagementToolsSubagentsConfigPreference, ExpAudience = expAudience, ConnectorsHostOverride = connectorsHostOverride, ManagedMcpExpOverride = CopilotClient.ToJsonElementForWire(managedMcpExpOverride), ManagedMcpHostOverride = managedMcpHostOverride, ConnectorsHostConfigPreference = connectorsHostConfigPreference, ConnectorFlagEnvironment = connectorFlagEnvironment, ModelFamily = modelFamily, BuiltinPlugins = builtinPlugins?.Select(static v => CopilotClient.ToJsonElementForWire(v) ?? JsonElement.Parse("null")).ToList(), AdditionalPlugins = additionalPlugins?.Select(static v => CopilotClient.ToJsonElementForWire(v) ?? JsonElement.Parse("null")).ToList(), AdditionalMcpServers = additionalMcpServers, BuiltinSkillsDirectory = builtinSkillsDirectory, EventsLogDirectory = eventsLogDirectory, EventsLogIncludesSubagents = eventsLogIncludesSubagents };
+        var request = new HostConfigureSessionDefaultsRequest { ConfigDirectory = configDirectory, WorkingDirectory = workingDirectory, IntegrationId = integrationId, ApplicationTelemetry = applicationTelemetry, SessionCapabilities = sessionCapabilities, ExtensionSdkPath = extensionSdkPath, BundledExtensionSdkPath = bundledExtensionSdkPath, McpAppsRequestEnabled = mcpAppsRequestEnabled, AllowAllMcpServerInstructions = allowAllMcpServerInstructions, RequireManagedSettings = requireManagedSettings, SessionLifecycleMode = sessionLifecycleMode, PersistUnnamedSessions = persistUnnamedSessions, ClaimSessionOnResume = claimSessionOnResume, RejectResumeOfSessionInUse = rejectResumeOfSessionInUse, FeatureFlags = CopilotClient.ToJsonElementForWire(featureFlags), ExperimentalFeatureFlags = CopilotClient.ToJsonElementForWire(experimentalFeatureFlags), NonExperimentalFeatureFlags = CopilotClient.ToJsonElementForWire(nonExperimentalFeatureFlags), FeatureFlagConfiguration = featureFlagConfiguration, ContextManagementToolsConfigPreference = contextManagementToolsConfigPreference, ContextManagementToolsSubagentsConfigPreference = contextManagementToolsSubagentsConfigPreference, ExpAudience = expAudience, ConnectorsHostOverride = connectorsHostOverride, ManagedMcpExpOverride = CopilotClient.ToJsonElementForWire(managedMcpExpOverride), ManagedMcpHostOverride = managedMcpHostOverride, ConnectorsHostConfigPreference = connectorsHostConfigPreference, ConnectorFlagEnvironment = connectorFlagEnvironment, ModelFamily = modelFamily, BuiltinPlugins = builtinPlugins?.Select(static v => CopilotClient.ToJsonElementForWire(v) ?? JsonElement.Parse("null")).ToList(), AdditionalPlugins = additionalPlugins?.Select(static v => CopilotClient.ToJsonElementForWire(v) ?? JsonElement.Parse("null")).ToList(), AdditionalMcpServers = additionalMcpServers, BuiltinSkillsDirectory = builtinSkillsDirectory, EventsLogDirectory = eventsLogDirectory, EventsLogIncludesSubagents = eventsLogIncludesSubagents, PowerShellPromptPrewarm = powerShellPromptPrewarm, AdditionalEnvVarNamesToFilterFromShellsAndMcp = additionalEnvVarNamesToFilterFromShellsAndMcp };
         await CopilotClient.InvokeRpcAsync(_rpc, "host.configureSessionDefaults", [request], cancellationToken);
     }
 
@@ -85350,12 +86353,91 @@ public sealed class ServerModelsApi
         return await CopilotClient.InvokeRpcAsync<ModelList>(_rpc, "models.list", [request], cancellationToken);
     }
 
+    /// <summary>Resolves a trusted host's captured selection using its local provider context without changing a session.</summary>
+    /// <param name="autoAvailable">Whether Auto is available.</param>
+    /// <param name="current">The model selection captured before resolution.</param>
+    /// <param name="settings">The effective user settings snapshot.</param>
+    /// <param name="gptDefaultEnabled">Whether the GPT default experiment is enabled.</param>
+    /// <param name="environment">The calling host's model environment snapshot.</param>
+    /// <param name="cliModel">Explicit command-line selection.</param>
+    /// <param name="models">The captured catalog, or absent when no catalog was loaded.</param>
+    /// <param name="providerContextId">The calling host's provider context identity.</param>
+    /// <param name="isStaff">The calling host's staff status.</param>
+    /// <param name="sessionModelOverride">The session model experiment assignment.</param>
+    /// <param name="providerDiscoveredModelIds">Provider model IDs in discovery order.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Selection facts without mutating the session.</returns>
+    internal async Task<ModelsResolveSelectionResult> ResolveSelectionAsync(bool autoAvailable, ModelResolveSelectionCurrent current, ModelResolveSelectionSettings settings, bool gptDefaultEnabled, ModelResolveSelectionEnvironment environment, string? cliModel = null, IList<ModelResolveSelectionCatalogEntry>? models = null, string? providerContextId = null, bool? isStaff = null, string? sessionModelOverride = null, IList<string>? providerDiscoveredModelIds = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(environment);
+
+        var request = new ModelsResolveSelectionRequest { AutoAvailable = autoAvailable, Current = current, Settings = settings, GptDefaultEnabled = gptDefaultEnabled, Environment = environment, CliModel = cliModel, Models = models, ProviderContextId = providerContextId, IsStaff = isStaff, SessionModelOverride = sessionModelOverride, ProviderDiscoveredModelIds = providerDiscoveredModelIds };
+        return await CopilotClient.InvokeRpcAsync<ModelsResolveSelectionResult>(_rpc, "models.resolveSelection", [request], cancellationToken);
+    }
+
     /// <summary>Returns the running runtime's complete catalog of well-known built-in model IDs without authentication or network access.</summary>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>The running runtime's complete catalog of well-known built-in model IDs, including supported models and additional IDs with built-in metadata.</returns>
     public async Task<BuiltInModelCatalog> GetBuiltInCatalogAsync(CancellationToken cancellationToken = default)
     {
         return await CopilotClient.InvokeRpcAsync<BuiltInModelCatalog>(_rpc, "models.getBuiltInCatalog", [], cancellationToken);
+    }
+
+    /// <summary>Resolves the model, Auto routing profile, reasoning effort, and context tier a host's first session starts with, from the command-line, settings, and environment sources the host gathered. Command-line values win over settings, and settings win over the environment. Rejects a command-line Auto routing profile with a concrete model, an unknown profile, or a command-line profile the host cannot route on. An ambient profile the host cannot route on is ignored and reported in `autoTierFallbackNotice`. Needs no session, credentials, or network access.</summary>
+    /// <param name="providerConfigured">Whether the host configured a custom model provider.</param>
+    /// <param name="altProvidersEnabled">Whether alternative model providers are enabled.</param>
+    /// <param name="agentModel">Model the host pins for its agent, which owns reasoning-effort semantics when set.</param>
+    /// <param name="cliModel">Model named on the command line.</param>
+    /// <param name="configModel">Model named in the merged settings.</param>
+    /// <param name="environmentModel">Model named in the environment.</param>
+    /// <param name="configProviderId">Provider ID the merged settings pair with their model.</param>
+    /// <param name="cliAutoTier">Auto routing profile named on the command line.</param>
+    /// <param name="configAutoTier">Auto routing profile named in the merged settings.</param>
+    /// <param name="configFusionTier">Fusion tier named in the merged settings, unwrapped from its overridable form. A Fusion tier outranks the settings Auto routing profile.</param>
+    /// <param name="environmentAutoTier">Auto routing profile named in the environment.</param>
+    /// <param name="cliReasoningEffort">Reasoning effort named on the command line.</param>
+    /// <param name="configReasoningEffort">Reasoning effort named in the merged settings.</param>
+    /// <param name="cliContextTier">Context tier named on the command line.</param>
+    /// <param name="configContextTier">Context tier named in the merged settings.</param>
+    /// <param name="modelFamily">Model family the merged settings select.</param>
+    /// <param name="dynamicAutoTiersEnabled">Whether dynamic Auto routing is available to the session the host will create. Omitted means unavailable.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>The model, Auto routing profile, reasoning effort, and context tier a host's first session starts with.</returns>
+    internal async Task<ModelsResolveStartupConfigurationResult> ResolveStartupConfigurationAsync(bool providerConfigured, bool altProvidersEnabled, string? agentModel = null, string? cliModel = null, string? configModel = null, string? environmentModel = null, string? configProviderId = null, string? cliAutoTier = null, string? configAutoTier = null, string? configFusionTier = null, string? environmentAutoTier = null, string? cliReasoningEffort = null, string? configReasoningEffort = null, string? cliContextTier = null, string? configContextTier = null, string? modelFamily = null, bool? dynamicAutoTiersEnabled = null, CancellationToken cancellationToken = default)
+    {
+        var request = new ModelsResolveStartupConfigurationRequest { ProviderConfigured = providerConfigured, AltProvidersEnabled = altProvidersEnabled, AgentModel = agentModel, CliModel = cliModel, ConfigModel = configModel, EnvironmentModel = environmentModel, ConfigProviderId = configProviderId, CliAutoTier = cliAutoTier, ConfigAutoTier = configAutoTier, ConfigFusionTier = configFusionTier, EnvironmentAutoTier = environmentAutoTier, CliReasoningEffort = cliReasoningEffort, ConfigReasoningEffort = configReasoningEffort, CliContextTier = cliContextTier, ConfigContextTier = configContextTier, ModelFamily = modelFamily, DynamicAutoTiersEnabled = dynamicAutoTiersEnabled };
+        return await CopilotClient.InvokeRpcAsync<ModelsResolveStartupConfigurationResult>(_rpc, "models.resolveStartupConfiguration", [request], cancellationToken);
+    }
+
+    /// <summary>Validates the model, reasoning effort, and plan-mode selection a trusted in-process CLI host gathered for a non-interactive session before its first turn. Reads the calling host's state for `sessionId`, claims an explicit command-line reasoning effort, and records the plan-mode Auto fallback.</summary>
+    /// <param name="sessionId">Session the host runs the turn in.</param>
+    /// <param name="providerConfigured">Whether the host configured a custom model provider.</param>
+    /// <param name="altProvidersEnabled">Whether alternative model providers are enabled.</param>
+    /// <param name="selectedModel">Model the host selected for the session.</param>
+    /// <param name="tokenBasedBilling">Whether the user has token-based billing.</param>
+    /// <param name="agentModel">Model the host pins for its agent, which owns reasoning-effort semantics when set.</param>
+    /// <param name="cliModel">Model named on the command line.</param>
+    /// <param name="initialModel">Model the session had before the host selected one.</param>
+    /// <param name="sessionReasoningEffort">Reasoning effort the session currently holds.</param>
+    /// <param name="cliReasoningEffort">Reasoning effort named on the command line.</param>
+    /// <param name="configReasoningEffort">Reasoning effort named in the merged settings.</param>
+    /// <param name="modelFamily">Model family the merged settings select.</param>
+    /// <param name="models">Model entries from a successful `session.model.list`. Omitted when the host has no catalog.</param>
+    /// <param name="initialAgentMode">Agent mode the session starts in.</param>
+    /// <param name="planModel">Model named in the merged settings for plan mode.</param>
+    /// <param name="planReasoningEffort">Reasoning effort named in the merged settings for plan mode.</param>
+    /// <param name="planContextTier">Context tier named in the merged settings for plan mode.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>The validated model, reasoning effort, and plan-mode selection for a non-interactive first turn.</returns>
+    internal async Task<ModelsResolveHeadlessConfigurationResult> ResolveHeadlessConfigurationAsync(string sessionId, bool providerConfigured, bool altProvidersEnabled, string selectedModel, bool tokenBasedBilling, string? agentModel = null, string? cliModel = null, string? initialModel = null, string? sessionReasoningEffort = null, string? cliReasoningEffort = null, string? configReasoningEffort = null, string? modelFamily = null, IEnumerable<object?>? models = null, string? initialAgentMode = null, string? planModel = null, string? planReasoningEffort = null, string? planContextTier = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        ArgumentNullException.ThrowIfNull(selectedModel);
+
+        var request = new ModelsResolveHeadlessConfigurationRequest { SessionId = sessionId, ProviderConfigured = providerConfigured, AltProvidersEnabled = altProvidersEnabled, SelectedModel = selectedModel, TokenBasedBilling = tokenBasedBilling, AgentModel = agentModel, CliModel = cliModel, InitialModel = initialModel, SessionReasoningEffort = sessionReasoningEffort, CliReasoningEffort = cliReasoningEffort, ConfigReasoningEffort = configReasoningEffort, ModelFamily = modelFamily, Models = models?.Select(static v => CopilotClient.ToJsonElementForWire(v) ?? JsonElement.Parse("null")).ToList(), InitialAgentMode = initialAgentMode, PlanModel = planModel, PlanReasoningEffort = planReasoningEffort, PlanContextTier = planContextTier };
+        return await CopilotClient.InvokeRpcAsync<ModelsResolveHeadlessConfigurationResult>(_rpc, "models.resolveHeadlessConfiguration", [request], cancellationToken);
     }
 
     /// <summary>Reports the unit of each model's published token prices: AI Credits or nano-AIU. Pair these units with models.list prices by model ID and use identical account-selection options for both calls. When options are omitted, the current account and its model providers are used.</summary>
@@ -85374,6 +86456,18 @@ public sealed class ServerModelsApi
     {
         ArgumentNullException.ThrowIfNull(request);
         return await CopilotClient.InvokeRpcAsync<ModelTokenPriceUnitList>(_rpc, "models.listTokenPriceUnits", [request], cancellationToken);
+    }
+
+    /// <summary>Reads Auto picker availability from the controller's local session snapshot.</summary>
+    /// <param name="sessionId">Session identifier in the controller's runtime.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Whether Auto is available in the controller's model picker.</returns>
+    internal async Task<bool> HostAutoAvailabilityAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+
+        var request = new ModelsHostAutoAvailabilityRequest { SessionId = sessionId };
+        return await CopilotClient.InvokeRpcAsync<bool>(_rpc, "models.hostAutoAvailability", [request], cancellationToken);
     }
 }
 
@@ -87742,6 +88836,18 @@ public sealed class ServerCloudTasksApi
         _rpc = rpc;
     }
 
+    /// <summary>Builds remote-session metadata from an accepted Mission Control task and the host's repository context. An IDE or SDK host uses this after cloud-task creation to register the same session identity, timestamps, name, ordered session ids, and environment id as the CLI. This pure operation makes no network request and creates no session. Nonempty repository owners take precedence over the account owner. Service-owned task fields remain unrestricted. Extensions cannot use this host operation.</summary>
+    /// <param name="task">Task record returned by Mission Control; service-owned fields remain unrestricted.</param>
+    /// <param name="owner">Account owner used when the repository has no nonempty owner.</param>
+    /// <param name="repository">Repository supplied when the host created the task.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Session metadata and the first nonempty environment id carried by the task.</returns>
+    internal async Task<CloudTasksBuildSessionMetadataResult> BuildSessionMetadataAsync(object? task, string? owner = null, RemoteSessionRepository? repository = null, CancellationToken cancellationToken = default)
+    {
+        var request = new CloudTasksBuildSessionMetadataRequest { Task = CopilotClient.ToJsonElementForWire(task) ?? JsonElement.Parse("null"), Owner = owner, Repository = repository };
+        return await CopilotClient.InvokeRpcAsync<CloudTasksBuildSessionMetadataResult>(_rpc, "cloudTasks.buildSessionMetadata", [request], cancellationToken);
+    }
+
     /// <summary>Starts a cloud coding-agent task, the remote run whose record `cloudTasks.get` later reads. Answered above any session because the task it creates is not a background task inside one. Hosts other than the CLI want this: a GitHub App or an SDK consumer that hands work to a cloud agent creates the same task under the same credential, and resolving it here keeps one credential, endpoint and validation path. Target the task either by repository, supplying both `repositoryOwner` and `repositoryName`, or by `owner` alone for an account-level run. The result separates a rejected request from a failed one: when `ok` is false, `reason` categorises the rejection and `message` carries the explanation to show, while `failure` describes the HTTP call itself and is present only when one was actually made.</summary>
     /// <param name="authInfo">The credential the task is created under, carried opaquely because its shape is the host's own and the runtime only resolves a token and an API endpoint from it.</param>
     /// <param name="integrationId">Name of the embedding client, reported to the service so it can attribute the request.</param>
@@ -87942,6 +89048,43 @@ public sealed class ServerCloudTasksApi
 
         var request = new CloudTasksResolveTaskIdParams { TaskId = taskId, AuthInfo = CopilotClient.ToJsonElementForWire(authInfo) ?? JsonElement.Parse("null"), IntegrationId = integrationId, AllowEmptyCliTask = allowEmptyCliTask, HasRemoteSessionManager = hasRemoteSessionManager, IgnoredLocalSessionIds = ignoredLocalSessionIds, AuthContextId = authContextId, DebugGitHubApiUrl = debugGithubApiUrl, SessionsHome = sessionsHome };
         return await CopilotClient.InvokeRpcAsync<CloudTasksResolveTaskIdResult>(_rpc, "cloudTasks.resolveTaskId", [request], cancellationToken);
+    }
+
+    /// <summary>Resolves one resume value to the session a host should open. The value can be a local session identifier or prefix, or a cloud task identifier. The runtime checks persisted local sessions first, then, when `authInfo` is present, the Mission Control task and its sessions, and decides whether a remote session can be hosted in the working directory. Hosts other than the CLI want this: an IDE or SDK host that resumes by identifier faces the same local, hosted, handoff and repository-mismatch outcomes. The runtime resolves the current credential for each request. A failed service call is reported in the error fields rather than raised. Read `kind` before any other field. When the caller cannot load a returned local candidate, it calls again with the matching skip flag or with the identifier in `ignoredLocalSessionIds`.</summary>
+    /// <param name="id">The resume value to resolve: a local session identifier or prefix, or a cloud task identifier.</param>
+    /// <param name="integrationId">Name of the embedding client, reported to Mission Control so the service can attribute the request.</param>
+    /// <param name="allowEmptyCliTask">Whether a task with no recorded CLI run can be hosted locally. Set it when the caller resumes with a remote session.</param>
+    /// <param name="hasRemoteSessionManager">Whether the caller can open a cloud session. When false, a task that resolves only to a remote run is reported as unresumable.</param>
+    /// <param name="skipExactLocal">Skip the exact and prefix local-session lookups, because the caller already rejected their candidate.</param>
+    /// <param name="skipTaskLocal">Skip the local lookup by task identifier, because the caller already rejected its candidate.</param>
+    /// <param name="ignoredLocalSessionIds">Local session identifiers the caller has already rejected, so resolution skips them and returns the next candidate. Pass the identifiers accumulated across earlier calls.</param>
+    /// <param name="authInfo">Account identity for the Mission Control steps. The runtime resolves the current token for each request. Omit it to run only the local lookups.</param>
+    /// <param name="authContextId">Retained credential owner used to renew credentials for this request. Omit it to resolve the default credential for `authInfo`.</param>
+    /// <param name="debugGithubApiUrl">Overrides the GitHub API base URL the task lookup goes to. Intended for testing against a non-production service; omit it in normal use.</param>
+    /// <param name="sessionsHome">Directory holding persisted session state to scan for a local match. Omit it to use the default session home.</param>
+    /// <param name="workingDirectory">Working-directory repository context used to check whether a remote session can be hosted here. Omit it when the caller has no context.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>One step of resume-target resolution. Read `kind` before any other field. A caller that rejects a `session` candidate calls again with the matching skip flag or ignored identifier.</returns>
+    internal async Task<CloudTasksResolveResumeTargetResult> ResolveResumeTargetAsync(string id, string integrationId, bool allowEmptyCliTask, bool hasRemoteSessionManager, bool skipExactLocal, bool skipTaskLocal, IList<string> ignoredLocalSessionIds, object? authInfo = null, string? authContextId = null, string? debugGithubApiUrl = null, string? sessionsHome = null, CloudTasksResumeWorkingDirectory? workingDirectory = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(integrationId);
+        ArgumentNullException.ThrowIfNull(ignoredLocalSessionIds);
+
+        var request = new CloudTasksResolveResumeTargetParams { Id = id, IntegrationId = integrationId, AllowEmptyCliTask = allowEmptyCliTask, HasRemoteSessionManager = hasRemoteSessionManager, SkipExactLocal = skipExactLocal, SkipTaskLocal = skipTaskLocal, IgnoredLocalSessionIds = ignoredLocalSessionIds, AuthInfo = CopilotClient.ToJsonElementForWire(authInfo), AuthContextId = authContextId, DebugGitHubApiUrl = debugGithubApiUrl, SessionsHome = sessionsHome, WorkingDirectory = workingDirectory };
+        return await CopilotClient.InvokeRpcAsync<CloudTasksResolveResumeTargetResult>(_rpc, "cloudTasks.resolveResumeTarget", [request], cancellationToken);
+    }
+
+    /// <summary>Resolves task type, expiration timestamp, and state before a host reconstructs a remote session. IDE and SDK hosts need the same collaborator classification and explicit-override rules as the CLI. This operation reads the supplied Mission Control record without network requests or session creation. The service owns the task record's shape; unknown fields do not affect resolution. Explicit taskType and state values take precedence, including empty strings. The host applies any Date override after this call.</summary>
+    /// <param name="task">Mission Control task record, with its service-owned fields preserved.</param>
+    /// <param name="taskType">Explicit task type that takes precedence over the task's collaborators.</param>
+    /// <param name="state">Explicit session state that takes precedence over the task's state.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Metadata for a reconstructed remote session, after explicit overrides apply.</returns>
+    internal async Task<CloudTasksResolveSessionFacetsResult> ResolveSessionFacetsAsync(object? task = null, string? taskType = null, string? state = null, CancellationToken cancellationToken = default)
+    {
+        var request = new CloudTasksResolveSessionFacetsRequest { Task = CopilotClient.ToJsonElementForWire(task), TaskType = taskType, State = state };
+        return await CopilotClient.InvokeRpcAsync<CloudTasksResolveSessionFacetsResult>(_rpc, "cloudTasks.resolveSessionFacets", [request], cancellationToken);
     }
 }
 
@@ -88374,6 +89517,12 @@ public sealed class SessionRpc
 
     /// <summary>Telemetry APIs.</summary>
     public TelemetryApi Telemetry =>
+        field ??
+        Interlocked.CompareExchange(ref field, new(_session), null) ??
+        field;
+
+    /// <summary>Capabilities APIs.</summary>
+    internal CapabilitiesApi Capabilities =>
         field ??
         Interlocked.CompareExchange(ref field, new(_session), null) ??
         field;
@@ -89411,6 +90560,17 @@ public sealed class ModelApi
         return await CopilotClient.InvokeRpcAsync<ModelStartupAdmissionResult>(_session.Rpc, "session.model.startupAdmission", [request], cancellationToken);
     }
 
+    /// <summary>Reports Auto eligibility for a model picker without fetching a catalog or resolving credentials. An unhydrated roster account is ineligible. Other accounts use the runtime process COPILOT_API_URL or the account API endpoint. This differs from turn resolution eligibility.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Whether Auto is available in the model picker.</returns>
+    internal async Task<bool> IsAutoAvailableForPickerAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionModelIsAutoAvailableForPickerRequest { SessionId = _session.SessionId };
+        return await CopilotClient.InvokeRpcAsync<bool>(_session.Rpc, "session.model.isAutoAvailableForPicker", [request], cancellationToken);
+    }
+
     /// <summary>Classifies a serialized model-catalog error and returns request identifiers, authorization details, and the bound account's Copilot settings URL. Hosts use these facts to present catalog failures without parsing provider errors or deriving enterprise URLs themselves. Does not resolve credentials or fetch models.</summary>
     /// <param name="wireErrorJson">Provider error JSON, when the catalog supplied structured error details.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
@@ -89502,16 +90662,25 @@ public sealed class ModelApi
         return await CopilotClient.InvokeRpcAsync<ModelSwitchToResult>(_session.Rpc, "session.model.applyStartupOverlay", [request], cancellationToken);
     }
 
-    /// <summary>Clears an unchanged startup model/provider seed before default-model resolution. Never clears a resumed or user-selected model.</summary>
+    /// <summary>Clears an unchanged startup model/provider seed before default-model resolution, optionally installing a session model assignment first. Never clears a resumed or user-selected model.</summary>
     /// <param name="expectedModel">The expectedModel parameter.</param>
     /// <param name="expectedProviderId">Provider captured with the startup seed; omission matches only an unqualified seed.</param>
+    /// <param name="sessionModelOverride">
+    /// Session-scoped default-model assignment. When present, the runtime first installs the
+    /// session's standard model inputs (`expectedModel` as the saved settings model, plus
+    /// `configProviderId`, `isStaff` and `gptDefaultModelEnabled`) and then clears the seed, so the
+    /// clear never resolves against empty inputs. The install happens even when the seed is kept.
+    /// </param>
+    /// <param name="configProviderId">Saved settings provider installed with `sessionModelOverride`; ignored without it.</param>
+    /// <param name="isStaff">Staff flag installed with `sessionModelOverride`; omission means false.</param>
+    /// <param name="gptDefaultModelEnabled">GPT default-model experiment flag installed with `sessionModelOverride`; omission means false.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
-    internal async Task<SessionModelClearStartupSeedResult> ClearStartupSeedAsync(string expectedModel, string? expectedProviderId = null, CancellationToken cancellationToken = default)
+    internal async Task<SessionModelClearStartupSeedResult> ClearStartupSeedAsync(string expectedModel, string? expectedProviderId = null, string? sessionModelOverride = null, string? configProviderId = null, bool? isStaff = null, bool? gptDefaultModelEnabled = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expectedModel);
         _session.ThrowIfDisposed();
 
-        var request = new SessionModelClearStartupSeedRequest { SessionId = _session.SessionId, ExpectedModel = expectedModel, ExpectedProviderId = expectedProviderId };
+        var request = new SessionModelClearStartupSeedRequest { SessionId = _session.SessionId, ExpectedModel = expectedModel, ExpectedProviderId = expectedProviderId, SessionModelOverride = sessionModelOverride, ConfigProviderId = configProviderId, IsStaff = isStaff, GptDefaultModelEnabled = gptDefaultModelEnabled };
         return await CopilotClient.InvokeRpcAsync<SessionModelClearStartupSeedResult>(_session.Rpc, "session.model.clearStartupSeed", [request], cancellationToken);
     }
 
@@ -89547,8 +90716,32 @@ public sealed class ModelApi
     {
         _session.ThrowIfDisposed();
 
-        var request = new SessionModelGetSelectionPolicyRequest { SessionId = _session.SessionId };
+        var request = new SessionModelGetSelectionPolicyRequestWithSession { SessionId = _session.SessionId };
         return await CopilotClient.InvokeRpcAsync<SessionModelGetSelectionPolicyResult>(_session.Rpc, "session.model.getSelectionPolicy", [request], cancellationToken);
+    }
+
+    /// <summary>Reads pricing, enablement, entitled reasoning policy, and selectable context tiers from the session's cached and registered model catalog. IDE and protocol hosts use this to render model selectors without duplicating runtime policy. This read never resolves credentials or fetches a catalog. Call session.model.list first; ready remains false until a cached or registered model catalog is available.</summary>
+    /// <param name="request">Optional caller inputs for model selection policy.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Policy from cached and registered models without a network request.</returns>
+    internal async Task<SessionModelGetSelectionPolicyResult> GetSelectionPolicyWithOptionsAsync(SessionModelGetSelectionPolicyRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        _session.ThrowIfDisposed();
+        var wireRequest = new SessionModelGetSelectionPolicyRequestWithSession { SessionId = _session.SessionId, Snapshot = request.Snapshot };
+        return await CopilotClient.InvokeRpcAsync<SessionModelGetSelectionPolicyResult>(_session.Rpc, "session.model.getSelectionPolicy", [wireRequest], cancellationToken);
+    }
+
+    /// <summary>Reads canonical repository model restrictions and fallback choice for a directory supplied by the session's host. SDK applications use this to present repository restrictions separately from catalog pricing and host allowlists. The runtime inspects the supplied directory on this host, even for a relay session; it never substitutes the session directory. Missing or empty cwd returns a deny-all policy and a notice only once per runtime process. This read does not change model selection or host restrictions. Policy load errors reject the request.</summary>
+    /// <param name="cwd">Host directory to inspect. Missing or empty means deny all, not the session directory.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Repository policy and the runtime's process-wide missing-directory notice.</returns>
+    internal async Task<SessionModelGetRepositoryPolicyResult> GetRepositoryPolicyAsync(string? cwd = null, CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionModelGetRepositoryPolicyRequest { SessionId = _session.SessionId, Cwd = cwd };
+        return await CopilotClient.InvokeRpcAsync<SessionModelGetRepositoryPolicyResult>(_session.Rpc, "session.model.getRepositoryPolicy", [request], cancellationToken);
     }
 
     /// <summary>Reads the initial provider-defined reasoning effort for a session without changing its selection. An existing session effort takes precedence.</summary>
@@ -92716,6 +93909,45 @@ public sealed class AgentApi
         var request = new SessionAgentReloadRequest { SessionId = _session.SessionId };
         return await CopilotClient.InvokeRpcAsync<AgentReloadResult>(_session.Rpc, "session.agent.reload", [request], cancellationToken);
     }
+
+    /// <summary>Accepts one custom-agent metadata attempt using an ephemeral child of the bound session. Preserves its provider and renewable credential owner, selects the existing generation model, suppresses tools and subagent hooks, and limits generation to one turn. The accepting connection owns the attempt until result consumption, cancellation, or session closure.</summary>
+    /// <param name="description">The user's description of the agent to create.</param>
+    /// <param name="availableModels">The displayed models. Omission uses the session cache; an empty list remains empty before BYOK models are merged.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>A metadata attempt owned by the accepting connection and session incarnation.</returns>
+    internal async Task<AgentMetadataGeneration> StartMetadataGenerationAsync(string description, IList<AgentMetadataModel>? availableModels = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        _session.ThrowIfDisposed();
+
+        var request = new AgentStartMetadataGenerationRequest { SessionId = _session.SessionId, Description = description, AvailableModels = availableModels };
+        return await CopilotClient.InvokeRpcAsync<AgentMetadataGeneration>(_session.Rpc, "session.agent.startMetadataGeneration", [request], cancellationToken);
+    }
+
+    /// <summary>Waits for the accepted metadata execution, then consumes its result. The existing child owner retains asynchronous teardown. Only the accepting connection and session incarnation may consume the result, once.</summary>
+    /// <param name="generationId">The runtime-generated attempt identifier.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>The validated metadata or the existing model-generation error.</returns>
+    internal async Task<AgentMetadataGenerationResult> GetMetadataGenerationResultAsync(string generationId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(generationId);
+        _session.ThrowIfDisposed();
+
+        var request = new AgentMetadataGenerationRequest { SessionId = _session.SessionId, GenerationId = generationId };
+        return await CopilotClient.InvokeRpcAsync<AgentMetadataGenerationResult>(_session.Rpc, "session.agent.getMetadataGenerationResult", [request], cancellationToken);
+    }
+
+    /// <summary>Cancels an accepted metadata attempt and joins its execution worker. The existing child owner retains asynchronous teardown. Cancellation works before or after a result wait starts, and releases a completed but unconsumed result. Only the accepting connection and session incarnation may cancel the attempt.</summary>
+    /// <param name="generationId">The runtime-generated attempt identifier.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    internal async Task CancelMetadataGenerationAsync(string generationId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(generationId);
+        _session.ThrowIfDisposed();
+
+        var request = new AgentMetadataGenerationRequest { SessionId = _session.SessionId, GenerationId = generationId };
+        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.agent.cancelMetadataGeneration", [request], cancellationToken);
+    }
 }
 
 /// <summary>Provides session-scoped Tasks APIs.</summary>
@@ -93380,6 +94612,16 @@ public sealed class ManagedSettingsApi
         return await CopilotClient.InvokeRpcAsync<ManagedSettingsResolvedData?>(_session.Rpc, "session.managedSettings.getCurrentSnapshot", [request], cancellationToken);
     }
 
+    /// <summary>Re-emits the current retained managed-settings snapshot as an ephemeral `session.managed_settings_resolved` event. Does nothing when no snapshot exists. It does not fetch policy or wait for application.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    internal async Task EmitResolvedSnapshotAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionManagedSettingsEmitResolvedSnapshotRequest { SessionId = _session.SessionId };
+        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.managedSettings.emitResolvedSnapshot", [request], cancellationToken);
+    }
+
     /// <summary>Waits for the session's existing policy ingest and tracked applications. Preserves enforcement failures, detached event delivery, and resource replacement checks without starting a new fetch.</summary>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     public async Task AwaitAppliedAsync(CancellationToken cancellationToken = default)
@@ -93516,6 +94758,17 @@ public sealed class ProviderApi
 
         var request = new SessionProviderGetStatusRequest { SessionId = _session.SessionId };
         return await CopilotClient.InvokeRpcAsync<ProviderStatus>(_session.Rpc, "session.provider.getStatus", [request], cancellationToken);
+    }
+
+    /// <summary>Reports whether a custom provider serves the selected model for usage and quota displays. Before a model is selected, a configured custom provider counts.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Credential-free provider configuration status for the selected model.</returns>
+    internal async Task<ProviderStatus> GetSelectedModelUsageStatusAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionProviderGetSelectedModelUsageStatusRequest { SessionId = _session.SessionId };
+        return await CopilotClient.InvokeRpcAsync<ProviderStatus>(_session.Rpc, "session.provider.getSelectedModelUsageStatus", [request], cancellationToken);
     }
 
     /// <summary>Withdraws named host-managed models from the session's BYOK registry, leaving every other entry untouched. The scoped counterpart to `provider.sync`: a snapshot can only describe entries the caller knows about, so using it to remove one model silently withdraws rows registered by another source, such as a plugin calling `provider.add` at runtime. Naming what to remove leaves unrelated entries alone. Selection ids that are not registered are ignored, so withdrawal is idempotent. A provider is removed only when one of the withdrawn models was the last entry referencing it; a provider that simply has no models, which is the normal state while its rows are supplied by catalog discovery, is left in place.</summary>
@@ -94088,6 +95341,29 @@ public sealed class TelemetryApi
     }
 }
 
+/// <summary>Provides session-scoped Capabilities APIs.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class CapabilitiesApi
+{
+    private readonly CopilotSession _session;
+
+    internal CapabilitiesApi(CopilotSession session)
+    {
+        _session = session;
+    }
+
+    /// <summary>Reads the session capabilities that this runtime's own session representation currently has, in the `SessionCapabilities` shape. Includes host-owned capabilities, direct capability updates, and attached providers without registering a provider. For a remote session, reports this runtime's local capabilities, not the remote execution host's capabilities. Omits connection-scoped `autoModeRecovery`.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>This runtime's current session capabilities, in the `SessionCapabilities` shape.</returns>
+    internal async Task<SessionCapabilitiesGetLocalResult> GetLocalAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionCapabilitiesGetLocalRequest { SessionId = _session.SessionId };
+        return await CopilotClient.InvokeRpcAsync<SessionCapabilitiesGetLocalResult>(_session.Rpc, "session.capabilities.getLocal", [request], cancellationToken);
+    }
+}
+
 /// <summary>Provides session-scoped Ui APIs.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class UiApi
@@ -94097,17 +95373,6 @@ public sealed class UiApi
     internal UiApi(CopilotSession session)
     {
         _session = session;
-    }
-
-    /// <summary>Reads current UI callback availability from this runtime's session representation. Includes host-owned capabilities and attached providers without registering a provider. For remote sessions, reports this runtime's local UI callbacks, not the remote execution host's callbacks.</summary>
-    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
-    /// <returns>Live UI callback availability on this runtime's session representation.</returns>
-    internal async Task<SessionUiGetCallbackCapabilitiesResult> GetCallbackCapabilitiesAsync(CancellationToken cancellationToken = default)
-    {
-        _session.ThrowIfDisposed();
-
-        var request = new SessionUiGetCallbackCapabilitiesRequest { SessionId = _session.SessionId };
-        return await CopilotClient.InvokeRpcAsync<SessionUiGetCallbackCapabilitiesResult>(_session.Rpc, "session.ui.getCallbackCapabilities", [request], cancellationToken);
     }
 
     /// <summary>Reads transient prompts and native service state for an attached conversation view.</summary>
@@ -94903,6 +96168,17 @@ public sealed class MetadataApi
 
         var request = new SessionMetadataIsProcessingRequest { SessionId = _session.SessionId };
         return await CopilotClient.InvokeRpcAsync<MetadataIsProcessingResult>(_session.Rpc, "session.metadata.isProcessing", [request], cancellationToken);
+    }
+
+    /// <summary>Reads identifying metadata from the live session without workspace I/O, execution-directory restoration, or event publication.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Identifying metadata held by the live session, read without workspace I/O or execution-directory restoration.</returns>
+    internal async Task<MetadataGetLiveMetadataResult> GetLiveMetadataAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionMetadataGetLiveMetadataRequest { SessionId = _session.SessionId };
+        return await CopilotClient.InvokeRpcAsync<MetadataGetLiveMetadataResult>(_session.Rpc, "session.metadata.getLiveMetadata", [request], cancellationToken);
     }
 
     /// <summary>Returns a snapshot of activity flags for the session.</summary>
@@ -97171,9 +98447,14 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(AgentDiscoveryPathList))]
 [JsonSerializable(typeof(AgentFetchRemotePromptRequest))]
 [JsonSerializable(typeof(AgentFetchRemotePromptResult))]
+[JsonSerializable(typeof(AgentGeneratedMetadata))]
 [JsonSerializable(typeof(AgentGetCurrentResult))]
 [JsonSerializable(typeof(AgentInfo))]
 [JsonSerializable(typeof(AgentList))]
+[JsonSerializable(typeof(AgentMetadataGeneration))]
+[JsonSerializable(typeof(AgentMetadataGenerationRequest))]
+[JsonSerializable(typeof(AgentMetadataGenerationResult))]
+[JsonSerializable(typeof(AgentMetadataModel))]
 [JsonSerializable(typeof(AgentRegistryEnsureDirRequest))]
 [JsonSerializable(typeof(AgentRegistryEnsureDirResult))]
 [JsonSerializable(typeof(AgentRegistryError))]
@@ -97189,6 +98470,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(AgentSelectRequest))]
 [JsonSerializable(typeof(AgentSelectResult))]
 [JsonSerializable(typeof(AgentSetPromptRequest))]
+[JsonSerializable(typeof(AgentStartMetadataGenerationRequest))]
 [JsonSerializable(typeof(AgentToolCategory))]
 [JsonSerializable(typeof(AgentsCreateFileRequest))]
 [JsonSerializable(typeof(AgentsCreateFileResult))]
@@ -97365,6 +98647,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(CatalogTrustSnapshot))]
 [JsonSerializable(typeof(ClientTaskCancelRequest))]
 [JsonSerializable(typeof(ClientTaskCancelResult))]
+[JsonSerializable(typeof(CloudTasksBuildSessionMetadataRequest))]
+[JsonSerializable(typeof(CloudTasksBuildSessionMetadataResult))]
 [JsonSerializable(typeof(CloudTasksCreateParams))]
 [JsonSerializable(typeof(CloudTasksCreateResult))]
 [JsonSerializable(typeof(CloudTasksDeleteParams))]
@@ -97381,8 +98665,13 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(CloudTasksListResult))]
 [JsonSerializable(typeof(CloudTasksLookupCloudHistoryIdParams))]
 [JsonSerializable(typeof(CloudTasksLookupCloudHistoryIdResult))]
+[JsonSerializable(typeof(CloudTasksResolveResumeTargetParams))]
+[JsonSerializable(typeof(CloudTasksResolveResumeTargetResult))]
+[JsonSerializable(typeof(CloudTasksResolveSessionFacetsRequest))]
+[JsonSerializable(typeof(CloudTasksResolveSessionFacetsResult))]
 [JsonSerializable(typeof(CloudTasksResolveTaskIdParams))]
 [JsonSerializable(typeof(CloudTasksResolveTaskIdResult))]
+[JsonSerializable(typeof(CloudTasksResumeWorkingDirectory))]
 [JsonSerializable(typeof(CloudTasksSetSharingStatusParams))]
 [JsonSerializable(typeof(CloudTasksSharingStatusResult))]
 [JsonSerializable(typeof(CommandList))]
@@ -97824,6 +99113,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(LocalModelsView))]
 [JsonSerializable(typeof(LocalModelsWatchRequest))]
 [JsonSerializable(typeof(LocalSessionMetadataValue))]
+[JsonSerializable(typeof(LocalSessionUICapabilities))]
 [JsonSerializable(typeof(LocalSkillDefinition))]
 [JsonSerializable(typeof(LocationPermissionsCleanupResult))]
 [JsonSerializable(typeof(LogRequest))]
@@ -98104,6 +99394,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(MetadataContextInfoRequest))]
 [JsonSerializable(typeof(MetadataContextInfoResult))]
 [JsonSerializable(typeof(MetadataContextInfoResultContextInfo))]
+[JsonSerializable(typeof(MetadataGetLiveMetadataResult))]
 [JsonSerializable(typeof(MetadataIsProcessingResult))]
 [JsonSerializable(typeof(MetadataRecomputeContextTokensRequest))]
 [JsonSerializable(typeof(MetadataRecomputeContextTokensResult))]
@@ -98172,6 +99463,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(ModelResolveSelectionEnvironment))]
 [JsonSerializable(typeof(ModelResolveSelectionSettings))]
 [JsonSerializable(typeof(ModelSelectionPolicyEntry))]
+[JsonSerializable(typeof(ModelSelectionSnapshot))]
 [JsonSerializable(typeof(ModelSetAllowedModelsRequest))]
 [JsonSerializable(typeof(ModelSetAllowedModelsResult))]
 [JsonSerializable(typeof(ModelSetReasoningEffortRequest))]
@@ -98187,8 +99479,16 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(ModelTokenPriceUnit))]
 [JsonSerializable(typeof(ModelTokenPriceUnitList))]
 [JsonSerializable(typeof(ModelWarningText))]
+[JsonSerializable(typeof(ModelsHeadlessConfigurationMessage))]
+[JsonSerializable(typeof(ModelsHostAutoAvailabilityRequest))]
 [JsonSerializable(typeof(ModelsListRequest))]
 [JsonSerializable(typeof(ModelsListTokenPriceUnitsRequest))]
+[JsonSerializable(typeof(ModelsResolveHeadlessConfigurationRequest))]
+[JsonSerializable(typeof(ModelsResolveHeadlessConfigurationResult))]
+[JsonSerializable(typeof(ModelsResolveSelectionRequest))]
+[JsonSerializable(typeof(ModelsResolveSelectionResult))]
+[JsonSerializable(typeof(ModelsResolveStartupConfigurationRequest))]
+[JsonSerializable(typeof(ModelsResolveStartupConfigurationResult))]
 [JsonSerializable(typeof(MoveMcpLoadingToBackgroundResult))]
 [JsonSerializable(typeof(NameGetResult))]
 [JsonSerializable(typeof(NameSetAutoRequest))]
@@ -98492,6 +99792,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(RepoSettingsReadRawResult))]
 [JsonSerializable(typeof(RepoSettingsWriteAllRequest))]
 [JsonSerializable(typeof(RepoSettingsWriteKeyRequest))]
+[JsonSerializable(typeof(RepositoryAllowedModelPolicy))]
 [JsonSerializable(typeof(RepositoryDisabledNamesRequest))]
 [JsonSerializable(typeof(RepositoryDisabledNamesResult))]
 [JsonSerializable(typeof(ResearchListReportsResult))]
@@ -98626,6 +99927,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionCancelAllBackgroundAgentsRequest))]
 [JsonSerializable(typeof(SessionCanvasListOpenRequest))]
 [JsonSerializable(typeof(SessionCanvasListRequest))]
+[JsonSerializable(typeof(SessionCapabilitiesGetLocalRequest))]
+[JsonSerializable(typeof(SessionCapabilitiesGetLocalResult))]
 [JsonSerializable(typeof(SessionCommandsListRequest))]
 [JsonSerializable(typeof(SessionCommandsListRequestWithSession))]
 [JsonSerializable(typeof(SessionCompletionItem))]
@@ -98745,6 +100048,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionManagedSettings))]
 [JsonSerializable(typeof(SessionManagedSettingsAwaitAppliedRequest))]
 [JsonSerializable(typeof(SessionManagedSettingsAwaitPublishedRequest))]
+[JsonSerializable(typeof(SessionManagedSettingsEmitResolvedSnapshotRequest))]
 [JsonSerializable(typeof(SessionManagedSettingsGetCurrentSnapshotRequest))]
 [JsonSerializable(typeof(SessionManagedSettingsGetRequest))]
 [JsonSerializable(typeof(SessionManagedSettingsRecheckPolicyHelperRequest))]
@@ -98797,6 +100101,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionMetadataActivityRequest))]
 [JsonSerializable(typeof(SessionMetadataGetClientMetadataRequest))]
 [JsonSerializable(typeof(SessionMetadataGetContextAttributionRequest))]
+[JsonSerializable(typeof(SessionMetadataGetLiveMetadataRequest))]
 [JsonSerializable(typeof(SessionMetadataGetWorkingDirectoryContextRequest))]
 [JsonSerializable(typeof(SessionMetadataGetWorkingDirectoryContextResult))]
 [JsonSerializable(typeof(SessionMetadataIsProcessingRequest))]
@@ -98813,8 +100118,12 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionModelGenerateBranchSlugRequest))]
 [JsonSerializable(typeof(SessionModelGenerateBranchSlugResult))]
 [JsonSerializable(typeof(SessionModelGetCurrentRequest))]
+[JsonSerializable(typeof(SessionModelGetRepositoryPolicyRequest))]
+[JsonSerializable(typeof(SessionModelGetRepositoryPolicyResult))]
 [JsonSerializable(typeof(SessionModelGetSelectionPolicyRequest))]
+[JsonSerializable(typeof(SessionModelGetSelectionPolicyRequestWithSession))]
 [JsonSerializable(typeof(SessionModelGetSelectionPolicyResult))]
+[JsonSerializable(typeof(SessionModelIsAutoAvailableForPickerRequest))]
 [JsonSerializable(typeof(SessionModelList))]
 [JsonSerializable(typeof(SessionModelListRequest))]
 [JsonSerializable(typeof(SessionModelListRequestWithSession))]
@@ -98890,6 +100199,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionPluginsRetryManagedResult))]
 [JsonSerializable(typeof(SessionProviderGetEndpointRequest))]
 [JsonSerializable(typeof(SessionProviderGetEndpointRequestWithSession))]
+[JsonSerializable(typeof(SessionProviderGetSelectedModelUsageStatusRequest))]
 [JsonSerializable(typeof(SessionProviderGetStatusRequest))]
 [JsonSerializable(typeof(SessionProviderUpdateModelRequest))]
 [JsonSerializable(typeof(SessionProviderUpdateProviderRequest))]
@@ -98984,8 +100294,6 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionToolsGetCurrentMetadataRequest))]
 [JsonSerializable(typeof(SessionToolsGetSubagentSettingsRequest))]
 [JsonSerializable(typeof(SessionToolsInitializeAndValidateRequest))]
-[JsonSerializable(typeof(SessionUiGetCallbackCapabilitiesRequest))]
-[JsonSerializable(typeof(SessionUiGetCallbackCapabilitiesResult))]
 [JsonSerializable(typeof(SessionUiRegisterDirectAutoModeSwitchHandlerRequest))]
 [JsonSerializable(typeof(SessionUiRegisterDirectAutoModeSwitchHandlerRequestWithSession))]
 [JsonSerializable(typeof(SessionUiSnapshotRequest))]

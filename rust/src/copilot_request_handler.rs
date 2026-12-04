@@ -166,6 +166,15 @@ pub struct CopilotRequestContext {
     pub parent_agent_id: Option<String>,
     /// Runtime classification for the interaction that produced this request.
     pub interaction_type: Option<String>,
+    /// W3C Trace Context `traceparent` from the CLI's span for the model call
+    /// that issued this request: the turn's `chat` span, or for tool-issued
+    /// calls such as image generation, the call's own span under the owning
+    /// tool's span. Set while OpenTelemetry tracing is active; never set for
+    /// WebSocket requests.
+    pub traceparent: Option<String>,
+    /// W3C Trace Context `tracestate` from the same span as
+    /// [`traceparent`](Self::traceparent).
+    pub tracestate: Option<String>,
     /// Transport the runtime would otherwise use.
     pub transport: CopilotRequestTransport,
     /// Absolute request URL.
@@ -775,6 +784,8 @@ struct RequestMeta {
     agent_invocation_id: Option<String>,
     parent_agent_id: Option<String>,
     interaction_type: Option<String>,
+    traceparent: Option<String>,
+    tracestate: Option<String>,
     method: String,
     url: String,
     headers: HeaderMap,
@@ -820,6 +831,8 @@ impl CopilotRequestExchange {
             agent_invocation_id: params.agent_invocation_id,
             parent_agent_id: params.parent_agent_id,
             interaction_type: params.interaction_type,
+            traceparent: params.traceparent,
+            tracestate: params.tracestate,
             method: params.method,
             url: params.url,
             headers: headers_from_wire(&params.headers),
@@ -843,6 +856,8 @@ impl CopilotRequestExchange {
             agent_invocation_id: meta.agent_invocation_id.clone(),
             parent_agent_id: meta.parent_agent_id.clone(),
             interaction_type: meta.interaction_type.clone(),
+            traceparent: meta.traceparent.clone(),
+            tracestate: meta.tracestate.clone(),
             transport: meta.transport,
             url: meta.url.clone(),
             headers: meta.headers.clone(),

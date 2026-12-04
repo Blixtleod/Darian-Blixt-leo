@@ -210,7 +210,7 @@ public class TelemetryExportE2ETests(E2ETestFixture fixture, ITestOutputHelper o
             GetStringAttribute(finalChat, "gen_ai.input.messages") ?? string.Empty, StringComparison.Ordinal);
     }
 
-    private static async Task<IReadOnlyList<JsonElement>> ReadTelemetryEntriesAsync(string path)
+    internal static async Task<IReadOnlyList<JsonElement>> ReadTelemetryEntriesAsync(string path)
     {
         var entries = new List<JsonElement>();
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -229,9 +229,9 @@ public class TelemetryExportE2ETests(E2ETestFixture fixture, ITestOutputHelper o
         return entries;
     }
 
-    private static string? GetTraceId(JsonElement entry) => GetStringProperty(entry, "traceId");
+    internal static string? GetTraceId(JsonElement entry) => GetStringProperty(entry, "traceId");
 
-    private static string? GetSpanId(JsonElement entry) => GetStringProperty(entry, "spanId");
+    internal static string? GetSpanId(JsonElement entry) => GetStringProperty(entry, "spanId");
 
     private static string? GetParentSpanId(JsonElement entry) => GetStringProperty(entry, "parentSpanId");
 
@@ -258,12 +258,12 @@ public class TelemetryExportE2ETests(E2ETestFixture fixture, ITestOutputHelper o
         return matchingSpan;
     }
 
-    private static bool IsSpanWithOperation(JsonElement span, string operationName)
+    internal static bool IsSpanWithOperation(JsonElement span, string operationName)
     {
         return GetStringAttribute(span, "gen_ai.operation.name") == operationName;
     }
 
-    private static string? GetTypeName(JsonElement entry) => GetStringProperty(entry, "type");
+    internal static string? GetTypeName(JsonElement entry) => GetStringProperty(entry, "type");
 
     private static string? GetInstrumentationScopeName(JsonElement entry)
     {

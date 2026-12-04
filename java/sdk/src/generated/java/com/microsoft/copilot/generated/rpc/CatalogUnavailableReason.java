@@ -27,7 +27,9 @@ public enum CatalogUnavailableReason {
     /** The {@code disabled-by-policy} variant. */
     DISABLED_BY_POLICY("disabled-by-policy"),
     /** The {@code feed-not-found} variant. */
-    FEED_NOT_FOUND("feed-not-found");
+    FEED_NOT_FOUND("feed-not-found"),
+    /** The {@code policy-unavailable} variant. */
+    POLICY_UNAVAILABLE("policy-unavailable");
 
     private final String value;
     CatalogUnavailableReason(String value) { this.value = value; }

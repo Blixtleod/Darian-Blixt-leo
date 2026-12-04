@@ -120,6 +120,40 @@ public sealed class CopilotRequestHandlerProtocolTests
         await peer.AcknowledgeAsync(end);
     }
 
+    private const string RuntimeTraceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    private const string RuntimeTracestate = "runtime=state";
+    private const string OverrideTraceparent = "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01";
+
+    [Theory]
+    // Removing the runtime traceparent also drops its unchanged state.
+    [InlineData(null, null, null)]
+    // A traceparent the override supplies keeps the state that accompanies it.
+    [InlineData(OverrideTraceparent, OverrideTraceparent, RuntimeTracestate)]
+    public async Task HttpRequest_BaseSendRemovesUnchangedRuntimeTraceHeaders(
+        string? overrideTraceparent, string? expectedTraceparent, string? expectedTracestate)
+    {
+        var upstream = new TraceHeaderCapture();
+        var handler = new TraceparentOverrideHandler(overrideTraceparent, upstream);
+        await using var peer = await ProtocolPeer.StartAsync(handler);
+
+        await peer.BeginRequestAsync(
+            headers: new Dictionary<string, string[]>
+            {
+                ["traceparent"] = [RuntimeTraceparent],
+                ["tracestate"] = [RuntimeTracestate],
+            },
+            traceparent: RuntimeTraceparent,
+            tracestate: RuntimeTracestate);
+        await peer.AcknowledgeAsync(await peer.NextMethodAsync());
+        var end = await peer.NextMethodAsync();
+        Assert.True(end.GetProperty("params").GetProperty("end").GetBoolean());
+        Assert.False(end.GetProperty("params").TryGetProperty("error", out _));
+        await peer.AcknowledgeAsync(end);
+
+        Assert.Equal(expectedTraceparent, upstream.Traceparent);
+        Assert.Equal(expectedTracestate, upstream.Tracestate);
+    }
+
     [Fact]
     public async Task HttpResponse_RuntimeCancellationWhileOpeningStreamReportsCancellation()
     {
@@ -417,6 +451,36 @@ public sealed class CopilotRequestHandlerProtocolTests
         }
     }
 
+    /// <summary>Replaces the request's <c>traceparent</c> with <paramref name="traceparent"/>, or removes it when null, before the base send.</summary>
+    private sealed class TraceparentOverrideHandler(string? traceparent, TraceHeaderCapture upstream)
+        : CopilotRequestHandler(new HttpClient(upstream))
+    {
+        protected override Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CopilotRequestContext ctx)
+        {
+            request.Headers.Remove("traceparent");
+            if (traceparent is not null)
+            {
+                request.Headers.TryAddWithoutValidation("traceparent", traceparent);
+            }
+
+            return base.SendRequestAsync(request, ctx);
+        }
+    }
+
+    /// <summary>Records the trace headers the base send passes to its <see cref="HttpClient"/>.</summary>
+    private sealed class TraceHeaderCapture : HttpMessageHandler
+    {
+        internal string? Traceparent { get; private set; }
+        internal string? Tracestate { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Traceparent = request.Headers.TryGetValues("traceparent", out var traceparent) ? string.Join(",", traceparent) : null;
+            Tracestate = request.Headers.TryGetValues("tracestate", out var tracestate) ? string.Join(",", tracestate) : null;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
+    }
+
     private sealed class PendingResponseContent : HttpContent
     {
         private readonly TaskCompletionSource<Stream> _stream = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -687,7 +751,7 @@ public sealed class CopilotRequestHandlerProtocolTests
             return new ProtocolPeer(client, tcpClient);
         }
 
-        internal async Task BeginRequestAsync(string requestId = "test", string? invocationId = null, bool websocket = false, string? body = null, string url = "http://unused.test", IReadOnlyDictionary<string, string[]>? headers = null)
+        internal async Task BeginRequestAsync(string requestId = "test", string? invocationId = null, bool websocket = false, string? body = null, string url = "http://unused.test", IReadOnlyDictionary<string, string[]>? headers = null, string? traceparent = null, string? tracestate = null)
         {
             await WriteRequestAsync(
                 "llmInference.httpRequestStart",
@@ -725,6 +789,14 @@ public sealed class CopilotRequestHandlerProtocolTests
                     if (websocket)
                     {
                         writer.WriteString("transport", "websocket");
+                    }
+                    if (traceparent is not null)
+                    {
+                        writer.WriteString("traceparent", traceparent);
+                    }
+                    if (tracestate is not null)
+                    {
+                        writer.WriteString("tracestate", tracestate);
                     }
                 });
             if (!websocket)

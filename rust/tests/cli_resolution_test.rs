@@ -422,7 +422,7 @@ fn bundled_cli_is_distinct_from_runtime_and_supports_version_probe() {
     );
 
     let output = std::process::Command::new(&cli)
-        .arg("--binary-version")
+        .args(["--no-auto-update", "--version"])
         .output()
         .expect("run bundled CLI version probe");
     assert!(

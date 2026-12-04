@@ -296,6 +296,29 @@ pub struct AgentFetchRemotePromptResult {
 }
 crate::record_serde::wire_record!(AgentFetchRemotePromptResult { prompt: "prompt" if is_none });
 
+/// Validated metadata for a custom agent.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentGeneratedMetadata {
+    /// The nonempty agent description.
+    pub description: String,
+    /// The nonempty agent instructions.
+    pub instructions: String,
+    /// The nonempty agent name.
+    pub name: String,
+}
+crate::record_serde::wire_record!(AgentGeneratedMetadata {
+    description: "description",
+    instructions: "instructions",
+    name: "name"
+});
+
 /// The currently selected custom agent, or null when using the default agent.
 ///
 /// <div class="warning">
@@ -342,6 +365,110 @@ pub struct AgentListRequest {
     pub include_prompt: Option<bool>,
 }
 crate::record_serde::wire_record!(AgentListRequest { include_built_in_agents: "includeBuiltInAgents" if is_none, include_prompt: "includePrompt" if is_none });
+
+/// A metadata attempt owned by the accepting connection and session incarnation.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentMetadataGeneration {
+    /// The runtime-generated attempt identifier.
+    pub generation_id: String,
+}
+crate::record_serde::wire_record!(AgentMetadataGeneration {
+    generation_id: "generationId"
+});
+
+/// Identifies an accepted metadata attempt for result consumption or cancellation.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentMetadataGenerationRequest {
+    /// The runtime-generated attempt identifier.
+    pub generation_id: String,
+}
+crate::record_serde::wire_record!(AgentMetadataGenerationRequest {
+    generation_id: "generationId"
+});
+
+/// The model returned valid metadata.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentMetadataGenerationResultSuccess {
+    /// The validated agent metadata.
+    #[doc(hidden)]
+    pub(crate) agent: AgentGeneratedMetadata,
+    /// Agent metadata generation outcome.
+    pub kind: AgentMetadataGenerationResultSuccessKind,
+}
+crate::record_serde::wire_record!(AgentMetadataGenerationResultSuccess {
+    agent: "agent",
+    kind: "kind"
+});
+
+/// Generation failed or was cancelled.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentMetadataGenerationResultError {
+    /// Agent metadata generation outcome.
+    pub kind: AgentMetadataGenerationResultErrorKind,
+    /// The error message to display to the author.
+    pub message: String,
+}
+crate::record_serde::wire_record!(AgentMetadataGenerationResultError {
+    kind: "kind",
+    message: "message"
+});
+
+/// Model facts used to select an agent metadata model and preserve inherited reasoning effort.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentMetadataModel {
+    /// The catalog's resolved adaptive thinking capability.
+    pub adaptive_thinking: Option<AdaptiveThinkingSupport>,
+    /// The billing multiplier, when the catalog supplies one.
+    pub billing_multiplier: Option<f64>,
+    /// The model family reported by the catalog.
+    pub family: Option<String>,
+    /// The model identifier from the caller's displayed model list.
+    pub id: String,
+    /// The model display name.
+    pub name: String,
+    /// The reasoning effort levels reported by the catalog.
+    pub reasoning_efforts: Option<Vec<String>>,
+    /// The supported provider endpoints used to interpret reasoning capabilities.
+    pub supported_endpoints: Option<Vec<String>>,
+    /// The catalog vendor used to interpret local reasoning capabilities.
+    pub vendor: Option<String>,
+}
+crate::record_serde::wire_record!(AgentMetadataModel { adaptive_thinking: "adaptiveThinking" if is_none, billing_multiplier: "billingMultiplier" if is_none, family: "family" if is_none, id: "id", name: "name", reasoning_efforts: "reasoningEfforts" if is_none, supported_endpoints: "supportedEndpoints" if is_none, vendor: "vendor" if is_none });
 
 /// A filesystem error, with its original platform code.
 ///
@@ -1191,6 +1318,24 @@ crate::record_serde::wire_record!(AgentsParseMarkdownResultError {
     message: "message",
     warnings: "warnings"
 });
+
+/// Accepts one metadata attempt under the bound session's model, provider, and renewable credential owner.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AgentStartMetadataGenerationRequest {
+    /// The displayed models. Omission uses the session cache; an empty list remains empty before BYOK models are merged.
+    #[doc(hidden)]
+    pub(crate) available_models: Option<Vec<AgentMetadataModel>>,
+    /// The user's description of the agent to create.
+    pub description: String,
+}
+crate::record_serde::wire_record!(AgentStartMetadataGenerationRequest { available_models: "availableModels" if is_none, description: "description" });
 
 /// A proposed agent name.
 ///
@@ -4782,6 +4927,42 @@ impl CatalogTrustSnapshotUnsupported {
     }
 }
 
+/// Inputs for reconstructing host metadata from an accepted cloud task.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksBuildSessionMetadataParams {
+    /// Account owner used when the repository has no nonempty owner.
+    pub owner: Option<String>,
+    /// Repository supplied when the host created the task.
+    pub repository: Option<RemoteSessionRepository>,
+    /// Task record returned by Mission Control; service-owned fields remain unrestricted.
+    pub task: serde_json::Value,
+}
+crate::record_serde::wire_record!(CloudTasksBuildSessionMetadataParams { owner: "owner" if is_none, repository: "repository" if is_none, task: "task" });
+
+/// Session metadata and the first nonempty environment id carried by the task.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksBuildSessionMetadataResult {
+    /// Environment id from the task's sessions, or null when none is present.
+    pub environment_id: Option<String>,
+    /// Metadata the host registers for the new remote session.
+    pub metadata: RemoteSessionMetadataValue,
+}
+crate::record_serde::wire_record!(CloudTasksBuildSessionMetadataResult { environment_id: "environmentId" if is_none, metadata: "metadata" });
+
 /// Describes the cloud coding-agent task to start and the credential to start it under. Target it either by repository, supplying both `repositoryOwner` and `repositoryName`, or by `owner` alone for an account-level run.
 ///
 /// <div class="warning">
@@ -5188,6 +5369,146 @@ pub(crate) struct CloudTasksLookupCloudHistoryIdResult {
     pub task_id: Option<String>,
 }
 crate::record_serde::wire_record!(CloudTasksLookupCloudHistoryIdResult { diagnostic: "diagnostic" if is_none, kind: "kind", session_id: "sessionId", task_id: "taskId" if is_none });
+
+/// Repository context of the working directory that would host a resumed remote session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksResumeWorkingDirectory {
+    /// Checked-out branch.
+    pub branch: Option<String>,
+    /// Repository host type, for example `github`.
+    pub host_type: Option<String>,
+    /// Repository in `owner/name` form.
+    pub repository: Option<String>,
+}
+crate::record_serde::wire_record!(CloudTasksResumeWorkingDirectory { branch: "branch" if is_none, host_type: "hostType" if is_none, repository: "repository" if is_none });
+
+/// Identifies one resume value to resolve to an openable session, the credential for its Mission Control steps, and the candidates the caller has already rejected.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksResolveResumeTargetParams {
+    /// Whether a task with no recorded CLI run can be hosted locally. Set it when the caller resumes with a remote session.
+    pub allow_empty_cli_task: bool,
+    /// Retained credential owner used to renew credentials for this request. Omit it to resolve the default credential for `authInfo`.
+    pub auth_context_id: Option<String>,
+    /// Account identity for the Mission Control steps. The runtime resolves the current token for each request. Omit it to run only the local lookups.
+    pub auth_info: Option<serde_json::Value>,
+    /// Overrides the GitHub API base URL the task lookup goes to. Intended for testing against a non-production service; omit it in normal use.
+    pub debug_github_api_url: Option<String>,
+    /// Whether the caller can open a cloud session. When false, a task that resolves only to a remote run is reported as unresumable.
+    pub has_remote_session_manager: bool,
+    /// The resume value to resolve: a local session identifier or prefix, or a cloud task identifier.
+    pub id: String,
+    /// Local session identifiers the caller has already rejected, so resolution skips them and returns the next candidate. Pass the identifiers accumulated across earlier calls.
+    pub ignored_local_session_ids: Vec<String>,
+    /// Name of the embedding client, reported to Mission Control so the service can attribute the request.
+    pub integration_id: String,
+    /// Directory holding persisted session state to scan for a local match. Omit it to use the default session home.
+    pub sessions_home: Option<String>,
+    /// Skip the exact and prefix local-session lookups, because the caller already rejected their candidate.
+    pub skip_exact_local: bool,
+    /// Skip the local lookup by task identifier, because the caller already rejected its candidate.
+    pub skip_task_local: bool,
+    /// Working-directory repository context used to check whether a remote session can be hosted here. Omit it when the caller has no context.
+    #[doc(hidden)]
+    pub(crate) working_directory: Option<CloudTasksResumeWorkingDirectory>,
+}
+crate::record_serde::wire_record!(CloudTasksResolveResumeTargetParams { allow_empty_cli_task: "allowEmptyCliTask", auth_context_id: "authContextId" if is_none, auth_info: "authInfo" if is_none, debug_github_api_url: "debugGithubApiUrl" if is_none, has_remote_session_manager: "hasRemoteSessionManager", id: "id", ignored_local_session_ids: "ignoredLocalSessionIds", integration_id: "integrationId", sessions_home: "sessionsHome" if is_none, skip_exact_local: "skipExactLocal", skip_task_local: "skipTaskLocal", working_directory: "workingDirectory" if is_none });
+
+/// One step of resume-target resolution. Read `kind` before any other field. A caller that rejects a `session` candidate calls again with the matching skip flag or ignored identifier.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksResolveResumeTargetResult {
+    /// True when the caller must create a local session that hosts the remote session, instead of resuming a persisted one.
+    pub create_local: bool,
+    /// Repository of the current working directory. Present only when `kind` is `repo-mismatch`.
+    pub current: Option<String>,
+    /// Why the cloud lookup produced less than it could have, for logging. It can accompany a successful outcome, so it is not a failure signal.
+    pub diagnostic: Option<String>,
+    /// Machine-readable classification of the failure, when the service supplied one. Treat an unrecognized value as a generic failure.
+    pub error_kind: Option<String>,
+    /// Human-readable explanation of a failed Mission Control call. Resolution still reports its outcome.
+    pub error_message: Option<String>,
+    /// The error body the service returned, preserved verbatim so a host can surface the service's own message.
+    pub error_payload_json: Option<String>,
+    /// HTTP status code of the failed call, when one was received.
+    pub error_status_code: Option<i32>,
+    /// Existing Mission Control session identifier for a hosted remote session, when the task already has one.
+    pub existing_mc_session_id: Option<String>,
+    /// Repository the remote session expects. Present only when `kind` is `repo-mismatch`.
+    pub expected: Option<String>,
+    /// Outcome: `session` when a session to open matched, `handoff` when the remote session must be handed off, `repo-mismatch` when the remote session belongs to another repository, and `not-found` when nothing matched.
+    pub kind: String,
+    /// Mission Control task identifier for a hosted remote session.
+    pub mc_task_id: Option<String>,
+    /// The remote session record, serialized. Present only when `kind` is `handoff`. It is carried as text because its shape is the service's own.
+    pub metadata_json: Option<String>,
+    /// True when the value resolved to an existing local session, remote session, or known but unresumable task.
+    pub resolved_to_existing: bool,
+    /// Identifier of the session to open. Present only when `kind` is `session`.
+    pub session_id: Option<SessionId>,
+    /// Where the session candidate came from: `exact-local`, `task-local`, `task-api-local`, or `hosted-remote`.
+    pub session_source: Option<String>,
+    /// Warning to show before the caller hosts the remote session.
+    pub warning: Option<String>,
+}
+crate::record_serde::wire_record!(CloudTasksResolveResumeTargetResult { create_local: "createLocal", current: "current" if is_none, diagnostic: "diagnostic" if is_none, error_kind: "errorKind" if is_none, error_message: "errorMessage" if is_none, error_payload_json: "errorPayloadJson" if is_none, error_status_code: "errorStatusCode" if is_none, existing_mc_session_id: "existingMcSessionId" if is_none, expected: "expected" if is_none, kind: "kind", mc_task_id: "mcTaskId" if is_none, metadata_json: "metadataJson" if is_none, resolved_to_existing: "resolvedToExisting", session_id: "sessionId" if is_none, session_source: "sessionSource" if is_none, warning: "warning" if is_none });
+
+/// Resolves task-derived metadata before a host reconstructs a remote session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksResolveSessionFacetsParams {
+    /// Explicit session state that takes precedence over the task's state.
+    pub state: Option<String>,
+    /// Mission Control task record, with its service-owned fields preserved.
+    pub task: Option<serde_json::Value>,
+    /// Explicit task type that takes precedence over the task's collaborators.
+    pub task_type: Option<String>,
+}
+crate::record_serde::wire_record!(CloudTasksResolveSessionFacetsParams { state: "state" if is_none, task: "task" if is_none, task_type: "taskType" if is_none });
+
+/// Metadata for a reconstructed remote session, after explicit overrides apply.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksResolveSessionFacetsResult {
+    /// Nonempty task expiration timestamp; the host retains its own Date override.
+    pub stale_at: Option<String>,
+    /// Resolved session state, including an explicit empty-string override.
+    pub state: Option<String>,
+    /// Resolved task type, absent when neither a task nor an override exists.
+    pub task_type: Option<String>,
+}
+crate::record_serde::wire_record!(CloudTasksResolveSessionFacetsResult { stale_at: "staleAt" if is_none, state: "state" if is_none, task_type: "taskType" if is_none });
 
 /// Identifies one cloud coding-agent task to resolve to an openable session, the credential to resolve it under, and the local candidates the caller has already rejected.
 ///
@@ -6487,10 +6808,12 @@ pub struct DecisionAnswerScore {
     pub probabilities: Vec<DecisionLevelProbability>,
     /// Expected level position: the sum of each level's zero-based position times its probability.
     pub score: f64,
+    /// True when another level has exactly the same probability as `level`. Check this, not only `confidence`.
+    pub tied: bool,
     /// The backend's own confidence, which may use a different formula. Diagnostic only.
     pub vendor_confidence: Option<f64>,
 }
-crate::record_serde::wire_record!(DecisionAnswerScore { confidence: "confidence", kind: "kind", level: "level", name: "name", probabilities: "probabilities", score: "score", vendor_confidence: "vendorConfidence" if is_none });
+crate::record_serde::wire_record!(DecisionAnswerScore { confidence: "confidence", kind: "kind", level: "level", name: "name", probabilities: "probabilities", score: "score", tied: "tied", vendor_confidence: "vendorConfidence" if is_none });
 
 /// The model declined to answer this question. Other answers in the request are unaffected.
 #[derive(Debug, Clone, Default)]
@@ -6583,15 +6906,12 @@ crate::record_serde::wire_record!(DecisionErrorData { kind: "kind", retry_after_
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct DecisionLevel {
-    /// When this level applies.
-    pub description: String,
+    /// Optional description of when this level applies.
+    pub description: Option<String>,
     /// Short, unique name of the level, such as `Low`.
     pub label: String,
 }
-crate::record_serde::wire_record!(DecisionLevel {
-    description: "description",
-    label: "label"
-});
+crate::record_serde::wire_record!(DecisionLevel { description: "description" if is_none, label: "label" });
 
 /// One candidate answer to a choice question.
 ///
@@ -6603,15 +6923,12 @@ crate::record_serde::wire_record!(DecisionLevel {
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct DecisionOption {
-    /// When this option applies.
-    pub description: String,
+    /// Optional description of when this option applies.
+    pub description: Option<String>,
     /// Identifier returned when the model picks this option. Letters, digits and `._:/@-`, 1-64 characters. The model reads it, so it must not hold anything the caller would not put in the context.
     pub value: String,
 }
-crate::record_serde::wire_record!(DecisionOption {
-    description: "description",
-    value: "value"
-});
+crate::record_serde::wire_record!(DecisionOption { description: "description" if is_none, value: "value" });
 
 /// A yes/no question, answered with the probability that the answer is yes.
 #[derive(Debug, Clone, Default)]
@@ -6638,7 +6955,7 @@ pub struct DecisionQuestionChoice {
     pub kind: DecisionQuestionChoiceKind,
     /// Caller-chosen name, unique within the request, that identifies this question's answer. Never sent to the model.
     pub name: String,
-    /// Candidate answers. Values must be unique identifiers; the model reads both value and description.
+    /// Candidate answers. Values must be unique identifiers; the model reads value and any description.
     pub options: Vec<DecisionOption>,
 }
 crate::record_serde::wire_record!(DecisionQuestionChoice {
@@ -11062,12 +11379,16 @@ pub struct LlmInferenceHttpRequestStartRequest {
     pub request_id: RequestId,
     /// Id of the runtime session that triggered this request, when one is in scope. Absent for requests issued outside any session (e.g. startup model-catalog or capability resolution). This is a payload field — not a dispatch key — because the client-global API is registered process-wide rather than per session.
     pub session_id: Option<SessionId>,
+    /// W3C Trace Context traceparent for the OpenTelemetry span of the model call that issued this request: the turn's `chat` span, or for tool-issued calls such as image generation, the call's own span under the owning tool's span. Present when OpenTelemetry tracing is active for the session; absent for WebSocket requests and requests outside a traced model call. `headers` carries it only when the runtime itself propagates trace context to the provider, so forward it to continue the trace.
+    pub traceparent: Option<String>,
+    /// W3C Trace Context tracestate accompanying `traceparent`, when the span has one.
+    pub tracestate: Option<String>,
     /// Transport the runtime would otherwise use for this request. `http` (the default when absent) covers plain HTTP and SSE responses; `websocket` indicates a full-duplex message channel where each body chunk maps to one WebSocket message and the `binary` flag distinguishes text from binary frames. The SDK consumer uses this to decide whether to service the request with an HTTP client or a WebSocket client. It is the one piece of request metadata the consumer cannot reliably infer from the URL or headers alone.
     pub transport: Option<LlmInferenceHttpRequestStartTransport>,
     /// Absolute request URL.
     pub url: String,
 }
-crate::record_serde::wire_record!(LlmInferenceHttpRequestStartRequest { agent_id: "agentId" if is_none, agent_invocation_id: "agentInvocationId" if is_none, headers: "headers", interaction_type: "interactionType" if is_none, method: "method", parent_agent_id: "parentAgentId" if is_none, request_id: "requestId", session_id: "sessionId" if is_none, transport: "transport" if is_none, url: "url" });
+crate::record_serde::wire_record!(LlmInferenceHttpRequestStartRequest { agent_id: "agentId" if is_none, agent_invocation_id: "agentInvocationId" if is_none, headers: "headers", interaction_type: "interactionType" if is_none, method: "method", parent_agent_id: "parentAgentId" if is_none, request_id: "requestId", session_id: "sessionId" if is_none, traceparent: "traceparent" if is_none, tracestate: "tracestate" if is_none, transport: "transport" if is_none, url: "url" });
 
 /// Acknowledgement. Returning successfully simply means the SDK accepted the start frame; it does not imply the request will succeed.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -11756,6 +12077,22 @@ pub struct LocalModelsWatchRequest {
 crate::record_serde::wire_record!(LocalModelsWatchRequest {
     after_revision: "afterRevision"
 });
+
+/// This runtime's current session capabilities, in the `SessionCapabilities` shape.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct LocalSessionCapabilities {
+    /// UI capabilities of this runtime's session representation.
+    #[doc(hidden)]
+    pub(crate) ui: LocalSessionUICapabilities,
+}
+crate::record_serde::wire_record!(LocalSessionCapabilities { ui: "ui" });
 
 /// Local definitions and diagnostics from an admitted runtime session.
 ///
@@ -12593,6 +12930,40 @@ pub struct MetadataContextInfoResult {
 crate::record_serde::wire_record!(MetadataContextInfoResult {
     context_info: "contextInfo"
 });
+
+/// Identifying metadata held by the live session, read without workspace I/O or execution-directory restoration.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MetadataGetLiveMetadataResult {
+    /// Whether the host granted authoritative trust to the session's workspace. False when trust comes only from persisted folder-trust state.
+    #[doc(hidden)]
+    pub(crate) authoritative_workspace_trust: Option<bool>,
+    /// SDK client name that identifies the session's consumer, when one is set.
+    #[doc(hidden)]
+    pub(crate) client_name: Option<String>,
+    /// ID of the parent session that spawned this detached session, when the session is detached.
+    #[doc(hidden)]
+    pub(crate) detached_from_spawning_parent_session_id: Option<String>,
+    /// Whether runtime discovery of supported configuration is enabled for the session.
+    #[doc(hidden)]
+    pub(crate) enable_config_discovery: Option<bool>,
+    /// Repository name in the session's current options, when one is set.
+    #[doc(hidden)]
+    pub(crate) repository_name: Option<String>,
+    /// ISO 8601 time when the session started.
+    #[doc(hidden)]
+    pub(crate) start_time: String,
+    /// Current session summary, when one is set.
+    #[doc(hidden)]
+    pub(crate) summary: Option<String>,
+}
+crate::record_serde::wire_record!(MetadataGetLiveMetadataResult { authoritative_workspace_trust: "authoritativeWorkspaceTrust" if is_none, client_name: "clientName" if is_none, detached_from_spawning_parent_session_id: "detachedFromSpawningParentSessionId" if is_none, enable_config_discovery: "enableConfigDiscovery" if is_none, repository_name: "repositoryName" if is_none, start_time: "startTime", summary: "summary" if is_none });
 
 /// Working directory context options. Git access follows the original session host's authority.
 ///
@@ -16217,29 +16588,6 @@ crate::record_serde::wire_record!(TelemetrySetFeatureOverridesRequest {
     features: "features"
 });
 
-/// Live UI callback availability on this runtime's session representation.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub(crate) struct UICallbackCapabilities {
-    /// Whether a canvas renderer is available.
-    pub canvas_renderer: bool,
-    /// Whether a structured input responder is available.
-    pub elicitation: bool,
-    /// Whether an interactive MCP Apps renderer is available.
-    pub mcp_apps: bool,
-}
-crate::record_serde::wire_record!(UICallbackCapabilities {
-    canvas_renderer: "canvasRenderer",
-    elicitation: "elicitation",
-    mcp_apps: "mcpApps"
-});
-
 /// Selectable option for a UI elicitation multi-select array item, with submitted value and display label.
 ///
 /// <div class="warning">
@@ -18528,6 +18876,59 @@ impl<'de> Deserialize<'de> for AgentFileLocation {
             _ => Self::Unknown,
         })
     }
+}
+
+/// Agent metadata generation outcome.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum AgentMetadataGenerationResultSuccessKind {
+    #[serde(rename = "success")]
+    #[default]
+    Success,
+}
+impl<'de> Deserialize<'de> for AgentMetadataGenerationResultSuccessKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AgentMetadataGenerationResultSuccessKind",
+            &["success"],
+            None,
+        )?;
+        Ok(Self::Success)
+    }
+}
+
+/// Agent metadata generation outcome.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum AgentMetadataGenerationResultErrorKind {
+    #[serde(rename = "error")]
+    #[default]
+    Error,
+}
+impl<'de> Deserialize<'de> for AgentMetadataGenerationResultErrorKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AgentMetadataGenerationResultErrorKind",
+            &["error"],
+            None,
+        )?;
+        Ok(Self::Error)
+    }
+}
+
+/// The validated metadata or the existing model-generation error.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum AgentMetadataGenerationResult {
+    Success(AgentMetadataGenerationResultSuccess),
+    Error(AgentMetadataGenerationResultError),
 }
 
 /// Kind of attention required when status === "attention". Meaningful only when status === "attention".
@@ -22861,75 +23262,73 @@ pub enum DecisionContext {
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum DecisionErrorKind {
     /// The decisions feature is disabled for this runtime.
-    #[serde(rename = "notEnabled")]
     NotEnabled,
     /// No usable decision model: unknown id, not entitled, or rejected by the backend.
-    #[serde(rename = "noModel")]
     NoModel,
     /// No account, or the backend rejected its credential.
-    #[serde(rename = "unauthenticated")]
     Unauthenticated,
     /// The request is malformed or breaks a limit other than size.
-    #[serde(rename = "invalidRequest")]
     InvalidRequest,
     /// The request is over a size limit.
-    #[serde(rename = "tooLarge")]
     TooLarge,
     /// The backend answered with something that breaks the answer rules.
-    #[serde(rename = "upstreamProtocol")]
     UpstreamProtocol,
     /// The backend is rate limiting this account.
-    #[serde(rename = "rateLimited")]
     RateLimited,
     /// The deadline passed.
-    #[serde(rename = "timeout")]
     Timeout,
     /// The backend could not be reached or failed.
-    #[serde(rename = "unavailable")]
     Unavailable,
     /// Too many decisions requests are already running or waiting on this connection.
-    #[serde(rename = "overloaded")]
     Overloaded,
     /// Unknown variant for forward compatibility.
     #[default]
-    #[serde(other)]
     Unknown,
+    /// Provider-advertised identifier, retained verbatim.
+    Custom(String),
+}
+impl DecisionErrorKind {
+    /// Returns the wire value without losing unknown values.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::NotEnabled => "notEnabled",
+            Self::NoModel => "noModel",
+            Self::Unauthenticated => "unauthenticated",
+            Self::InvalidRequest => "invalidRequest",
+            Self::TooLarge => "tooLarge",
+            Self::UpstreamProtocol => "upstreamProtocol",
+            Self::RateLimited => "rateLimited",
+            Self::Timeout => "timeout",
+            Self::Unavailable => "unavailable",
+            Self::Overloaded => "overloaded",
+            Self::Unknown => "Unknown",
+            Self::Custom(value) => value,
+        }
+    }
+}
+impl Serialize for DecisionErrorKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
 }
 impl<'de> Deserialize<'de> for DecisionErrorKind {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let index = crate::enum_serde::deserialize_variant(
-            deserializer,
-            "DecisionErrorKind",
-            &[
-                "notEnabled",
-                "noModel",
-                "unauthenticated",
-                "invalidRequest",
-                "tooLarge",
-                "upstreamProtocol",
-                "rateLimited",
-                "timeout",
-                "unavailable",
-                "overloaded",
-                "Unknown",
-            ],
-            Some(10),
-        )?;
-        Ok(match index {
-            0 => Self::NotEnabled,
-            1 => Self::NoModel,
-            2 => Self::Unauthenticated,
-            3 => Self::InvalidRequest,
-            4 => Self::TooLarge,
-            5 => Self::UpstreamProtocol,
-            6 => Self::RateLimited,
-            7 => Self::Timeout,
-            8 => Self::Unavailable,
-            9 => Self::Overloaded,
-            _ => Self::Unknown,
+        let value = String::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            "notEnabled" => Self::NotEnabled,
+            "noModel" => Self::NoModel,
+            "unauthenticated" => Self::Unauthenticated,
+            "invalidRequest" => Self::InvalidRequest,
+            "tooLarge" => Self::TooLarge,
+            "upstreamProtocol" => Self::UpstreamProtocol,
+            "rateLimited" => Self::RateLimited,
+            "timeout" => Self::Timeout,
+            "unavailable" => Self::Unavailable,
+            "overloaded" => Self::Overloaded,
+            _ => Self::Custom(value),
         })
     }
 }

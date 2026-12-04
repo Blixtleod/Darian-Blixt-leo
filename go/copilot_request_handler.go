@@ -56,6 +56,15 @@ type CopilotRequestContext struct {
 	AgentID         string
 	ParentAgentID   string
 	InteractionType string
+	// Traceparent is the W3C Trace Context traceparent from the CLI's span for
+	// the model call that issued this request: the turn's chat span, or for
+	// tool-issued calls such as image generation, the call's own span under
+	// the owning tool's span. Empty unless OpenTelemetry tracing is active;
+	// always empty for WebSocket requests.
+	Traceparent string
+	// Tracestate is the W3C Trace Context tracestate from the same span as
+	// Traceparent.
+	Tracestate string
 	// AgentInvocationID is the runtime-provided logical invocation identity,
 	// unchanged across physical retries. Nil when the runtime omits it.
 	AgentInvocationID *string
@@ -697,6 +706,8 @@ func (a *copilotRequestAdapter) HttpRequestStart(params *rpc.LlmInferenceHTTPReq
 		AgentInvocationID: params.AgentInvocationID,
 		ParentAgentID:     stringOrEmpty(params.ParentAgentID),
 		InteractionType:   stringOrEmpty(params.InteractionType),
+		Traceparent:       stringOrEmpty(params.Traceparent),
+		Tracestate:        stringOrEmpty(params.Tracestate),
 		Method:            params.Method,
 		URL:               params.URL,
 		Headers:           headers,

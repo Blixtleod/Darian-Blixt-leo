@@ -33,13 +33,13 @@ public final class AutoTier {
     public static AutoTier fromValue(String value) {
         if (value == null) return null;
         if (value.isEmpty() || value.codePoints().anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c)))
-            throw new IllegalArgumentException("AutoTier requires a routing identifier");
+            throw new IllegalArgumentException("AutoTier requires a non-empty identifier");
         for (AutoTier v : values()) {
             if (v.value.equals(value)) return v;
         }
         return new AutoTier(value);
     }
-    /** Returns the known routing preferences. @return known values */
+    /** Returns the known values. @return known values */
     public static AutoTier[] values() { return new AutoTier[] { EFFICIENCY, BALANCE, INTELLIGENCE, FAST }; }
     @Override public boolean equals(Object other) { return other instanceof AutoTier v && value.equals(v.value); }
     @Override public int hashCode() { return value.hashCode(); }

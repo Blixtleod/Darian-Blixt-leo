@@ -115,6 +115,15 @@ class CopilotRequestContext:
     agent_invocation_id: str | None = None
     """Runtime-provided logical invocation identity, unchanged across physical retries."""
 
+    traceparent: str | None = None
+    """W3C Trace Context traceparent from the CLI's span for the model call that
+    issued this request: the turn's ``chat`` span, or for tool-issued calls such
+    as image generation, the call's own span under the owning tool's span. Set
+    while OpenTelemetry tracing is active; never set for WebSocket requests."""
+
+    tracestate: str | None = None
+    """W3C Trace Context tracestate from the same span as :attr:`traceparent`."""
+
 
 @dataclass
 class CopilotWebSocketCloseStatus:
@@ -294,6 +303,8 @@ class CopilotRequestHandler:
             agent_invocation_id=exchange.agent_invocation_id,
             parent_agent_id=exchange.parent_agent_id,
             interaction_type=exchange.interaction_type,
+            traceparent=exchange.traceparent,
+            tracestate=exchange.tracestate,
             transport=exchange.transport,
             url=exchange.url,
             headers=exchange.headers,
@@ -431,6 +442,8 @@ class _CopilotRequestExchange:
         self.agent_invocation_id: str | None = None
         self.parent_agent_id: str | None = None
         self.interaction_type: str | None = None
+        self.traceparent: str | None = None
+        self.tracestate: str | None = None
         self.method: str = "GET"
         self.url: str = ""
         self.headers: dict[str, list[str]] = {}
@@ -450,6 +463,8 @@ class _CopilotRequestExchange:
         self.agent_invocation_id = params.agent_invocation_id
         self.parent_agent_id = params.parent_agent_id
         self.interaction_type = params.interaction_type
+        self.traceparent = params.traceparent
+        self.tracestate = params.tracestate
         self.method = params.method
         self.url = params.url
         self.headers = params.headers

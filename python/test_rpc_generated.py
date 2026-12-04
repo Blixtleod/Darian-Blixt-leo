@@ -31,7 +31,10 @@ from copilot._generated.rpc import (
     UserSettingsValidateRequest,
     UserSettingsWriteAllRequest,
     UserSettingsWriteKeyRequest,
+    _AgentGeneratedMetadata,
+    _AgentMetadataGenerationRequest,
     _InternalServerRpc,
+    _InternalSessionRpc,
     _SettingsRedactValueForDisplayRequest,
     _UserSettingsBuildRuntimeRequest,
     _UserSettingsEditRequest,
@@ -1266,6 +1269,74 @@ async def test_tools_execute_returns_a_value_of_its_annotated_type(payload):
     client.request.assert_awaited_once_with(
         "session.tools.execute",
         {"name": "missing", "arguments": {}, "sessionId": "tools-session"},
+    )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "kind": "success",
+            "agent": {
+                "name": "reviewer",
+                "description": "Review changes.",
+                "instructions": "Check the proposed changes.",
+            },
+        },
+        {"kind": "error", "message": "Generation cancelled"},
+    ],
+)
+async def test_metadata_generation_result_dispatches_required_payload(payload):
+    from copilot._generated.rpc import (
+        _AgentMetadataGenerationResultError,
+        _AgentMetadataGenerationResultSuccess,
+    )
+
+    client = Mock(spec=JsonRpcClient)
+    client.request = AsyncMock(return_value=deepcopy(payload))
+
+    result = await _InternalSessionRpc(
+        client, "metadata-session"
+    ).agent._get_metadata_generation_result(
+        _AgentMetadataGenerationRequest(generation_id="generation")
+    )
+
+    if payload["kind"] == "success":
+        assert isinstance(result, _AgentMetadataGenerationResultSuccess)
+        assert isinstance(result.agent, _AgentGeneratedMetadata)
+        assert result.agent.name == payload["agent"]["name"]
+    else:
+        assert isinstance(result, _AgentMetadataGenerationResultError)
+        assert result.message == payload["message"]
+    assert result.to_dict() == payload
+    client.request.assert_awaited_once_with(
+        "session.agent.getMetadataGenerationResult",
+        {"generationId": "generation", "sessionId": "metadata-session"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("payload", "error"),
+    [
+        ({"kind": "success"}, AssertionError),
+        ({"kind": "success", "agent": None}, AssertionError),
+        ({"kind": "error"}, AssertionError),
+        ({"kind": "error", "message": None}, AssertionError),
+        ({"kind": "unknown"}, ValueError),
+    ],
+)
+async def test_metadata_generation_result_rejects_invalid_payload(payload, error):
+    client = Mock(spec=JsonRpcClient)
+    client.request = AsyncMock(return_value=payload)
+
+    with pytest.raises(error):
+        await _InternalSessionRpc(client, "metadata-session").agent._get_metadata_generation_result(
+            _AgentMetadataGenerationRequest(generation_id="generation")
+        )
+
+    client.request.assert_awaited_once_with(
+        "session.agent.getMetadataGenerationResult",
+        {"generationId": "generation", "sessionId": "metadata-session"},
     )
 
 

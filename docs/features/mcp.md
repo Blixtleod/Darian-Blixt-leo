@@ -516,6 +516,18 @@ directories for different applications.
 | `timeout` | `number` | No | Timeout in milliseconds |
 | `deferTools` | `"auto"` or `"never"` | No | Whether this server's tools may be deferred behind tool search. `"never"` keeps them in the model's initial tool list; `"auto"` lets them be deferred. When omitted, the runtime's default deferral policy applies |
 
+In runtime MCP JSON, `workspaceIndependent: true` lets a local server reuse
+its saved tool list and instructions across workspaces. SDK methods that
+accept raw MCP JSON also accept this option.
+Only set it for servers whose catalog does not depend on the workspace,
+session variables, or credentials outside the launch configuration.
+Use an absolute command and absolute paths for argument values and environment
+search paths such as `PATH`, and omit `cwd`.
+The runtime ignores this setting in workspace configuration files, agent Markdown
+files, and for servers allowed to receive workspace file-change notifications.
+Different launch inputs or Copilot accounts keep separate snapshots. This
+does not share server processes.
+
 #### Session identity for local servers
 
 The runtime sets the `COPILOT_AGENT_SESSION_ID` environment variable on every

@@ -30,6 +30,10 @@ public final class CopilotRequestContext {
     private final String parentAgentId;
     @Nullable
     private final String interactionType;
+    @Nullable
+    private final String traceparent;
+    @Nullable
+    private final String tracestate;
     private final CopilotRequestTransport transport;
     private final String url;
     private final Map<String, List<String>> headers;
@@ -48,12 +52,22 @@ public final class CopilotRequestContext {
             @Nullable String agentInvocationId, @Nullable String parentAgentId, @Nullable String interactionType,
             CopilotRequestTransport transport, String url, Map<String, List<String>> headers,
             CompletableFuture<Void> cancellation) {
+        this(requestId, sessionId, agentId, agentInvocationId, parentAgentId, interactionType, null, null, transport,
+                url, headers, cancellation);
+    }
+
+    CopilotRequestContext(String requestId, @Nullable String sessionId, @Nullable String agentId,
+            @Nullable String agentInvocationId, @Nullable String parentAgentId, @Nullable String interactionType,
+            @Nullable String traceparent, @Nullable String tracestate, CopilotRequestTransport transport, String url,
+            Map<String, List<String>> headers, CompletableFuture<Void> cancellation) {
         this.requestId = requestId;
         this.sessionId = sessionId;
         this.agentId = agentId;
         this.agentInvocationId = agentInvocationId;
         this.parentAgentId = parentAgentId;
         this.interactionType = interactionType;
+        this.traceparent = traceparent;
+        this.tracestate = tracestate;
         this.transport = transport;
         this.url = url;
         this.headers = headers;
@@ -62,10 +76,11 @@ public final class CopilotRequestContext {
 
     private CopilotRequestContext(String requestId, @Nullable String sessionId, @Nullable String agentId,
             @Nullable String agentInvocationId, @Nullable String parentAgentId, @Nullable String interactionType,
-            CopilotRequestTransport transport, String url, Map<String, List<String>> headers,
-            CompletableFuture<Void> cancellation, LlmWebSocketResponseBridge webSocketResponse) {
-        this(requestId, sessionId, agentId, agentInvocationId, parentAgentId, interactionType, transport, url, headers,
-                cancellation);
+            @Nullable String traceparent, @Nullable String tracestate, CopilotRequestTransport transport, String url,
+            Map<String, List<String>> headers, CompletableFuture<Void> cancellation,
+            LlmWebSocketResponseBridge webSocketResponse) {
+        this(requestId, sessionId, agentId, agentInvocationId, parentAgentId, interactionType, traceparent, tracestate,
+                transport, url, headers, cancellation);
         this.webSocketResponse = webSocketResponse;
     }
 
@@ -136,6 +151,31 @@ public final class CopilotRequestContext {
     }
 
     /**
+     * Gets the W3C Trace Context {@code traceparent} from the CLI's span for the
+     * model call that issued this request: the turn's {@code chat} span, or for
+     * tool-issued calls such as image generation, the call's own span under the
+     * owning tool's span. Set while OpenTelemetry tracing is active; never set for
+     * WebSocket requests.
+     *
+     * @return the traceparent, or {@code null}
+     */
+    @Nullable
+    public String traceparent() {
+        return traceparent;
+    }
+
+    /**
+     * Gets the W3C Trace Context {@code tracestate} from the same span as
+     * {@link #traceparent()}.
+     *
+     * @return the tracestate, or {@code null}
+     */
+    @Nullable
+    public String tracestate() {
+        return tracestate;
+    }
+
+    /**
      * Gets the transport the runtime would otherwise use.
      *
      * @return the transport
@@ -171,7 +211,7 @@ public final class CopilotRequestContext {
      */
     public CopilotRequestContext withUrl(String url) {
         return new CopilotRequestContext(requestId, sessionId, agentId, agentInvocationId, parentAgentId,
-                interactionType, transport, url, headers, cancellation, webSocketResponse);
+                interactionType, traceparent, tracestate, transport, url, headers, cancellation, webSocketResponse);
     }
 
     /**
@@ -183,7 +223,7 @@ public final class CopilotRequestContext {
      */
     public CopilotRequestContext withHeaders(Map<String, List<String>> headers) {
         return new CopilotRequestContext(requestId, sessionId, agentId, agentInvocationId, parentAgentId,
-                interactionType, transport, url, headers, cancellation, webSocketResponse);
+                interactionType, traceparent, tracestate, transport, url, headers, cancellation, webSocketResponse);
     }
 
     /**
@@ -216,6 +256,6 @@ public final class CopilotRequestContext {
 
     CopilotRequestContext withAgentInvocationId(@Nullable String invocationId) {
         return new CopilotRequestContext(requestId, sessionId, agentId, invocationId, parentAgentId, interactionType,
-                transport, url, headers, cancellation, webSocketResponse);
+                traceparent, tracestate, transport, url, headers, cancellation, webSocketResponse);
     }
 }

@@ -121,6 +121,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["model", "startupAdmission"],
     ),
     (
+        "session.model.isAutoAvailableForPicker",
+        &["model", "isAutoAvailableForPicker"],
+    ),
+    (
         "session.model.describeLoadError",
         &["model", "describeLoadError"],
     ),
@@ -149,6 +153,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     (
         "session.model.getSelectionPolicy",
         &["model", "getSelectionPolicy"],
+    ),
+    (
+        "session.model.getRepositoryPolicy",
+        &["model", "getRepositoryPolicy"],
     ),
     (
         "session.model.getProviderReasoningDefault",
@@ -672,6 +680,18 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     ("session.agent.select", &["agent", "select"]),
     ("session.agent.deselect", &["agent", "deselect"]),
     ("session.agent.reload", &["agent", "reload"]),
+    (
+        "session.agent.startMetadataGeneration",
+        &["agent", "startMetadataGeneration"],
+    ),
+    (
+        "session.agent.getMetadataGenerationResult",
+        &["agent", "getMetadataGenerationResult"],
+    ),
+    (
+        "session.agent.cancelMetadataGeneration",
+        &["agent", "cancelMetadataGeneration"],
+    ),
     ("session.tasks.startAgent", &["tasks", "startAgent"]),
     ("session.tasks.list", &["tasks", "list"]),
     ("session.tasks.register", &["tasks", "register"]),
@@ -773,6 +793,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["managedSettings", "getCurrentSnapshot"],
     ),
     (
+        "session.managedSettings.emitResolvedSnapshot",
+        &["managedSettings", "emitResolvedSnapshot"],
+    ),
+    (
         "session.managedSettings.awaitApplied",
         &["managedSettings", "awaitApplied"],
     ),
@@ -798,6 +822,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     ("session.provider.updateModel", &["provider", "updateModel"]),
     ("session.provider.sync", &["provider", "sync"]),
     ("session.provider.getStatus", &["provider", "getStatus"]),
+    (
+        "session.provider.getSelectedModelUsageStatus",
+        &["provider", "getSelectedModelUsageStatus"],
+    ),
     ("session.provider.withdraw", &["provider", "withdraw"]),
     ("session.options.update", &["options", "update"]),
     ("session.host.updateControls", &["host", "updateControls"]),
@@ -878,8 +906,8 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["telemetry", "setFeatureOverrides"],
     ),
     (
-        "session.ui.getCallbackCapabilities",
-        &["ui", "getCallbackCapabilities"],
+        "session.capabilities.getLocal",
+        &["capabilities", "getLocal"],
     ),
     ("session.ui.snapshot", &["ui", "snapshot"]),
     ("session.ui.ephemeralQuery", &["ui", "ephemeralQuery"]),
@@ -1066,6 +1094,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     (
         "session.metadata.isProcessing",
         &["metadata", "isProcessing"],
+    ),
+    (
+        "session.metadata.getLiveMetadata",
+        &["metadata", "getLiveMetadata"],
     ),
     ("session.metadata.activity", &["metadata", "activity"]),
     ("session.metadata.contextInfo", &["metadata", "contextInfo"]),
@@ -4070,6 +4102,38 @@ pub(crate) struct ClientRpcCloudTasks<'a> {
 }
 
 impl<'a> ClientRpcCloudTasks<'a> {
+    /// Builds remote-session metadata from an accepted Mission Control task and the host's repository context. An IDE or SDK host uses this after cloud-task creation to register the same session identity, timestamps, name, ordered session ids, and environment id as the CLI. This pure operation makes no network request and creates no session. Nonempty repository owners take precedence over the account owner. Service-owned task fields remain unrestricted. Extensions cannot use this host operation.
+    ///
+    /// Wire method: `cloudTasks.buildSessionMetadata`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Inputs for reconstructing host metadata from an accepted cloud task.
+    ///
+    /// # Returns
+    ///
+    /// Session metadata and the first nonempty environment id carried by the task.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn build_session_metadata(
+        &self,
+        params: CloudTasksBuildSessionMetadataParams,
+    ) -> Result<CloudTasksBuildSessionMetadataResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::CLOUDTASKS_BUILDSESSIONMETADATA,
+                Some(wire_params),
+            )
+            .await
+    }
+
     /// Starts a cloud coding-agent task, the remote run whose record `cloudTasks.get` later reads. Answered above any session because the task it creates is not a background task inside one. Hosts other than the CLI want this: a GitHub App or an SDK consumer that hands work to a cloud agent creates the same task under the same credential, and resolving it here keeps one credential, endpoint and validation path. Target the task either by repository, supplying both `repositoryOwner` and `repositoryName`, or by `owner` alone for an account-level run. The result separates a rejected request from a failed one: when `ok` is false, `reason` categorises the rejection and `message` carries the explanation to show, while `failure` describes the HTTP call itself and is present only when one was actually made.
     ///
     /// Wire method: `cloudTasks.create`.
@@ -4389,6 +4453,70 @@ impl<'a> ClientRpcCloudTasks<'a> {
         let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(rpc_methods::CLOUDTASKS_RESOLVETASKID, Some(wire_params))
+            .await
+    }
+
+    /// Resolves one resume value to the session a host should open. The value can be a local session identifier or prefix, or a cloud task identifier. The runtime checks persisted local sessions first, then, when `authInfo` is present, the Mission Control task and its sessions, and decides whether a remote session can be hosted in the working directory. Hosts other than the CLI want this: an IDE or SDK host that resumes by identifier faces the same local, hosted, handoff and repository-mismatch outcomes. The runtime resolves the current credential for each request. A failed service call is reported in the error fields rather than raised. Read `kind` before any other field. When the caller cannot load a returned local candidate, it calls again with the matching skip flag or with the identifier in `ignoredLocalSessionIds`.
+    ///
+    /// Wire method: `cloudTasks.resolveResumeTarget`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Identifies one resume value to resolve to an openable session, the credential for its Mission Control steps, and the candidates the caller has already rejected.
+    ///
+    /// # Returns
+    ///
+    /// One step of resume-target resolution. Read `kind` before any other field. A caller that rejects a `session` candidate calls again with the matching skip flag or ignored identifier.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn resolve_resume_target(
+        &self,
+        params: CloudTasksResolveResumeTargetParams,
+    ) -> Result<CloudTasksResolveResumeTargetResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::CLOUDTASKS_RESOLVERESUMETARGET,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Resolves task type, expiration timestamp, and state before a host reconstructs a remote session. IDE and SDK hosts need the same collaborator classification and explicit-override rules as the CLI. This operation reads the supplied Mission Control record without network requests or session creation. The service owns the task record's shape; unknown fields do not affect resolution. Explicit taskType and state values take precedence, including empty strings. The host applies any Date override after this call.
+    ///
+    /// Wire method: `cloudTasks.resolveSessionFacets`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Resolves task-derived metadata before a host reconstructs a remote session.
+    ///
+    /// # Returns
+    ///
+    /// Metadata for a reconstructed remote session, after explicit overrides apply.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn resolve_session_facets(
+        &self,
+        params: CloudTasksResolveSessionFacetsParams,
+    ) -> Result<CloudTasksResolveSessionFacetsResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::CLOUDTASKS_RESOLVESESSIONFACETS,
+                Some(wire_params),
+            )
             .await
     }
 }
@@ -10425,6 +10553,35 @@ impl<'a> ClientRpcModels<'a> {
             .await
     }
 
+    /// Resolves a trusted host's captured selection using its local provider context without changing a session.
+    ///
+    /// Wire method: `models.resolveSelection`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Captured host inputs for resolving a session's selected model.
+    ///
+    /// # Returns
+    ///
+    /// Selection facts without mutating the session.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn resolve_selection(
+        &self,
+        params: ModelResolveSelectionRequest,
+    ) -> Result<ModelResolveSelectionResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::MODELS_RESOLVESELECTION, Some(wire_params))
+            .await
+    }
+
     /// Returns the running runtime's complete catalog of well-known built-in model IDs without authentication or network access.
     ///
     /// Wire method: `models.getBuiltInCatalog`.
@@ -10444,6 +10601,70 @@ impl<'a> ClientRpcModels<'a> {
         let wire_params = serde_json::json!({});
         self.client
             .call_typed(rpc_methods::MODELS_GETBUILTINCATALOG, Some(wire_params))
+            .await
+    }
+
+    /// Resolves the model, Auto routing profile, reasoning effort, and context tier a host's first session starts with, from the command-line, settings, and environment sources the host gathered. Command-line values win over settings, and settings win over the environment. Rejects a command-line Auto routing profile with a concrete model, an unknown profile, or a command-line profile the host cannot route on. An ambient profile the host cannot route on is ignored and reported in `autoTierFallbackNotice`. Needs no session, credentials, or network access.
+    ///
+    /// Wire method: `models.resolveStartupConfiguration`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - The model selection sources a host gathered before it creates its first session.
+    ///
+    /// # Returns
+    ///
+    /// The model, Auto routing profile, reasoning effort, and context tier a host's first session starts with.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn resolve_startup_configuration(
+        &self,
+        params: ModelsResolveStartupConfigurationRequest,
+    ) -> Result<ModelsResolveStartupConfigurationResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::MODELS_RESOLVESTARTUPCONFIGURATION,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Validates the model, reasoning effort, and plan-mode selection a trusted in-process CLI host gathered for a non-interactive session before its first turn. Reads the calling host's state for `sessionId`, claims an explicit command-line reasoning effort, and records the plan-mode Auto fallback.
+    ///
+    /// Wire method: `models.resolveHeadlessConfiguration`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - The model selection a non-interactive host validates before its first turn.
+    ///
+    /// # Returns
+    ///
+    /// The validated model, reasoning effort, and plan-mode selection for a non-interactive first turn.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn resolve_headless_configuration(
+        &self,
+        params: ModelsResolveHeadlessConfigurationRequest,
+    ) -> Result<ModelsResolveHeadlessConfigurationResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::MODELS_RESOLVEHEADLESSCONFIGURATION,
+                Some(wire_params),
+            )
             .await
     }
 
@@ -10495,6 +10716,35 @@ impl<'a> ClientRpcModels<'a> {
         let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(rpc_methods::MODELS_LISTTOKENPRICEUNITS, Some(wire_params))
+            .await
+    }
+
+    /// Reads Auto picker availability from the controller's local session snapshot.
+    ///
+    /// Wire method: `models.hostAutoAvailability`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Selects the controller's local session projection for an Auto picker read.
+    ///
+    /// # Returns
+    ///
+    /// Whether Auto is available in the controller's model picker.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn host_auto_availability(
+        &self,
+        params: ModelHostAutoAvailabilityRequest,
+    ) -> Result<ModelsHostAutoAvailabilityResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::MODELS_HOSTAUTOAVAILABILITY, Some(wire_params))
             .await
     }
 }
@@ -17705,6 +17955,13 @@ impl<'a> SessionRpc<'a> {
         }
     }
 
+    /// `session.capabilities.*` sub-namespace.
+    pub(crate) fn capabilities(&self) -> SessionRpcCapabilities<'a> {
+        SessionRpcCapabilities {
+            session: self.session,
+        }
+    }
+
     /// `session.commands.*` sub-namespace.
     pub fn commands(&self) -> SessionRpcCommands<'a> {
         SessionRpcCommands {
@@ -19061,6 +19318,106 @@ impl<'a> SessionRpcAgent<'a> {
             .call_typed(rpc_methods::SESSION_AGENT_RELOAD, Some(wire_params))
             .await
     }
+
+    /// Accepts one custom-agent metadata attempt using an ephemeral child of the bound session. Preserves its provider and renewable credential owner, selects the existing generation model, suppresses tools and subagent hooks, and limits generation to one turn. The accepting connection owns the attempt until result consumption, cancellation, or session closure.
+    ///
+    /// Wire method: `session.agent.startMetadataGeneration`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Accepts one metadata attempt under the bound session's model, provider, and renewable credential owner.
+    ///
+    /// # Returns
+    ///
+    /// A metadata attempt owned by the accepting connection and session incarnation.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn start_metadata_generation(
+        &self,
+        params: AgentStartMetadataGenerationRequest,
+    ) -> Result<AgentMetadataGeneration, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_AGENT_STARTMETADATAGENERATION,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Waits for the accepted metadata execution, then consumes its result. The existing child owner retains asynchronous teardown. Only the accepting connection and session incarnation may consume the result, once.
+    ///
+    /// Wire method: `session.agent.getMetadataGenerationResult`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Identifies an accepted metadata attempt for result consumption or cancellation.
+    ///
+    /// # Returns
+    ///
+    /// The validated metadata or the existing model-generation error.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_metadata_generation_result(
+        &self,
+        params: AgentMetadataGenerationRequest,
+    ) -> Result<AgentMetadataGenerationResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_AGENT_GETMETADATAGENERATIONRESULT,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Cancels an accepted metadata attempt and joins its execution worker. The existing child owner retains asynchronous teardown. Cancellation works before or after a result wait starts, and releases a completed but unconsumed result. Only the accepting connection and session incarnation may cancel the attempt.
+    ///
+    /// Wire method: `session.agent.cancelMetadataGeneration`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Identifies an accepted metadata attempt for result consumption or cancellation.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn cancel_metadata_generation(
+        &self,
+        params: AgentMetadataGenerationRequest,
+    ) -> Result<(), Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_AGENT_CANCELMETADATAGENERATION,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
 }
 
 /// `session.authProviders.*` RPCs.
@@ -19540,6 +19897,40 @@ impl<'a> SessionRpcCanvasSource<'a> {
             .call_typed(rpc_methods::SESSION_CANVASSOURCE_CLOSE, Some(wire_params))
             .await?;
         Ok(())
+    }
+}
+
+/// `session.capabilities.*` RPCs.
+#[derive(Clone, Copy)]
+pub(crate) struct SessionRpcCapabilities<'a> {
+    pub(crate) session: &'a Session,
+}
+
+impl<'a> SessionRpcCapabilities<'a> {
+    /// Reads the session capabilities that this runtime's own session representation currently has, in the `SessionCapabilities` shape. Includes host-owned capabilities, direct capability updates, and attached providers without registering a provider. For a remote session, reports this runtime's local capabilities, not the remote execution host's capabilities. Omits connection-scoped `autoModeRecovery`.
+    ///
+    /// Wire method: `session.capabilities.getLocal`.
+    ///
+    /// # Returns
+    ///
+    /// This runtime's current session capabilities, in the `SessionCapabilities` shape.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_local(&self) -> Result<LocalSessionCapabilities, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_CAPABILITIES_GETLOCAL,
+                Some(wire_params),
+            )
+            .await
     }
 }
 
@@ -22543,6 +22934,30 @@ impl<'a> SessionRpcManagedSettings<'a> {
             .await
     }
 
+    /// Re-emits the current retained managed-settings snapshot as an ephemeral `session.managed_settings_resolved` event. Does nothing when no snapshot exists. It does not fetch policy or wait for application.
+    ///
+    /// Wire method: `session.managedSettings.emitResolvedSnapshot`.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn emit_resolved_snapshot(&self) -> Result<(), Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_MANAGEDSETTINGS_EMITRESOLVEDSNAPSHOT,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// Waits for the session's existing policy ingest and tracked applications. Preserves enforcement failures, detached event delivery, and resource replacement checks without starting a new fetch.
     ///
     /// Wire method: `session.managedSettings.awaitApplied`.
@@ -24912,6 +25327,32 @@ impl<'a> SessionRpcMetadata<'a> {
             .await
     }
 
+    /// Reads identifying metadata from the live session without workspace I/O, execution-directory restoration, or event publication.
+    ///
+    /// Wire method: `session.metadata.getLiveMetadata`.
+    ///
+    /// # Returns
+    ///
+    /// Identifying metadata held by the live session, read without workspace I/O or execution-directory restoration.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_live_metadata(&self) -> Result<MetadataGetLiveMetadataResult, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_METADATA_GETLIVEMETADATA,
+                Some(wire_params),
+            )
+            .await
+    }
+
     /// Returns a snapshot of activity flags for the session.
     ///
     /// Wire method: `session.metadata.activity`.
@@ -25382,6 +25823,34 @@ impl<'a> SessionRpcModel<'a> {
             .await
     }
 
+    /// Reports Auto eligibility for a model picker without fetching a catalog or resolving credentials. An unhydrated roster account is ineligible. Other accounts use the runtime process COPILOT_API_URL or the account API endpoint. This differs from turn resolution eligibility.
+    ///
+    /// Wire method: `session.model.isAutoAvailableForPicker`.
+    ///
+    /// # Returns
+    ///
+    /// Whether Auto is available in the model picker.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn is_auto_available_for_picker(
+        &self,
+    ) -> Result<SessionModelIsAutoAvailableForPickerResult, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_MODEL_ISAUTOAVAILABLEFORPICKER,
+                Some(wire_params),
+            )
+            .await
+    }
+
     /// Classifies a serialized model-catalog error and returns request identifiers, authorization details, and the bound account's Copilot settings URL. Hosts use these facts to present catalog failures without parsing provider errors or deriving enterprise URLs themselves. Does not resolve credentials or fetch models.
     ///
     /// Wire method: `session.model.describeLoadError`.
@@ -25546,7 +26015,7 @@ impl<'a> SessionRpcModel<'a> {
             .await
     }
 
-    /// Clears an unchanged startup model/provider seed before default-model resolution. Never clears a resumed or user-selected model.
+    /// Clears an unchanged startup model/provider seed before default-model resolution, optionally installing a session model assignment first. Never clears a resumed or user-selected model.
     ///
     /// Wire method: `session.model.clearStartupSeed`.
     ///
@@ -25661,6 +26130,74 @@ impl<'a> SessionRpcModel<'a> {
             .client()
             .call_typed(
                 rpc_methods::SESSION_MODEL_GETSELECTIONPOLICY,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Reads pricing, enablement, entitled reasoning policy, and selectable context tiers from the session's cached and registered model catalog. IDE and protocol hosts use this to render model selectors without duplicating runtime policy. This read never resolves credentials or fetches a catalog. Call session.model.list first; ready remains false until a cached or registered model catalog is available.
+    ///
+    /// Wire method: `session.model.getSelectionPolicy`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Optional caller inputs for model selection policy.
+    ///
+    /// # Returns
+    ///
+    /// Policy from cached and registered models without a network request.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_selection_policy_with_params(
+        &self,
+        params: ModelGetSelectionPolicyRequest,
+    ) -> Result<ModelSelectionPolicy, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_MODEL_GETSELECTIONPOLICY,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Reads canonical repository model restrictions and fallback choice for a directory supplied by the session's host. SDK applications use this to present repository restrictions separately from catalog pricing and host allowlists. The runtime inspects the supplied directory on this host, even for a relay session; it never substitutes the session directory. Missing or empty cwd returns a deny-all policy and a notice only once per runtime process. This read does not change model selection or host restrictions. Policy load errors reject the request.
+    ///
+    /// Wire method: `session.model.getRepositoryPolicy`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Directory supplied by a host for a repository policy read.
+    ///
+    /// # Returns
+    ///
+    /// Repository policy and the runtime's process-wide missing-directory notice.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_repository_policy(
+        &self,
+        params: SessionModelGetRepositoryPolicyParams,
+    ) -> Result<ModelGetRepositoryPolicyResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_MODEL_GETREPOSITORYPOLICY,
                 Some(wire_params),
             )
             .await
@@ -28123,6 +28660,32 @@ impl<'a> SessionRpcProvider<'a> {
         self.session
             .client()
             .call_typed(rpc_methods::SESSION_PROVIDER_GETSTATUS, Some(wire_params))
+            .await
+    }
+
+    /// Reports whether a custom provider serves the selected model for usage and quota displays. Before a model is selected, a configured custom provider counts.
+    ///
+    /// Wire method: `session.provider.getSelectedModelUsageStatus`.
+    ///
+    /// # Returns
+    ///
+    /// Credential-free provider configuration status for the selected model.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_selected_model_usage_status(&self) -> Result<ProviderStatus, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_PROVIDER_GETSELECTEDMODELUSAGESTATUS,
+                Some(wire_params),
+            )
             .await
     }
 
@@ -31557,32 +32120,6 @@ pub struct SessionRpcUi<'a> {
 }
 
 impl<'a> SessionRpcUi<'a> {
-    /// Reads current UI callback availability from this runtime's session representation. Includes host-owned capabilities and attached providers without registering a provider. For remote sessions, reports this runtime's local UI callbacks, not the remote execution host's callbacks.
-    ///
-    /// Wire method: `session.ui.getCallbackCapabilities`.
-    ///
-    /// # Returns
-    ///
-    /// Live UI callback availability on this runtime's session representation.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This API is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases. Pin both the
-    /// SDK and CLI versions if your code depends on it.
-    ///
-    /// </div>
-    pub(crate) async fn get_callback_capabilities(&self) -> Result<UICallbackCapabilities, Error> {
-        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
-        self.session
-            .client()
-            .call_typed(
-                rpc_methods::SESSION_UI_GETCALLBACKCAPABILITIES,
-                Some(wire_params),
-            )
-            .await
-    }
-
     /// Reads transient prompts and native service state for an attached conversation view.
     ///
     /// Wire method: `session.ui.snapshot`.

@@ -178,41 +178,56 @@ fn session_not_found_text_does_not_reclassify_unrelated_rpc_errors() {
 }
 
 #[tokio::test]
-async fn provider_context_errors_preserve_provider_names() {
+async fn startup_resolution_errors_preserve_user_supplied_names() {
     let (_temp, client, server) = entra_transport(types::EntraAuthOptions::new("host-client"));
-    let message = r#"Provider "Session not found" uses a stored API key, but secure storage has no key for it"#;
-    server
-        .register_request_handler(
+    let cases = [
+        (
             "providers.resolveContext",
-            Arc::new(move |_| {
-                Box::pin(async move {
-                    Err(Error::from_rpc(
-                        -32603,
-                        format!("Request providers.resolveContext failed with message: {message}"),
-                        None,
-                    ))
-                })
-            }),
-        )
-        .unwrap();
-    let errors = [
-        client
-            .call("providers.resolveContext", None)
-            .await
-            .unwrap_err(),
-        client
-            .begin_call("providers.resolveContext", None)
-            .unwrap()
-            .await
-            .unwrap_err(),
-        client
-            .call_typed::<serde_json::Value>("providers.resolveContext", None)
-            .await
-            .unwrap_err(),
+            r#"Provider "Session not found" uses a stored API key, but secure storage has no key for it"#,
+        ),
+        (
+            "models.resolveStartupConfiguration",
+            r#"Model "Session not found" is not available."#,
+        ),
+        (
+            "models.resolveHeadlessConfiguration",
+            r#"Model "Session not found" does not support reasoning effort "high"."#,
+        ),
     ];
+    for (method, message) in cases {
+        server
+            .register_request_handler(
+                method,
+                Arc::new(move |_| {
+                    Box::pin(async move {
+                        Err(Error::from_rpc(
+                            -32603,
+                            format!("Request {method} failed with message: {message}"),
+                            None,
+                        ))
+                    })
+                }),
+            )
+            .unwrap();
+    }
+    let mut errors = Vec::new();
+    for (method, message) in cases {
+        errors.push((message, client.call(method, None).await.unwrap_err()));
+        errors.push((
+            message,
+            client.begin_call(method, None).unwrap().await.unwrap_err(),
+        ));
+        errors.push((
+            message,
+            client
+                .call_typed::<serde_json::Value>(method, None)
+                .await
+                .unwrap_err(),
+        ));
+    }
     client.force_stop();
     server.force_close();
-    for error in errors {
+    for (message, error) in errors {
         assert_eq!(error.kind(), &ErrorKind::Rpc { code: -32603 }, "{error}");
         assert!(error.to_string().contains(message), "{error}");
     }

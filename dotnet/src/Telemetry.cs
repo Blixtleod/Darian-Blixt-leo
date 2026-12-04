@@ -18,7 +18,7 @@ internal static class TelemetryHelpers
     }
 
     /// <summary>
-    /// Starts a tool-handler activity under the remote W3C
+    /// Starts a handler activity under the remote W3C
     /// <paramref name="traceparent"/> / <paramref name="tracestate"/> context.
     /// Dispose the returned <see cref="Activity"/> to restore the previous <see cref="Activity.Current"/>.
     /// </summary>

@@ -90,6 +90,27 @@ export async function readCloudHistoryMapping(
     return JSON.stringify(result);
 }
 
+/** Build the metadata a host registers after cloud-task creation. */
+export async function readCloudTaskMetadata(
+    tasks: ReturnType<typeof createInternalServerRpc>["cloudTasks"],
+    request: Parameters<
+        ReturnType<typeof createInternalServerRpc>["cloudTasks"]["buildSessionMetadata"]
+    >[0]
+) {
+    return JSON.stringify(await tasks.buildSessionMetadata(request));
+}
+
+/** Read task-derived metadata before a host reconstructs a remote session. */
+export async function readCloudSessionFacets(
+    tasks: ReturnType<typeof createInternalServerRpc>["cloudTasks"],
+    request: Parameters<
+        ReturnType<typeof createInternalServerRpc>["cloudTasks"]["resolveSessionFacets"]
+    >[0]
+) {
+    const facets = await tasks.resolveSessionFacets(request);
+    return JSON.stringify(facets);
+}
+
 /** Require a current credential before a host deletes a cloud task. */
 export async function deleteAuthenticatedCloudTask(
     tasks: ReturnType<typeof createInternalServerRpc>["cloudTasks"],

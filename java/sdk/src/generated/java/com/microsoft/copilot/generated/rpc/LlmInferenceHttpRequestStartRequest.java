@@ -42,7 +42,11 @@ public record LlmInferenceHttpRequestStartRequest(
     /** Identity of the agent invocation (one agentic loop) that issued this request. It remains fixed across physical retries within the invocation and is distinct from the stable trajectory `agentId`. A caller-supplied invocation id always takes precedence (this covers auxiliary calls that have no model call id). Otherwise, first-party CAPI requests fall back to the runtime's agent task id — the same value the runtime emits as the `X-Agent-Task-Id` header — while custom-provider requests fall back to the model call id. */
     @JsonProperty("agentInvocationId") String agentInvocationId,
     /** Coarse classification of the interaction that produced this request. Open string for forward-compatibility; known values include `conversation-agent`, `conversation-subagent`, `conversation-sampling`, `conversation-background`, `conversation-compaction`, and `conversation-user`. Absent when the runtime did not classify the request. Comes from the runtime's per-request agent context independently of transport; on the CAPI transport the runtime derives the upstream `X-Interaction-Type` header from this same context. */
-    @JsonProperty("interactionType") String interactionType
+    @JsonProperty("interactionType") String interactionType,
+    /** W3C Trace Context traceparent for the OpenTelemetry span of the model call that issued this request: the turn's `chat` span, or for tool-issued calls such as image generation, the call's own span under the owning tool's span. Present when OpenTelemetry tracing is active for the session; absent for WebSocket requests and requests outside a traced model call. `headers` carries it only when the runtime itself propagates trace context to the provider, so forward it to continue the trace. */
+    @JsonProperty("traceparent") String traceparent,
+    /** W3C Trace Context tracestate accompanying `traceparent`, when the span has one. */
+    @JsonProperty("tracestate") String tracestate
 ) {
 
     /**
@@ -74,6 +78,8 @@ public record LlmInferenceHttpRequestStartRequest(
         private String parentAgentId;
         private String agentInvocationId;
         private String interactionType;
+        private String traceparent;
+        private String tracestate;
 
         /**
          * Sets the {@code requestId} property.
@@ -186,6 +192,28 @@ public record LlmInferenceHttpRequestStartRequest(
         }
 
         /**
+         * Sets the {@code traceparent} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder traceparent(String value) {
+            this.traceparent = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code tracestate} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder tracestate(String value) {
+            this.tracestate = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -196,7 +224,7 @@ public record LlmInferenceHttpRequestStartRequest(
             if (method == null) throw new IllegalStateException("Missing required property: method");
             if (url == null) throw new IllegalStateException("Missing required property: url");
             if (headers == null) throw new IllegalStateException("Missing required property: headers");
-            return new LlmInferenceHttpRequestStartRequest(requestId, sessionId, method, url, headers, transport, agentId, parentAgentId, agentInvocationId, interactionType);
+            return new LlmInferenceHttpRequestStartRequest(requestId, sessionId, method, url, headers, transport, agentId, parentAgentId, agentInvocationId, interactionType, traceparent, tracestate);
         }
     }
 }

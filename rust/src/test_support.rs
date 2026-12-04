@@ -80,6 +80,8 @@ pub fn http_handler_inputs(
         agent_invocation_id: None,
         parent_agent_id: None,
         interaction_type: None,
+        traceparent: None,
+        tracestate: None,
         transport: CopilotRequestTransport::Http,
         url: request.url.clone(),
         headers: request.headers.clone(),

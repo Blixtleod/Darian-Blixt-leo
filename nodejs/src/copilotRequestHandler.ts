@@ -39,6 +39,16 @@ export interface CopilotRequestContext {
     readonly agentInvocationId?: string;
     readonly parentAgentId?: string;
     readonly interactionType?: string;
+    /**
+     * W3C Trace Context traceparent from the CLI's span for the model call that
+     * issued this request: the turn's `chat` span, or for tool-issued calls
+     * such as image generation, the call's own span under the owning tool's
+     * span. Set while OpenTelemetry tracing is active; never set for WebSocket
+     * requests.
+     */
+    readonly traceparent?: string;
+    /** W3C Trace Context tracestate from the same span as {@link traceparent}. */
+    readonly tracestate?: string;
     readonly transport: "http" | "websocket";
     url: string;
     headers: LlmInferenceHeaders;
@@ -271,6 +281,8 @@ export class CopilotRequestHandler {
             agentInvocationId: exchange.agentInvocationId,
             parentAgentId: exchange.parentAgentId,
             interactionType: exchange.interactionType,
+            traceparent: exchange.traceparent,
+            tracestate: exchange.tracestate,
             transport: exchange.transport,
             url: exchange.url,
             headers: exchange.headers,
@@ -534,6 +546,8 @@ class CopilotRequestExchange {
     agentInvocationId?: string;
     parentAgentId?: string;
     interactionType?: string;
+    traceparent?: string;
+    tracestate?: string;
     method = "GET";
     url = "";
     headers: LlmInferenceHeaders = {};
@@ -560,6 +574,8 @@ class CopilotRequestExchange {
         this.agentInvocationId = params.agentInvocationId;
         this.parentAgentId = params.parentAgentId;
         this.interactionType = params.interactionType;
+        this.traceparent = params.traceparent;
+        this.tracestate = params.tracestate;
         this.method = params.method;
         this.url = params.url;
         this.headers = params.headers;

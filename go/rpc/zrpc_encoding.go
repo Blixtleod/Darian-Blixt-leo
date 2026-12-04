@@ -607,6 +607,69 @@ func (r *AccountLogoutRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func unmarshalAgentMetadataGenerationResult(data []byte) (agentMetadataGenerationResult, error) {
+	if string(data) == "null" {
+		return nil, nil
+	}
+	type rawUnion struct {
+		Kind agentMetadataGenerationResultKind `json:"kind"`
+	}
+	var raw rawUnion
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+
+	switch raw.Kind {
+	case agentMetadataGenerationResultKindError:
+		var d agentMetadataGenerationResultError
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case agentMetadataGenerationResultKindSuccess:
+		var d agentMetadataGenerationResultSuccess
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	default:
+		return &rawAgentMetadataGenerationResultData{Discriminator: raw.Kind, Raw: data}, nil
+	}
+}
+
+func (r rawAgentMetadataGenerationResultData) MarshalJSON() ([]byte, error) {
+	if r.Raw != nil {
+		return r.Raw, nil
+	}
+	return json.Marshal(struct {
+		Kind agentMetadataGenerationResultKind `json:"kind"`
+	}{
+		Kind: r.Discriminator,
+	})
+}
+
+func (r agentMetadataGenerationResultError) MarshalJSON() ([]byte, error) {
+	type alias agentMetadataGenerationResultError
+	return json.Marshal(struct {
+		Kind agentMetadataGenerationResultKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
+func (r agentMetadataGenerationResultSuccess) MarshalJSON() ([]byte, error) {
+	type alias agentMetadataGenerationResultSuccess
+	return json.Marshal(struct {
+		Kind agentMetadataGenerationResultKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
 func unmarshalAgentRegistrySpawnResult(data []byte) (AgentRegistrySpawnResult, error) {
 	if string(data) == "null" {
 		return nil, nil
@@ -4720,6 +4783,7 @@ func (r *MCPServerConfigStdio) UnmarshalJSON(data []byte) error {
 		Timeout                   *int64                     `json:"timeout,omitempty"`
 		Tools                     []string                   `json:"tools,omitzero"`
 		Type                      *MCPServerConfigStdioType  `json:"type,omitempty"`
+		WorkspaceIndependent      *bool                      `json:"workspaceIndependent,omitempty"`
 	}
 	var raw rawMCPServerConfigStdio
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -4775,6 +4839,7 @@ func (r *MCPServerConfigStdio) UnmarshalJSON(data []byte) error {
 	r.Timeout = raw.Timeout
 	r.Tools = raw.Tools
 	r.Type = raw.Type
+	r.WorkspaceIndependent = raw.WorkspaceIndependent
 	return nil
 }
 

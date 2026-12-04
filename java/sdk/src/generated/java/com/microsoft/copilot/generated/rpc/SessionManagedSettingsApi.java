@@ -44,6 +44,17 @@ public final class SessionManagedSettingsApi {
     }
 
     /**
+     * Re-emits the current retained managed-settings snapshot as an ephemeral `session.managed_settings_resolved` event. Does nothing when no snapshot exists. It does not fetch policy or wait for application.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<Void> emitResolvedSnapshot() {
+        return caller.invoke("session.managedSettings.emitResolvedSnapshot", java.util.Map.of("sessionId", this.sessionId), Void.class);
+    }
+
+    /**
      * Waits for the session's existing policy ingest and tracked applications. Preserves enforcement failures, detached event delivery, and resource replacement checks without starting a new fetch.
      *
      * @apiNote This method is experimental and may change in a future version.

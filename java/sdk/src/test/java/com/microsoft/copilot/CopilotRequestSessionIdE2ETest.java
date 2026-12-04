@@ -18,24 +18,38 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.microsoft.copilot.CopilotRequestTestSupport.InterceptedRequest;
 import com.microsoft.copilot.CopilotRequestTestSupport.RecordingRequestHandler;
 import com.microsoft.copilot.generated.AssistantMessageEvent;
+import com.microsoft.copilot.rpc.ClientModelOptions;
+import com.microsoft.copilot.rpc.ClientObservabilityOptions;
+import com.microsoft.copilot.rpc.CopilotClientMode;
+import com.microsoft.copilot.rpc.CopilotClientOptions;
 import com.microsoft.copilot.rpc.MessageOptions;
 import com.microsoft.copilot.rpc.PermissionHandler;
 import com.microsoft.copilot.rpc.ProviderConfig;
+import com.microsoft.copilot.rpc.RuntimeConnection;
+import com.microsoft.copilot.rpc.TelemetryConfig;
 
 /**
  * Verifies that the triggering session id is threaded into every inference
  * request context, for both CAPI and BYOK sessions, and that per-session ids
- * differ.
+ * differ, and that inference request contexts carry the exported chat span's
+ * trace context.
  */
 @Tag("e2e")
 public class CopilotRequestSessionIdE2ETest {
@@ -105,6 +119,61 @@ public class CopilotRequestSessionIdE2ETest {
             assertNotEquals(capiSessionId, byokSessionId, "Expected per-session ids to differ between turns");
             assertTrue(assistantText(byokResult).contains("OK from the synthetic"),
                     "Expected synthetic content in BYOK assistant reply, got " + assistantText(byokResult));
+        }
+    }
+
+    @Test
+    void reportsChatSpanTraceparentToHandler() throws Exception {
+        setupCapiAuth(ctx);
+        RecordingRequestHandler handler = new RecordingRequestHandler(SYNTHETIC_TEXT);
+        Path telemetryPath = ctx.getWorkDir().resolve("request-handler-trace.jsonl");
+        CopilotClientOptions options = new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT)
+                .setRuntime(RuntimeConnection.forSpawnedStdio(ctx.getCliPath()))
+                .setModels(new ClientModelOptions().setRequestHandler(handler))
+                .setObservability(new ClientObservabilityOptions()
+                        .setTelemetry(new TelemetryConfig().setFilePath(telemetryPath.toString())
+                                .setExporterType("file").setSourceName("java-request-handler-trace-e2e")));
+
+        try (CopilotClient client = ctx.createClient(options)) {
+            CopilotSession session = client.createSession(ctx.newSessionConfig().setPermissions(
+                    ctx.newSessionConfig().getPermissions().setOnRequest(PermissionHandler.APPROVE_ALL))).get();
+            AssistantMessageEvent result;
+            try {
+                result = session.sendAndWait(new MessageOptions().setPrompt("Say OK.")).get(60, TimeUnit.SECONDS);
+            } finally {
+                session.close();
+            }
+            assertTrue(assistantText(result).contains("OK from the synthetic"),
+                    "Expected synthetic content in assistant reply, got " + assistantText(result));
+            // Stopping the client flushes the file exporter.
+            client.stop().get(30, TimeUnit.SECONDS);
+        }
+
+        ObjectMapper mapper = new ObjectMapper();
+        List<JsonNode> chatSpans = new ArrayList<>();
+        for (String line : Files.readAllLines(telemetryPath)) {
+            if (!line.isBlank()) {
+                JsonNode entry = mapper.readTree(line);
+                if ("span".equals(entry.path("type").asText())
+                        && "chat".equals(entry.path("attributes").path("gen_ai.operation.name").asText())) {
+                    chatSpans.add(entry);
+                }
+            }
+        }
+
+        List<InterceptedRequest> inference = handler.inferenceRequests();
+        assertFalse(inference.isEmpty(), "Expected at least one intercepted inference request");
+        Pattern traceparentPattern = Pattern.compile("00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}");
+        for (InterceptedRequest r : inference) {
+            Matcher match = traceparentPattern.matcher(r.traceparent() != null ? r.traceparent() : "");
+            assertTrue(match.matches(), "Unexpected traceparent " + r.traceparent());
+            String traceId = match.group(1);
+            String spanId = match.group(2);
+            assertTrue(
+                    chatSpans.stream()
+                            .anyMatch(span -> traceId.equals(span.path("traceId").asText())
+                                    && spanId.equals(span.path("spanId").asText())),
+                    "No exported chat span matches traceparent " + r.traceparent());
         }
     }
 

@@ -27,6 +27,17 @@ final class ServerCloudTasksApi {
     }
 
     /**
+     * Builds remote-session metadata from an accepted Mission Control task and the host's repository context. An IDE or SDK host uses this after cloud-task creation to register the same session identity, timestamps, name, ordered session ids, and environment id as the CLI. This pure operation makes no network request and creates no session. Nonempty repository owners take precedence over the account owner. Service-owned task fields remain unrestricted. Extensions cannot use this host operation.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<CloudTasksBuildSessionMetadataResult> buildSessionMetadata(CloudTasksBuildSessionMetadataParams params) {
+        return caller.invoke("cloudTasks.buildSessionMetadata", params, CloudTasksBuildSessionMetadataResult.class);
+    }
+
+    /**
      * Starts a cloud coding-agent task, the remote run whose record `cloudTasks.get` later reads. Answered above any session because the task it creates is not a background task inside one. Hosts other than the CLI want this: a GitHub App or an SDK consumer that hands work to a cloud agent creates the same task under the same credential, and resolving it here keeps one credential, endpoint and validation path. Target the task either by repository, supplying both `repositoryOwner` and `repositoryName`, or by `owner` alone for an account-level run. The result separates a rejected request from a failed one: when `ok` is false, `reason` categorises the rejection and `message` carries the explanation to show, while `failure` describes the HTTP call itself and is present only when one was actually made.
      *
      * @apiNote This method is experimental and may change in a future version.
@@ -145,6 +156,28 @@ final class ServerCloudTasksApi {
     @CopilotExperimental
     CompletableFuture<CloudTasksResolveTaskIdResult> resolveTaskId(CloudTasksResolveTaskIdParams params) {
         return caller.invoke("cloudTasks.resolveTaskId", params, CloudTasksResolveTaskIdResult.class);
+    }
+
+    /**
+     * Resolves one resume value to the session a host should open. The value can be a local session identifier or prefix, or a cloud task identifier. The runtime checks persisted local sessions first, then, when `authInfo` is present, the Mission Control task and its sessions, and decides whether a remote session can be hosted in the working directory. Hosts other than the CLI want this: an IDE or SDK host that resumes by identifier faces the same local, hosted, handoff and repository-mismatch outcomes. The runtime resolves the current credential for each request. A failed service call is reported in the error fields rather than raised. Read `kind` before any other field. When the caller cannot load a returned local candidate, it calls again with the matching skip flag or with the identifier in `ignoredLocalSessionIds`.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<CloudTasksResolveResumeTargetResult> resolveResumeTarget(CloudTasksResolveResumeTargetParams params) {
+        return caller.invoke("cloudTasks.resolveResumeTarget", params, CloudTasksResolveResumeTargetResult.class);
+    }
+
+    /**
+     * Resolves task type, expiration timestamp, and state before a host reconstructs a remote session. IDE and SDK hosts need the same collaborator classification and explicit-override rules as the CLI. This operation reads the supplied Mission Control record without network requests or session creation. The service owns the task record's shape; unknown fields do not affect resolution. Explicit taskType and state values take precedence, including empty strings. The host applies any Date override after this call.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<CloudTasksResolveSessionFacetsResult> resolveSessionFacets(CloudTasksResolveSessionFacetsParams params) {
+        return caller.invoke("cloudTasks.resolveSessionFacets", params, CloudTasksResolveSessionFacetsResult.class);
     }
 
 }

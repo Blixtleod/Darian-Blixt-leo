@@ -23,7 +23,12 @@ import re
 import httpx
 import pytest_asyncio
 
-from copilot import CopilotClient, CopilotRequestHandler, RuntimeConnection
+from copilot import (
+    ClientObservabilityOptions,
+    CopilotClient,
+    CopilotRequestHandler,
+    RuntimeConnection,
+)
 from copilot.session_events import AssistantMessageData
 
 from .testharness import E2ETestContext
@@ -354,6 +359,7 @@ def build_isolated_client(
     ctx: E2ETestContext,
     handler: CopilotRequestHandler,
     extra_env: dict[str, str] | None = None,
+    observability: ClientObservabilityOptions | None = None,
 ) -> CopilotClient:
     """Build a CopilotClient wired to ``handler`` via ``request_handler``."""
     github_token = (
@@ -369,6 +375,7 @@ def build_isolated_client(
         ),
         github={"token": github_token},
         models={"request_handler": handler},
+        observability=observability,
     )
 
 

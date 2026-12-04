@@ -181,11 +181,22 @@ crate::record_serde::wire_record!(ModelApplyStartupOverlayRequest { auto_tier: "
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ModelClearStartupSeedRequest {
+    /// Saved settings provider installed with `sessionModelOverride`; ignored without it.
+    pub config_provider_id: Option<String>,
     pub expected_model: String,
     /// Provider captured with the startup seed; omission matches only an unqualified seed.
     pub expected_provider_id: Option<String>,
+    /// GPT default-model experiment flag installed with `sessionModelOverride`; omission means false.
+    pub gpt_default_model_enabled: Option<bool>,
+    /// Staff flag installed with `sessionModelOverride`; omission means false.
+    pub is_staff: Option<bool>,
+    /// Session-scoped default-model assignment. When present, the runtime first installs the
+    /// session's standard model inputs (`expectedModel` as the saved settings model, plus
+    /// `configProviderId`, `isStaff` and `gptDefaultModelEnabled`) and then clears the seed, so the
+    /// clear never resolves against empty inputs. The install happens even when the seed is kept.
+    pub session_model_override: Option<String>,
 }
-crate::record_serde::wire_record!(ModelClearStartupSeedRequest { expected_model: "expectedModel", expected_provider_id: "expectedProviderId" if is_none });
+crate::record_serde::wire_record!(ModelClearStartupSeedRequest { config_provider_id: "configProviderId" if is_none, expected_model: "expectedModel", expected_provider_id: "expectedProviderId" if is_none, gpt_default_model_enabled: "gptDefaultModelEnabled" if is_none, is_staff: "isStaff" if is_none, session_model_override: "sessionModelOverride" if is_none });
 
 ///
 /// <div class="warning">
@@ -333,7 +344,7 @@ crate::record_serde::wire_record!(ModelGetReasoningSummariesRequest { persisted_
 pub struct ModelGetReasoningSummariesResult {
     /// Whether the supplied `persistedShowReasoning` setting only restates the model default. This reports a redundancy, not a standing instruction to delete the setting: it stays true for as long as the setting and the model default agree, including for a user who later chose that value deliberately. It exists for a one-time migration of a legacy setting written before the model default made it redundant, so a host that acts on it owns the cleanup and must gate it behind its own persisted `done` marker, delete only a setting whose value still matches the one it read, and never repeat the deletion on a later launch. Under an off-by-default reasoning-summaries experiment an explicit `showReasoning: true` opt-in also reads as redundant on a summary-producing model, so an ungated host would keep deleting that opt-in and hide summaries again on every launch.
     pub clear_redundant_setting: bool,
-    /// Whether the session's reasoning-summaries experiment assignment has settled. False means this read does not wait for a pending assignment and reports the experiment-derived fields conservatively: `showHiddenHint` is false and `visibility` falls back to `persistedShowReasoning`, or is omitted when none was supplied. A host that wants the assigned answer re-reads until this is true.
+    /// Whether the session's reasoning-summaries experiment assignment has settled or its wait has expired. While false, this read does not wait for a pending assignment and reports the experiment-derived fields conservatively. `showHiddenHint` is false, and `visibility` falls back to `persistedShowReasoning` or is omitted when none was supplied. True can report a fallback after the wait expires; a late assignment can change the policy on a subsequent read.
     pub experiment_settled: bool,
     /// Whether the selected model shows reasoning summaries by default.
     pub model_default_shows_summaries: bool,
@@ -349,6 +360,41 @@ pub struct ModelGetReasoningSummariesResult {
     pub visibility: Option<bool>,
 }
 crate::record_serde::wire_record!(ModelGetReasoningSummariesResult { clear_redundant_setting: "clearRedundantSetting", experiment_settled: "experimentSettled", model_default_shows_summaries: "modelDefaultShowsSummaries", ready: "ready", session_shows_summaries: "sessionShowsSummaries", show_hidden_hint: "showHiddenHint", show_reasoning_headers: "showReasoningHeaders", visibility: "visibility" if is_none });
+
+/// Optional caller inputs for model selection policy.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelGetSelectionPolicyRequest {
+    /// Evaluate this snapshot instead of the session's cached and registered models.
+    /// The session's model-family override is not applied. The result is ready and has one entry
+    /// for the requested ID, even when the catalog lacks it; that entry does not establish model availability.
+    #[doc(hidden)]
+    pub(crate) snapshot: Option<ModelSelectionSnapshot>,
+}
+crate::record_serde::wire_record!(ModelGetSelectionPolicyRequest { snapshot: "snapshot" if is_none });
+
+/// Selects the controller's local session projection for an Auto picker read.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelHostAutoAvailabilityRequest {
+    /// Session identifier in the controller's runtime.
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(ModelHostAutoAvailabilityRequest {
+    session_id: "sessionId"
+});
 
 /// List of Copilot models available to the resolved user, including capabilities and billing metadata.
 ///
@@ -852,6 +898,26 @@ crate::record_serde::wire_record!(ModelSetReasoningEffortResult {
     reasoning_effort: "reasoningEffort"
 });
 
+/// A message the host shows before its first turn.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelsHeadlessConfigurationMessage {
+    /// Message level: `info` or `warning`.
+    pub level: String,
+    /// Message text.
+    pub text: String,
+}
+crate::record_serde::wire_record!(ModelsHeadlessConfigurationMessage {
+    level: "level",
+    text: "text"
+});
+
 /// Optional opaque account selection, compatibility GitHub token, streamer-mode masking, or utility-model listing used to list models.
 ///
 /// <div class="warning">
@@ -872,6 +938,159 @@ pub struct ModelsListRequest {
     pub streamer_mode: Option<bool>,
 }
 crate::record_serde::wire_record!(ModelsListRequest { git_hub_token: "gitHubToken" if is_none, include_utility_models: "includeUtilityModels" if is_none, selection_id: "selectionId" if is_none, streamer_mode: "streamerMode" if is_none });
+
+/// The model selection a non-interactive host validates before its first turn.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelsResolveHeadlessConfigurationRequest {
+    /// Model the host pins for its agent, which owns reasoning-effort semantics when set.
+    pub agent_model: Option<String>,
+    /// Whether alternative model providers are enabled.
+    pub alt_providers_enabled: bool,
+    /// Model named on the command line.
+    pub cli_model: Option<String>,
+    /// Reasoning effort named on the command line.
+    pub cli_reasoning_effort: Option<String>,
+    /// Reasoning effort named in the merged settings.
+    pub config_reasoning_effort: Option<String>,
+    /// Agent mode the session starts in.
+    pub initial_agent_mode: Option<String>,
+    /// Model the session had before the host selected one.
+    pub initial_model: Option<String>,
+    /// Model family the merged settings select.
+    pub model_family: Option<String>,
+    /// Model entries from a successful `session.model.list`. Omitted when the host has no catalog.
+    pub models: Option<Vec<serde_json::Value>>,
+    /// Context tier named in the merged settings for plan mode.
+    pub plan_context_tier: Option<String>,
+    /// Model named in the merged settings for plan mode.
+    pub plan_model: Option<String>,
+    /// Reasoning effort named in the merged settings for plan mode.
+    pub plan_reasoning_effort: Option<String>,
+    /// Whether the host configured a custom model provider.
+    pub provider_configured: bool,
+    /// Model the host selected for the session.
+    pub selected_model: String,
+    /// Session the host runs the turn in.
+    pub session_id: SessionId,
+    /// Reasoning effort the session currently holds.
+    pub session_reasoning_effort: Option<String>,
+    /// Whether the user has token-based billing.
+    pub token_based_billing: bool,
+}
+crate::record_serde::wire_record!(ModelsResolveHeadlessConfigurationRequest { agent_model: "agentModel" if is_none, alt_providers_enabled: "altProvidersEnabled", cli_model: "cliModel" if is_none, cli_reasoning_effort: "cliReasoningEffort" if is_none, config_reasoning_effort: "configReasoningEffort" if is_none, initial_agent_mode: "initialAgentMode" if is_none, initial_model: "initialModel" if is_none, model_family: "modelFamily" if is_none, models: "models" if is_none, plan_context_tier: "planContextTier" if is_none, plan_model: "planModel" if is_none, plan_reasoning_effort: "planReasoningEffort" if is_none, provider_configured: "providerConfigured", selected_model: "selectedModel", session_id: "sessionId", session_reasoning_effort: "sessionReasoningEffort" if is_none, token_based_billing: "tokenBasedBilling" });
+
+/// The validated model, reasoning effort, and plan-mode selection for a non-interactive first turn.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelsResolveHeadlessConfigurationResult {
+    /// Model the turn runs on.
+    pub effective_model: String,
+    /// Error that stops the run, when the selection is not valid.
+    pub fatal_error: Option<String>,
+    /// Messages to show before the turn.
+    #[doc(hidden)]
+    pub(crate) messages: Vec<ModelsHeadlessConfigurationMessage>,
+    /// Plan-mode context tier.
+    pub plan_context_tier: Option<String>,
+    /// Validated plan-mode model.
+    pub plan_model: Option<String>,
+    /// Validated plan-mode reasoning effort.
+    pub plan_reasoning_effort: Option<String>,
+    /// Reasoning effort the turn runs with.
+    pub reasoning_effort: Option<String>,
+    /// Model the host must switch the session to, when it differs from the selection.
+    pub switch_model: Option<String>,
+}
+crate::record_serde::wire_record!(ModelsResolveHeadlessConfigurationResult { effective_model: "effectiveModel", fatal_error: "fatalError" if is_none, messages: "messages", plan_context_tier: "planContextTier" if is_none, plan_model: "planModel" if is_none, plan_reasoning_effort: "planReasoningEffort" if is_none, reasoning_effort: "reasoningEffort" if is_none, switch_model: "switchModel" if is_none });
+
+/// The model selection sources a host gathered before it creates its first session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelsResolveStartupConfigurationRequest {
+    /// Model the host pins for its agent, which owns reasoning-effort semantics when set.
+    pub agent_model: Option<String>,
+    /// Whether alternative model providers are enabled.
+    pub alt_providers_enabled: bool,
+    /// Auto routing profile named on the command line.
+    pub cli_auto_tier: Option<String>,
+    /// Context tier named on the command line.
+    pub cli_context_tier: Option<String>,
+    /// Model named on the command line.
+    pub cli_model: Option<String>,
+    /// Reasoning effort named on the command line.
+    pub cli_reasoning_effort: Option<String>,
+    /// Auto routing profile named in the merged settings.
+    pub config_auto_tier: Option<String>,
+    /// Context tier named in the merged settings.
+    pub config_context_tier: Option<String>,
+    /// Fusion tier named in the merged settings, unwrapped from its overridable form. A Fusion tier outranks the settings Auto routing profile.
+    pub config_fusion_tier: Option<String>,
+    /// Model named in the merged settings.
+    pub config_model: Option<String>,
+    /// Provider ID the merged settings pair with their model.
+    pub config_provider_id: Option<String>,
+    /// Reasoning effort named in the merged settings.
+    pub config_reasoning_effort: Option<String>,
+    /// Whether dynamic Auto routing is available to the session the host will create. Omitted means unavailable.
+    pub dynamic_auto_tiers_enabled: Option<bool>,
+    /// Auto routing profile named in the environment.
+    pub environment_auto_tier: Option<String>,
+    /// Model named in the environment.
+    pub environment_model: Option<String>,
+    /// Model family the merged settings select.
+    pub model_family: Option<String>,
+    /// Whether the host configured a custom model provider.
+    pub provider_configured: bool,
+}
+crate::record_serde::wire_record!(ModelsResolveStartupConfigurationRequest { agent_model: "agentModel" if is_none, alt_providers_enabled: "altProvidersEnabled", cli_auto_tier: "cliAutoTier" if is_none, cli_context_tier: "cliContextTier" if is_none, cli_model: "cliModel" if is_none, cli_reasoning_effort: "cliReasoningEffort" if is_none, config_auto_tier: "configAutoTier" if is_none, config_context_tier: "configContextTier" if is_none, config_fusion_tier: "configFusionTier" if is_none, config_model: "configModel" if is_none, config_provider_id: "configProviderId" if is_none, config_reasoning_effort: "configReasoningEffort" if is_none, dynamic_auto_tiers_enabled: "dynamicAutoTiersEnabled" if is_none, environment_auto_tier: "environmentAutoTier" if is_none, environment_model: "environmentModel" if is_none, model_family: "modelFamily" if is_none, provider_configured: "providerConfigured" });
+
+/// The model, Auto routing profile, reasoning effort, and context tier a host's first session starts with.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelsResolveStartupConfigurationResult {
+    /// Notice to show when a configured profile the host cannot route on was ignored.
+    pub auto_tier_fallback_notice: Option<String>,
+    /// Runnable Auto routing profile. Omitted when a configured profile was ignored.
+    pub initial_auto_tier: Option<String>,
+    /// Whether the Auto routing profile came from the command line or the environment rather than settings. Resume applies only an explicit profile.
+    pub initial_auto_tier_is_explicit: bool,
+    /// Context tier the session starts with.
+    pub initial_context_tier: Option<String>,
+    /// Model the session starts with, when one was named.
+    pub initial_model: Option<String>,
+    /// Provider ID paired with a settings-selected model.
+    pub initial_provider_id: Option<String>,
+    /// Reasoning effort the session starts with.
+    pub initial_reasoning_effort: Option<String>,
+    /// Whether the selected provider defines reasoning-effort semantics.
+    pub uses_provider_defined_reasoning_effort: bool,
+}
+crate::record_serde::wire_record!(ModelsResolveStartupConfigurationResult { auto_tier_fallback_notice: "autoTierFallbackNotice" if is_none, initial_auto_tier: "initialAutoTier" if is_none, initial_auto_tier_is_explicit: "initialAutoTierIsExplicit", initial_context_tier: "initialContextTier" if is_none, initial_model: "initialModel" if is_none, initial_provider_id: "initialProviderId" if is_none, initial_reasoning_effort: "initialReasoningEffort" if is_none, uses_provider_defined_reasoning_effort: "usesProviderDefinedReasoningEffort" });
 
 /// Options for a host's startup model admission check.
 ///
@@ -1508,6 +1727,25 @@ pub struct ModelsListResult {
 }
 crate::record_serde::wire_record!(ModelsListResult { auto: "auto" if is_none, decision_models: "decisionModels" if is_none, image_models: "imageModels" if is_none, models: "models" });
 
+/// Selection facts without mutating the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelsResolveSelectionResult {
+    /// Resolved model ID, if available.
+    pub model_id: Option<String>,
+    /// Resolved provider ID, if available.
+    pub provider_id: Option<String>,
+    /// Source of the selected model.
+    pub source: String,
+}
+crate::record_serde::wire_record!(ModelsResolveSelectionResult { model_id: "modelId" if is_none, provider_id: "providerId" if is_none, source: "source" });
+
 /// The running runtime's complete catalog of well-known built-in model IDs, including supported models and additional IDs with built-in metadata.
 ///
 /// <div class="warning">
@@ -1569,6 +1807,16 @@ pub struct ProviderTokenGetTokenResult {
     pub token: String,
 }
 crate::record_serde::wire_record!(ProviderTokenGetTokenResult { token: "token" });
+
+/// Whether Auto is available in the controller's model picker.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type ModelsHostAutoAvailabilityResult = bool;
 
 /// Account availability of the runtime image model. Discovery errors are returned as errors, not converted to unavailable.
 ///

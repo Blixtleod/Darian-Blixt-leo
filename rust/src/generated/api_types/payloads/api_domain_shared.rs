@@ -2114,6 +2114,116 @@ crate::record_serde::wire_record!(CatalogSearchPagination {
     total_count_relation: "totalCountRelation"
 });
 
+/// Repository context for the remote session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct RemoteSessionRepository {
+    /// Optional branch associated with the remote session.
+    pub branch: Option<String>,
+    /// Repository name.
+    pub name: String,
+    /// Repository owner or organization login.
+    pub owner: String,
+}
+crate::record_serde::wire_record!(RemoteSessionRepository { branch: "branch" if is_none, name: "name", owner: "owner" });
+
+/// Pre-resolved working-directory context for session startup.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionContext {
+    /// Active git branch
+    pub branch: Option<String>,
+    /// Most recent working directory for this session
+    pub cwd: String,
+    /// Git repository root, if the cwd was inside a git repo
+    pub git_root: Option<String>,
+    /// Repository host type
+    pub host_type: Option<SessionContextHostType>,
+    /// Repository slug in `owner/name` form, when known
+    pub repository: Option<String>,
+}
+crate::record_serde::wire_record!(SessionContext { branch: "branch" if is_none, cwd: "cwd", git_root: "gitRoot" if is_none, host_type: "hostType" if is_none, repository: "repository" if is_none });
+
+/// GitHub repository the remote session belongs to.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct RemoteSessionMetadataRepository {
+    /// Branch associated with the remote session.
+    pub branch: String,
+    /// Repository name.
+    pub name: String,
+    /// Repository owner.
+    pub owner: String,
+}
+crate::record_serde::wire_record!(RemoteSessionMetadataRepository {
+    branch: "branch",
+    name: "name",
+    owner: "owner"
+});
+
+/// Remote session metadata for the session to hand off (typically obtained from `sessions.list` with `source: "remote"`).
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct RemoteSessionMetadataValue {
+    /// Most recent working directory context.
+    pub context: Option<SessionContext>,
+    /// Host-supplied human description of what the session is doing right now ("running tests", "waiting for approval"). Optional in the protocol and absent on hosts that do not publish it, so never rely on it -- it enriches `hostStatus`, it does not replace it.
+    pub host_activity: Option<String>,
+    /// Live status as the owning host reports it in its session listing, so a row for a session running elsewhere can show that it is running. Absent for hosts that publish no such status (the cloud task managers), which read as idle.
+    pub host_status: Option<RemoteSessionHostStatus>,
+    /// Always true for remote sessions.
+    pub is_remote: bool,
+    /// Last-modified time as an ISO 8601 timestamp.
+    pub modified_time: String,
+    /// Optional human-friendly name set via /rename.
+    pub name: Option<String>,
+    /// Pull request number associated with the session.
+    pub pull_request_number: Option<i64>,
+    /// Backing remote session IDs (most recent first).
+    pub remote_session_ids: Vec<String>,
+    /// GitHub repository the remote session belongs to.
+    pub repository: RemoteSessionMetadataRepository,
+    /// Original remote resource identifier (task ID or PR node ID).
+    pub resource_id: Option<String>,
+    /// Stable session identifier.
+    pub session_id: SessionId,
+    /// Deadline (ISO 8601) at which a CLI remote session becomes stale without further heartbeats.
+    pub stale_at: Option<String>,
+    /// Session creation time as an ISO 8601 timestamp.
+    pub start_time: String,
+    /// Server-side task state returned by GitHub.
+    pub state: Option<String>,
+    /// Short summary of the session, when one has been derived.
+    pub summary: Option<String>,
+    /// Whether the remote task originated from CCA or CLI `--remote`.
+    pub task_type: Option<RemoteSessionMetadataTaskType>,
+}
+crate::record_serde::wire_record!(RemoteSessionMetadataValue { context: "context" if is_none, host_activity: "hostActivity" if is_none, host_status: "hostStatus" if is_none, is_remote: "isRemote", modified_time: "modifiedTime", name: "name" if is_none, pull_request_number: "pullRequestNumber" if is_none, remote_session_ids: "remoteSessionIds", repository: "repository", resource_id: "resourceId" if is_none, session_id: "sessionId", stale_at: "staleAt" if is_none, start_time: "startTime", state: "state" if is_none, summary: "summary" if is_none, task_type: "taskType" if is_none });
+
 /// A literal choice the command input accepts, with a human-facing description
 ///
 /// <div class="warning">
@@ -3744,6 +3854,29 @@ pub struct InstructionSource {
 }
 crate::record_serde::wire_record!(InstructionSource { apply_to: "applyTo" if is_none, content: "content", default_disabled: "defaultDisabled" if is_none, description: "description" if is_none, id: "id", label: "label", location: "location", plugin_id: "pluginId" if is_none, project_path: "projectPath" if is_none, source_path: "sourcePath", r#type: "type" });
 
+/// UI capabilities of this runtime's session representation, named as in `SessionCapabilities.ui`.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct LocalSessionUICapabilities {
+    /// Whether a canvas renderer is available.
+    pub canvases: bool,
+    /// Whether a structured input responder is available.
+    pub elicitation: bool,
+    /// Whether an interactive MCP Apps renderer is available.
+    pub mcp_apps: bool,
+}
+crate::record_serde::wire_record!(LocalSessionUICapabilities {
+    canvases: "canvases",
+    elicitation: "elicitation",
+    mcp_apps: "mcpApps"
+});
+
 /// Complete parsed definition for editor previews and inline skill expansion.
 ///
 /// <div class="warning">
@@ -5260,6 +5393,89 @@ pub struct ModelDefaultResolutionCatalogEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<bool>,
 }
+
+/// Directory supplied by a host for a repository policy read.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelGetRepositoryPolicyRequest {
+    /// Host directory to inspect. Missing or empty means deny all, not the session directory.
+    #[doc(hidden)]
+    pub(crate) cwd: Option<String>,
+}
+crate::record_serde::wire_record!(ModelGetRepositoryPolicyRequest { cwd: "cwd" if is_none });
+
+/// Repository restrictions without the session's separate host allowlist.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RepositoryAllowedModelPolicy {
+    /// Replacement for a restricted model, when the policy specifies one.
+    #[doc(hidden)]
+    pub(crate) fallback_model: Option<String>,
+    /// Allowed model identifier patterns.
+    #[doc(hidden)]
+    pub(crate) globs: Vec<String>,
+    /// Policy origin: default, local, or empty.
+    #[doc(hidden)]
+    pub(crate) source: String,
+    /// Runtime display label for the policy origin.
+    #[doc(hidden)]
+    pub(crate) source_label: String,
+}
+crate::record_serde::wire_record!(RepositoryAllowedModelPolicy { fallback_model: "fallbackModel" if is_none, globs: "globs", source: "source", source_label: "sourceLabel" });
+
+/// Repository policy and the runtime's process-wide missing-directory notice.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelGetRepositoryPolicyResult {
+    /// Canonical repository restrictions for the supplied directory.
+    #[doc(hidden)]
+    pub(crate) policy: RepositoryAllowedModelPolicy,
+    /// Missing-directory notice, returned only once per runtime process.
+    #[doc(hidden)]
+    pub(crate) warning: Option<String>,
+}
+crate::record_serde::wire_record!(ModelGetRepositoryPolicyResult { policy: "policy", warning: "warning" if is_none });
+
+/// A caller-owned catalog and the model whose policy is requested.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelSelectionSnapshot {
+    /// Ordered catalog entries, such as the list from `session.model.list` or `models.list`.
+    /// All entries must be valid. Duplicate identifiers use the first entry.
+    /// An entry without raw `capabilities.supports.reasoning_effort` uses its
+    /// `supportedReasoningEfforts` and `defaultReasoningEffort` when present.
+    pub catalog: Vec<serde_json::Value>,
+    /// Model identifier to resolve against the catalog.
+    pub model_id: String,
+}
+crate::record_serde::wire_record!(ModelSelectionSnapshot {
+    catalog: "catalog",
+    model_id: "modelId"
+});
 
 /// The runtime's classification and explanation of a model authorization failure.
 ///
@@ -9815,6 +10031,9 @@ pub enum CatalogUnavailableReason {
     /// The requested saved feed, or generated feed strategy or key, does not exist.
     #[serde(rename = "feed-not-found")]
     FeedNotFound,
+    /// Managed policy could not be checked for the selected session, so the operation failed closed.
+    #[serde(rename = "policy-unavailable")]
+    PolicyUnavailable,
     /// Unknown variant for forward compatibility.
     #[default]
     #[serde(other)]
@@ -9832,9 +10051,10 @@ impl<'de> Deserialize<'de> for CatalogUnavailableReason {
                 "authority-not-configured",
                 "disabled-by-policy",
                 "feed-not-found",
+                "policy-unavailable",
                 "Unknown",
             ],
-            Some(6),
+            Some(7),
         )?;
         Ok(match index {
             0 => Self::SearchUnavailable,
@@ -9843,6 +10063,7 @@ impl<'de> Deserialize<'de> for CatalogUnavailableReason {
             3 => Self::AuthorityNotConfigured,
             4 => Self::DisabledByPolicy,
             5 => Self::FeedNotFound,
+            6 => Self::PolicyUnavailable,
             _ => Self::Unknown,
         })
     }
@@ -9876,6 +10097,125 @@ impl<'de> Deserialize<'de> for CatalogSearchTotalCountRelation {
         )?;
         Ok(match index {
             0 => Self::UnknownValue,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Repository host type
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SessionContextHostType {
+    /// Session repository is hosted on GitHub.
+    #[serde(rename = "github")]
+    GitHub,
+    /// Session repository is hosted on Azure DevOps.
+    #[serde(rename = "ado")]
+    Ado,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for SessionContextHostType {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SessionContextHostType",
+            &["github", "ado", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::GitHub,
+            1 => Self::Ado,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// What a remote host says one of its sessions is doing right now. Deliberately coarse: this is what a host can report for EVERY session in a catalogue listing, without a client subscribing to each one. AHP's `SessionSummary.status` is the source today; `input-needed` covers both a permission prompt and an `ask_user` question, since the summary does not say which.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum RemoteSessionHostStatus {
+    /// No turn is running.
+    #[serde(rename = "idle")]
+    Idle,
+    /// A turn is running.
+    #[serde(rename = "working")]
+    Working,
+    /// The session is blocked on the user: a permission prompt or an `ask_user` question.
+    #[serde(rename = "input-needed")]
+    InputNeeded,
+    /// The session ended its last turn in an error.
+    #[serde(rename = "error")]
+    Error,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for RemoteSessionHostStatus {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "RemoteSessionHostStatus",
+            &["idle", "working", "input-needed", "error", "Unknown"],
+            Some(4),
+        )?;
+        Ok(match index {
+            0 => Self::Idle,
+            1 => Self::Working,
+            2 => Self::InputNeeded,
+            3 => Self::Error,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Whether the remote task originated from CCA or CLI `--remote`.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum RemoteSessionMetadataTaskType {
+    /// GitHub Copilot coding agent task.
+    #[serde(rename = "cca")]
+    Cca,
+    /// CLI remote task.
+    #[serde(rename = "cli")]
+    Cli,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for RemoteSessionMetadataTaskType {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "RemoteSessionMetadataTaskType",
+            &["cca", "cli", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Cca,
+            1 => Self::Cli,
             _ => Self::Unknown,
         })
     }

@@ -120,6 +120,8 @@ final class LlmInferenceAdapter {
         String agentInvocationId = textOrNull(params, "agentInvocationId");
         String parentAgentId = textOrNull(params, "parentAgentId");
         String interactionType = textOrNull(params, "interactionType");
+        String traceparent = textOrNull(params, "traceparent");
+        String tracestate = textOrNull(params, "tracestate");
         String method = textOrNull(params, "method");
         String url = textOrNull(params, "url");
         CopilotRequestTransport transport = CopilotRequestTransport.fromWire(textOrNull(params, "transport"));
@@ -134,7 +136,7 @@ final class LlmInferenceAdapter {
         }
         exchange.setMethod(method);
         exchange.setContext(new CopilotRequestContext(requestId, sessionId, agentId, agentInvocationId, parentAgentId,
-                interactionType, transport, url, headers, exchange.cancellation()));
+                interactionType, traceparent, tracestate, transport, url, headers, exchange.cancellation()));
 
         // Return from httpRequestStart immediately (after registering state) so the
         // runtime's RPC reply is not gated on the consumer's I/O. The actual handler

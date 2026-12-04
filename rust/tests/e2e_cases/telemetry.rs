@@ -320,7 +320,7 @@ impl ToolHandler for EchoTelemetryTool {
     }
 }
 
-fn read_telemetry_entries(path: &std::path::Path) -> Vec<serde_json::Value> {
+pub(super) fn read_telemetry_entries(path: &std::path::Path) -> Vec<serde_json::Value> {
     std::fs::read_to_string(path)
         .expect("read telemetry entries")
         .lines()

@@ -110,6 +110,42 @@ func TestGeneratedRPCAPIShape(t *testing.T) {
 	assertStructFieldType(t, file, fileSet, "UIElicitationResponse", "Content", "map[string]UIElicitationFieldValue")
 }
 
+func TestModelSelectionPolicyAcceptsCanonicalRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		catalog     []any
+		wantCatalog []any
+	}{
+		{"populated", []any{map[string]any{"id": "gpt-5.4"}}, []any{map[string]any{"id": "gpt-5.4"}}},
+		{"nil", nil, []any{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := ModelGetSelectionPolicyRequest{
+				Snapshot: &ModelSelectionSnapshot{ModelID: "gpt-5.4", Catalog: tc.catalog},
+			}
+			raw := captureParams(t, "session.model.getSelectionPolicy", func(ctx context.Context, _ *serverAPI, ses *sessionAPI) error {
+				internal := &internalSessionAPI{client: ses.client, sessionID: ses.sessionID}
+				_, err := (*InternalModelAPI)(internal).GetSelectionPolicy(ctx, &request)
+				return err
+			})
+			var got map[string]any
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]any{
+				"sessionId": "s1",
+				"snapshot":  map[string]any{"modelId": "gpt-5.4", "catalog": tc.wantCatalog},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("selection policy params = %#v, want %#v", got, want)
+			}
+			if !reflect.DeepEqual(request.Snapshot.Catalog, tc.catalog) {
+				t.Fatalf("caller catalog = %#v, want %#v", request.Snapshot.Catalog, tc.catalog)
+			}
+		})
+	}
+}
+
 func TestSessionImportLegacyRequestWire(t *testing.T) {
 	dryRun, name, directory := true, "imported", "/workspace"
 	request := SessionImportRequest{"/fallback", &dryRun, "/input.jsonl", "input", &name, &directory}

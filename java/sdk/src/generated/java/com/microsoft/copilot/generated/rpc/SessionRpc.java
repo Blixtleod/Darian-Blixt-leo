@@ -119,6 +119,8 @@ public final class SessionRpc {
     final SessionTaskAnalyticsApi taskAnalytics;
     /** API methods for the {@code telemetry} namespace. */
     public final SessionTelemetryApi telemetry;
+    /** API methods for the {@code capabilities} namespace. */
+    final SessionCapabilitiesApi capabilities;
     /** API methods for the {@code ui} namespace. */
     public final SessionUiApi ui;
     /** API methods for the {@code permissions} namespace. */
@@ -208,6 +210,7 @@ public final class SessionRpc {
         this.commands = new SessionCommandsApi(caller, sessionId);
         this.taskAnalytics = new SessionTaskAnalyticsApi(caller, sessionId);
         this.telemetry = new SessionTelemetryApi(caller, sessionId);
+        this.capabilities = new SessionCapabilitiesApi(caller, sessionId);
         this.ui = new SessionUiApi(caller, sessionId);
         this.permissions = new SessionPermissionsApi(caller, sessionId);
         this.metadata = new SessionMetadataApi(caller, sessionId);

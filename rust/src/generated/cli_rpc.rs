@@ -60,6 +60,13 @@ impl<'a> ClientRpc<'a> {
         }
     }
 
+    /// `models.*` sub-namespace.
+    pub fn models(&self) -> ClientRpcModels<'a> {
+        ClientRpcModels {
+            client: self.client,
+        }
+    }
+
     /// `providers.*` sub-namespace.
     pub fn providers(&self) -> ClientRpcProviders<'a> {
         ClientRpcProviders {
@@ -970,6 +977,104 @@ impl<'a> ClientRpcMcpSource<'a> {
         let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(rpc_methods::MCPSOURCE_PREPAREGITHUBAUTH, Some(wire_params))
+            .await
+    }
+}
+
+/// `models.*` RPCs.
+#[derive(Clone, Copy)]
+pub struct ClientRpcModels<'a> {
+    pub(crate) client: &'a Client,
+}
+
+impl<'a> ClientRpcModels<'a> {
+    /// Resolves a trusted host's captured selection using its local provider context without changing a session.
+    ///
+    /// Wire method: `models.resolveSelection`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Captured host inputs for resolving a session's selected model.
+    ///
+    /// # Returns
+    ///
+    /// Selection facts without mutating the session.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn resolve_selection(
+        &self,
+        params: ModelResolveSelectionRequest,
+    ) -> Result<ModelResolveSelectionResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::MODELS_RESOLVESELECTION, Some(wire_params))
+            .await
+    }
+
+    /// Validates the model, reasoning effort, and plan-mode selection a trusted in-process CLI host gathered for a non-interactive session before its first turn. Reads the calling host's state for `sessionId`, claims an explicit command-line reasoning effort, and records the plan-mode Auto fallback.
+    ///
+    /// Wire method: `models.resolveHeadlessConfiguration`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - The model selection a non-interactive host validates before its first turn.
+    ///
+    /// # Returns
+    ///
+    /// The validated model, reasoning effort, and plan-mode selection for a non-interactive first turn.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn resolve_headless_configuration(
+        &self,
+        params: ModelsResolveHeadlessConfigurationRequest,
+    ) -> Result<ModelsResolveHeadlessConfigurationResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::MODELS_RESOLVEHEADLESSCONFIGURATION,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Reads Auto picker availability from the controller's local session snapshot.
+    ///
+    /// Wire method: `models.hostAutoAvailability`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Selects the controller's local session projection for an Auto picker read.
+    ///
+    /// # Returns
+    ///
+    /// Whether Auto is available in the controller's model picker.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn host_auto_availability(
+        &self,
+        params: ModelHostAutoAvailabilityRequest,
+    ) -> Result<ModelsHostAutoAvailabilityResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::MODELS_HOSTAUTOAVAILABILITY, Some(wire_params))
             .await
     }
 }

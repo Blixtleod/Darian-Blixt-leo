@@ -46,6 +46,8 @@ record ManagedSettingsIngestResult(
     @JsonProperty("serverResponse") Object serverResponse,
     /** The sandbox object from a cached server policy that a forced refresh declined to serve in full. Folded back into the effective sandbox layer so an outage during a forced refresh still synthesizes the fail-closed sandbox floor from the administrator's known intent. */
     @JsonProperty("serverSandboxFloor") Object serverSandboxFloor,
+    /** Whether `serverSandboxFloor` came from in-memory forced-refresh evidence whose `enabled: true` remains advisory on hosts without sandbox support unless another layer sets `failIfUnavailable: true`. */
+    @JsonProperty("serverSandboxFloorAdvisory") Boolean serverSandboxFloorAdvisory,
     /** The server fetch failed while a policy demanded a fresh confirmation, which is the strict posture an enterprise opted into rather than an ordinary transient failure. */
     @JsonProperty("serverForcedRefreshFailure") Boolean serverForcedRefreshFailure,
     /** The server refused to deliver a policy because this client is too old to enforce it, carrying the user-facing sentence describing the refusal. No retry will help; the remedy is a client update. Gates that exist only because of managed policy should deny on this rather than falling back to their unmanaged default. */
@@ -115,20 +117,21 @@ record ManagedSettingsIngestResult(
         private boolean $presence9;
         private Object serverSandboxFloor;
         private boolean $presence10;
+        private Boolean serverSandboxFloorAdvisory;
         private Boolean serverForcedRefreshFailure;
         private String serverClientUpdateRequired;
         private String serverClientUpdateRequested;
         private Object serverPermissionsFloor;
-        private boolean $presence14;
-        private Object deviceResponse;
         private boolean $presence15;
+        private Object deviceResponse;
+        private boolean $presence16;
         private Boolean deviceLoadFailed;
         private Object deviceSandboxFloor;
-        private boolean $presence17;
+        private boolean $presence18;
         private Boolean deviceSourceFound;
         private Boolean deviceSandboxUndetermined;
         private Object policyHelperResponse;
-        private boolean $presence20;
+        private boolean $presence21;
         private ManagedSettingsPolicyHelperAuthority policyHelperAuthority;
         private Boolean policyHelperLoadFailed;
         private PolicyHelperFailure policyHelperFailure;
@@ -262,6 +265,17 @@ record ManagedSettingsIngestResult(
         }
 
         /**
+         * Sets the {@code serverSandboxFloorAdvisory} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder serverSandboxFloorAdvisory(Boolean value) {
+            this.serverSandboxFloorAdvisory = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code serverForcedRefreshFailure} property.
          * @param value the property value
          * @return this builder
@@ -302,7 +316,7 @@ record ManagedSettingsIngestResult(
          */
         public Builder serverPermissionsFloor(Object value) {
             this.serverPermissionsFloor = value;
-            this.$presence14 = true;
+            this.$presence15 = true;
             return this;
         }
 
@@ -314,7 +328,7 @@ record ManagedSettingsIngestResult(
          */
         public Builder deviceResponse(Object value) {
             this.deviceResponse = value;
-            this.$presence15 = true;
+            this.$presence16 = true;
             return this;
         }
 
@@ -337,7 +351,7 @@ record ManagedSettingsIngestResult(
          */
         public Builder deviceSandboxFloor(Object value) {
             this.deviceSandboxFloor = value;
-            this.$presence17 = true;
+            this.$presence18 = true;
             return this;
         }
 
@@ -371,7 +385,7 @@ record ManagedSettingsIngestResult(
          */
         public Builder policyHelperResponse(Object value) {
             this.policyHelperResponse = value;
-            this.$presence20 = true;
+            this.$presence21 = true;
             return this;
         }
 
@@ -467,11 +481,11 @@ record ManagedSettingsIngestResult(
             if ($presence1 && permissions == null) $explicitNulls.add("permissions");
             if ($presence9 && serverResponse == null) $explicitNulls.add("serverResponse");
             if ($presence10 && serverSandboxFloor == null) $explicitNulls.add("serverSandboxFloor");
-            if ($presence14 && serverPermissionsFloor == null) $explicitNulls.add("serverPermissionsFloor");
-            if ($presence15 && deviceResponse == null) $explicitNulls.add("deviceResponse");
-            if ($presence17 && deviceSandboxFloor == null) $explicitNulls.add("deviceSandboxFloor");
-            if ($presence20 && policyHelperResponse == null) $explicitNulls.add("policyHelperResponse");
-            return new ManagedSettingsIngestResult(settings, permissions, serverFetchFailed, serverTokenUnavailable, serverFetchError, serverResolution, serverRetryableFailure, serverCacheFallback, serverSourceFound, serverResponse, serverSandboxFloor, serverForcedRefreshFailure, serverClientUpdateRequired, serverClientUpdateRequested, serverPermissionsFloor, deviceResponse, deviceLoadFailed, deviceSandboxFloor, deviceSourceFound, deviceSandboxUndetermined, policyHelperResponse, policyHelperAuthority, policyHelperLoadFailed, policyHelperFailure, policyHelperConfigured, policyHelperFailClosed, logMessages, $explicitNulls);
+            if ($presence15 && serverPermissionsFloor == null) $explicitNulls.add("serverPermissionsFloor");
+            if ($presence16 && deviceResponse == null) $explicitNulls.add("deviceResponse");
+            if ($presence18 && deviceSandboxFloor == null) $explicitNulls.add("deviceSandboxFloor");
+            if ($presence21 && policyHelperResponse == null) $explicitNulls.add("policyHelperResponse");
+            return new ManagedSettingsIngestResult(settings, permissions, serverFetchFailed, serverTokenUnavailable, serverFetchError, serverResolution, serverRetryableFailure, serverCacheFallback, serverSourceFound, serverResponse, serverSandboxFloor, serverSandboxFloorAdvisory, serverForcedRefreshFailure, serverClientUpdateRequired, serverClientUpdateRequested, serverPermissionsFloor, deviceResponse, deviceLoadFailed, deviceSandboxFloor, deviceSourceFound, deviceSandboxUndetermined, policyHelperResponse, policyHelperAuthority, policyHelperLoadFailed, policyHelperFailure, policyHelperConfigured, policyHelperFailClosed, logMessages, $explicitNulls);
         }
     }
 
@@ -505,7 +519,7 @@ record ManagedSettingsIngestResult(
             if (tree.has("deviceResponse") && tree.get("deviceResponse").isNull()) $explicitNulls.add("deviceResponse");
             if (tree.has("deviceSandboxFloor") && tree.get("deviceSandboxFloor").isNull()) $explicitNulls.add("deviceSandboxFloor");
             if (tree.has("policyHelperResponse") && tree.get("policyHelperResponse").isNull()) $explicitNulls.add("policyHelperResponse");
-            return new ManagedSettingsIngestResult(readProperty(context, tree, "settings", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "permissions", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "serverFetchFailed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverTokenUnavailable", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverFetchError", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "serverResolution", new com.fasterxml.jackson.core.type.TypeReference<ManagedSettingsServerPolicyResolution>() {}), readProperty(context, tree, "serverRetryableFailure", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverCacheFallback", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverSourceFound", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverResponse", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "serverSandboxFloor", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "serverForcedRefreshFailure", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverClientUpdateRequired", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "serverClientUpdateRequested", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "serverPermissionsFloor", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "deviceResponse", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "deviceLoadFailed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "deviceSandboxFloor", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "deviceSourceFound", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "deviceSandboxUndetermined", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperResponse", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "policyHelperAuthority", new com.fasterxml.jackson.core.type.TypeReference<ManagedSettingsPolicyHelperAuthority>() {}), readProperty(context, tree, "policyHelperLoadFailed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperFailure", new com.fasterxml.jackson.core.type.TypeReference<PolicyHelperFailure>() {}), readProperty(context, tree, "policyHelperConfigured", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperFailClosed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "logMessages", new com.fasterxml.jackson.core.type.TypeReference<List<ManagedSettingsLogMessage>>() {}), $explicitNulls);
+            return new ManagedSettingsIngestResult(readProperty(context, tree, "settings", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "permissions", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "serverFetchFailed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverTokenUnavailable", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverFetchError", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "serverResolution", new com.fasterxml.jackson.core.type.TypeReference<ManagedSettingsServerPolicyResolution>() {}), readProperty(context, tree, "serverRetryableFailure", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverCacheFallback", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverSourceFound", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverResponse", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "serverSandboxFloor", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "serverSandboxFloorAdvisory", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverForcedRefreshFailure", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "serverClientUpdateRequired", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "serverClientUpdateRequested", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "serverPermissionsFloor", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "deviceResponse", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "deviceLoadFailed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "deviceSandboxFloor", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "deviceSourceFound", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "deviceSandboxUndetermined", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperResponse", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "policyHelperAuthority", new com.fasterxml.jackson.core.type.TypeReference<ManagedSettingsPolicyHelperAuthority>() {}), readProperty(context, tree, "policyHelperLoadFailed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperFailure", new com.fasterxml.jackson.core.type.TypeReference<PolicyHelperFailure>() {}), readProperty(context, tree, "policyHelperConfigured", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperFailClosed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "logMessages", new com.fasterxml.jackson.core.type.TypeReference<List<ManagedSettingsLogMessage>>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

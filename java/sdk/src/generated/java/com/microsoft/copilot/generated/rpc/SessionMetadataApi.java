@@ -96,6 +96,17 @@ public final class SessionMetadataApi {
     }
 
     /**
+     * Reads identifying metadata from the live session without workspace I/O, execution-directory restoration, or event publication.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<MetadataGetLiveMetadataResult> getLiveMetadata() {
+        return caller.invoke("session.metadata.getLiveMetadata", java.util.Map.of("sessionId", this.sessionId), MetadataGetLiveMetadataResult.class);
+    }
+
+    /**
      * Returns a snapshot of activity flags for the session.
      *
      * @apiNote This method is experimental and may change in a future version.

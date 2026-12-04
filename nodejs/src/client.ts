@@ -64,7 +64,6 @@ import type {
     HostPolicyPreCheckRequest,
     HostPolicyPreCheckResult,
 } from "./generated/rpc.js";
-import { CopilotDecisions } from "./decisions.js";
 import { normalizeClientOptions, normalizeSessionOptions } from "./optionsCompatibility.js";
 import { validateMaxToolTurns } from "./jsonValue.js";
 import { getSdkProtocolVersion } from "./sdkProtocolVersion.js";
@@ -1117,7 +1116,6 @@ export class CopilotClient {
     > = new Map();
     private _rpc: ReturnType<typeof createServerRpc> | null = null;
     private _internalRpc: ReturnType<typeof createInternalServerRpc> | null = null;
-    private _decisions: CopilotDecisions | undefined;
     private processExitPromise: Promise<never> | null = null; // Rejects when CLI process exits
     private processTransportError: Error | null = null;
     private negotiatedProtocolVersion: number | null = null;
@@ -1149,17 +1147,6 @@ export class CopilotClient {
             this._rpc = createServerRpc(this.connection);
         }
         return this._rpc;
-    }
-
-    /**
-     * One-off yes/no, pick-one and rating questions answered by Copilot decision
-     * models. Requires the runtime's `DECISIONS_API` feature flag.
-     *
-     * @experimental
-     */
-    get decisions(): CopilotDecisions {
-        this._decisions ??= new CopilotDecisions(() => this.rpc);
-        return this._decisions;
     }
 
     /**

@@ -51,6 +51,16 @@ export async function formatSelectedModel(
     return JSON.stringify(await session["internalRpc"].model.resolveSelection(request), null, 2);
 }
 
+/** Resolve a captured selection through the trusted controller host. */
+export async function formatControllerSelectedModel(
+    resolveSelection: (
+        request: SelectionRequest
+    ) => ReturnType<CopilotSession["internalRpc"]["model"]["resolveSelection"]>,
+    request: SelectionRequest
+): Promise<string> {
+    return JSON.stringify(await resolveSelection(request), null, 2);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const baseDirectory = process.argv[2];
     const configDir = process.argv[3];

@@ -30,3 +30,17 @@ export async function formatModelContextTiers(session: CopilotSession): Promise<
         2
     );
 }
+
+/** Read whether the session account can select Auto without fetching models. */
+export async function formatStartupAutoAvailability(session: CopilotSession): Promise<string> {
+    const autoModeAvailable = await session["internalRpc"].model.isAutoAvailableForPicker();
+    return JSON.stringify({ autoModeAvailable });
+}
+
+/** Read the controller's snapshot through a trusted host connection. */
+export async function formatHostAutoAvailability(
+    sessionId: string,
+    resolve: (sessionId: string) => Promise<boolean>
+): Promise<string> {
+    return JSON.stringify({ autoModeAvailable: await resolve(sessionId) });
+}

@@ -50,6 +50,12 @@ pub mod rpc_methods {
     pub const AHP_CONNECTIONLOGS_FLUSH: &str = "ahp.connectionLogs.flush";
     /// `ahp.connectionLogs.close`
     pub const AHP_CONNECTIONLOGS_CLOSE: &str = "ahp.connectionLogs.close";
+    /// `models.resolveSelection`
+    pub const MODELS_RESOLVESELECTION: &str = "models.resolveSelection";
+    /// `models.resolveHeadlessConfiguration`
+    pub const MODELS_RESOLVEHEADLESSCONFIGURATION: &str = "models.resolveHeadlessConfiguration";
+    /// `models.hostAutoAvailability`
+    pub const MODELS_HOSTAUTOAVAILABILITY: &str = "models.hostAutoAvailability";
     /// `providersSource.addModel`
     pub const PROVIDERSSOURCE_ADDMODEL: &str = "providersSource.addModel";
     /// `agents.getBuiltins`
@@ -1456,6 +1462,334 @@ crate::record_serde::wire_record!(McpOauthTestConnectionResultFailed {
     status: "status"
 });
 
+/// Default resolution only needs the catalog billing multiplier.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelDefaultResolutionBilling {
+    /// Cost multiplier used by the default ordering.
+    pub multiplier: Option<f64>,
+}
+crate::record_serde::wire_record!(ModelDefaultResolutionBilling { multiplier: "multiplier" if is_none });
+
+/// A custom-model presence marker; descriptor values do not affect resolution.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelDefaultResolutionCustomModel {}
+
+/// A captured catalog advisory. Unknown fields do not affect model resolution.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelDefaultResolutionIssue {
+    /// Advisory code. Missing or non-string input reads as an empty string.
+    pub code: Option<String>,
+    /// Advisory text. Missing or non-string input reads as an empty string.
+    pub message: Option<String>,
+}
+crate::record_serde::wire_record!(ModelDefaultResolutionIssue { code: "code" if is_none, message: "message" if is_none });
+
+/// Policy state from the caller's catalog.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelDefaultResolutionPolicy {
+    /// Model policy state, when supplied.
+    pub state: Option<String>,
+}
+crate::record_serde::wire_record!(ModelDefaultResolutionPolicy { state: "state" if is_none });
+
+/// Selects the controller's local session projection for an Auto picker read.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelHostAutoAvailabilityRequest {
+    /// Session identifier in the controller's runtime.
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(ModelHostAutoAvailabilityRequest {
+    session_id: "sessionId"
+});
+
+/// Catalog facts used to resolve the selected model.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelResolveSelectionCatalogEntry {
+    /// Billing facts used for default selection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing: Option<ModelDefaultResolutionBilling>,
+    /// Presence identifies a custom model.
+    #[serde(rename = "custom_model", skip_serializing_if = "Option::is_none")]
+    pub custom_model: Option<ModelDefaultResolutionCustomModel>,
+    /// Model identifier.
+    pub id: String,
+    /// Availability and limitation advisories.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issues: Option<Vec<ModelDefaultResolutionIssue>>,
+    /// Whether this model is eligible for picker fallback.
+    #[serde(
+        rename = "model_picker_enabled",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub model_picker_enabled: Option<bool>,
+    /// Provider identity attached to this model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_provider_id: Option<String>,
+    /// Display name for diagnostic messages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Catalog policy state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub policy: Option<ModelDefaultResolutionPolicy>,
+    /// Preview state used for family aliases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<bool>,
+    /// Provider metadata, including a fallback provider identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<serde_json::Value>,
+}
+
+/// Selected model facts captured before resolution.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionCurrent {
+    /// Selected model ID.
+    pub model_id: Option<String>,
+    /// Selected provider ID.
+    pub provider_id: Option<String>,
+    /// Selected reasoning effort.
+    pub reasoning_effort: Option<String>,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionCurrent { model_id: "modelId" if is_none, provider_id: "providerId" if is_none, reasoning_effort: "reasoningEffort" if is_none });
+
+/// Host environment fields that affect model selection.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionEnvironment {
+    /// Agent model from the environment.
+    pub agent_model: Option<String>,
+    /// Whether alternate providers are enabled.
+    pub alt_providers_enabled: bool,
+    /// Model from the environment.
+    pub model: Option<String>,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionEnvironment { agent_model: "agentModel" if is_none, alt_providers_enabled: "altProvidersEnabled", model: "model" if is_none });
+
+/// User settings that affect model selection.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionSettings {
+    /// Saved reasoning effort.
+    pub effort_level: Option<String>,
+    /// Saved model ID.
+    pub model: Option<String>,
+    /// Saved provider ID.
+    pub model_provider_id: Option<String>,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionSettings { effort_level: "effortLevel" if is_none, model: "model" if is_none, model_provider_id: "modelProviderId" if is_none });
+
+/// Captured host inputs for resolving a session's selected model.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionRequest {
+    /// Whether Auto is available.
+    pub auto_available: bool,
+    /// Explicit command-line selection.
+    pub cli_model: Option<String>,
+    /// The model selection captured before resolution.
+    pub current: ModelResolveSelectionCurrent,
+    /// The calling host's model environment snapshot.
+    pub environment: ModelResolveSelectionEnvironment,
+    /// Whether the GPT default experiment is enabled.
+    pub gpt_default_enabled: bool,
+    /// The calling host's staff status.
+    pub is_staff: Option<bool>,
+    /// The captured catalog, or absent when no catalog was loaded.
+    pub models: Option<Vec<ModelResolveSelectionCatalogEntry>>,
+    /// The calling host's provider context identity.
+    pub provider_context_id: Option<String>,
+    /// Provider model IDs in discovery order.
+    pub provider_discovered_model_ids: Option<Vec<String>>,
+    /// The session model experiment assignment.
+    pub session_model_override: Option<String>,
+    /// The effective user settings snapshot.
+    pub settings: ModelResolveSelectionSettings,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionRequest { auto_available: "autoAvailable", cli_model: "cliModel" if is_none, current: "current", environment: "environment", gpt_default_enabled: "gptDefaultEnabled", is_staff: "isStaff" if is_none, models: "models" if is_none, provider_context_id: "providerContextId" if is_none, provider_discovered_model_ids: "providerDiscoveredModelIds" if is_none, session_model_override: "sessionModelOverride" if is_none, settings: "settings" });
+
+/// Selection facts without mutating the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionResult {
+    /// Resolved model ID, if available.
+    pub model_id: Option<String>,
+    /// Resolved provider ID, if available.
+    pub provider_id: Option<String>,
+    /// Source of the selected model.
+    pub source: String,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionResult { model_id: "modelId" if is_none, provider_id: "providerId" if is_none, source: "source" });
+
+/// A message the host shows before its first turn.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelsHeadlessConfigurationMessage {
+    /// Message level: `info` or `warning`.
+    pub level: String,
+    /// Message text.
+    pub text: String,
+}
+crate::record_serde::wire_record!(ModelsHeadlessConfigurationMessage {
+    level: "level",
+    text: "text"
+});
+
+/// The model selection a non-interactive host validates before its first turn.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelsResolveHeadlessConfigurationRequest {
+    /// Model the host pins for its agent, which owns reasoning-effort semantics when set.
+    pub agent_model: Option<String>,
+    /// Whether alternative model providers are enabled.
+    pub alt_providers_enabled: bool,
+    /// Model named on the command line.
+    pub cli_model: Option<String>,
+    /// Reasoning effort named on the command line.
+    pub cli_reasoning_effort: Option<String>,
+    /// Reasoning effort named in the merged settings.
+    pub config_reasoning_effort: Option<String>,
+    /// Agent mode the session starts in.
+    pub initial_agent_mode: Option<String>,
+    /// Model the session had before the host selected one.
+    pub initial_model: Option<String>,
+    /// Model family the merged settings select.
+    pub model_family: Option<String>,
+    /// Model entries from a successful `session.model.list`. Omitted when the host has no catalog.
+    pub models: Option<Vec<serde_json::Value>>,
+    /// Context tier named in the merged settings for plan mode.
+    pub plan_context_tier: Option<String>,
+    /// Model named in the merged settings for plan mode.
+    pub plan_model: Option<String>,
+    /// Reasoning effort named in the merged settings for plan mode.
+    pub plan_reasoning_effort: Option<String>,
+    /// Whether the host configured a custom model provider.
+    pub provider_configured: bool,
+    /// Model the host selected for the session.
+    pub selected_model: String,
+    /// Session the host runs the turn in.
+    pub session_id: SessionId,
+    /// Reasoning effort the session currently holds.
+    pub session_reasoning_effort: Option<String>,
+    /// Whether the user has token-based billing.
+    pub token_based_billing: bool,
+}
+crate::record_serde::wire_record!(ModelsResolveHeadlessConfigurationRequest { agent_model: "agentModel" if is_none, alt_providers_enabled: "altProvidersEnabled", cli_model: "cliModel" if is_none, cli_reasoning_effort: "cliReasoningEffort" if is_none, config_reasoning_effort: "configReasoningEffort" if is_none, initial_agent_mode: "initialAgentMode" if is_none, initial_model: "initialModel" if is_none, model_family: "modelFamily" if is_none, models: "models" if is_none, plan_context_tier: "planContextTier" if is_none, plan_model: "planModel" if is_none, plan_reasoning_effort: "planReasoningEffort" if is_none, provider_configured: "providerConfigured", selected_model: "selectedModel", session_id: "sessionId", session_reasoning_effort: "sessionReasoningEffort" if is_none, token_based_billing: "tokenBasedBilling" });
+
+/// The validated model, reasoning effort, and plan-mode selection for a non-interactive first turn.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelsResolveHeadlessConfigurationResult {
+    /// Model the turn runs on.
+    pub effective_model: String,
+    /// Error that stops the run, when the selection is not valid.
+    pub fatal_error: Option<String>,
+    /// Messages to show before the turn.
+    pub messages: Vec<ModelsHeadlessConfigurationMessage>,
+    /// Plan-mode context tier.
+    pub plan_context_tier: Option<String>,
+    /// Validated plan-mode model.
+    pub plan_model: Option<String>,
+    /// Validated plan-mode reasoning effort.
+    pub plan_reasoning_effort: Option<String>,
+    /// Reasoning effort the turn runs with.
+    pub reasoning_effort: Option<String>,
+    /// Model the host must switch the session to, when it differs from the selection.
+    pub switch_model: Option<String>,
+}
+crate::record_serde::wire_record!(ModelsResolveHeadlessConfigurationResult { effective_model: "effectiveModel", fatal_error: "fatalError" if is_none, messages: "messages", plan_context_tier: "planContextTier" if is_none, plan_model: "planModel" if is_none, plan_reasoning_effort: "planReasoningEffort" if is_none, reasoning_effort: "reasoningEffort" if is_none, switch_model: "switchModel" if is_none });
+
 /// Who answered a prompt and how. A label saying a person answered (`source` `human_response`) gives the answer human authority for Assisted Permissions: for permission prompts it becomes `permission.completed.decisionSource`, and with `responseCapability` `interactive` it also covers `ask_user`, user-input and plan-review answers. The runtime accepts that claim only from the session's authenticated owning, non-extension connection, the in-process host, or a Mission Control answer the session owner wrote; any other answer settles without it. Other fields attribute the decision in telemetry.
 ///
 /// <div class="warning">
@@ -1988,6 +2322,25 @@ pub struct AhpConnectionLogsOpenResult {
     pub log_id: String,
 }
 crate::record_serde::wire_record!(AhpConnectionLogsOpenResult { log_id: "logId" });
+
+/// Selection facts without mutating the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelsResolveSelectionResult {
+    /// Resolved model ID, if available.
+    pub model_id: Option<String>,
+    /// Resolved provider ID, if available.
+    pub provider_id: Option<String>,
+    /// Source of the selected model.
+    pub source: String,
+}
+crate::record_serde::wire_record!(ModelsResolveSelectionResult { model_id: "modelId" if is_none, provider_id: "providerId" if is_none, source: "source" });
 
 /// Result of adding a model to the saved provider configuration.
 ///
@@ -2900,6 +3253,16 @@ crate::record_serde::wire_record!(SessionMcpSourceIdeClientResult { applied: "ap
 ///
 /// </div>
 pub type AhpConnectionsAuthenticateResult = Vec<AhpConnectionResourceAuthResult>;
+
+/// Whether Auto is available in the controller's model picker.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub type ModelsHostAutoAvailabilityResult = bool;
 
 /// Whether the credential operation succeeded.
 ///

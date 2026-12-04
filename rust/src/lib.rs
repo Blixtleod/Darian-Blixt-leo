@@ -3646,7 +3646,11 @@ impl Client {
     fn preserve_rpc_error_text(method: &str) -> bool {
         matches!(
             method,
-            "repo.settings.writeKey" | "repo.settings.writeAll" | "providers.resolveContext"
+            "repo.settings.writeKey"
+                | "repo.settings.writeAll"
+                | "providers.resolveContext"
+                | "models.resolveStartupConfiguration"
+                | "models.resolveHeadlessConfiguration"
         )
     }
 

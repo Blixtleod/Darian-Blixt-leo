@@ -396,6 +396,35 @@ export type AgentListRequest =
       includePrompt?: boolean;
     };
 /**
+ * The validated metadata or the existing model-generation error.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AgentMetadataGenerationResult".
+ */
+/** @experimental */
+/** @internal */
+export type AgentMetadataGenerationResult =
+  | {
+      /**
+       * Agent metadata generation outcome.
+       */
+      kind: "success";
+      /**
+       * The validated agent metadata.
+       */
+      agent: AgentGeneratedMetadata;
+    }
+  | {
+      /**
+       * Agent metadata generation outcome.
+       */
+      kind: "error";
+      /**
+       * The error message to display to the author.
+       */
+      message: string;
+    };
+/**
  * Process kind tag for the registry entry
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -2387,7 +2416,9 @@ export type CatalogUnavailableReason =
   /** The surface is disabled by policy on this runtime. */
   | "disabled-by-policy"
   /** The requested saved feed, or generated feed strategy or key, does not exist. */
-  | "feed-not-found";
+  | "feed-not-found"
+  /** Managed policy could not be checked for the selected session, so the operation failed closed. */
+  | "policy-unavailable";
 /**
  * Outcome of catalog.getSavedFeed: the feed with its entries, or one typed refusal. An entry that cannot be presented never fails the feed.
  *
@@ -2496,6 +2527,46 @@ export type ClientTaskCancelReason =
   | "cancel_requested"
   /** The session is shutting down. */
   | "session_shutdown";
+/**
+ * Repository host type
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionContextHostType".
+ */
+/** @experimental */
+export type SessionContextHostType =
+  /** Session repository is hosted on GitHub. */
+  | "github"
+  /** Session repository is hosted on Azure DevOps. */
+  | "ado";
+/**
+ * Whether the remote task originated from CCA or CLI `--remote`.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "RemoteSessionMetadataTaskType".
+ */
+/** @experimental */
+export type RemoteSessionMetadataTaskType =
+  /** GitHub Copilot coding agent task. */
+  | "cca"
+  /** CLI remote task. */
+  | "cli";
+/**
+ * What a remote host says one of its sessions is doing right now. Deliberately coarse: this is what a host can report for EVERY session in a catalogue listing, without a client subscribing to each one. AHP's `SessionSummary.status` is the source today; `input-needed` covers both a permission prompt and an `ask_user` question, since the summary does not say which.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "RemoteSessionHostStatus".
+ */
+/** @experimental */
+export type RemoteSessionHostStatus =
+  /** No turn is running. */
+  | "idle"
+  /** A turn is running. */
+  | "working"
+  /** The session is blocked on the user: a permission prompt or an `ask_user` question. */
+  | "input-needed"
+  /** The session ended its last turn in an error. */
+  | "error";
 /**
  * Coarse command category for grouping and behavior: runtime built-in, skill-backed command, or SDK/client-owned command
  *
@@ -2952,6 +3023,10 @@ export type DecisionAnswer =
        */
       level: string;
       /**
+       * True when another level has exactly the same probability as `level`. Check this, not only `confidence`.
+       */
+      tied: boolean;
+      /**
        * How peaked the distribution is: `(p_max - 1/n) / (1 - 1/n)`. Not a probability of being correct.
        */
       confidence: number;
@@ -3033,7 +3108,8 @@ export type DecisionErrorKind =
   /** The backend could not be reached or failed. */
   | "unavailable"
   /** Too many decisions requests are already running or waiting on this connection. */
-  | "overloaded";
+  | "overloaded"
+  | (string & {});
 /**
  * One question for the decision model to answer about the context.
  *
@@ -3074,7 +3150,7 @@ export type DecisionQuestion =
        */
       instructions: string;
       /**
-       * Candidate answers. Values must be unique identifiers; the model reads both value and description.
+       * Candidate answers. Values must be unique identifiers; the model reads value and any description.
        */
       options: DecisionOption[];
       /**
@@ -5489,18 +5565,6 @@ export type LocalModelOperation =
   | "registering"
   /** Remove registration and files. */
   | "deleting";
-/**
- * Repository host type
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "SessionContextHostType".
- */
-/** @experimental */
-export type SessionContextHostType =
-  /** Session repository is hosted on GitHub. */
-  | "github"
-  /** Session repository is hosted on Azure DevOps. */
-  | "ado";
 /**
  * Source tiers that can supply a local skill definition.
  *
@@ -8702,34 +8766,6 @@ export type RemoteHostTransport =
       environmentId: string;
     };
 /**
- * What a remote host says one of its sessions is doing right now. Deliberately coarse: this is what a host can report for EVERY session in a catalogue listing, without a client subscribing to each one. AHP's `SessionSummary.status` is the source today; `input-needed` covers both a permission prompt and an `ask_user` question, since the summary does not say which.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "RemoteSessionHostStatus".
- */
-/** @experimental */
-export type RemoteSessionHostStatus =
-  /** No turn is running. */
-  | "idle"
-  /** A turn is running. */
-  | "working"
-  /** The session is blocked on the user: a permission prompt or an `ask_user` question. */
-  | "input-needed"
-  /** The session ended its last turn in an error. */
-  | "error";
-/**
- * Whether the remote task originated from CCA or CLI `--remote`.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "RemoteSessionMetadataTaskType".
- */
-/** @experimental */
-export type RemoteSessionMetadataTaskType =
-  /** GitHub Copilot coding agent task. */
-  | "cca"
-  /** CLI remote task. */
-  | "cli";
-/**
  * Which repository settings file to edit.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -11120,9 +11156,27 @@ export type SandboxCheckEnforcementCommandResult = boolean;
  */
 /** @experimental */
 export type UserSettingsGetOrCreateAhpEnvironmentComputeIdResult = string;
+/**
+ * Whether Auto is available in the controller's model picker.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelsHostAutoAvailabilityResult".
+ */
+/** @experimental */
+/** @internal */
+export type ModelsHostAutoAvailabilityResult = boolean;
 
 /** @experimental */
 export type SessionExtensionsSetManagementToolsEnabledResult = boolean;
+/**
+ * Whether Auto is available in the model picker.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionModelIsAutoAvailableForPickerResult".
+ */
+/** @experimental */
+/** @internal */
+export type SessionModelIsAutoAvailableForPickerResult = boolean;
 /**
  * Whether the credential operation succeeded.
  *
@@ -12866,6 +12920,28 @@ export interface AgentFetchRemotePromptResult {
   prompt?: string | null;
 }
 /**
+ * Validated metadata for a custom agent.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AgentGeneratedMetadata".
+ */
+/** @experimental */
+/** @internal */
+export interface AgentGeneratedMetadata {
+  /**
+   * The nonempty agent name.
+   */
+  name: string;
+  /**
+   * The nonempty agent description.
+   */
+  description: string;
+  /**
+   * The nonempty agent instructions.
+   */
+  instructions: string;
+}
+/**
  * The currently selected custom agent, or null when using the default agent.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -12977,6 +13053,76 @@ export interface AgentList {
    * Available agents
    */
   agents: AgentInfo[];
+}
+/**
+ * A metadata attempt owned by the accepting connection and session incarnation.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AgentMetadataGeneration".
+ */
+/** @experimental */
+/** @internal */
+export interface AgentMetadataGeneration {
+  /**
+   * The runtime-generated attempt identifier.
+   */
+  generationId: string;
+}
+/**
+ * Identifies an accepted metadata attempt for result consumption or cancellation.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AgentMetadataGenerationRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface AgentMetadataGenerationRequest {
+  /**
+   * The runtime-generated attempt identifier.
+   */
+  generationId: string;
+}
+/**
+ * Model facts used to select an agent metadata model and preserve inherited reasoning effort.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AgentMetadataModel".
+ */
+/** @experimental */
+/** @internal */
+export interface AgentMetadataModel {
+  /**
+   * The model identifier from the caller's displayed model list.
+   */
+  id: string;
+  /**
+   * The model display name.
+   */
+  name: string;
+  /**
+   * The billing multiplier, when the catalog supplies one.
+   */
+  billingMultiplier?: number;
+  /**
+   * The model family reported by the catalog.
+   */
+  family?: string;
+  /**
+   * The catalog vendor used to interpret local reasoning capabilities.
+   */
+  vendor?: string;
+  /**
+   * The supported provider endpoints used to interpret reasoning capabilities.
+   */
+  supportedEndpoints?: string[];
+  /**
+   * The reasoning effort levels reported by the catalog.
+   */
+  reasoningEfforts?: string[];
+  /**
+   * The catalog's resolved adaptive thinking capability.
+   */
+  adaptiveThinking?: AdaptiveThinkingSupport;
 }
 /**
  * The resolved registry directory and any creation failure.
@@ -13862,6 +14008,24 @@ export interface ParsedAgentMarkdown {
    * Normalized declarative hook actions, keyed by event name.
    */
   hooks?: Record<string, Record<string, AgentMarkdownJsonValue>[]>;
+}
+/**
+ * Accepts one metadata attempt under the bound session's model, provider, and renewable credential owner.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AgentStartMetadataGenerationRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface AgentStartMetadataGenerationRequest {
+  /**
+   * The user's description of the agent to create.
+   */
+  description: string;
+  /**
+   * The displayed models. Omission uses the session cache; an empty list remains empty before BYOK models are merged.
+   */
+  availableModels?: AgentMetadataModel[];
 }
 /**
  * A proposed agent name.
@@ -18676,6 +18840,190 @@ export interface ClientTaskCancelResult {
   cancelled: boolean;
 }
 /**
+ * Inputs for reconstructing host metadata from an accepted cloud task.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksBuildSessionMetadataParams".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksBuildSessionMetadataParams {
+  /**
+   * Task record returned by Mission Control; service-owned fields remain unrestricted.
+   */
+  task: JsonValue;
+  /**
+   * Account owner used when the repository has no nonempty owner.
+   */
+  owner?: string;
+  /**
+   * Repository supplied when the host created the task.
+   */
+  repository?: RemoteSessionRepository;
+}
+/**
+ * Repository context for the remote session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "RemoteSessionRepository".
+ */
+/** @experimental */
+export interface RemoteSessionRepository {
+  /**
+   * Repository owner or organization login.
+   */
+  owner: string;
+  /**
+   * Repository name.
+   */
+  name: string;
+  /**
+   * Optional branch associated with the remote session.
+   */
+  branch?: string;
+}
+/**
+ * Session metadata and the first nonempty environment id carried by the task.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksBuildSessionMetadataResult".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksBuildSessionMetadataResult {
+  /**
+   * Metadata the host registers for the new remote session.
+   */
+  metadata: RemoteSessionMetadataValue;
+  /**
+   * Environment id from the task's sessions, or null when none is present.
+   */
+  environmentId?: string | null;
+}
+/**
+ * Remote session metadata for the session to hand off (typically obtained from `sessions.list` with `source: "remote"`).
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "RemoteSessionMetadataValue".
+ */
+/** @experimental */
+export interface RemoteSessionMetadataValue {
+  /**
+   * Stable session identifier.
+   */
+  sessionId: string;
+  /**
+   * Session creation time as an ISO 8601 timestamp.
+   */
+  startTime: string;
+  /**
+   * Last-modified time as an ISO 8601 timestamp.
+   */
+  modifiedTime: string;
+  /**
+   * Short summary of the session, when one has been derived.
+   */
+  summary?: string;
+  /**
+   * Optional human-friendly name set via /rename.
+   */
+  name?: string;
+  /**
+   * Always true for remote sessions.
+   */
+  isRemote: true;
+  /**
+   * Most recent working directory context.
+   */
+  context?: SessionContext;
+  /**
+   * GitHub repository the remote session belongs to.
+   */
+  repository: RemoteSessionMetadataRepository;
+  /**
+   * Backing remote session IDs (most recent first).
+   */
+  remoteSessionIds: string[];
+  /**
+   * Pull request number associated with the session.
+   */
+  pullRequestNumber?: number;
+  /**
+   * Original remote resource identifier (task ID or PR node ID).
+   */
+  resourceId?: string;
+  /**
+   * Whether the remote task originated from CCA or CLI `--remote`.
+   */
+  taskType?: RemoteSessionMetadataTaskType;
+  /**
+   * Deadline (ISO 8601) at which a CLI remote session becomes stale without further heartbeats.
+   */
+  staleAt?: string;
+  /**
+   * Server-side task state returned by GitHub.
+   */
+  state?: string;
+  /**
+   * Live status as the owning host reports it in its session listing, so a row for a session running elsewhere can show that it is running. Absent for hosts that publish no such status (the cloud task managers), which read as idle.
+   */
+  hostStatus?: RemoteSessionHostStatus;
+  /**
+   * Host-supplied human description of what the session is doing right now ("running tests", "waiting for approval"). Optional in the protocol and absent on hosts that do not publish it, so never rely on it -- it enriches `hostStatus`, it does not replace it.
+   */
+  hostActivity?: string;
+}
+/**
+ * Pre-resolved working-directory context for session startup.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionContext".
+ */
+/** @experimental */
+export interface SessionContext {
+  /**
+   * Most recent working directory for this session
+   */
+  cwd: string;
+  /**
+   * Git repository root, if the cwd was inside a git repo
+   */
+  gitRoot?: string;
+  /**
+   * Repository slug in `owner/name` form, when known
+   */
+  repository?: string;
+  /**
+   * Repository host type
+   */
+  hostType?: SessionContextHostType;
+  /**
+   * Active git branch
+   */
+  branch?: string;
+}
+/**
+ * GitHub repository the remote session belongs to.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "RemoteSessionMetadataRepository".
+ */
+/** @experimental */
+export interface RemoteSessionMetadataRepository {
+  /**
+   * Repository owner.
+   */
+  owner: string;
+  /**
+   * Repository name.
+   */
+  name: string;
+  /**
+   * Branch associated with the remote session.
+   */
+  branch: string;
+}
+/**
  * Describes the cloud coding-agent task to start and the credential to start it under. Target it either by repository, supplying both `repositoryOwner` and `repositoryName`, or by `owner` alone for an account-level run.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -19223,6 +19571,204 @@ export interface CloudTasksLookupCloudHistoryIdResult {
    * Failure detail when cloud history is unavailable.
    */
   diagnostic?: string;
+}
+/**
+ * Identifies one resume value to resolve to an openable session, the credential for its Mission Control steps, and the candidates the caller has already rejected.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksResolveResumeTargetParams".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksResolveResumeTargetParams {
+  /**
+   * The resume value to resolve: a local session identifier or prefix, or a cloud task identifier.
+   */
+  id: string;
+  /**
+   * Account identity for the Mission Control steps. The runtime resolves the current token for each request. Omit it to run only the local lookups.
+   */
+  authInfo?: JsonValue;
+  /**
+   * Retained credential owner used to renew credentials for this request. Omit it to resolve the default credential for `authInfo`.
+   */
+  authContextId?: string;
+  /**
+   * Name of the embedding client, reported to Mission Control so the service can attribute the request.
+   */
+  integrationId: string;
+  /**
+   * Overrides the GitHub API base URL the task lookup goes to. Intended for testing against a non-production service; omit it in normal use.
+   */
+  debugGithubApiUrl?: string;
+  /**
+   * Directory holding persisted session state to scan for a local match. Omit it to use the default session home.
+   */
+  sessionsHome?: string;
+  /**
+   * Whether a task with no recorded CLI run can be hosted locally. Set it when the caller resumes with a remote session.
+   */
+  allowEmptyCliTask: boolean;
+  /**
+   * Whether the caller can open a cloud session. When false, a task that resolves only to a remote run is reported as unresumable.
+   */
+  hasRemoteSessionManager: boolean;
+  /**
+   * Working-directory repository context used to check whether a remote session can be hosted here. Omit it when the caller has no context.
+   */
+  workingDirectory?: CloudTasksResumeWorkingDirectory;
+  /**
+   * Skip the exact and prefix local-session lookups, because the caller already rejected their candidate.
+   */
+  skipExactLocal: boolean;
+  /**
+   * Skip the local lookup by task identifier, because the caller already rejected its candidate.
+   */
+  skipTaskLocal: boolean;
+  /**
+   * Local session identifiers the caller has already rejected, so resolution skips them and returns the next candidate. Pass the identifiers accumulated across earlier calls.
+   */
+  ignoredLocalSessionIds: string[];
+}
+/**
+ * Repository context of the working directory that would host a resumed remote session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksResumeWorkingDirectory".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksResumeWorkingDirectory {
+  /**
+   * Repository host type, for example `github`.
+   */
+  hostType?: string;
+  /**
+   * Repository in `owner/name` form.
+   */
+  repository?: string;
+  /**
+   * Checked-out branch.
+   */
+  branch?: string;
+}
+/**
+ * One step of resume-target resolution. Read `kind` before any other field. A caller that rejects a `session` candidate calls again with the matching skip flag or ignored identifier.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksResolveResumeTargetResult".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksResolveResumeTargetResult {
+  /**
+   * Outcome: `session` when a session to open matched, `handoff` when the remote session must be handed off, `repo-mismatch` when the remote session belongs to another repository, and `not-found` when nothing matched.
+   */
+  kind: string;
+  /**
+   * Identifier of the session to open. Present only when `kind` is `session`.
+   */
+  sessionId?: string;
+  /**
+   * Where the session candidate came from: `exact-local`, `task-local`, `task-api-local`, or `hosted-remote`.
+   */
+  sessionSource?: string;
+  /**
+   * True when the caller must create a local session that hosts the remote session, instead of resuming a persisted one.
+   */
+  createLocal: boolean;
+  /**
+   * True when the value resolved to an existing local session, remote session, or known but unresumable task.
+   */
+  resolvedToExisting: boolean;
+  /**
+   * Warning to show before the caller hosts the remote session.
+   */
+  warning?: string;
+  /**
+   * Mission Control task identifier for a hosted remote session.
+   */
+  mcTaskId?: string;
+  /**
+   * Existing Mission Control session identifier for a hosted remote session, when the task already has one.
+   */
+  existingMcSessionId?: string;
+  /**
+   * The remote session record, serialized. Present only when `kind` is `handoff`. It is carried as text because its shape is the service's own.
+   */
+  metadataJson?: string;
+  /**
+   * Repository the remote session expects. Present only when `kind` is `repo-mismatch`.
+   */
+  expected?: string;
+  /**
+   * Repository of the current working directory. Present only when `kind` is `repo-mismatch`.
+   */
+  current?: string;
+  /**
+   * Why the cloud lookup produced less than it could have, for logging. It can accompany a successful outcome, so it is not a failure signal.
+   */
+  diagnostic?: string;
+  /**
+   * Human-readable explanation of a failed Mission Control call. Resolution still reports its outcome.
+   */
+  errorMessage?: string;
+  /**
+   * HTTP status code of the failed call, when one was received.
+   */
+  errorStatusCode?: number;
+  /**
+   * Machine-readable classification of the failure, when the service supplied one. Treat an unrecognized value as a generic failure.
+   */
+  errorKind?: string;
+  /**
+   * The error body the service returned, preserved verbatim so a host can surface the service's own message.
+   */
+  errorPayloadJson?: string;
+}
+/**
+ * Resolves task-derived metadata before a host reconstructs a remote session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksResolveSessionFacetsParams".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksResolveSessionFacetsParams {
+  /**
+   * Mission Control task record, with its service-owned fields preserved.
+   */
+  task?: JsonValue;
+  /**
+   * Explicit task type that takes precedence over the task's collaborators.
+   */
+  taskType?: string;
+  /**
+   * Explicit session state that takes precedence over the task's state.
+   */
+  state?: string;
+}
+/**
+ * Metadata for a reconstructed remote session, after explicit overrides apply.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksResolveSessionFacetsResult".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksResolveSessionFacetsResult {
+  /**
+   * Resolved task type, absent when neither a task nor an override exists.
+   */
+  taskType?: string;
+  /**
+   * Nonempty task expiration timestamp; the host retains its own Date override.
+   */
+  staleAt?: string;
+  /**
+   * Resolved session state, including an explicit empty-string override.
+   */
+  state?: string;
 }
 /**
  * Identifies one cloud coding-agent task to resolve to an openable session, the credential to resolve it under, and the local candidates the caller has already rejected.
@@ -21018,9 +21564,9 @@ export interface DecisionLevel {
    */
   label: string;
   /**
-   * When this level applies.
+   * Optional description of when this level applies.
    */
-  description: string;
+  description?: string;
 }
 /**
  * One callable decision model.
@@ -21105,9 +21651,9 @@ export interface DecisionOption {
    */
   value: string;
   /**
-   * When this option applies.
+   * Optional description of when this option applies.
    */
-  description: string;
+  description?: string;
 }
 /**
  * One request to a decision model: shared context plus the questions to answer about it.
@@ -21730,6 +22276,10 @@ export interface McpServerConfigStdio {
    * Working directory for the Stdio MCP server process.
    */
   cwd?: string;
+  /**
+   * Opt in to sharing persisted tool snapshots across workspaces. Only use when the server's tools and instructions do not depend on the workspace or credentials outside its launch configuration. Ignored for workspace configurations, explicit working directories, and workspace-dependent launches.
+   */
+  workspaceIndependent?: boolean;
   /**
    * Environment variables to pass to the Stdio MCP server process.
    */
@@ -30170,6 +30720,14 @@ export interface LlmInferenceHttpRequestStartRequest {
    * Coarse classification of the interaction that produced this request. Open string for forward-compatibility; known values include `conversation-agent`, `conversation-subagent`, `conversation-sampling`, `conversation-background`, `conversation-compaction`, and `conversation-user`. Absent when the runtime did not classify the request. Comes from the runtime's per-request agent context independently of transport; on the CAPI transport the runtime derives the upstream `X-Interaction-Type` header from this same context.
    */
   interactionType?: string;
+  /**
+   * W3C Trace Context traceparent for the OpenTelemetry span of the model call that issued this request: the turn's `chat` span, or for tool-issued calls such as image generation, the call's own span under the owning tool's span. Present when OpenTelemetry tracing is active for the session; absent for WebSocket requests and requests outside a traced model call. `headers` carries it only when the runtime itself propagates trace context to the provider, so forward it to continue the trace.
+   */
+  traceparent?: string;
+  /**
+   * W3C Trace Context tracestate accompanying `traceparent`, when the span has one.
+   */
+  tracestate?: string;
 }
 /**
  * Acknowledgement. Returning successfully simply means the SDK accepted the start frame; it does not imply the request will succeed.
@@ -30808,6 +31366,42 @@ export interface LocalModelsWatchRequest {
   afterRevision: number;
 }
 /**
+ * This runtime's current session capabilities, in the `SessionCapabilities` shape.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "LocalSessionCapabilities".
+ */
+/** @experimental */
+/** @internal */
+export interface LocalSessionCapabilities {
+  /**
+   * UI capabilities of this runtime's session representation.
+   */
+  ui: LocalSessionUICapabilities;
+}
+/**
+ * UI capabilities of this runtime's session representation, named as in `SessionCapabilities.ui`.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "LocalSessionUICapabilities".
+ */
+/** @experimental */
+/** @internal */
+export interface LocalSessionUICapabilities {
+  /**
+   * Whether a structured input responder is available.
+   */
+  elicitation: boolean;
+  /**
+   * Whether an interactive MCP Apps renderer is available.
+   */
+  mcpApps: boolean;
+  /**
+   * Whether a canvas renderer is available.
+   */
+  canvases: boolean;
+}
+/**
  * Persisted local session metadata, including identifiers, timestamps, summary/name, client, context, detached state, and task ID.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -30859,35 +31453,6 @@ export interface LocalSessionMetadataValue {
    * Runtime client name that most recently ran this session: the client that created it, or a client that resumed it and then ran it. Resuming a session only to observe it does not change this. Omitted when unknown, such as for sessions persisted before this field existed.
    */
   lastClientName?: string;
-}
-/**
- * Pre-resolved working-directory context for session startup.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "SessionContext".
- */
-/** @experimental */
-export interface SessionContext {
-  /**
-   * Most recent working directory for this session
-   */
-  cwd: string;
-  /**
-   * Git repository root, if the cwd was inside a git repo
-   */
-  gitRoot?: string;
-  /**
-   * Repository slug in `owner/name` form, when known
-   */
-  repository?: string;
-  /**
-   * Repository host type
-   */
-  hostType?: SessionContextHostType;
-  /**
-   * Active git branch
-   */
-  branch?: string;
 }
 /**
  * Complete parsed definition for editor previews and inline skill expansion.
@@ -31766,6 +32331,10 @@ export interface ManagedSettingsIngestResult {
    * The sandbox object from a cached server policy that a forced refresh declined to serve in full. Folded back into the effective sandbox layer so an outage during a forced refresh still synthesizes the fail-closed sandbox floor from the administrator's known intent.
    */
   serverSandboxFloor?: JsonValue;
+  /**
+   * Whether `serverSandboxFloor` came from in-memory forced-refresh evidence whose `enabled: true` remains advisory on hosts without sandbox support unless another layer sets `failIfUnavailable: true`.
+   */
+  serverSandboxFloorAdvisory?: boolean;
   /**
    * The server fetch failed while a policy demanded a fresh confirmation, which is the strict posture an enterprise opted into rather than an ordinary transient failure.
    */
@@ -37542,6 +38111,72 @@ export interface MetadataContextInfoResult {
   contextInfo?: SessionContextInfo | null;
 }
 /**
+ * Identifying metadata held by the live session, read without workspace I/O or execution-directory restoration.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "MetadataGetLiveMetadataResult".
+ */
+/** @experimental */
+/** @internal */
+export interface MetadataGetLiveMetadataResult {
+  /**
+   * ISO 8601 time when the session started.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  startTime: string;
+  /**
+   * Current session summary, when one is set.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  summary?: string | null;
+  /**
+   * SDK client name that identifies the session's consumer, when one is set.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  clientName?: string | null;
+  /**
+   * Repository name in the session's current options, when one is set.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  repositoryName?: string | null;
+  /**
+   * ID of the parent session that spawned this detached session, when the session is detached.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  detachedFromSpawningParentSessionId?: string | null;
+  /**
+   * Whether the host granted authoritative trust to the session's workspace. False when trust comes only from persisted folder-trust state.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  authoritativeWorkspaceTrust?: boolean;
+  /**
+   * Whether runtime discovery of supported configuration is enabled for the session.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  enableConfigDiscovery?: boolean;
+}
+/**
  * Working directory context options. Git access follows the original session host's authority.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -38166,6 +38801,25 @@ export interface ModelClearStartupSeedRequest {
    * Provider captured with the startup seed; omission matches only an unqualified seed.
    */
   expectedProviderId?: string;
+  /**
+   * Session-scoped default-model assignment. When present, the runtime first installs the
+   * session's standard model inputs (`expectedModel` as the saved settings model, plus
+   * `configProviderId`, `isStaff` and `gptDefaultModelEnabled`) and then clears the seed, so the
+   * clear never resolves against empty inputs. The install happens even when the seed is kept.
+   */
+  sessionModelOverride?: string;
+  /**
+   * Saved settings provider installed with `sessionModelOverride`; ignored without it.
+   */
+  configProviderId?: string;
+  /**
+   * Staff flag installed with `sessionModelOverride`; omission means false.
+   */
+  isStaff?: boolean;
+  /**
+   * GPT default-model experiment flag installed with `sessionModelOverride`; omission means false.
+   */
+  gptDefaultModelEnabled?: boolean;
 }
 
 /** @experimental */
@@ -38425,7 +39079,7 @@ export interface ModelGetReasoningSummariesResult {
    */
   ready: boolean;
   /**
-   * Whether the session's reasoning-summaries experiment assignment has settled. False means this read does not wait for a pending assignment and reports the experiment-derived fields conservatively: `showHiddenHint` is false and `visibility` falls back to `persistedShowReasoning`, or is omitted when none was supplied. A host that wants the assigned answer re-reads until this is true.
+   * Whether the session's reasoning-summaries experiment assignment has settled or its wait has expired. While false, this read does not wait for a pending assignment and reports the experiment-derived fields conservatively. `showHiddenHint` is false, and `visibility` falls back to `persistedShowReasoning` or is omitted when none was supplied. True can report a fallback after the wait expires; a late assignment can change the policy on a subsequent read.
    */
   experimentSettled: boolean;
   /**
@@ -38452,6 +39106,135 @@ export interface ModelGetReasoningSummariesResult {
    * Whether the supplied `persistedShowReasoning` setting only restates the model default. This reports a redundancy, not a standing instruction to delete the setting: it stays true for as long as the setting and the model default agree, including for a user who later chose that value deliberately. It exists for a one-time migration of a legacy setting written before the model default made it redundant, so a host that acts on it owns the cleanup and must gate it behind its own persisted `done` marker, delete only a setting whose value still matches the one it read, and never repeat the deletion on a later launch. Under an off-by-default reasoning-summaries experiment an explicit `showReasoning: true` opt-in also reads as redundant on a summary-producing model, so an ungated host would keep deleting that opt-in and hide summaries again on every launch.
    */
   clearRedundantSetting: boolean;
+}
+/**
+ * Directory supplied by a host for a repository policy read.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelGetRepositoryPolicyRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelGetRepositoryPolicyRequest {
+  /**
+   * Host directory to inspect. Missing or empty means deny all, not the session directory.
+   *
+   * @internal
+   */
+  cwd?: string;
+}
+/**
+ * Repository policy and the runtime's process-wide missing-directory notice.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelGetRepositoryPolicyResult".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelGetRepositoryPolicyResult {
+  /**
+   * Canonical repository restrictions for the supplied directory.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  policy: RepositoryAllowedModelPolicy;
+  /**
+   * Missing-directory notice, returned only once per runtime process.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  warning?: string;
+}
+/**
+ * Repository restrictions without the session's separate host allowlist.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "RepositoryAllowedModelPolicy".
+ */
+/** @experimental */
+/** @internal */
+export interface RepositoryAllowedModelPolicy {
+  /**
+   * Allowed model identifier patterns.
+   *
+   * @internal
+   */
+  globs: string[];
+  /**
+   * Replacement for a restricted model, when the policy specifies one.
+   *
+   * @internal
+   */
+  fallbackModel?: string;
+  /**
+   * Policy origin: default, local, or empty.
+   *
+   * @internal
+   */
+  source: string;
+  /**
+   * Runtime display label for the policy origin.
+   *
+   * @internal
+   */
+  sourceLabel: string;
+}
+/**
+ * Optional caller inputs for model selection policy.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelGetSelectionPolicyRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelGetSelectionPolicyRequest {
+  /**
+   * Evaluate this snapshot instead of the session's cached and registered models.
+   * The session's model-family override is not applied. The result is ready and has one entry
+   * for the requested ID, even when the catalog lacks it; that entry does not establish model availability.
+   *
+   * @internal
+   */
+  snapshot?: ModelSelectionSnapshot;
+}
+/**
+ * A caller-owned catalog and the model whose policy is requested.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelSelectionSnapshot".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelSelectionSnapshot {
+  /**
+   * Model identifier to resolve against the catalog.
+   */
+  modelId: string;
+  /**
+   * Ordered catalog entries, such as the list from `session.model.list` or `models.list`.
+   * All entries must be valid. Duplicate identifiers use the first entry.
+   * An entry without raw `capabilities.supports.reasoning_effort` uses its
+   * `supportedReasoningEfforts` and `defaultReasoningEffort` when present.
+   */
+  catalog: (Model | JsonValue)[];
+}
+/**
+ * Selects the controller's local session projection for an Auto picker read.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelHostAutoAvailabilityRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelHostAutoAvailabilityRequest {
+  /**
+   * Session identifier in the controller's runtime.
+   */
+  sessionId: string;
 }
 /**
  * List of Copilot models available to the resolved user, including capabilities and billing metadata.
@@ -39354,6 +40137,24 @@ export interface ModelSetReasoningEffortResult {
    */
   reasoningEffort: string;
 }
+/**
+ * A message the host shows before its first turn.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelsHeadlessConfigurationMessage".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelsHeadlessConfigurationMessage {
+  /**
+   * Message level: `info` or `warning`.
+   */
+  level: string;
+  /**
+   * Message text.
+   */
+  text: string;
+}
 
 /** @experimental */
 export interface ModelsListRequest {
@@ -39373,6 +40174,246 @@ export interface ModelsListRequest {
    * When true, also lists the utility models the runtime recognizes, which the model picker hides, after the picker models and most preferred first, and marks every utility model with `utility: true`. A session on a utility model sends every request as background work, so hosts can run work such as titles or summaries in one. When omitted or false, the list is unchanged.
    */
   includeUtilityModels?: boolean;
+}
+/**
+ * The model selection a non-interactive host validates before its first turn.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelsResolveHeadlessConfigurationRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelsResolveHeadlessConfigurationRequest {
+  /**
+   * Session the host runs the turn in.
+   */
+  sessionId: string;
+  /**
+   * Whether the host configured a custom model provider.
+   */
+  providerConfigured: boolean;
+  /**
+   * Whether alternative model providers are enabled.
+   */
+  altProvidersEnabled: boolean;
+  /**
+   * Model the host pins for its agent, which owns reasoning-effort semantics when set.
+   */
+  agentModel?: string;
+  /**
+   * Model named on the command line.
+   */
+  cliModel?: string;
+  /**
+   * Model the session had before the host selected one.
+   */
+  initialModel?: string;
+  /**
+   * Model the host selected for the session.
+   */
+  selectedModel: string;
+  /**
+   * Reasoning effort the session currently holds.
+   */
+  sessionReasoningEffort?: string;
+  /**
+   * Reasoning effort named on the command line.
+   */
+  cliReasoningEffort?: string;
+  /**
+   * Reasoning effort named in the merged settings.
+   */
+  configReasoningEffort?: string;
+  /**
+   * Model family the merged settings select.
+   */
+  modelFamily?: string;
+  /**
+   * Model entries from a successful `session.model.list`. Omitted when the host has no catalog.
+   */
+  models?: JsonValue[];
+  /**
+   * Whether the user has token-based billing.
+   */
+  tokenBasedBilling: boolean;
+  /**
+   * Agent mode the session starts in.
+   */
+  initialAgentMode?: string;
+  /**
+   * Model named in the merged settings for plan mode.
+   */
+  planModel?: string;
+  /**
+   * Reasoning effort named in the merged settings for plan mode.
+   */
+  planReasoningEffort?: string;
+  /**
+   * Context tier named in the merged settings for plan mode.
+   */
+  planContextTier?: string;
+}
+/**
+ * The validated model, reasoning effort, and plan-mode selection for a non-interactive first turn.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelsResolveHeadlessConfigurationResult".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelsResolveHeadlessConfigurationResult {
+  /**
+   * Model the turn runs on.
+   */
+  effectiveModel: string;
+  /**
+   * Model the host must switch the session to, when it differs from the selection.
+   */
+  switchModel?: string;
+  /**
+   * Reasoning effort the turn runs with.
+   */
+  reasoningEffort?: string;
+  /**
+   * Error that stops the run, when the selection is not valid.
+   */
+  fatalError?: string;
+  /**
+   * Messages to show before the turn.
+   */
+  messages: ModelsHeadlessConfigurationMessage[];
+  /**
+   * Validated plan-mode model.
+   */
+  planModel?: string;
+  /**
+   * Validated plan-mode reasoning effort.
+   */
+  planReasoningEffort?: string;
+  /**
+   * Plan-mode context tier.
+   */
+  planContextTier?: string;
+}
+/**
+ * The model selection sources a host gathered before it creates its first session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelsResolveStartupConfigurationRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelsResolveStartupConfigurationRequest {
+  /**
+   * Whether the host configured a custom model provider.
+   */
+  providerConfigured: boolean;
+  /**
+   * Whether alternative model providers are enabled.
+   */
+  altProvidersEnabled: boolean;
+  /**
+   * Model the host pins for its agent, which owns reasoning-effort semantics when set.
+   */
+  agentModel?: string;
+  /**
+   * Model named on the command line.
+   */
+  cliModel?: string;
+  /**
+   * Model named in the merged settings.
+   */
+  configModel?: string;
+  /**
+   * Model named in the environment.
+   */
+  environmentModel?: string;
+  /**
+   * Provider ID the merged settings pair with their model.
+   */
+  configProviderId?: string;
+  /**
+   * Auto routing profile named on the command line.
+   */
+  cliAutoTier?: string;
+  /**
+   * Auto routing profile named in the merged settings.
+   */
+  configAutoTier?: string;
+  /**
+   * Fusion tier named in the merged settings, unwrapped from its overridable form. A Fusion tier outranks the settings Auto routing profile.
+   */
+  configFusionTier?: string;
+  /**
+   * Auto routing profile named in the environment.
+   */
+  environmentAutoTier?: string;
+  /**
+   * Reasoning effort named on the command line.
+   */
+  cliReasoningEffort?: string;
+  /**
+   * Reasoning effort named in the merged settings.
+   */
+  configReasoningEffort?: string;
+  /**
+   * Context tier named on the command line.
+   */
+  cliContextTier?: string;
+  /**
+   * Context tier named in the merged settings.
+   */
+  configContextTier?: string;
+  /**
+   * Model family the merged settings select.
+   */
+  modelFamily?: string;
+  /**
+   * Whether dynamic Auto routing is available to the session the host will create. Omitted means unavailable.
+   */
+  dynamicAutoTiersEnabled?: boolean;
+}
+/**
+ * The model, Auto routing profile, reasoning effort, and context tier a host's first session starts with.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelsResolveStartupConfigurationResult".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelsResolveStartupConfigurationResult {
+  /**
+   * Whether the selected provider defines reasoning-effort semantics.
+   */
+  usesProviderDefinedReasoningEffort: boolean;
+  /**
+   * Model the session starts with, when one was named.
+   */
+  initialModel?: string;
+  /**
+   * Provider ID paired with a settings-selected model.
+   */
+  initialProviderId?: string;
+  /**
+   * Runnable Auto routing profile. Omitted when a configured profile was ignored.
+   */
+  initialAutoTier?: string;
+  /**
+   * Whether the Auto routing profile came from the command line or the environment rather than settings. Resume applies only an explicit profile.
+   */
+  initialAutoTierIsExplicit: boolean;
+  /**
+   * Notice to show when a configured profile the host cannot route on was ignored.
+   */
+  autoTierFallbackNotice?: string;
+  /**
+   * Reasoning effort the session starts with.
+   */
+  initialReasoningEffort?: string;
+  /**
+   * Context tier the session starts with.
+   */
+  initialContextTier?: string;
 }
 /**
  * Options for a host's startup model admission check.
@@ -45792,100 +46833,6 @@ export interface RemoteSessionConnectionResult {
   metadata: ConnectedRemoteSessionMetadata;
 }
 /**
- * GitHub repository the remote session belongs to.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "RemoteSessionMetadataRepository".
- */
-/** @experimental */
-export interface RemoteSessionMetadataRepository {
-  /**
-   * Repository owner.
-   */
-  owner: string;
-  /**
-   * Repository name.
-   */
-  name: string;
-  /**
-   * Branch associated with the remote session.
-   */
-  branch: string;
-}
-/**
- * Remote session metadata for the session to hand off (typically obtained from `sessions.list` with `source: "remote"`).
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "RemoteSessionMetadataValue".
- */
-/** @experimental */
-export interface RemoteSessionMetadataValue {
-  /**
-   * Stable session identifier.
-   */
-  sessionId: string;
-  /**
-   * Session creation time as an ISO 8601 timestamp.
-   */
-  startTime: string;
-  /**
-   * Last-modified time as an ISO 8601 timestamp.
-   */
-  modifiedTime: string;
-  /**
-   * Short summary of the session, when one has been derived.
-   */
-  summary?: string;
-  /**
-   * Optional human-friendly name set via /rename.
-   */
-  name?: string;
-  /**
-   * Always true for remote sessions.
-   */
-  isRemote: true;
-  /**
-   * Most recent working directory context.
-   */
-  context?: SessionContext;
-  /**
-   * GitHub repository the remote session belongs to.
-   */
-  repository: RemoteSessionMetadataRepository;
-  /**
-   * Backing remote session IDs (most recent first).
-   */
-  remoteSessionIds: string[];
-  /**
-   * Pull request number associated with the session.
-   */
-  pullRequestNumber?: number;
-  /**
-   * Original remote resource identifier (task ID or PR node ID).
-   */
-  resourceId?: string;
-  /**
-   * Whether the remote task originated from CCA or CLI `--remote`.
-   */
-  taskType?: RemoteSessionMetadataTaskType;
-  /**
-   * Deadline (ISO 8601) at which a CLI remote session becomes stale without further heartbeats.
-   */
-  staleAt?: string;
-  /**
-   * Server-side task state returned by GitHub.
-   */
-  state?: string;
-  /**
-   * Live status as the owning host reports it in its session listing, so a row for a session running elsewhere can show that it is running. Absent for hosts that publish no such status (the cloud task managers), which read as idle.
-   */
-  hostStatus?: RemoteSessionHostStatus;
-  /**
-   * Host-supplied human description of what the session is doing right now ("running tests", "waiting for approval"). Optional in the protocol and absent on hosts that do not publish it, so never rely on it -- it enriches `hostStatus`, it does not replace it.
-   */
-  hostActivity?: string;
-}
-/**
  * One Mission Control task shaped as remote session metadata, with the host identity hints needed to resolve it.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -45940,27 +46887,6 @@ export interface RemoteSessionPageFailure {
    * Whether the step ran out of time.
    */
   timedOut: boolean;
-}
-/**
- * Repository context for the remote session.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "RemoteSessionRepository".
- */
-/** @experimental */
-export interface RemoteSessionRepository {
-  /**
-   * Repository owner or organization login.
-   */
-  owner: string;
-  /**
-   * Repository name.
-   */
-  name: string;
-  /**
-   * Optional branch associated with the remote session.
-   */
-  branch?: string;
 }
 /**
  * Waits for the attached cloud task to publish session.start. Does not create a task or shut down the retained session.
@@ -46390,6 +47316,24 @@ export interface RuntimeHostConfiguration {
    * Include subagent events in the configured event logs.
    */
   eventsLogIncludesSubagents?: boolean;
+  /**
+   * When true, start one best-effort background PowerShell prompt resolution as this configuration is applied.
+   * It has no effect off Windows or when a resolution is already reusable or in flight. False or omitted starts nothing.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  powerShellPromptPrewarm?: boolean;
+  /**
+   * Additional secret environment variable names. The runtime strips them from shell, MCP,
+   * extension and hook environments, and redacts their values. Applied before host startup.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  additionalEnvVarNamesToFilterFromShellsAndMcp?: string[];
 }
 
 /** @experimental */
@@ -48523,6 +49467,10 @@ export interface SessionActivity {
    * Whether the session currently has active work, including running turns or tasks.
    */
   hasActiveWork: boolean;
+  /**
+   * Compute demand for idle detection, separate from cancellability. Absent on older runtimes; callers must fall back to hasActiveWork or abortable. Idle-safe human waits require durable prompt suspension and restoration.
+   */
+  needsCompute?: boolean;
 }
 /**
  * Internal GitHub login parameters.
@@ -50722,7 +51670,7 @@ export interface SessionOpenExperimentOptions {
 /** @experimental */
 export interface SessionOpenFilesystemOptions {
   /**
-   * Opt in to capturing file changes for session rewind and session diff. Capture cannot reconstruct changes made before it was enabled. On create it starts capture from the first turn. It is also honored on resume: for a session that already has tracked prior turns, tracking continues automatically even if this is omitted; passing it on resume additionally enables tracking for an eligible session that has no prior root turn yet. Resuming a session whose prior root turns were never tracked has no restorable baseline, so tracking stays disabled for it and rewind reports file change tracking as unavailable; the resume itself still succeeds, so sessions that predate tracking remain loadable. The opt-in is only rejected when the session can never track (a subagent session, or one without local session storage). It is intentionally absent from the mutable options update because enabling it after edits have occurred would create an incomplete, misleading baseline. Subagents share the parent session's capture store and are not tracked as separate rewind points: a file a subagent writes is attributed to whichever root user turn was open when the capture was staged, just before the tool body ran. A turn cannot open while a staged capture is still in flight, so a subagent tool that staged under the spawning turn stays attributed to it however late the write lands, while a capture it stages after the user's next message belongs to that later turn. Attribution decides which turn's rewind point counts and file preview include that write; it does not narrow which rewinds revert it, because a rewind restores every capture from the selected turn onward, so the earlier spawning turn reverts it as well.
+   * Opt in to capturing file changes for session rewind and session diff. Capture cannot reconstruct changes made before it was enabled. On create it starts capture from the first turn. It is also honored on resume: for a session that already has tracked prior turns, tracking continues automatically even if this is omitted; passing it on resume additionally enables tracking for an eligible session that has no prior root turn yet. Resuming a session whose prior root turns were never tracked has no restorable baseline, so tracking stays disabled for it and rewind reports file change tracking as unavailable; the resume itself still succeeds, so sessions that predate tracking remain loadable. The opt-in is only rejected when the session can never track (a subagent session, or one without local session storage). It is intentionally absent from the mutable options update because enabling it after edits have occurred would create an incomplete, misleading baseline. Subagents share the parent session's capture store and are not tracked as separate rewind points: a file a subagent writes is attributed to whichever root user turn was open when the write landed. A capture is staged just before the tool body runs; when the user's next message opens a turn while that capture is still in flight, the capture is split there, so writes before the message stay with the earlier turn and later writes belong to the new one. Attribution decides which turn's rewind point counts and file preview include that write; it does not narrow which rewinds revert it, because a rewind restores every capture from the selected turn onward, so the earlier spawning turn reverts it as well.
    */
   trackFileChanges?: boolean;
   /**
@@ -57395,28 +58343,6 @@ export interface UIBackgroundAgentTask {
   source?: string;
 }
 /**
- * Live UI callback availability on this runtime's session representation.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "UICallbackCapabilities".
- */
-/** @experimental */
-/** @internal */
-export interface UICallbackCapabilities {
-  /**
-   * Whether a structured input responder is available.
-   */
-  elicitation: boolean;
-  /**
-   * Whether an interactive MCP Apps renderer is available.
-   */
-  mcpApps: boolean;
-  /**
-   * Whether a canvas renderer is available.
-   */
-  canvasRenderer: boolean;
-}
-/**
  * Multi-select string field where each option pairs a value with a display label.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -61918,6 +62844,24 @@ export interface HostConfigureSessionDefaultsRequest {
    * Include subagent events in the configured event logs.
    */
   eventsLogIncludesSubagents?: boolean;
+  /**
+   * When true, start one best-effort background PowerShell prompt resolution as this configuration is applied.
+   * It has no effect off Windows or when a resolution is already reusable or in flight. False or omitted starts nothing.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  powerShellPromptPrewarm?: boolean;
+  /**
+   * Additional secret environment variable names. The runtime strips them from shell, MCP,
+   * extension and hook environments, and redacts their values. Applied before host startup.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  additionalEnvVarNamesToFilterFromShellsAndMcp?: string[];
 }
 /**
  * Application callbacks from the original SDK-owned runtime controller.
@@ -64009,6 +64953,80 @@ export interface TelemetrySetHostEditorAttributionRequest {
    */
   editorVersion?: string;
 }
+/**
+ * Selection facts without mutating the session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelsResolveSelectionResult".
+ */
+/** @experimental */
+export interface ModelsResolveSelectionResult {
+  /**
+   * Resolved model ID, if available.
+   */
+  modelId?: string;
+  /**
+   * Resolved provider ID, if available.
+   */
+  providerId?: string;
+  /**
+   * Source of the selected model.
+   */
+  source: string;
+}
+/**
+ * Captured host inputs for resolving a session's selected model.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelsResolveSelectionRequest".
+ */
+/** @experimental */
+export interface ModelsResolveSelectionRequest {
+  /**
+   * Explicit command-line selection.
+   */
+  cliModel?: string;
+  /**
+   * The captured catalog, or absent when no catalog was loaded.
+   */
+  models?: ModelResolveSelectionCatalogEntry[];
+  /**
+   * The calling host's provider context identity.
+   */
+  providerContextId?: string;
+  /**
+   * The calling host's staff status.
+   */
+  isStaff?: boolean;
+  /**
+   * Whether Auto is available.
+   */
+  autoAvailable: boolean;
+  /**
+   * The model selection captured before resolution.
+   */
+  current: ModelResolveSelectionCurrent;
+  /**
+   * The effective user settings snapshot.
+   */
+  settings: ModelResolveSelectionSettings;
+  /**
+   * Whether the GPT default experiment is enabled.
+   */
+  gptDefaultEnabled: boolean;
+  /**
+   * The session model experiment assignment.
+   */
+  sessionModelOverride?: string;
+  /**
+   * Provider model IDs in discovery order.
+   */
+  providerDiscoveredModelIds?: string[];
+  /**
+   * The calling host's model environment snapshot.
+   */
+  environment: ModelResolveSelectionEnvironment;
+}
 
 /** @experimental */
 export interface ModelsListTokenPriceUnitsRequest {
@@ -64028,6 +65046,20 @@ export interface ModelsListTokenPriceUnitsRequest {
    * When true, also lists the utility models the runtime recognizes, which the model picker hides, after the picker models and most preferred first, and marks every utility model with `utility: true`. A session on a utility model sends every request as background work, so hosts can run work such as titles or summaries in one. When omitted or false, the list is unchanged.
    */
   includeUtilityModels?: boolean;
+}
+/**
+ * Selects the controller's local session projection for an Auto picker read.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelsHostAutoAvailabilityRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelsHostAutoAvailabilityRequest {
+  /**
+   * Session identifier in the controller's runtime.
+   */
+  sessionId: string;
 }
 /**
  * Eligible Azure ML model version and its provider metadata.
@@ -64563,6 +65595,28 @@ export interface LspListRequest {
   workingDirectory: string;
 }
 /**
+ * Inputs for reconstructing host metadata from an accepted cloud task.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksBuildSessionMetadataRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksBuildSessionMetadataRequest {
+  /**
+   * Task record returned by Mission Control; service-owned fields remain unrestricted.
+   */
+  task: JsonValue;
+  /**
+   * Account owner used when the repository has no nonempty owner.
+   */
+  owner?: string;
+  /**
+   * Repository supplied when the host created the task.
+   */
+  repository?: RemoteSessionRepository;
+}
+/**
  * Lists Mission Control task metadata under an explicit account, preserving numbered pagination.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -64615,6 +65669,28 @@ export interface CloudTasksListRequest {
    * Overall listing deadline in milliseconds.
    */
   timeoutMs: number;
+}
+/**
+ * Resolves task-derived metadata before a host reconstructs a remote session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CloudTasksResolveSessionFacetsRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface CloudTasksResolveSessionFacetsRequest {
+  /**
+   * Mission Control task record, with its service-owned fields preserved.
+   */
+  task?: JsonValue;
+  /**
+   * Explicit task type that takes precedence over the task's collaborators.
+   */
+  taskType?: string;
+  /**
+   * Explicit session state that takes precedence over the task's state.
+   */
+  state?: string;
 }
 /**
  * Canonical extension policy and readiness for an existing local session.
@@ -65013,6 +66089,25 @@ export interface SessionModelClearStartupSeedRequest {
    * Provider captured with the startup seed; omission matches only an unqualified seed.
    */
   expectedProviderId?: string;
+  /**
+   * Session-scoped default-model assignment. When present, the runtime first installs the
+   * session's standard model inputs (`expectedModel` as the saved settings model, plus
+   * `configProviderId`, `isStaff` and `gptDefaultModelEnabled`) and then clears the seed, so the
+   * clear never resolves against empty inputs. The install happens even when the seed is kept.
+   */
+  sessionModelOverride?: string;
+  /**
+   * Saved settings provider installed with `sessionModelOverride`; ignored without it.
+   */
+  configProviderId?: string;
+  /**
+   * Staff flag installed with `sessionModelOverride`; omission means false.
+   */
+  isStaff?: boolean;
+  /**
+   * GPT default-model experiment flag installed with `sessionModelOverride`; omission means false.
+   */
+  gptDefaultModelEnabled?: boolean;
 }
 /**
  * Policy from cached and registered models without a network request.
@@ -65030,6 +66125,66 @@ export interface SessionModelGetSelectionPolicyResult {
    * Policy entries in cached catalog order, followed by additional registered models.
    */
   models: ModelSelectionPolicyEntry[];
+}
+/**
+ * Optional caller inputs for model selection policy.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionModelGetSelectionPolicyRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionModelGetSelectionPolicyRequest {
+  /**
+   * Evaluate this snapshot instead of the session's cached and registered models.
+   * The session's model-family override is not applied. The result is ready and has one entry
+   * for the requested ID, even when the catalog lacks it; that entry does not establish model availability.
+   *
+   * @internal
+   */
+  snapshot?: ModelSelectionSnapshot;
+}
+/**
+ * Repository policy and the runtime's process-wide missing-directory notice.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionModelGetRepositoryPolicyResult".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionModelGetRepositoryPolicyResult {
+  /**
+   * Canonical repository restrictions for the supplied directory.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  policy: RepositoryAllowedModelPolicy;
+  /**
+   * Missing-directory notice, returned only once per runtime process.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  warning?: string;
+}
+/**
+ * Directory supplied by a host for a repository policy read.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionModelGetRepositoryPolicyRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionModelGetRepositoryPolicyRequest {
+  /**
+   * Host directory to inspect. Missing or empty means deny all, not the session directory.
+   *
+   * @internal
+   */
+  cwd?: string;
 }
 /**
  * Raw CAPI model descriptions for client-side catalog enrichment.
@@ -66532,26 +67687,18 @@ export interface SessionCommandsListRequest {
   includeClientCommands?: boolean;
 }
 /**
- * Live UI callback availability on this runtime's session representation.
+ * This runtime's current session capabilities, in the `SessionCapabilities` shape.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "SessionUiGetCallbackCapabilitiesResult".
+ * via the `definition` "SessionCapabilitiesGetLocalResult".
  */
 /** @experimental */
 /** @internal */
-export interface SessionUiGetCallbackCapabilitiesResult {
+export interface SessionCapabilitiesGetLocalResult {
   /**
-   * Whether a structured input responder is available.
+   * UI capabilities of this runtime's session representation.
    */
-  elicitation: boolean;
-  /**
-   * Whether an interactive MCP Apps renderer is available.
-   */
-  mcpApps: boolean;
-  /**
-   * Whether a canvas renderer is available.
-   */
-  canvasRenderer: boolean;
+  ui: LocalSessionUICapabilities;
 }
 
 /** @experimental */
@@ -71788,6 +72935,45 @@ export function createInternalServerRpc(connection: MessageConnection) {
                 connection.sendRequest("hooks.listResources", params),
         },
         /** @experimental */
+        models: {
+            /**
+             * Resolves a trusted host's captured selection using its local provider context without changing a session.
+             *
+             * @param params Captured host inputs for resolving a session's selected model.
+             *
+             * @returns Selection facts without mutating the session.
+             */
+            resolveSelection: async (params: ModelsResolveSelectionRequest): Promise<ModelsResolveSelectionResult> =>
+                connection.sendRequest("models.resolveSelection", params),
+            /**
+             * Resolves the model, Auto routing profile, reasoning effort, and context tier a host's first session starts with, from the command-line, settings, and environment sources the host gathered. Command-line values win over settings, and settings win over the environment. Rejects a command-line Auto routing profile with a concrete model, an unknown profile, or a command-line profile the host cannot route on. An ambient profile the host cannot route on is ignored and reported in `autoTierFallbackNotice`. Needs no session, credentials, or network access.
+             *
+             * @param params The model selection sources a host gathered before it creates its first session.
+             *
+             * @returns The model, Auto routing profile, reasoning effort, and context tier a host's first session starts with.
+             */
+            resolveStartupConfiguration: async (params: ModelsResolveStartupConfigurationRequest): Promise<ModelsResolveStartupConfigurationResult> =>
+                connection.sendRequest("models.resolveStartupConfiguration", params),
+            /**
+             * Validates the model, reasoning effort, and plan-mode selection a trusted in-process CLI host gathered for a non-interactive session before its first turn. Reads the calling host's state for `sessionId`, claims an explicit command-line reasoning effort, and records the plan-mode Auto fallback.
+             *
+             * @param params The model selection a non-interactive host validates before its first turn.
+             *
+             * @returns The validated model, reasoning effort, and plan-mode selection for a non-interactive first turn.
+             */
+            resolveHeadlessConfiguration: async (params: ModelsResolveHeadlessConfigurationRequest): Promise<ModelsResolveHeadlessConfigurationResult> =>
+                connection.sendRequest("models.resolveHeadlessConfiguration", params),
+            /**
+             * Reads Auto picker availability from the controller's local session snapshot.
+             *
+             * @param params Selects the controller's local session projection for an Auto picker read.
+             *
+             * @returns Whether Auto is available in the controller's model picker.
+             */
+            hostAutoAvailability: async (params: ModelsHostAutoAvailabilityRequest): Promise<ModelsHostAutoAvailabilityResult> =>
+                connection.sendRequest("models.hostAutoAvailability", params),
+        },
+        /** @experimental */
         providersSource: {
             /**
              * Forwards a saved-model addition over the original authenticated local attachment to its owning server. Requires private CLI-host admission and fails if that attachment is no longer active; never saves to the controller as a fallback.
@@ -72344,6 +73530,15 @@ export function createInternalServerRpc(connection: MessageConnection) {
         /** @experimental */
         cloudTasks: {
             /**
+             * Builds remote-session metadata from an accepted Mission Control task and the host's repository context. An IDE or SDK host uses this after cloud-task creation to register the same session identity, timestamps, name, ordered session ids, and environment id as the CLI. This pure operation makes no network request and creates no session. Nonempty repository owners take precedence over the account owner. Service-owned task fields remain unrestricted. Extensions cannot use this host operation.
+             *
+             * @param params Inputs for reconstructing host metadata from an accepted cloud task.
+             *
+             * @returns Session metadata and the first nonempty environment id carried by the task.
+             */
+            buildSessionMetadata: async (params: CloudTasksBuildSessionMetadataRequest): Promise<CloudTasksBuildSessionMetadataResult> =>
+                connection.sendRequest("cloudTasks.buildSessionMetadata", params),
+            /**
              * Starts a cloud coding-agent task, the remote run whose record `cloudTasks.get` later reads. Answered above any session because the task it creates is not a background task inside one. Hosts other than the CLI want this: a GitHub App or an SDK consumer that hands work to a cloud agent creates the same task under the same credential, and resolving it here keeps one credential, endpoint and validation path. Target the task either by repository, supplying both `repositoryOwner` and `repositoryName`, or by `owner` alone for an account-level run. The result separates a rejected request from a failed one: when `ok` is false, `reason` categorises the rejection and `message` carries the explanation to show, while `failure` describes the HTTP call itself and is present only when one was actually made.
              *
              * @param params Describes the cloud coding-agent task to start and the credential to start it under. Target it either by repository, supplying both `repositoryOwner` and `repositoryName`, or by `owner` alone for an account-level run.
@@ -72442,6 +73637,24 @@ export function createInternalServerRpc(connection: MessageConnection) {
              */
             resolveTaskId: async (params: CloudTasksResolveTaskIdParams): Promise<CloudTasksResolveTaskIdResult> =>
                 connection.sendRequest("cloudTasks.resolveTaskId", params),
+            /**
+             * Resolves one resume value to the session a host should open. The value can be a local session identifier or prefix, or a cloud task identifier. The runtime checks persisted local sessions first, then, when `authInfo` is present, the Mission Control task and its sessions, and decides whether a remote session can be hosted in the working directory. Hosts other than the CLI want this: an IDE or SDK host that resumes by identifier faces the same local, hosted, handoff and repository-mismatch outcomes. The runtime resolves the current credential for each request. A failed service call is reported in the error fields rather than raised. Read `kind` before any other field. When the caller cannot load a returned local candidate, it calls again with the matching skip flag or with the identifier in `ignoredLocalSessionIds`.
+             *
+             * @param params Identifies one resume value to resolve to an openable session, the credential for its Mission Control steps, and the candidates the caller has already rejected.
+             *
+             * @returns One step of resume-target resolution. Read `kind` before any other field. A caller that rejects a `session` candidate calls again with the matching skip flag or ignored identifier.
+             */
+            resolveResumeTarget: async (params: CloudTasksResolveResumeTargetParams): Promise<CloudTasksResolveResumeTargetResult> =>
+                connection.sendRequest("cloudTasks.resolveResumeTarget", params),
+            /**
+             * Resolves task type, expiration timestamp, and state before a host reconstructs a remote session. IDE and SDK hosts need the same collaborator classification and explicit-override rules as the CLI. This operation reads the supplied Mission Control record without network requests or session creation. The service owns the task record's shape; unknown fields do not affect resolution. Explicit taskType and state values take precedence, including empty strings. The host applies any Date override after this call.
+             *
+             * @param params Resolves task-derived metadata before a host reconstructs a remote session.
+             *
+             * @returns Metadata for a reconstructed remote session, after explicit overrides apply.
+             */
+            resolveSessionFacets: async (params: CloudTasksResolveSessionFacetsRequest): Promise<CloudTasksResolveSessionFacetsResult> =>
+                connection.sendRequest("cloudTasks.resolveSessionFacets", params),
         },
         /** @experimental */
         cafeMetrics: {
@@ -75735,6 +76948,13 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
             resolveSelection: async (params: SessionModelResolveSelectionRequest): Promise<SessionModelResolveSelectionResult> =>
                 connection.sendRequest("session.model.resolveSelection", { ...params, sessionId }),
             /**
+             * Reports Auto eligibility for a model picker without fetching a catalog or resolving credentials. An unhydrated roster account is ineligible. Other accounts use the runtime process COPILOT_API_URL or the account API endpoint. This differs from turn resolution eligibility.
+             *
+             * @returns Whether Auto is available in the model picker.
+             */
+            isAutoAvailableForPicker: async (): Promise<SessionModelIsAutoAvailableForPickerResult> =>
+                connection.sendRequest("session.model.isAutoAvailableForPicker", { sessionId }),
+            /**
              * Classifies a serialized model-catalog error and returns request identifiers, authorization details, and the bound account's Copilot settings URL. Hosts use these facts to present catalog failures without parsing provider errors or deriving enterprise URLs themselves. Does not resolve credentials or fetch models.
              *
              * @param params A serialized provider error from a failed model-catalog request.
@@ -75753,10 +76973,28 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
             applyStartupOverlay: async (params: ModelApplyStartupOverlayRequest): Promise<ModelSwitchToResult> =>
                 connection.sendRequest("session.model.applyStartupOverlay", { ...params, sessionId }),
             /**
-             * Clears an unchanged startup model/provider seed before default-model resolution. Never clears a resumed or user-selected model.
+             * Clears an unchanged startup model/provider seed before default-model resolution, optionally installing a session model assignment first. Never clears a resumed or user-selected model.
              */
             clearStartupSeed: async (params: SessionModelClearStartupSeedRequest): Promise<SessionModelClearStartupSeedResult> =>
                 connection.sendRequest("session.model.clearStartupSeed", { ...params, sessionId }),
+            /**
+             * Reads pricing, enablement, entitled reasoning policy, and selectable context tiers from the session's cached and registered model catalog. IDE and protocol hosts use this to render model selectors without duplicating runtime policy. This read never resolves credentials or fetches a catalog. Call session.model.list first; ready remains false until a cached or registered model catalog is available.
+             *
+             * @param params Optional caller inputs for model selection policy.
+             *
+             * @returns Policy from cached and registered models without a network request.
+             */
+            getSelectionPolicy: async (params?: SessionModelGetSelectionPolicyRequest): Promise<SessionModelGetSelectionPolicyResult> =>
+                connection.sendRequest("session.model.getSelectionPolicy", { ...params, sessionId }),
+            /**
+             * Reads canonical repository model restrictions and fallback choice for a directory supplied by the session's host. SDK applications use this to present repository restrictions separately from catalog pricing and host allowlists. The runtime inspects the supplied directory on this host, even for a relay session; it never substitutes the session directory. Missing or empty cwd returns a deny-all policy and a notice only once per runtime process. This read does not change model selection or host restrictions. Policy load errors reject the request.
+             *
+             * @param params Directory supplied by a host for a repository policy read.
+             *
+             * @returns Repository policy and the runtime's process-wide missing-directory notice.
+             */
+            getRepositoryPolicy: async (params: SessionModelGetRepositoryPolicyRequest): Promise<SessionModelGetRepositoryPolicyResult> =>
+                connection.sendRequest("session.model.getRepositoryPolicy", { ...params, sessionId }),
             /**
              * Reads the initial provider-defined reasoning effort for a session without changing its selection. An existing session effort takes precedence.
              *
@@ -76253,6 +77491,31 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             fetchRemotePrompt: async (params: AgentFetchRemotePromptRequest): Promise<AgentFetchRemotePromptResult> =>
                 connection.sendRequest("session.agent.fetchRemotePrompt", { ...params, sessionId }),
+            /**
+             * Accepts one custom-agent metadata attempt using an ephemeral child of the bound session. Preserves its provider and renewable credential owner, selects the existing generation model, suppresses tools and subagent hooks, and limits generation to one turn. The accepting connection owns the attempt until result consumption, cancellation, or session closure.
+             *
+             * @param params Accepts one metadata attempt under the bound session's model, provider, and renewable credential owner.
+             *
+             * @returns A metadata attempt owned by the accepting connection and session incarnation.
+             */
+            startMetadataGeneration: async (params: AgentStartMetadataGenerationRequest): Promise<AgentMetadataGeneration> =>
+                connection.sendRequest("session.agent.startMetadataGeneration", { ...params, sessionId }),
+            /**
+             * Waits for the accepted metadata execution, then consumes its result. The existing child owner retains asynchronous teardown. Only the accepting connection and session incarnation may consume the result, once.
+             *
+             * @param params Identifies an accepted metadata attempt for result consumption or cancellation.
+             *
+             * @returns The validated metadata or the existing model-generation error.
+             */
+            getMetadataGenerationResult: async (params: AgentMetadataGenerationRequest): Promise<AgentMetadataGenerationResult> =>
+                connection.sendRequest("session.agent.getMetadataGenerationResult", { ...params, sessionId }),
+            /**
+             * Cancels an accepted metadata attempt and joins its execution worker. The existing child owner retains asynchronous teardown. Cancellation works before or after a result wait starts, and releases a completed but unconsumed result. Only the accepting connection and session incarnation may cancel the attempt.
+             *
+             * @param params Identifies an accepted metadata attempt for result consumption or cancellation.
+             */
+            cancelMetadataGeneration: async (params: AgentMetadataGenerationRequest): Promise<void> =>
+                connection.sendRequest("session.agent.cancelMetadataGeneration", { ...params, sessionId }),
         },
         /** @experimental */
         skills: {
@@ -76339,6 +77602,24 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
                 connection.sendRequest("session.connectors.withdrawProjection", { sessionId }),
         },
         /** @experimental */
+        managedSettings: {
+            /**
+             * Re-emits the current retained managed-settings snapshot as an ephemeral `session.managed_settings_resolved` event. Does nothing when no snapshot exists. It does not fetch policy or wait for application.
+             */
+            emitResolvedSnapshot: async (): Promise<void> =>
+                connection.sendRequest("session.managedSettings.emitResolvedSnapshot", { sessionId }),
+        },
+        /** @experimental */
+        provider: {
+            /**
+             * Reports whether a custom provider serves the selected model for usage and quota displays. Before a model is selected, a configured custom provider counts.
+             *
+             * @returns Credential-free provider configuration status for the selected model.
+             */
+            getSelectedModelUsageStatus: async (): Promise<ProviderStatus> =>
+                connection.sendRequest("session.provider.getSelectedModelUsageStatus", { sessionId }),
+        },
+        /** @experimental */
         host: {
             /**
              * Updates transient callback and queue controls owned by the original private embedding host. Foreign and extension connections cannot update these controls.
@@ -76385,14 +77666,17 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
                 connection.sendRequest("session.taskAnalytics.flushBeforeExit", { sessionId }),
         },
         /** @experimental */
-        ui: {
+        capabilities: {
             /**
-             * Reads current UI callback availability from this runtime's session representation. Includes host-owned capabilities and attached providers without registering a provider. For remote sessions, reports this runtime's local UI callbacks, not the remote execution host's callbacks.
+             * Reads the session capabilities that this runtime's own session representation currently has, in the `SessionCapabilities` shape. Includes host-owned capabilities, direct capability updates, and attached providers without registering a provider. For a remote session, reports this runtime's local capabilities, not the remote execution host's capabilities. Omits connection-scoped `autoModeRecovery`.
              *
-             * @returns Live UI callback availability on this runtime's session representation.
+             * @returns This runtime's current session capabilities, in the `SessionCapabilities` shape.
              */
-            getCallbackCapabilities: async (): Promise<SessionUiGetCallbackCapabilitiesResult> =>
-                connection.sendRequest("session.ui.getCallbackCapabilities", { sessionId }),
+            getLocal: async (): Promise<SessionCapabilitiesGetLocalResult> =>
+                connection.sendRequest("session.capabilities.getLocal", { sessionId }),
+        },
+        /** @experimental */
+        ui: {
             /**
              * Resolves a pending elicitation request after direct interaction in the trusted in-process client or authenticated owning host. Only a response to the built-in ask_user tool becomes trusted human evidence; a decline or dismissal records the person's refusal, which grants nothing.
              *
@@ -76453,6 +77737,16 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             repositoryDisabledNames: async (params: SessionRepositoryDisabledNamesRequest): Promise<RepositoryDisabledNamesResult> =>
                 connection.sendRequest("session.permissions.repositoryDisabledNames", { ...params, sessionId }),
+        },
+        /** @experimental */
+        metadata: {
+            /**
+             * Reads identifying metadata from the live session without workspace I/O, execution-directory restoration, or event publication.
+             *
+             * @returns Identifying metadata held by the live session, read without workspace I/O or execution-directory restoration.
+             */
+            getLiveMetadata: async (): Promise<MetadataGetLiveMetadataResult> =>
+                connection.sendRequest("session.metadata.getLiveMetadata", { sessionId }),
         },
         /** @experimental */
         settings: {

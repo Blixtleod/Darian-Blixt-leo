@@ -23,7 +23,7 @@ import javax.annotation.processing.Generated;
 @javax.annotation.processing.Generated("copilot-sdk-codegen")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
-record SessionUiGetCallbackCapabilitiesParams(
+record SessionManagedSettingsEmitResolvedSnapshotParams(
     /** Target session identifier */
     @JsonProperty("sessionId") String sessionId
 ) {
@@ -32,7 +32,7 @@ record SessionUiGetCallbackCapabilitiesParams(
      * Creates a record positionally.
      * Use {@link #builder()} for named construction.
      */
-    SessionUiGetCallbackCapabilitiesParams {}
+    SessionManagedSettingsEmitResolvedSnapshotParams {}
 
     /**
      * Returns a named builder.
@@ -66,8 +66,8 @@ record SessionUiGetCallbackCapabilitiesParams(
          * @throws IllegalStateException if a required property is missing
          * @since 2.0.0
          */
-        public SessionUiGetCallbackCapabilitiesParams build() {
-            return new SessionUiGetCallbackCapabilitiesParams(sessionId);
+        public SessionManagedSettingsEmitResolvedSnapshotParams build() {
+            return new SessionManagedSettingsEmitResolvedSnapshotParams(sessionId);
         }
     }
 }

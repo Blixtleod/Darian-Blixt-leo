@@ -122,6 +122,17 @@ public final class SessionModelApi {
     }
 
     /**
+     * Reports Auto eligibility for a model picker without fetching a catalog or resolving credentials. An unhydrated roster account is ineligible. Other accounts use the runtime process COPILOT_API_URL or the account API endpoint. This differs from turn resolution eligibility.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<Boolean> isAutoAvailableForPicker() {
+        return caller.invoke("session.model.isAutoAvailableForPicker", java.util.Map.of("sessionId", this.sessionId), Boolean.class);
+    }
+
+    /**
      * Classifies a serialized model-catalog error and returns request identifiers, authorization details, and the bound account's Copilot settings URL. Hosts use these facts to present catalog failures without parsing provider errors or deriving enterprise URLs themselves. Does not resolve credentials or fetch models.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden
@@ -202,7 +213,7 @@ public final class SessionModelApi {
     }
 
     /**
-     * Clears an unchanged startup model/provider seed before default-model resolution. Never clears a resumed or user-selected model.
+     * Clears an unchanged startup model/provider seed before default-model resolution, optionally installing a session model assignment first. Never clears a resumed or user-selected model.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden
      * by the session-scoped wrapper; any value provided is ignored.
@@ -258,6 +269,22 @@ public final class SessionModelApi {
     @CopilotExperimental
     public CompletableFuture<SessionModelGetSelectionPolicyResult> getSelectionPolicy() {
         return caller.invoke("session.model.getSelectionPolicy", java.util.Map.of("sessionId", this.sessionId), SessionModelGetSelectionPolicyResult.class);
+    }
+
+    /**
+     * Reads canonical repository model restrictions and fallback choice for a directory supplied by the session's host. SDK applications use this to present repository restrictions separately from catalog pricing and host allowlists. The runtime inspects the supplied directory on this host, even for a relay session; it never substitutes the session directory. Missing or empty cwd returns a deny-all policy and a notice only once per runtime process. This read does not change model selection or host restrictions. Policy load errors reject the request.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelGetRepositoryPolicyResult> getRepositoryPolicy(SessionModelGetRepositoryPolicyParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.model.getRepositoryPolicy", _p, ModelGetRepositoryPolicyResult.class);
     }
 
     /**

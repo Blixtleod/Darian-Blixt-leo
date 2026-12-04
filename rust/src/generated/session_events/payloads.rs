@@ -9916,7 +9916,7 @@ pub enum AutoTier {
     Custom(String),
 }
 impl AutoTier {
-    /// Returns the routing identifier without losing unknown values.
+    /// Returns the wire value without losing unknown values.
     pub fn as_str(&self) -> &str {
         match self {
             Self::Efficiency => "efficiency",
@@ -10767,7 +10767,7 @@ pub enum RecommendedAutoTier {
     Custom(String),
 }
 impl RecommendedAutoTier {
-    /// Returns the routing identifier without losing unknown values.
+    /// Returns the wire value without losing unknown values.
     pub fn as_str(&self) -> &str {
         match self {
             Self::Efficiency => "efficiency",

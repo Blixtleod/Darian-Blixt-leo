@@ -7,6 +7,8 @@ package e2e
 import (
 	"io"
 	"net/http"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +23,8 @@ type interceptedRequest struct {
 	agentID         string
 	parentAgentID   string
 	interactionType string
+	traceparent     string
+	tracestate      string
 	body            string
 }
 
@@ -38,11 +42,15 @@ func (rt *recordingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	agentID := ""
 	parentAgentID := ""
 	interactionType := ""
+	traceparent := ""
+	tracestate := ""
 	if rctx != nil {
 		sessionID = rctx.SessionID
 		agentID = rctx.AgentID
 		parentAgentID = rctx.ParentAgentID
 		interactionType = rctx.InteractionType
+		traceparent = rctx.Traceparent
+		tracestate = rctx.Tracestate
 	}
 	bodyBytes := []byte(nil)
 	if req.Body != nil {
@@ -57,6 +65,8 @@ func (rt *recordingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 		agentID:         agentID,
 		parentAgentID:   parentAgentID,
 		interactionType: interactionType,
+		traceparent:     traceparent,
+		tracestate:      tracestate,
 		body:            bodyText,
 	})
 	rt.mu.Unlock()
@@ -176,4 +186,74 @@ func TestCopilotRequestSessionID(t *testing.T) {
 			t.Fatalf("Expected synthetic content in assistant reply, got %q", assistantText(result))
 		}
 	})
+}
+
+// TestCopilotRequestTraceContext asserts the request handler receives the W3C
+// trace context of the chat span the runtime exports for the inference call.
+func TestCopilotRequestTraceContext(t *testing.T) {
+	t.Parallel()
+	testharness.SkipIfInProcess(t, "an LLM inference provider is process-global in-process")
+	ctx := testharness.NewTestContext(t)
+	telemetryPath := filepath.Join(ctx.WorkDir, "request-handler-trace.jsonl")
+	transport := &recordingTransport{}
+	client := ctx.NewClient(func(o *copilot.ClientOptions) {
+		o.Models.RequestHandler = &copilot.CopilotRequestHandler{Transport: transport}
+		o.Observability.Telemetry = &copilot.TelemetryConfig{
+			FilePath:     telemetryPath,
+			ExporterType: "file",
+			SourceName:   "go-request-handler-trace-e2e",
+		}
+	})
+	t.Cleanup(func() { client.ForceStop() })
+
+	session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
+	if err != nil {
+		t.Fatalf("Failed to create session: %v", err)
+	}
+	result, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say OK."})
+	if err != nil {
+		t.Fatalf("send_and_wait failed: %v", err)
+	}
+	_ = session.Disconnect()
+	if !strings.Contains(assistantText(result), "OK from the synthetic") {
+		t.Fatalf("Expected synthetic content in assistant reply, got %q", assistantText(result))
+	}
+
+	// Stopping the client flushes the file exporter.
+	if err := client.Stop(); err != nil {
+		t.Logf("Stop returned: %v", err)
+	}
+	entries, err := readTelemetryEntries(t, telemetryPath)
+	if err != nil {
+		t.Fatalf("readTelemetryEntries failed: %v", err)
+	}
+	var spans []map[string]any
+	for _, e := range entries {
+		if telemetryType(e) == "span" {
+			spans = append(spans, e)
+		}
+	}
+	chatSpans := spansWithOperation(spans, "chat")
+
+	inference := transport.inferenceRecords()
+	if len(inference) == 0 {
+		t.Fatal("Expected at least one intercepted inference request")
+	}
+	traceparentPattern := regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$`)
+	for _, r := range inference {
+		parts := traceparentPattern.FindStringSubmatch(r.traceparent)
+		if parts == nil {
+			t.Fatalf("Unexpected traceparent %q", r.traceparent)
+		}
+		found := false
+		for _, span := range chatSpans {
+			if stringProp(span, "traceId") == parts[1] && stringProp(span, "spanId") == parts[2] {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("No exported chat span matches traceparent %q", r.traceparent)
+		}
+	}
 }

@@ -32,15 +32,6 @@ export type {
     SessionPermissionsNotifyPendingPromptShownRequest,
 } from "./generated/rpc.js";
 export { toSavedProviderConfiguration } from "./providerConfiguration.js";
-export {
-    CopilotDecisions,
-    decisionErrorData,
-    decisionErrorKind,
-    type DecisionCallOptions,
-    type DecisionsAskResultWithNames,
-    type YesNoOptions,
-    type YesNoResult,
-} from "./decisions.js";
 export type {
     Account,
     AccountHealth,

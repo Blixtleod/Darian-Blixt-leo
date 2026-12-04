@@ -511,7 +511,7 @@ final class CopilotRequestTestSupport {
 
     /** A single request the handler intercepted. */
     record InterceptedRequest(String url, String sessionId, String agentId, String parentAgentId,
-            String agentInvocationId, String interactionType, String body) {
+            String agentInvocationId, String interactionType, String traceparent, String tracestate, String body) {
     }
 
     /**
@@ -548,7 +548,8 @@ final class CopilotRequestTestSupport {
             String url = request.uri().toString();
             String body = requestBodyText(request);
             records.add(new InterceptedRequest(url, ctx.sessionId(), ctx.agentId(), ctx.parentAgentId(),
-                    ctx.withUrl(url).withHeaders(ctx.headers()).agentInvocationId(), ctx.interactionType(), body));
+                    ctx.withUrl(url).withHeaders(ctx.headers()).agentInvocationId(), ctx.interactionType(),
+                    ctx.traceparent(), ctx.tracestate(), body));
             if (isInferenceUrl(url)) {
                 return buildInferenceResponse(url, body, text);
             }

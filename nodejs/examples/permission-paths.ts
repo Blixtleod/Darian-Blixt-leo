@@ -40,6 +40,8 @@ try {
         },
         github: { capi: { enabled: false } },
     });
+    const providerStatus = await session["internalRpc"].provider.getSelectedModelUsageStatus();
+    assert.equal(providerStatus.hasCustomProvider, true);
     const initial = await session.rpc.permissions.paths.list();
     assert.equal(initial.primary, workspace);
     await session.rpc.permissions.configure({
@@ -67,6 +69,7 @@ try {
         JSON.stringify({
             additionalDirectoryAllowed: granted.allowed,
             primaryUpdated: updated.primary === nextWorkspace,
+            selectedModelUsesCustomProvider: providerStatus.hasCustomProvider,
             withinWorkspace: withinWorkspace.allowed,
         })
     );

@@ -27,7 +27,9 @@ public record SessionMetadataActivityResult(
     /** Whether an in-flight operation can currently be aborted. */
     @JsonProperty("abortable") Boolean abortable,
     /** Whether the session currently has active work, including running turns or tasks. */
-    @JsonProperty("hasActiveWork") Boolean hasActiveWork
+    @JsonProperty("hasActiveWork") Boolean hasActiveWork,
+    /** Compute demand for idle detection, separate from cancellability. Absent on older runtimes; callers must fall back to hasActiveWork or abortable. Idle-safe human waits require durable prompt suspension and restoration. */
+    @JsonProperty("needsCompute") Boolean needsCompute
 ) {
 
     /**
@@ -51,6 +53,7 @@ public record SessionMetadataActivityResult(
         private Builder() {}
         private Boolean abortable;
         private Boolean hasActiveWork;
+        private Boolean needsCompute;
 
         /**
          * Sets the {@code abortable} property.
@@ -75,6 +78,17 @@ public record SessionMetadataActivityResult(
         }
 
         /**
+         * Sets the {@code needsCompute} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder needsCompute(Boolean value) {
+            this.needsCompute = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -83,7 +97,7 @@ public record SessionMetadataActivityResult(
         public SessionMetadataActivityResult build() {
             if (abortable == null) throw new IllegalStateException("Missing required property: abortable");
             if (hasActiveWork == null) throw new IllegalStateException("Missing required property: hasActiveWork");
-            return new SessionMetadataActivityResult(abortable, hasActiveWork);
+            return new SessionMetadataActivityResult(abortable, hasActiveWork, needsCompute);
         }
     }
 }

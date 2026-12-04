@@ -13,6 +13,25 @@ pub use crate::generated::api_types::*;
 pub use crate::generated::rpc::*;
 pub use crate::types::{AutopilotObjectiveGetStateDetails, ExtensionListDetails};
 
+impl From<Model> for AgentMetadataModel {
+    /// Converts a catalog model returned by [`crate::Client::list_models`] for
+    /// metadata generation.
+    fn from(model: Model) -> Self {
+        Self {
+            id: model.id,
+            name: model.name,
+            vendor: model.vendor,
+            billing_multiplier: model.billing.and_then(|billing| billing.multiplier),
+            reasoning_efforts: model.supported_reasoning_efforts,
+            adaptive_thinking: model
+                .capabilities
+                .supports
+                .and_then(|supports| supports.adaptive_thinking),
+            ..Self::default()
+        }
+    }
+}
+
 impl SessionRpcExtensions<'_> {
     /// List session extensions with executable module paths and process log paths.
     ///

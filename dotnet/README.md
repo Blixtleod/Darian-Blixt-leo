@@ -1603,7 +1603,7 @@ var client = new CopilotClient(new CopilotClientOptions
 - `SourceName` - Instrumentation scope name
 - `CaptureContent` - Whether to capture message content
 
-W3C trace context propagates on create, resume, send, and tool callbacks. Use `AddSource("microsoft.copilot")` to export `copilot.tool_handler` parents under CLI spans.
+W3C trace context propagates on create, resume, send, tool callbacks, and HTTP request handler callbacks. Use `AddSource("microsoft.copilot")` to export `copilot.tool_handler` and `copilot.request_handler` parents under CLI spans. Because the request handler runs under an `Activity` parented to the model call's span, an `HttpClient` that forwards the request sends that trace context as `traceparent`; to suppress it, forward through a `SocketsHttpHandler` whose `ActivityHeadersPropagator` is `DistributedContextPropagator.CreateNoOutputPropagator()`.
 
 Without listeners, context propagates. `Observability.Telemetry` configures runtime export only. No extra dependencies.
 

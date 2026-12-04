@@ -274,29 +274,6 @@ pub(crate) struct LifecycleDiagnosticsConfiguration {
 }
 crate::record_serde::wire_record!(LifecycleDiagnosticsConfiguration { expose: "expose" if is_none, persist: "persist" if is_none });
 
-/// Pre-resolved working-directory context for session startup.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct SessionContext {
-    /// Active git branch
-    pub branch: Option<String>,
-    /// Most recent working directory for this session
-    pub cwd: String,
-    /// Git repository root, if the cwd was inside a git repo
-    pub git_root: Option<String>,
-    /// Repository host type
-    pub host_type: Option<SessionContextHostType>,
-    /// Repository slug in `owner/name` form, when known
-    pub repository: Option<String>,
-}
-crate::record_serde::wire_record!(SessionContext { branch: "branch" if is_none, cwd: "cwd", git_root: "gitRoot" if is_none, host_type: "hostType" if is_none, repository: "repository" if is_none });
-
 /// Persisted local session metadata, including identifiers, timestamps, summary/name, client, context, detached state, and task ID.
 ///
 /// <div class="warning">
@@ -2911,74 +2888,6 @@ pub struct RemoteControlConfig {
 }
 crate::record_serde::wire_record!(RemoteControlConfig { existing_mc_session: "existingMcSession" if is_none, explicit: "explicit", remote: "remote", silent: "silent", steerable: "steerable", task_id: "taskId" if is_none });
 
-/// GitHub repository the remote session belongs to.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct RemoteSessionMetadataRepository {
-    /// Branch associated with the remote session.
-    pub branch: String,
-    /// Repository name.
-    pub name: String,
-    /// Repository owner.
-    pub owner: String,
-}
-crate::record_serde::wire_record!(RemoteSessionMetadataRepository {
-    branch: "branch",
-    name: "name",
-    owner: "owner"
-});
-
-/// Remote session metadata for the session to hand off (typically obtained from `sessions.list` with `source: "remote"`).
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct RemoteSessionMetadataValue {
-    /// Most recent working directory context.
-    pub context: Option<SessionContext>,
-    /// Host-supplied human description of what the session is doing right now ("running tests", "waiting for approval"). Optional in the protocol and absent on hosts that do not publish it, so never rely on it -- it enriches `hostStatus`, it does not replace it.
-    pub host_activity: Option<String>,
-    /// Live status as the owning host reports it in its session listing, so a row for a session running elsewhere can show that it is running. Absent for hosts that publish no such status (the cloud task managers), which read as idle.
-    pub host_status: Option<RemoteSessionHostStatus>,
-    /// Always true for remote sessions.
-    pub is_remote: bool,
-    /// Last-modified time as an ISO 8601 timestamp.
-    pub modified_time: String,
-    /// Optional human-friendly name set via /rename.
-    pub name: Option<String>,
-    /// Pull request number associated with the session.
-    pub pull_request_number: Option<i64>,
-    /// Backing remote session IDs (most recent first).
-    pub remote_session_ids: Vec<String>,
-    /// GitHub repository the remote session belongs to.
-    pub repository: RemoteSessionMetadataRepository,
-    /// Original remote resource identifier (task ID or PR node ID).
-    pub resource_id: Option<String>,
-    /// Stable session identifier.
-    pub session_id: SessionId,
-    /// Deadline (ISO 8601) at which a CLI remote session becomes stale without further heartbeats.
-    pub stale_at: Option<String>,
-    /// Session creation time as an ISO 8601 timestamp.
-    pub start_time: String,
-    /// Server-side task state returned by GitHub.
-    pub state: Option<String>,
-    /// Short summary of the session, when one has been derived.
-    pub summary: Option<String>,
-    /// Whether the remote task originated from CCA or CLI `--remote`.
-    pub task_type: Option<RemoteSessionMetadataTaskType>,
-}
-crate::record_serde::wire_record!(RemoteSessionMetadataValue { context: "context" if is_none, host_activity: "hostActivity" if is_none, host_status: "hostStatus" if is_none, is_remote: "isRemote", modified_time: "modifiedTime", name: "name" if is_none, pull_request_number: "pullRequestNumber" if is_none, remote_session_ids: "remoteSessionIds", repository: "repository", resource_id: "resourceId" if is_none, session_id: "sessionId", stale_at: "staleAt" if is_none, start_time: "startTime", state: "state" if is_none, summary: "summary" if is_none, task_type: "taskType" if is_none });
-
 /// One Mission Control task shaped as remote session metadata, with the host identity hints needed to resolve it.
 ///
 /// <div class="warning">
@@ -3023,25 +2932,6 @@ pub(crate) struct RemoteSessionPageFailure {
 }
 crate::record_serde::wire_record!(RemoteSessionPageFailure { error_kind: "errorKind" if is_none, error_payload: "errorPayload" if is_none, message: "message", status_code: "statusCode" if is_none, timed_out: "timedOut" });
 
-/// Repository context for the remote session.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct RemoteSessionRepository {
-    /// Optional branch associated with the remote session.
-    pub branch: Option<String>,
-    /// Repository name.
-    pub name: String,
-    /// Repository owner or organization login.
-    pub owner: String,
-}
-crate::record_serde::wire_record!(RemoteSessionRepository { branch: "branch" if is_none, name: "name", owner: "owner" });
-
 /// Conversation records accepted by a semantic session import.
 ///
 /// <div class="warning">
@@ -3085,11 +2975,10 @@ pub struct SessionActivity {
     pub abortable: bool,
     /// Whether the session currently has active work, including running turns or tasks.
     pub has_active_work: bool,
+    /// Compute demand for idle detection, separate from cancellability. Absent on older runtimes; callers must fall back to hasActiveWork or abortable. Idle-safe human waits require durable prompt suspension and restoration.
+    pub needs_compute: Option<bool>,
 }
-crate::record_serde::wire_record!(SessionActivity {
-    abortable: "abortable",
-    has_active_work: "hasActiveWork"
-});
+crate::record_serde::wire_record!(SessionActivity { abortable: "abortable", has_active_work: "hasActiveWork", needs_compute: "needsCompute" if is_none });
 
 /// Internal GitHub login parameters.
 ///
@@ -5455,7 +5344,7 @@ crate::record_serde::wire_record!(SessionOpenExperimentOptions { assignments: "a
 pub struct SessionOpenFilesystemOptions {
     /// Additional directories the agent may access beyond the working directory. Each entry is granted to the session's file-access allow-list and surfaced to the model (system prompt context and `@`-mention completion). Conventional `.github/skills/` and `.github/agents/` definitions under each directory also join the session's project catalogs when their existing subsystem gates are enabled: added-root skills require both `enableConfigDiscovery` and effective `enableSkills`; added-root agents require `enableConfigDiscovery`. Supplying a directory therefore activates configuration from it and should be treated as a trust decision. Absolute paths are recommended; a relative path is resolved against the session's working directory. Nonexistent or unresolvable entries are skipped with a warning. This is applied during session creation and cold resume and is not persisted, so a cold resume must re-supply the directories.
     pub additional_directories: Option<Vec<String>>,
-    /// Opt in to capturing file changes for session rewind and session diff. Capture cannot reconstruct changes made before it was enabled. On create it starts capture from the first turn. It is also honored on resume: for a session that already has tracked prior turns, tracking continues automatically even if this is omitted; passing it on resume additionally enables tracking for an eligible session that has no prior root turn yet. Resuming a session whose prior root turns were never tracked has no restorable baseline, so tracking stays disabled for it and rewind reports file change tracking as unavailable; the resume itself still succeeds, so sessions that predate tracking remain loadable. The opt-in is only rejected when the session can never track (a subagent session, or one without local session storage). It is intentionally absent from the mutable options update because enabling it after edits have occurred would create an incomplete, misleading baseline. Subagents share the parent session's capture store and are not tracked as separate rewind points: a file a subagent writes is attributed to whichever root user turn was open when the capture was staged, just before the tool body ran. A turn cannot open while a staged capture is still in flight, so a subagent tool that staged under the spawning turn stays attributed to it however late the write lands, while a capture it stages after the user's next message belongs to that later turn. Attribution decides which turn's rewind point counts and file preview include that write; it does not narrow which rewinds revert it, because a rewind restores every capture from the selected turn onward, so the earlier spawning turn reverts it as well.
+    /// Opt in to capturing file changes for session rewind and session diff. Capture cannot reconstruct changes made before it was enabled. On create it starts capture from the first turn. It is also honored on resume: for a session that already has tracked prior turns, tracking continues automatically even if this is omitted; passing it on resume additionally enables tracking for an eligible session that has no prior root turn yet. Resuming a session whose prior root turns were never tracked has no restorable baseline, so tracking stays disabled for it and rewind reports file change tracking as unavailable; the resume itself still succeeds, so sessions that predate tracking remain loadable. The opt-in is only rejected when the session can never track (a subagent session, or one without local session storage). It is intentionally absent from the mutable options update because enabling it after edits have occurred would create an incomplete, misleading baseline. Subagents share the parent session's capture store and are not tracked as separate rewind points: a file a subagent writes is attributed to whichever root user turn was open when the write landed. A capture is staged just before the tool body runs; when the user's next message opens a turn while that capture is still in flight, the capture is split there, so writes before the message stay with the earlier turn and later writes belong to the new one. Attribution decides which turn's rewind point counts and file preview include that write; it does not narrow which rewinds revert it, because a rewind restores every capture from the selected turn onward, so the earlier spawning turn reverts it as well.
     pub track_file_changes: Option<bool>,
     /// Pre-resolved working-directory context for session startup.
     pub working_directory_context: Option<SessionContext>,
@@ -11582,6 +11471,23 @@ pub struct SessionModelStartupAdmissionResult {
 }
 crate::record_serde::wire_record!(SessionModelStartupAdmissionResult { catalog_ready: "catalogReady", claimed_enablement: "claimedEnablement", model_to_enable: "modelToEnable" if is_none, requires_enablement: "requiresEnablement", selected_model: "selectedModel" if is_none });
 
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionModelIsAutoAvailableForPickerParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionModelIsAutoAvailableForPickerParams {
+    session_id: "sessionId"
+});
+
 /// A serialized provider error from a failed model-catalog request.
 ///
 /// <div class="warning">
@@ -11752,8 +11658,19 @@ pub(crate) struct SessionModelClearStartupSeedParams {
     pub expected_model: String,
     /// Provider captured with the startup seed; omission matches only an unqualified seed.
     pub expected_provider_id: Option<String>,
+    /// Session-scoped default-model assignment. When present, the runtime first installs the
+    /// session's standard model inputs (`expectedModel` as the saved settings model, plus
+    /// `configProviderId`, `isStaff` and `gptDefaultModelEnabled`) and then clears the seed, so the
+    /// clear never resolves against empty inputs. The install happens even when the seed is kept.
+    pub session_model_override: Option<String>,
+    /// Saved settings provider installed with `sessionModelOverride`; ignored without it.
+    pub config_provider_id: Option<String>,
+    /// Staff flag installed with `sessionModelOverride`; omission means false.
+    pub is_staff: Option<bool>,
+    /// GPT default-model experiment flag installed with `sessionModelOverride`; omission means false.
+    pub gpt_default_model_enabled: Option<bool>,
 }
-crate::record_serde::wire_record!(SessionModelClearStartupSeedParams { expected_model: "expectedModel", expected_provider_id: "expectedProviderId" if is_none });
+crate::record_serde::wire_record!(SessionModelClearStartupSeedParams { expected_model: "expectedModel", expected_provider_id: "expectedProviderId" if is_none, session_model_override: "sessionModelOverride" if is_none, config_provider_id: "configProviderId" if is_none, is_staff: "isStaff" if is_none, gpt_default_model_enabled: "gptDefaultModelEnabled" if is_none });
 
 ///
 /// <div class="warning">
@@ -11823,6 +11740,26 @@ crate::record_serde::wire_record!(SessionModelGetSelectionPolicyParams {
     session_id: "sessionId"
 });
 
+/// Complete wire parameters for a session model selection policy request.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionModelGetSelectionPolicyWireParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+    /// Evaluate this snapshot instead of the session's cached and registered models.
+    /// The session's model-family override is not applied. The result is ready and has one entry
+    /// for the requested ID, even when the catalog lacks it; that entry does not establish model availability.
+    #[doc(hidden)]
+    pub(crate) snapshot: Option<ModelSelectionSnapshot>,
+}
+crate::record_serde::wire_record!(SessionModelGetSelectionPolicyWireParams { session_id: "sessionId", snapshot: "snapshot" if is_none });
+
 /// The provider's initial reasoning effort, when applicable.
 ///
 /// <div class="warning">
@@ -11850,7 +11787,7 @@ crate::record_serde::wire_record!(SessionModelGetProviderReasoningDefaultResult 
 pub struct SessionModelGetReasoningSummariesResult {
     /// Whether the supplied `persistedShowReasoning` setting only restates the model default. This reports a redundancy, not a standing instruction to delete the setting: it stays true for as long as the setting and the model default agree, including for a user who later chose that value deliberately. It exists for a one-time migration of a legacy setting written before the model default made it redundant, so a host that acts on it owns the cleanup and must gate it behind its own persisted `done` marker, delete only a setting whose value still matches the one it read, and never repeat the deletion on a later launch. Under an off-by-default reasoning-summaries experiment an explicit `showReasoning: true` opt-in also reads as redundant on a summary-producing model, so an ungated host would keep deleting that opt-in and hide summaries again on every launch.
     pub clear_redundant_setting: bool,
-    /// Whether the session's reasoning-summaries experiment assignment has settled. False means this read does not wait for a pending assignment and reports the experiment-derived fields conservatively: `showHiddenHint` is false and `visibility` falls back to `persistedShowReasoning`, or is omitted when none was supplied. A host that wants the assigned answer re-reads until this is true.
+    /// Whether the session's reasoning-summaries experiment assignment has settled or its wait has expired. While false, this read does not wait for a pending assignment and reports the experiment-derived fields conservatively. `showHiddenHint` is false, and `visibility` falls back to `persistedShowReasoning` or is omitted when none was supplied. True can report a fallback after the wait expires; a late assignment can change the policy on a subsequent read.
     pub experiment_settled: bool,
     /// Whether the selected model shows reasoning summaries by default.
     pub model_default_shows_summaries: bool,
@@ -16337,6 +16274,23 @@ pub struct SessionAgentReloadResult {
 }
 crate::record_serde::wire_record!(SessionAgentReloadResult { agents: "agents" });
 
+/// A metadata attempt owned by the accepting connection and session incarnation.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionAgentStartMetadataGenerationResult {
+    /// The runtime-generated attempt identifier.
+    pub generation_id: String,
+}
+crate::record_serde::wire_record!(SessionAgentStartMetadataGenerationResult {
+    generation_id: "generationId"
+});
+
 /// Identifier assigned to the newly started background agent task.
 ///
 /// <div class="warning">
@@ -17362,6 +17316,23 @@ crate::record_serde::wire_record!(SessionManagedSettingsGetCurrentSnapshotParams
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
+pub struct SessionManagedSettingsEmitResolvedSnapshotParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionManagedSettingsEmitResolvedSnapshotParams {
+    session_id: "sessionId"
+});
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
 pub struct SessionManagedSettingsAwaitAppliedParams {
     /// Target session identifier
     pub session_id: SessionId,
@@ -17644,6 +17615,40 @@ pub struct SessionProviderGetStatusResult {
     pub has_custom_provider: bool,
 }
 crate::record_serde::wire_record!(SessionProviderGetStatusResult {
+    has_custom_provider: "hasCustomProvider"
+});
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionProviderGetSelectedModelUsageStatusParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionProviderGetSelectedModelUsageStatusParams {
+    session_id: "sessionId"
+});
+
+/// Credential-free provider configuration status for the selected model.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionProviderGetSelectedModelUsageStatusResult {
+    /// Whether the selected model uses a custom provider instead of requiring GitHub authentication.
+    pub has_custom_provider: bool,
+}
+crate::record_serde::wire_record!(SessionProviderGetSelectedModelUsageStatusResult {
     has_custom_provider: "hasCustomProvider"
 });
 
@@ -18291,15 +18296,15 @@ crate::record_serde::wire_record!(SessionTelemetryReloadParams {
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub(crate) struct SessionUiGetCallbackCapabilitiesParams {
+pub(crate) struct SessionCapabilitiesGetLocalParams {
     /// Target session identifier
     pub session_id: SessionId,
 }
-crate::record_serde::wire_record!(SessionUiGetCallbackCapabilitiesParams {
+crate::record_serde::wire_record!(SessionCapabilitiesGetLocalParams {
     session_id: "sessionId"
 });
 
-/// Live UI callback availability on this runtime's session representation.
+/// This runtime's current session capabilities, in the `SessionCapabilities` shape.
 ///
 /// <div class="warning">
 ///
@@ -18308,19 +18313,12 @@ crate::record_serde::wire_record!(SessionUiGetCallbackCapabilitiesParams {
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub(crate) struct SessionUiGetCallbackCapabilitiesResult {
-    /// Whether a canvas renderer is available.
-    pub canvas_renderer: bool,
-    /// Whether a structured input responder is available.
-    pub elicitation: bool,
-    /// Whether an interactive MCP Apps renderer is available.
-    pub mcp_apps: bool,
+pub(crate) struct SessionCapabilitiesGetLocalResult {
+    /// UI capabilities of this runtime's session representation.
+    #[doc(hidden)]
+    pub(crate) ui: LocalSessionUICapabilities,
 }
-crate::record_serde::wire_record!(SessionUiGetCallbackCapabilitiesResult {
-    canvas_renderer: "canvasRenderer",
-    elicitation: "elicitation",
-    mcp_apps: "mcpApps"
-});
+crate::record_serde::wire_record!(SessionCapabilitiesGetLocalResult { ui: "ui" });
 
 /// Identifies the target session.
 ///
@@ -19471,6 +19469,57 @@ crate::record_serde::wire_record!(SessionMetadataIsProcessingResult {
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
+pub struct SessionMetadataGetLiveMetadataParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionMetadataGetLiveMetadataParams {
+    session_id: "sessionId"
+});
+
+/// Identifying metadata held by the live session, read without workspace I/O or execution-directory restoration.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionMetadataGetLiveMetadataResult {
+    /// Whether the host granted authoritative trust to the session's workspace. False when trust comes only from persisted folder-trust state.
+    #[doc(hidden)]
+    pub(crate) authoritative_workspace_trust: Option<bool>,
+    /// SDK client name that identifies the session's consumer, when one is set.
+    #[doc(hidden)]
+    pub(crate) client_name: Option<String>,
+    /// ID of the parent session that spawned this detached session, when the session is detached.
+    #[doc(hidden)]
+    pub(crate) detached_from_spawning_parent_session_id: Option<String>,
+    /// Whether runtime discovery of supported configuration is enabled for the session.
+    #[doc(hidden)]
+    pub(crate) enable_config_discovery: Option<bool>,
+    /// Repository name in the session's current options, when one is set.
+    #[doc(hidden)]
+    pub(crate) repository_name: Option<String>,
+    /// ISO 8601 time when the session started.
+    #[doc(hidden)]
+    pub(crate) start_time: String,
+    /// Current session summary, when one is set.
+    #[doc(hidden)]
+    pub(crate) summary: Option<String>,
+}
+crate::record_serde::wire_record!(SessionMetadataGetLiveMetadataResult { authoritative_workspace_trust: "authoritativeWorkspaceTrust" if is_none, client_name: "clientName" if is_none, detached_from_spawning_parent_session_id: "detachedFromSpawningParentSessionId" if is_none, enable_config_discovery: "enableConfigDiscovery" if is_none, repository_name: "repositoryName" if is_none, start_time: "startTime", summary: "summary" if is_none });
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
 pub struct SessionMetadataActivityParams {
     /// Target session identifier
     pub session_id: SessionId,
@@ -19493,11 +19542,10 @@ pub struct SessionMetadataActivityResult {
     pub abortable: bool,
     /// Whether the session currently has active work, including running turns or tasks.
     pub has_active_work: bool,
+    /// Compute demand for idle detection, separate from cancellability. Absent on older runtimes; callers must fall back to hasActiveWork or abortable. Idle-safe human waits require durable prompt suspension and restoration.
+    pub needs_compute: Option<bool>,
 }
-crate::record_serde::wire_record!(SessionMetadataActivityResult {
-    abortable: "abortable",
-    has_active_work: "hasActiveWork"
-});
+crate::record_serde::wire_record!(SessionMetadataActivityResult { abortable: "abortable", has_active_work: "hasActiveWork", needs_compute: "needsCompute" if is_none });
 
 /// Token-usage breakdown for the session's current context window
 #[derive(Debug, Clone, Default)]
@@ -21140,6 +21188,16 @@ pub type SessionsGetClientMetadataResult = Vec<serde_json::Value>;
 /// </div>
 pub type SessionExtensionsSetManagementToolsEnabledResult = bool;
 
+/// Whether Auto is available in the model picker.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type SessionModelIsAutoAvailableForPickerResult = bool;
+
 /// Policy from cached and registered models without a network request.
 ///
 /// <div class="warning">
@@ -21149,6 +21207,26 @@ pub type SessionExtensionsSetManagementToolsEnabledResult = bool;
 ///
 /// </div>
 pub type SessionModelGetSelectionPolicyResult = ModelSelectionPolicy;
+
+/// Directory supplied by a host for a repository policy read.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type SessionModelGetRepositoryPolicyParams = ModelGetRepositoryPolicyRequest;
+
+/// Repository policy and the runtime's process-wide missing-directory notice.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type SessionModelGetRepositoryPolicyResult = ModelGetRepositoryPolicyResult;
 
 /// A standard MCP tool result, or null when the IDE is disconnected.
 ///
@@ -21552,43 +21630,6 @@ impl<'de> Deserialize<'de> for BuiltinToolInputSchemaType {
         )?;
         Ok(match index {
             0 => Self::Object,
-            _ => Self::Unknown,
-        })
-    }
-}
-
-/// Repository host type
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum SessionContextHostType {
-    /// Session repository is hosted on GitHub.
-    #[serde(rename = "github")]
-    GitHub,
-    /// Session repository is hosted on Azure DevOps.
-    #[serde(rename = "ado")]
-    Ado,
-    /// Unknown variant for forward compatibility.
-    #[default]
-    #[serde(other)]
-    Unknown,
-}
-impl<'de> Deserialize<'de> for SessionContextHostType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let index = crate::enum_serde::deserialize_variant(
-            deserializer,
-            "SessionContextHostType",
-            &["github", "ado", "Unknown"],
-            Some(2),
-        )?;
-        Ok(match index {
-            0 => Self::GitHub,
-            1 => Self::Ado,
             _ => Self::Unknown,
         })
     }
@@ -23318,88 +23359,6 @@ impl<'de> Deserialize<'de> for ProtocolExternalToolExposure {
         Ok(match index {
             0 => Self::Automatic,
             1 => Self::Explicit,
-            _ => Self::Unknown,
-        })
-    }
-}
-
-/// What a remote host says one of its sessions is doing right now. Deliberately coarse: this is what a host can report for EVERY session in a catalogue listing, without a client subscribing to each one. AHP's `SessionSummary.status` is the source today; `input-needed` covers both a permission prompt and an `ask_user` question, since the summary does not say which.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum RemoteSessionHostStatus {
-    /// No turn is running.
-    #[serde(rename = "idle")]
-    Idle,
-    /// A turn is running.
-    #[serde(rename = "working")]
-    Working,
-    /// The session is blocked on the user: a permission prompt or an `ask_user` question.
-    #[serde(rename = "input-needed")]
-    InputNeeded,
-    /// The session ended its last turn in an error.
-    #[serde(rename = "error")]
-    Error,
-    /// Unknown variant for forward compatibility.
-    #[default]
-    #[serde(other)]
-    Unknown,
-}
-impl<'de> Deserialize<'de> for RemoteSessionHostStatus {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let index = crate::enum_serde::deserialize_variant(
-            deserializer,
-            "RemoteSessionHostStatus",
-            &["idle", "working", "input-needed", "error", "Unknown"],
-            Some(4),
-        )?;
-        Ok(match index {
-            0 => Self::Idle,
-            1 => Self::Working,
-            2 => Self::InputNeeded,
-            3 => Self::Error,
-            _ => Self::Unknown,
-        })
-    }
-}
-
-/// Whether the remote task originated from CCA or CLI `--remote`.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum RemoteSessionMetadataTaskType {
-    /// GitHub Copilot coding agent task.
-    #[serde(rename = "cca")]
-    Cca,
-    /// CLI remote task.
-    #[serde(rename = "cli")]
-    Cli,
-    /// Unknown variant for forward compatibility.
-    #[default]
-    #[serde(other)]
-    Unknown,
-}
-impl<'de> Deserialize<'de> for RemoteSessionMetadataTaskType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let index = crate::enum_serde::deserialize_variant(
-            deserializer,
-            "RemoteSessionMetadataTaskType",
-            &["cca", "cli", "Unknown"],
-            Some(2),
-        )?;
-        Ok(match index {
-            0 => Self::Cca,
-            1 => Self::Cli,
             _ => Self::Unknown,
         })
     }

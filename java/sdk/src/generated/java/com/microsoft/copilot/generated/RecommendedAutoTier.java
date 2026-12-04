@@ -31,13 +31,13 @@ public final class RecommendedAutoTier {
     public static RecommendedAutoTier fromValue(String value) {
         if (value == null) return null;
         if (value.isEmpty() || value.codePoints().anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c)))
-            throw new IllegalArgumentException("RecommendedAutoTier requires a routing identifier");
+            throw new IllegalArgumentException("RecommendedAutoTier requires a non-empty identifier");
         for (RecommendedAutoTier v : values()) {
             if (v.value.equals(value)) return v;
         }
         return new RecommendedAutoTier(value);
     }
-    /** Returns the known routing preferences. @return known values */
+    /** Returns the known values. @return known values */
     public static RecommendedAutoTier[] values() { return new RecommendedAutoTier[] { EFFICIENCY, BALANCE, INTELLIGENCE }; }
     @Override public boolean equals(Object other) { return other instanceof RecommendedAutoTier v && value.equals(v.value); }
     @Override public int hashCode() { return value.hashCode(); }
