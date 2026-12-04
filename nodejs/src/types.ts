@@ -55,6 +55,7 @@ import type {
     NetworkResolveProxyRequest,
     NetworkScope,
     SandboxConfig,
+    SessionManagedSandbox,
     SessionManagementCreateHostRequest,
     SessionManagementCreateResult,
     SessionLifecycleMode,
@@ -2912,11 +2913,12 @@ export const DisableBypassPermissionsModes = {
  */
 export interface ManagedSettingsPermissions {
     /**
-     * Restricts bypass-permissions mode for the session. See
-     * {@link DisableBypassPermissionsModes} for well-known values. Unknown
-     * values are forwarded so newer runtime policies fail closed.
+     * Default bypass restriction: true prevents bypass; false or omission imposes
+     * no default restriction. Legacy strings remain supported; see
+     * {@link DisableBypassPermissionsModes}. Unknown strings fail closed.
+     * `sandbox.permissions` can override this layer's default when sandboxed.
      */
-    disableBypassPermissionsMode?: string;
+    disableBypassPermissionsMode?: boolean | string;
     /**
      * When true, prevents Assisted Permissions from being activated. Omit or
      * set to false to impose no restriction.
@@ -2943,14 +2945,16 @@ export interface ManagedSettingsPermissions {
 }
 
 /**
- * Host-injected enterprise managed settings. The first supported contract is
- * permissions-only; unknown sibling keys are rejected by the runtime.
+ * Host-injected enterprise permission settings. Only permissions and the narrow
+ * sandboxed permission override are accepted by the runtime.
  *
  * @see {@link SessionOptionsBase.policy.managedSettings}
  */
 export interface ManagedSettings {
     /** Managed permission policy for the session. */
     permissions?: ManagedSettingsPermissions;
+    /** Sandboxed permission override. Does not configure or enable the sandbox. */
+    sandbox?: SessionManagedSandbox;
 }
 
 /** Selects the model-facing shape of the built-in `ask_user` tool. */

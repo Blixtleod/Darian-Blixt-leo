@@ -3,8 +3,12 @@
  *--------------------------------------------------------------------------------------------*/
 package com.microsoft.copilot.rpc;
 
+import com.fasterxml.jackson.annotation.JsonGetter;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -13,8 +17,11 @@ import java.util.List;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class ManagedSettingsPermissions {
-    @JsonProperty("disableBypassPermissionsMode")
+    @JsonIgnore
     private String disableBypassPermissionsMode;
+
+    @JsonIgnore
+    private Boolean disableBypassPermissionsModeBoolean;
 
     @JsonProperty("disableAssistedPermissionsMode")
     private Boolean disableAssistedPermissionsMode;
@@ -31,23 +38,78 @@ public final class ManagedSettingsPermissions {
     @JsonProperty("limitTo")
     private List<String> limitTo;
 
-    /** @return the bypass-permissions policy, or {@code null} when unset */
+    /**
+     * @return the legacy string bypass-permissions policy, or {@code null} when
+     *         unset or configured as a boolean
+     */
+    @JsonIgnore
     public String getDisableBypassPermissionsMode() {
         return disableBypassPermissionsMode;
     }
 
     /**
-     * Restricts bypass/allow-all permission modes. See
+     * Restricts bypass/allow-all permission modes using a legacy string value. See
      * {@link DisableBypassPermissionsModes} for known values. Newer values are
      * forwarded unchanged so runtime policies remain fail-closed.
      *
      * @param value
-     *            bypass-permissions policy
+     *            bypass-permissions policy string
      * @return this policy
      */
+    @JsonIgnore
     public ManagedSettingsPermissions setDisableBypassPermissionsMode(String value) {
         this.disableBypassPermissionsMode = value;
+        this.disableBypassPermissionsModeBoolean = null;
         return this;
+    }
+
+    /**
+     * @return the boolean default bypass restriction, or {@code null} when unset or
+     *         configured as a legacy string
+     */
+    @JsonIgnore
+    public Boolean getDisableBypassPermissionsModeBoolean() {
+        return disableBypassPermissionsModeBoolean;
+    }
+
+    /**
+     * Sets the boolean default bypass restriction: {@code true} prevents bypass;
+     * {@code false} imposes no default restriction. The {@code sandbox.permissions}
+     * override can replace this layer's default. Pass {@code null} to
+     * {@link #setDisableBypassPermissionsMode(String)} to clear.
+     *
+     * @param value
+     *            boolean bypass restriction
+     * @return this policy
+     */
+    @JsonIgnore
+    public ManagedSettingsPermissions setDisableBypassPermissionsMode(boolean value) {
+        this.disableBypassPermissionsModeBoolean = value;
+        this.disableBypassPermissionsMode = null;
+        return this;
+    }
+
+    @JsonGetter("disableBypassPermissionsMode")
+    Object getDisableBypassPermissionsModeWire() {
+        return disableBypassPermissionsModeBoolean != null
+                ? disableBypassPermissionsModeBoolean
+                : disableBypassPermissionsMode;
+    }
+
+    @JsonSetter("disableBypassPermissionsMode")
+    void setDisableBypassPermissionsModeWire(JsonNode value) {
+        if (value == null || value.isNull()) {
+            this.disableBypassPermissionsMode = null;
+            this.disableBypassPermissionsModeBoolean = null;
+        } else if (value.isBoolean()) {
+            this.disableBypassPermissionsModeBoolean = value.booleanValue();
+            this.disableBypassPermissionsMode = null;
+        } else if (value.isTextual()) {
+            this.disableBypassPermissionsMode = value.textValue();
+            this.disableBypassPermissionsModeBoolean = null;
+        } else {
+            throw new IllegalArgumentException("disableBypassPermissionsMode must be a boolean or string");
+        }
     }
 
     /**

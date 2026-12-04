@@ -2350,39 +2350,117 @@ impl DisableBypassPermissionsModes {
 /// unioned across layers, every present [`allow`](Self::allow) list must admit a
 /// tool for it to be allowed, and bypass-mode restrictions compose to the most
 /// restrictive setting.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ManagedSettingsPermissions {
-    /// Restricts bypass-permissions mode for the session. See
+    /// Restricts bypass-permissions mode using a legacy string value. See
     /// [`DisableBypassPermissionsModes`] for well-known values. Unknown values
     /// are forwarded so newer runtime policies fail closed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disable_bypass_permissions_mode: Option<String>,
+    /// Boolean default bypass restriction: `true` prevents bypass; `false`
+    /// imposes no default restriction. Mutually exclusive with
+    /// [`disable_bypass_permissions_mode`](Self::disable_bypass_permissions_mode).
+    /// Serialized as `disableBypassPermissionsMode`.
+    pub disable_bypass_permissions: Option<bool>,
     /// When true, prevents Assisted Permissions from being activated.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disable_assisted_permissions_mode: Option<bool>,
     /// Tool-permission patterns that are always denied.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deny: Option<Vec<String>>,
     /// Tool-permission patterns that require an explicit ask.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<Vec<String>>,
     /// Tool-permission patterns that are allowed without prompting.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow: Option<Vec<String>>,
     /// Closed-world host boundary expressed as `Domain(hostname)`,
     /// `Domain(IP)`, or `Domain(*.example.com)` rules. Schemes, ports, paths,
     /// queries, and fragments are rejected. Multiple managed layers intersect
     /// their lists. A present empty list denies all hosts.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit_to: Option<Vec<String>>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum ManagedBypassModeWire {
+    Bool(bool),
+    String(String),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManagedSettingsPermissionsWire {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    disable_bypass_permissions_mode: Option<ManagedBypassModeWire>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    disable_assisted_permissions_mode: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deny: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ask: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    allow: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    limit_to: Option<Vec<String>>,
+}
+
+impl Serialize for ManagedSettingsPermissions {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let disable_bypass_permissions_mode = match (
+            self.disable_bypass_permissions,
+            &self.disable_bypass_permissions_mode,
+        ) {
+            (Some(_), Some(_)) => {
+                return Err(serde::ser::Error::custom(
+                    "managed settings permissions cannot set both disable_bypass_permissions and disable_bypass_permissions_mode",
+                ));
+            }
+            (Some(value), None) => Some(ManagedBypassModeWire::Bool(value)),
+            (None, Some(value)) => Some(ManagedBypassModeWire::String(value.clone())),
+            (None, None) => None,
+        };
+        ManagedSettingsPermissionsWire {
+            disable_bypass_permissions_mode,
+            disable_assisted_permissions_mode: self.disable_assisted_permissions_mode,
+            deny: self.deny.clone(),
+            ask: self.ask.clone(),
+            allow: self.allow.clone(),
+            limit_to: self.limit_to.clone(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ManagedSettingsPermissions {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = ManagedSettingsPermissionsWire::deserialize(deserializer)?;
+        let (disable_bypass_permissions, disable_bypass_permissions_mode) =
+            match wire.disable_bypass_permissions_mode {
+                Some(ManagedBypassModeWire::Bool(value)) => (Some(value), None),
+                Some(ManagedBypassModeWire::String(value)) => (None, Some(value)),
+                None => (None, None),
+            };
+        Ok(Self {
+            disable_bypass_permissions_mode,
+            disable_bypass_permissions,
+            disable_assisted_permissions_mode: wire.disable_assisted_permissions_mode,
+            deny: wire.deny,
+            ask: wire.ask,
+            allow: wire.allow,
+            limit_to: wire.limit_to,
+        })
+    }
+}
+
 impl ManagedSettingsPermissions {
-    /// Sets the bypass-permissions policy for this managed layer.
+    /// Sets the legacy string bypass-permissions policy for this managed layer.
     pub fn with_disable_bypass_permissions_mode(mut self, value: impl Into<String>) -> Self {
         self.disable_bypass_permissions_mode = Some(value.into());
+        self.disable_bypass_permissions = None;
+        self
+    }
+
+    /// Sets the boolean default bypass restriction for this managed layer.
+    pub fn with_disable_bypass_permissions(mut self, disabled: bool) -> Self {
+        self.disable_bypass_permissions = Some(disabled);
+        self.disable_bypass_permissions_mode = None;
         self
     }
 
@@ -2417,8 +2495,47 @@ impl ManagedSettingsPermissions {
     }
 }
 
-/// Managed-settings layer injected at session startup. Currently carries only a
-/// [`permissions`](Self::permissions) object.
+/// Narrow bypass-permissions override for sandboxed execution.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ManagedSettingsSandboxPermissions {
+    /// Overrides this layer's default bypass restriction during sandboxed execution.
+    /// `false` permits sandboxed bypass unless another managed layer restricts it;
+    /// `true` prohibits it. Omit to inherit the root permission setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disable_bypass_permissions_mode: Option<bool>,
+}
+
+impl ManagedSettingsSandboxPermissions {
+    /// Sets the sandboxed bypass-permissions override.
+    pub fn with_disable_bypass_permissions_mode(mut self, disabled: bool) -> Self {
+        self.disable_bypass_permissions_mode = Some(disabled);
+        self
+    }
+}
+
+/// Sandboxed permission override injected via [`ManagedSettings`].
+/// Other sandbox settings are not accepted through this injection contract.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ManagedSettingsSandbox {
+    /// Permission override applied to sandboxed execution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<ManagedSettingsSandboxPermissions>,
+}
+
+impl ManagedSettingsSandbox {
+    /// Sets the sandboxed permission override.
+    pub fn with_permissions(mut self, permissions: ManagedSettingsSandboxPermissions) -> Self {
+        self.permissions = Some(permissions);
+        self
+    }
+}
+
+/// Managed-settings layer injected at session startup, including the narrow
+/// sandboxed permission override.
 ///
 /// This layer is startup-only and is not persisted with the session. It must be
 /// re-supplied on resume to remain in effect; omitting it on resume clears the
@@ -2433,12 +2550,21 @@ pub struct ManagedSettings {
     /// Permission rules for this managed-settings layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permissions: Option<ManagedSettingsPermissions>,
+    /// Sandboxed permission override. Does not configure or enable the sandbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<ManagedSettingsSandbox>,
 }
 
 impl ManagedSettings {
     /// Sets the permissions-only managed policy.
     pub fn with_permissions(mut self, permissions: ManagedSettingsPermissions) -> Self {
         self.permissions = Some(permissions);
+        self
+    }
+
+    /// Sets the sandboxed permission override.
+    pub fn with_sandbox(mut self, sandbox: ManagedSettingsSandbox) -> Self {
+        self.sandbox = Some(sandbox);
         self
     }
 }

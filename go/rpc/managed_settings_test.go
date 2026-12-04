@@ -33,3 +33,27 @@ func TestManagedSettingsResolveRequestEncoding(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionManagedPermissionsUnmarshalPreservesOmittedFields(t *testing.T) {
+	policy := SessionManagedPermissions{
+		Allow: []string{"Read(**)"},
+		Ask:   []string{"Write(**)"},
+		Deny:  []string{"Shell(rm *)"},
+	}
+	if err := json.Unmarshal([]byte(`{"disableBypassPermissionsMode":false}`), &policy); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(policy.Deny) != 1 || policy.Deny[0] != "Shell(rm *)" {
+		t.Fatalf("Deny = %v, want [Shell(rm *)]", policy.Deny)
+	}
+	if len(policy.Allow) != 1 || policy.Allow[0] != "Read(**)" {
+		t.Fatalf("Allow = %v, want [Read(**)]", policy.Allow)
+	}
+	if len(policy.Ask) != 1 || policy.Ask[0] != "Write(**)" {
+		t.Fatalf("Ask = %v, want [Write(**)]", policy.Ask)
+	}
+	mode, ok := policy.DisableBypassPermissionsMode.(SessionManagedBypassPermissionsModeBoolean)
+	if !ok || bool(mode) != false {
+		t.Fatalf("DisableBypassPermissionsMode = %#v, want false", policy.DisableBypassPermissionsMode)
+	}
+}

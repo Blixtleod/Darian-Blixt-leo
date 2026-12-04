@@ -19417,6 +19417,8 @@ type MCPOauthAuthenticateRequest struct {
 	ResourceMetadata *string `json:"resourceMetadata,omitempty"`
 	// Proxy fallback when the session has not published an egress entry.
 	SandboxProxy *string `json:"sandboxProxy,omitempty"`
+	// Configured MCP server name, shown in the account broker's sign-in window title.
+	ServerName *string `json:"serverName,omitempty"`
 	// MCP endpoint, without a requirement for saved configuration.
 	ServerURL string `json:"serverUrl"`
 	// Use environment session claims for a hostless compatibility call, while retaining this
@@ -22758,6 +22760,19 @@ type ModelGenerateBranchSlugResult struct {
 	Slug string `json:"slug"`
 }
 
+// Optional caller inputs for the current model snapshot.
+// Experimental: ModelGetCurrentRequest is part of an experimental API and may change or be
+// removed.
+// Internal: ModelGetCurrentRequest is an internal SDK API and is not part of the public
+// surface.
+type ModelGetCurrentRequest struct {
+	// Reapplies managed model defaults before the read when true or omitted.
+	// Pass false to read the stored selection without changing the session.
+	// Internal: ApplyManagedDefaults is part of the SDK's internal API surface and is not
+	// intended for external use.
+	ApplyManagedDefaults *bool `json:"applyManagedDefaults,omitempty"`
+}
+
 // Provider context for a session's initial reasoning effort.
 // Experimental: ModelGetProviderReasoningDefaultRequest is part of an experimental API and
 // may change or be removed.
@@ -25460,6 +25475,23 @@ type PermissionsCapabilities struct {
 	HostPolicyPreCheck *bool `json:"hostPolicyPreCheck,omitempty"`
 }
 
+// MCP server whose standing sampling approval should be checked.
+// Experimental: PermissionsCheckSamplingApprovalRequest is part of an experimental API and
+// may change or be removed.
+type PermissionsCheckSamplingApprovalRequest struct {
+	// Name of the MCP server requesting sampling.
+	ServerName string `json:"serverName"`
+}
+
+// Standing sampling approval under the session's current permission policy.
+// Experimental: PermissionsCheckSamplingApprovalResult is part of an experimental API and
+// may change or be removed.
+type PermissionsCheckSamplingApprovalResult struct {
+	// Whether sampling is preapproved by effective blanket approval or an explicit server or
+	// wildcard sampling rule.
+	Approved bool `json:"approved"`
+}
+
 // No parameters.
 // Experimental: PermissionsClearResumeEscalationRequest is part of an experimental API and
 // may change or be removed.
@@ -25640,24 +25672,30 @@ type PermissionsEvaluateManagedDenialResult struct {
 	Denial PermissionDecision `json:"denial,omitempty"`
 }
 
-// The verbatim managed `permissions` slice to interpret.
+// Managed policy to interpret, supplied as either a legacy permissions slice or full
+// settings. The two inputs are mutually exclusive.
 // Experimental: PermissionsEvaluateManagedPolicyParams is part of an experimental API and
 // may change or be removed.
 // Internal: PermissionsEvaluateManagedPolicyParams is an internal SDK API and is not part
 // of the public surface.
 type PermissionsEvaluateManagedPolicyParams struct {
-	// The `permissions` object from a managed settings layer, for example
-	// `{"disableBypassPermissionsMode":"disable"}`. Omitted or null means no managed policy
-	// applies.
+	// Legacy permissions-only input: the `permissions` object from a managed settings layer,
+	// for example `{"disableBypassPermissionsMode":"disable"}`. Mutually exclusive with
+	// settings. Omitted or null means no permissions-only policy applies.
 	Permissions any `json:"permissions,omitempty"`
+	// Full managed settings object, including root permissions and sandbox.permissions, used to
+	// evaluate default and sandboxed bypass restrictions together. Mutually exclusive with
+	// permissions. Omit both inputs when no managed policy applies.
+	Settings any `json:"settings,omitempty"`
 }
 
 // The policy questions a host asks before granting elevated permissions.
 // Experimental: PermissionsEvaluateManagedPolicyResult is part of an experimental API and
 // may change or be removed.
 type PermissionsEvaluateManagedPolicyResult struct {
-	// True when managed policy forbids bypass-permissions mode, so allow-all style flags must
-	// not take effect.
+	// True when managed policy blocks bypass-permissions mode in both sandboxed and unsandboxed
+	// contexts. A false result does not authorize bypass or establish that a sandbox is
+	// available.
 	BypassPermissionsDisabled bool `json:"bypassPermissionsDisabled"`
 	// True when the managed layer supplies permission rules that the session must enforce.
 	PermissionRulesActive bool `json:"permissionRulesActive"`
@@ -25673,8 +25711,9 @@ type PermissionsEvaluateManagedPolicyResultDetails struct {
 	// True when managed policy forbids assisted permissions mode, so hosts must not start or
 	// switch to it. Omitted by runtimes that predate the field.
 	AssistedPermissionsDisabled *bool `json:"assistedPermissionsDisabled,omitempty"`
-	// True when managed policy forbids bypass-permissions mode, so allow-all style flags must
-	// not take effect.
+	// True when managed policy blocks bypass-permissions mode in both sandboxed and unsandboxed
+	// contexts. A false result does not authorize bypass or establish that a sandbox is
+	// available.
 	BypassPermissionsDisabled bool `json:"bypassPermissionsDisabled"`
 	// True when the managed layer supplies permission rules that the session must enforce.
 	PermissionRulesActive bool `json:"permissionRulesActive"`
@@ -34317,6 +34356,23 @@ type SessionLspStartResult struct {
 type SessionLspStopResult struct {
 }
 
+// Boolean bypass restriction, or a legacy mode string. True prevents bypass by default;
+// false imposes no default restriction. Legacy strings remain accepted, including unknown
+// strings that the runtime enforces fail-closed.
+// Experimental: SessionManagedBypassPermissionsMode is part of an experimental API and may
+// change or be removed.
+type SessionManagedBypassPermissionsMode interface {
+	sessionManagedBypassPermissionsMode()
+}
+
+type SessionManagedBypassPermissionsModeBoolean bool
+
+func (SessionManagedBypassPermissionsModeBoolean) sessionManagedBypassPermissionsMode() {}
+
+type SessionManagedBypassPermissionsModeString string
+
+func (SessionManagedBypassPermissionsModeString) sessionManagedBypassPermissionsMode() {}
+
 // Enterprise permission policy expressed with the runtime's managed permission-rule syntax.
 // Experimental: SessionManagedPermissions is part of an experimental API and may change or
 // be removed.
@@ -34332,12 +34388,11 @@ type SessionManagedPermissions struct {
 	// session falls back to Manual Approval while the policy is in force. Omit the key or set
 	// it to false to impose no restriction.
 	DisableAssistedPermissionsMode *bool `json:"disableAssistedPermissionsMode,omitempty"`
-	// When set to `disable`, prevents bypass/allow-all permission modes. Advisory auto-approval
-	// remains available because normal prompt paths stay active. Any other value is accepted
-	// rather than failing the session, but is enforced as `disable`: the key is only present to
-	// restrict something, so a mode this runtime cannot interpret fails closed to the most
-	// restrictive one it knows. Omit the key entirely to impose no restriction.
-	DisableBypassPermissionsMode *string `json:"disableBypassPermissionsMode,omitempty"`
+	// Default bypass restriction. True prevents bypass/allow-all permission modes; false or
+	// omission imposes no default restriction. Legacy mode strings remain accepted; unknown
+	// strings are enforced fail-closed. The sandbox.permissions override applies during
+	// sandboxed execution.
+	DisableBypassPermissionsMode SessionManagedBypassPermissionsMode `json:"disableBypassPermissionsMode,omitempty"`
 	// Closed-world host boundary expressed as `Domain(hostname)`, `Domain(IP)`, or
 	// `Domain(*.example.com)` rules. Schemes, ports, paths, queries, and fragments are rejected
 	// because every network request must be enforceable at host-level egress. Multiple managed
@@ -34345,13 +34400,34 @@ type SessionManagedPermissions struct {
 	LimitTo []string `json:"limitTo,omitzero"`
 }
 
-// Managed settings an SDK host may inject at session startup. Only permissions are accepted
-// in this initial contract.
+// Sandboxed permission override injected by the SDK host. Other sandbox settings are not
+// accepted through this injection contract.
+// Experimental: SessionManagedSandbox is part of an experimental API and may change or be
+// removed.
+type SessionManagedSandbox struct {
+	// Permission override applied to sandboxed execution.
+	Permissions *SessionManagedSandboxPermissions `json:"permissions,omitempty"`
+}
+
+// Narrow bypass-permissions override for sandboxed execution.
+// Experimental: SessionManagedSandboxPermissions is part of an experimental API and may
+// change or be removed.
+type SessionManagedSandboxPermissions struct {
+	// Overrides this layer's default bypass restriction during sandboxed execution. False
+	// permits sandboxed bypass unless another managed layer restricts it; true prohibits it.
+	// Omit to inherit the root permission setting.
+	DisableBypassPermissionsMode *bool `json:"disableBypassPermissionsMode,omitempty"`
+}
+
+// Managed permission settings an SDK host may inject at session startup, including the
+// sandboxed bypass override.
 // Experimental: SessionManagedSettings is part of an experimental API and may change or be
 // removed.
 type SessionManagedSettings struct {
 	// Managed permission policy injected by the SDK host.
 	Permissions *SessionManagedPermissions `json:"permissions,omitempty"`
+	// Permission override for sandboxed execution. Does not configure or enable the sandbox.
+	Sandbox *SessionManagedSandbox `json:"sandbox,omitempty"`
 }
 
 // Experimental: SessionManagedSettingsAwaitAppliedResult is part of an experimental API and
@@ -34648,6 +34724,8 @@ type SessionMCPOauthAuthenticateRequest struct {
 	ResourceMetadata *string `json:"resourceMetadata,omitempty"`
 	// Proxy fallback when the session has not published an egress entry.
 	SandboxProxy *string `json:"sandboxProxy,omitempty"`
+	// Configured MCP server name, shown in the account broker's sign-in window title.
+	ServerName *string `json:"serverName,omitempty"`
 	// MCP endpoint, without a requirement for saved configuration.
 	ServerURL string `json:"serverUrl"`
 	// Use environment session claims for a hostless compatibility call, while retaining this
@@ -35281,6 +35359,13 @@ type SessionModelGenerateBranchSlugResult struct {
 	// Branch slug under the runtime's existing fallback policy.
 	Slug string `json:"slug"`
 }
+
+// SessionModelGetCurrentRequest is an alias for ModelGetCurrentRequest.
+// Experimental: SessionModelGetCurrentRequest is part of an experimental API and may change
+// or be removed.
+// Internal: SessionModelGetCurrentRequest is an internal SDK API and is not part of the
+// public surface.
+type SessionModelGetCurrentRequest = ModelGetCurrentRequest
 
 // SessionModelGetSelectionPolicyRequest is an alias for ModelGetSelectionPolicyRequest.
 // Experimental: SessionModelGetSelectionPolicyRequest is part of an experimental API and
@@ -36165,6 +36250,23 @@ type SessionOpenToolOptions struct {
 	Shell *ShellOptions `json:"shell,omitempty"`
 	// PowerShell process flags applied to built-in and user-requested shell commands.
 	ShellProcessFlags []string `json:"shellProcessFlags,omitzero"`
+}
+
+// MCP server whose standing sampling approval should be checked.
+// Experimental: SessionPermissionsCheckSamplingApprovalRequest is part of an experimental
+// API and may change or be removed.
+type SessionPermissionsCheckSamplingApprovalRequest struct {
+	// Name of the MCP server requesting sampling.
+	ServerName string `json:"serverName"`
+}
+
+// Standing sampling approval under the session's current permission policy.
+// Experimental: SessionPermissionsCheckSamplingApprovalResult is part of an experimental
+// API and may change or be removed.
+type SessionPermissionsCheckSamplingApprovalResult struct {
+	// Whether sampling is preapproved by effective blanket approval or an explicit server or
+	// wildcard sampling rule.
+	Approved bool `json:"approved"`
 }
 
 // Approved permission request to re-check against the session's current managed rules.
@@ -63616,7 +63718,8 @@ type InternalServerPermissionsAPI internalServerAPI
 //
 // RPC method: permissions.evaluateManagedPolicy.
 //
-// Parameters: The verbatim managed `permissions` slice to interpret.
+// Parameters: Managed policy to interpret, supplied as either a legacy permissions slice or
+// full settings. The two inputs are mutually exclusive.
 //
 // Returns: The policy questions a host asks before granting elevated permissions.
 // Pass nil for params to use the default request options.
@@ -63652,7 +63755,8 @@ func (a *InternalServerPermissionsAPI) EvaluateManagedPolicy(ctx context.Context
 //
 // RPC method: permissions.evaluateManagedPolicy.
 //
-// Parameters: The verbatim managed `permissions` slice to interpret.
+// Parameters: Managed policy to interpret, supplied as either a legacy permissions slice or
+// full settings. The two inputs are mutually exclusive.
 //
 // Returns: The policy questions a host asks before granting elevated permissions.
 // Pass nil for params to use the default request options.
@@ -71517,6 +71621,31 @@ func (a *OptionsAPI) Update(ctx context.Context, params *SessionUpdateOptionsPar
 // Experimental: PermissionsAPI contains experimental APIs that may change or be removed.
 type PermissionsAPI sessionAPI
 
+// CheckSamplingApproval checks standing MCP sampling approval against the session's live
+// permission policy. Conditional sandbox-only blanket approval does not preapprove
+// sampling; explicit server and wildcard sampling grants remain effective.
+//
+// RPC method: session.permissions.checkSamplingApproval.
+//
+// Parameters: MCP server whose standing sampling approval should be checked.
+//
+// Returns: Standing sampling approval under the session's current permission policy.
+func (a *PermissionsAPI) CheckSamplingApproval(ctx context.Context, params *SessionPermissionsCheckSamplingApprovalRequest) (*SessionPermissionsCheckSamplingApprovalResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["serverName"] = params.ServerName
+	}
+	raw, err := a.client.Request(ctx, "session.permissions.checkSamplingApproval", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionPermissionsCheckSamplingApprovalResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // ClearResumeEscalation clears, in memory only, the allow-all and assisted-approval posture
 // that resuming the session restored from its history. No permission event is recorded, so
 // a later resume restores the user's choice again. A headless caller, which has no one to
@@ -78134,6 +78263,9 @@ func (a *InternalMCPOauthAPI) Authenticate(ctx context.Context, params *SessionM
 		if params.SandboxProxy != nil {
 			req["sandboxProxy"] = *params.SandboxProxy
 		}
+		if params.ServerName != nil {
+			req["serverName"] = *params.ServerName
+		}
 		req["serverUrl"] = params.ServerURL
 		if params.Sessionless != nil {
 			req["sessionless"] = *params.Sessionless
@@ -78671,6 +78803,37 @@ func (a *InternalModelAPI) GenerateBranchSlug(ctx context.Context, params *Sessi
 		return nil, err
 	}
 	var result SessionModelGenerateBranchSlugResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// GetCurrent gets the session's authoritative model snapshot, including the committed Auto
+// preference and any newer unclaimed Auto preference waiting for a future user turn.
+//
+// RPC method: session.model.getCurrent.
+//
+// Parameters: Optional caller inputs for the current model snapshot.
+//
+// Returns: The session's authoritative model snapshot. Auto preference fields are
+// configuration for the virtual `auto` model and do not change the selected model
+// identifier. The context tier is restored from the session journal on resume.
+// Pass nil for params to use the default request options.
+// Internal: GetCurrent is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalModelAPI) GetCurrent(ctx context.Context, params *SessionModelGetCurrentRequest) (*CurrentModel, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		if params.ApplyManagedDefaults != nil {
+			req["applyManagedDefaults"] = *params.ApplyManagedDefaults
+		}
+	}
+	raw, err := a.client.Request(ctx, "session.model.getCurrent", req)
+	if err != nil {
+		return nil, err
+	}
+	var result CurrentModel
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}

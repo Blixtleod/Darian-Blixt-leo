@@ -15,6 +15,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.microsoft.copilot.rpc.DisableBypassPermissionsModes;
 import com.microsoft.copilot.rpc.ManagedSettings;
 import com.microsoft.copilot.rpc.ManagedSettingsPermissions;
+import com.microsoft.copilot.rpc.ManagedSettingsSandbox;
+import com.microsoft.copilot.rpc.ManagedSettingsSandboxPermissions;
 import com.microsoft.copilot.rpc.PermissionRequestResult;
 import com.microsoft.copilot.rpc.ResumeSessionOptions;
 import com.microsoft.copilot.rpc.CreateSessionOptions;
@@ -136,5 +138,48 @@ class ManagedSettingsTest {
         session.handlePermissionRequest(new ObjectMapper().readTree("{\"kind\":\"read\"}")).get();
 
         assertTrue(managedSettingsEnabled.get());
+    }
+
+    @Test
+    void serializesBooleanDefaultAndSandboxOverrideOnCreateAndResume() throws Exception {
+        var mapper = new ObjectMapper();
+        for (boolean disabled : new boolean[]{true, false}) {
+            var permissions = new ManagedSettingsPermissions().setDisableBypassPermissionsMode(disabled);
+            var sandbox = new ManagedSettingsSandbox()
+                    .setPermissions(new ManagedSettingsSandboxPermissions().setDisableBypassPermissionsMode(!disabled));
+            var managedSettings = new ManagedSettings().setPermissions(permissions).setSandbox(sandbox);
+
+            var create = SessionRequestBuilder.buildCreateRequest(new CreateSessionOptions()
+                    .setPolicy(new SessionPolicyOptions().setManagedSettings(managedSettings)), "managed-bool-create");
+            var resume = SessionRequestBuilder.buildResumeRequest("managed-bool-resume", new ResumeSessionOptions()
+                    .setPolicy(new SessionPolicyOptions().setManagedSettings(managedSettings)));
+
+            for (var request : List.of(create, resume)) {
+                var wire = mapper.readTree(mapper.writeValueAsString(request)).path("policy").path("managedSettings");
+                assertEquals(disabled, wire.path("permissions").path("disableBypassPermissionsMode").booleanValue());
+                assertEquals(!disabled,
+                        wire.path("sandbox").path("permissions").path("disableBypassPermissionsMode").booleanValue());
+            }
+        }
+    }
+
+    @Test
+    void roundTripsDeserializedBooleanAndSandboxOverride() throws Exception {
+        var mapper = new ObjectMapper();
+        var input = "{\"permissions\":{\"disableBypassPermissionsMode\":true,\"deny\":[\"Shell(rm *)\"]},"
+                + "\"sandbox\":{\"permissions\":{\"disableBypassPermissionsMode\":false}}}";
+        var settings = mapper.readValue(input, ManagedSettings.class);
+
+        assertEquals(Boolean.TRUE, settings.getPermissions().getDisableBypassPermissionsModeBoolean());
+        assertEquals(null, settings.getPermissions().getDisableBypassPermissionsMode());
+        assertEquals(Boolean.FALSE, settings.getSandbox().getPermissions().getDisableBypassPermissionsMode());
+        var roundTripped = mapper.readTree(mapper.writeValueAsString(settings));
+        assertTrue(roundTripped.path("permissions").path("disableBypassPermissionsMode").booleanValue());
+        assertFalse(
+                roundTripped.path("sandbox").path("permissions").path("disableBypassPermissionsMode").booleanValue());
+
+        settings.getPermissions().setDisableBypassPermissionsMode(null);
+        assertEquals(null, settings.getPermissions().getDisableBypassPermissionsModeBoolean());
+        assertEquals(null, settings.getPermissions().getDisableBypassPermissionsMode());
     }
 }

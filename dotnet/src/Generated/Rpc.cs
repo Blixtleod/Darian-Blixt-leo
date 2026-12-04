@@ -9807,6 +9807,84 @@ public sealed class SessionOpenOptionsAdditionalContentExclusionPolicy
     public SessionOpenOptionsAdditionalContentExclusionPolicyScope Scope { get; set; }
 }
 
+/// <summary>Boolean bypass restriction, or a legacy mode string. True prevents bypass by default; false imposes no default restriction. Legacy strings remain accepted, including unknown strings that the runtime enforces fail-closed.</summary>
+/// <remarks>JSON union data type for <c>SessionManagedBypassPermissionsMode</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+public sealed partial class SessionManagedBypassPermissionsMode
+{
+    /// <summary>Gets the value when this instance contains <see cref="bool"/>.</summary>
+    public bool? Bool { get; }
+
+    /// <summary>Gets the value when this instance contains <see cref="string"/>.</summary>
+    public string? String { get; }
+
+    /// <summary>Initializes a new instance of the <see cref="SessionManagedBypassPermissionsMode"/> class from <see cref="bool"/>.</summary>
+    public SessionManagedBypassPermissionsMode(bool value)
+    {
+        Bool = value;
+    }
+
+    /// <summary>Converts <see cref="bool"/> to <see cref="SessionManagedBypassPermissionsMode"/>.</summary>
+    public static implicit operator SessionManagedBypassPermissionsMode(bool value) => new(value);
+
+    /// <summary>Initializes a new instance of the <see cref="SessionManagedBypassPermissionsMode"/> class from <see cref="string"/>.</summary>
+    public SessionManagedBypassPermissionsMode(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        String = value;
+    }
+
+    /// <summary>Converts <see cref="string"/> to <see cref="SessionManagedBypassPermissionsMode"/>.</summary>
+    public static implicit operator SessionManagedBypassPermissionsMode(string value) => new(value);
+
+    /// <summary>Provides a <see cref="JsonConverter{SessionManagedBypassPermissionsMode}"/> for serializing <see cref="SessionManagedBypassPermissionsMode"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<SessionManagedBypassPermissionsMode>
+    {
+        /// <inheritdoc />
+        public override SessionManagedBypassPermissionsMode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                throw new JsonException("Expected boolean or string for SessionManagedBypassPermissionsMode.");
+            }
+
+            using var document = JsonDocument.ParseValue(ref reader);
+            var element = document.RootElement;
+            if (element.ValueKind == JsonValueKind.True || element.ValueKind == JsonValueKind.False)
+            {
+                var @bool = element.GetBoolean();
+                return new SessionManagedBypassPermissionsMode(@bool);
+            }
+            if (element.ValueKind == JsonValueKind.String)
+            {
+                var @string = element.GetString();
+                return @string is null ? throw new JsonException("Expected string value.") : new SessionManagedBypassPermissionsMode(@string);
+            }
+
+            throw new JsonException("JSON value did not match any SessionManagedBypassPermissionsMode variant.");
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, SessionManagedBypassPermissionsMode value, JsonSerializerOptions options)
+        {
+            if (value.Bool is { } @bool)
+            {
+                writer.WriteBooleanValue(@bool);
+                return;
+            }
+            if (value.String is { } @string)
+            {
+                writer.WriteStringValue(@string);
+                return;
+            }
+
+            throw new JsonException("No SessionManagedBypassPermissionsMode variant value is set.");
+        }
+    }
+}
+
 /// <summary>Enterprise permission policy expressed with the runtime's managed permission-rule syntax.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class SessionManagedPermissions
@@ -9831,10 +9909,10 @@ public sealed class SessionManagedPermissions
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? DisableAssistedPermissionsMode { get; set; }
 
-    /// <summary>When set to `disable`, prevents bypass/allow-all permission modes. Advisory auto-approval remains available because normal prompt paths stay active. Any other value is accepted rather than failing the session, but is enforced as `disable`: the key is only present to restrict something, so a mode this runtime cannot interpret fails closed to the most restrictive one it knows. Omit the key entirely to impose no restriction.</summary>
+    /// <summary>Default bypass restriction. True prevents bypass/allow-all permission modes; false or omission imposes no default restriction. Legacy mode strings remain accepted; unknown strings are enforced fail-closed. The sandbox.permissions override applies during sandboxed execution.</summary>
     [JsonPropertyName("disableBypassPermissionsMode")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? DisableBypassPermissionsMode { get; set; }
+    public SessionManagedBypassPermissionsMode? DisableBypassPermissionsMode { get; set; }
 
     /// <summary>Closed-world host boundary expressed as `Domain(hostname)`, `Domain(IP)`, or `Domain(*.example.com)` rules. Schemes, ports, paths, queries, and fragments are rejected because every network request must be enforceable at host-level egress. Multiple managed sources intersect their lists; an empty list denies all hosts.</summary>
     [JsonPropertyName("limitTo")]
@@ -9842,7 +9920,27 @@ public sealed class SessionManagedPermissions
     public IList<string>? LimitTo { get; set; }
 }
 
-/// <summary>Managed settings an SDK host may inject at session startup. Only permissions are accepted in this initial contract.</summary>
+/// <summary>Narrow bypass-permissions override for sandboxed execution.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SessionManagedSandboxPermissions
+{
+    /// <summary>Overrides this layer's default bypass restriction during sandboxed execution. False permits sandboxed bypass unless another managed layer restricts it; true prohibits it. Omit to inherit the root permission setting.</summary>
+    [JsonPropertyName("disableBypassPermissionsMode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DisableBypassPermissionsMode { get; set; }
+}
+
+/// <summary>Sandboxed permission override injected by the SDK host. Other sandbox settings are not accepted through this injection contract.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SessionManagedSandbox
+{
+    /// <summary>Permission override applied to sandboxed execution.</summary>
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SessionManagedSandboxPermissions? Permissions { get; set; }
+}
+
+/// <summary>Managed permission settings an SDK host may inject at session startup, including the sandboxed bypass override.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class SessionManagedSettings
 {
@@ -9850,6 +9948,11 @@ public sealed class SessionManagedSettings
     [JsonPropertyName("permissions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SessionManagedPermissions? Permissions { get; set; }
+
+    /// <summary>Permission override for sandboxed execution. Does not configure or enable the sandbox.</summary>
+    [JsonPropertyName("sandbox")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SessionManagedSandbox? Sandbox { get; set; }
 }
 
 /// <summary>Host-injected session policy.</summary>
@@ -15367,7 +15470,7 @@ internal sealed class PermissionsEvaluateManagedPolicyResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? AssistedPermissionsDisabled { get; set; }
 
-    /// <summary>True when managed policy forbids bypass-permissions mode, so allow-all style flags must not take effect.</summary>
+    /// <summary>True when managed policy blocks bypass-permissions mode in both sandboxed and unsandboxed contexts. A false result does not authorize bypass or establish that a sandbox is available.</summary>
     [JsonPropertyName("bypassPermissionsDisabled")]
     public bool BypassPermissionsDisabled { get; set; }
 
@@ -15380,14 +15483,19 @@ internal sealed class PermissionsEvaluateManagedPolicyResult
     public bool PolicyUndetermined { get; set; }
 }
 
-/// <summary>The verbatim managed `permissions` slice to interpret.</summary>
+/// <summary>Managed policy to interpret, supplied as either a legacy permissions slice or full settings. The two inputs are mutually exclusive.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class PermissionsEvaluateManagedPolicyParams
 {
-    /// <summary>The `permissions` object from a managed settings layer, for example `{"disableBypassPermissionsMode":"disable"}`. Omitted or null means no managed policy applies.</summary>
+    /// <summary>Legacy permissions-only input: the `permissions` object from a managed settings layer, for example `{"disableBypassPermissionsMode":"disable"}`. Mutually exclusive with settings. Omitted or null means no permissions-only policy applies.</summary>
     [JsonPropertyName("permissions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? Permissions { get; set; }
+
+    /// <summary>Full managed settings object, including root permissions and sandbox.permissions, used to evaluate default and sandboxed bypass restrictions together. Mutually exclusive with permissions. Omit both inputs when no managed policy applies.</summary>
+    [JsonPropertyName("settings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Settings { get; set; }
 }
 
 /// <summary>A user-scoped approval for one installed plugin extension and capability set.</summary>
@@ -33228,10 +33336,33 @@ public sealed class CurrentModel
     public string? ReasoningEffort { get; set; }
 }
 
-/// <summary>Identifies the target session.</summary>
+/// <summary>Optional caller inputs for the current model snapshot.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SessionModelGetCurrentRequest
 {
+    /// <summary>
+    /// Reapplies managed model defaults before the read when true or omitted.
+    /// Pass false to read the stored selection without changing the session.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("applyManagedDefaults")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal bool? ApplyManagedDefaults { get; set; }
+}
+
+/// <summary>Optional caller inputs for the current model snapshot.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionModelGetCurrentRequestWithSession
+{
+    /// <summary>
+    /// Reapplies managed model defaults before the read when true or omitted.
+    /// Pass false to read the stored selection without changing the session.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("applyManagedDefaults")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal bool? ApplyManagedDefaults { get; set; }
+
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
     public string SessionId { get; set; } = string.Empty;
@@ -36121,6 +36252,11 @@ internal sealed class SessionMcpOauthAuthenticateRequest
     [JsonPropertyName("sandboxProxy")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SandboxProxy { get; set; }
+
+    /// <summary>Configured MCP server name, shown in the account broker's sign-in window title.</summary>
+    [JsonPropertyName("serverName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ServerName { get; set; }
 
     /// <summary>MCP endpoint, without a requirement for saved configuration.</summary>
     [JsonPropertyName("serverUrl")]
@@ -50931,6 +51067,28 @@ public sealed class SessionPermissionsGetAllowAllResult
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SessionPermissionsGetAllowAllRequest
 {
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Standing sampling approval under the session's current permission policy.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SessionPermissionsCheckSamplingApprovalResult
+{
+    /// <summary>Whether sampling is preapproved by effective blanket approval or an explicit server or wildcard sampling rule.</summary>
+    [JsonPropertyName("approved")]
+    public bool Approved { get; set; }
+}
+
+/// <summary>MCP server whose standing sampling approval should be checked.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionPermissionsCheckSamplingApprovalRequest
+{
+    /// <summary>Name of the MCP server requesting sampling.</summary>
+    [JsonPropertyName("serverName")]
+    public string ServerName { get; set; } = string.Empty;
+
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
     public string SessionId { get; set; } = string.Empty;
@@ -85025,12 +85183,13 @@ public sealed class ServerPermissionsApi
     }
 
     /// <summary>Interprets a verbatim managed `permissions` slice into the three policy questions a host asks before granting elevated permissions: whether bypass-permissions mode is forbidden, whether a policy exists that this build could not determine, and whether the layer supplies permission rules the session must enforce. An absent or empty slice means no managed policy applies. The runtime and its permission service share one policy type, so a new managed permission setting is interpreted in exactly one place; a host that reimplements the reading would silently diverge the first time that set grows. Hosts must fail closed on an undetermined policy rather than treating it as permission granted.</summary>
-    /// <param name="permissions">The `permissions` object from a managed settings layer, for example `{"disableBypassPermissionsMode":"disable"}`. Omitted or null means no managed policy applies.</param>
+    /// <param name="permissions">Legacy permissions-only input: the `permissions` object from a managed settings layer, for example `{"disableBypassPermissionsMode":"disable"}`. Mutually exclusive with settings. Omitted or null means no permissions-only policy applies.</param>
+    /// <param name="settings">Full managed settings object, including root permissions and sandbox.permissions, used to evaluate default and sandboxed bypass restrictions together. Mutually exclusive with permissions. Omit both inputs when no managed policy applies.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>The policy questions a host asks before granting elevated permissions.</returns>
-    internal async Task<PermissionsEvaluateManagedPolicyResult> EvaluateManagedPolicyAsync(object? permissions = null, CancellationToken cancellationToken = default)
+    internal async Task<PermissionsEvaluateManagedPolicyResult> EvaluateManagedPolicyAsync(object? permissions = null, object? settings = null, CancellationToken cancellationToken = default)
     {
-        var request = new PermissionsEvaluateManagedPolicyParams { Permissions = CopilotClient.ToJsonElementForWire(permissions) };
+        var request = new PermissionsEvaluateManagedPolicyParams { Permissions = CopilotClient.ToJsonElementForWire(permissions), Settings = CopilotClient.ToJsonElementForWire(settings) };
         return await CopilotClient.InvokeRpcAsync<PermissionsEvaluateManagedPolicyResult>(_rpc, "permissions.evaluateManagedPolicy", [request], cancellationToken);
     }
 
@@ -90496,8 +90655,20 @@ public sealed class ModelApi
     {
         _session.ThrowIfDisposed();
 
-        var request = new SessionModelGetCurrentRequest { SessionId = _session.SessionId };
+        var request = new SessionModelGetCurrentRequestWithSession { SessionId = _session.SessionId };
         return await CopilotClient.InvokeRpcAsync<CurrentModel>(_session.Rpc, "session.model.getCurrent", [request], cancellationToken);
+    }
+
+    /// <summary>Gets the session's authoritative model snapshot, including the committed Auto preference and any newer unclaimed Auto preference waiting for a future user turn.</summary>
+    /// <param name="request">Optional caller inputs for the current model snapshot.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>The session's authoritative model snapshot. Auto preference fields are configuration for the virtual `auto` model and do not change the selected model identifier. The context tier is restored from the session journal on resume.</returns>
+    internal async Task<CurrentModel> GetCurrentWithOptionsAsync(SessionModelGetCurrentRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        _session.ThrowIfDisposed();
+        var wireRequest = new SessionModelGetCurrentRequestWithSession { SessionId = _session.SessionId, ApplyManagedDefaults = request.ApplyManagedDefaults };
+        return await CopilotClient.InvokeRpcAsync<CurrentModel>(_session.Rpc, "session.model.getCurrent", [wireRequest], cancellationToken);
     }
 
     /// <summary>Resolves a default model from fresh host settings, the host environment, and the caller's exact catalog snapshot, without retaining the current model or reasoning override. Does not fetch models, read the session catalog cache, or mutate selection. Requires a trusted host because the request supplies a settings context.</summary>
@@ -91331,15 +91502,16 @@ public sealed class McpOauthApi
     /// <param name="preservePendingFlowReplacementFlags">Preserve replacement policy when another pending flow owns consent.</param>
     /// <param name="wwwAuthenticateParams">Challenge captured by the host, including an empty challenge.</param>
     /// <param name="resourceMetadata">Raw protected-resource metadata already fetched by the host.</param>
+    /// <param name="serverName">Configured MCP server name, shown in the account broker's sign-in window title.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Token projection for the existing host-delegated provider.</returns>
-    internal async Task<SessionMcpOauthAuthenticateResult> AuthenticateAsync(string flowId, string serverUrl, bool? sessionless = null, McpOauthFlowStore? store = null, string? sandboxProxy = null, McpOauthFlowStaticClientConfig? staticClientConfig = null, bool? forceReauth = null, bool? browserless = null, bool? forceDeviceCode = null, bool? skipBrowserOpen = null, long? authorizationTimeoutMs = null, long? deviceCodePollIntervalMs = null, long? deviceCodeOfferTimeoutMs = null, string? clientName = null, string? clientIdMetadataUrl = null, string? callbackSuccessMessage = null, long? redirectPort = null, bool? skipCachedAccessToken = null, bool? includeExistingTokenScopes = null, bool? preservePendingFlowReplacementFlags = null, McpOauthWWWAuthenticateParams? wwwAuthenticateParams = null, string? resourceMetadata = null, CancellationToken cancellationToken = default)
+    internal async Task<SessionMcpOauthAuthenticateResult> AuthenticateAsync(string flowId, string serverUrl, bool? sessionless = null, McpOauthFlowStore? store = null, string? sandboxProxy = null, McpOauthFlowStaticClientConfig? staticClientConfig = null, bool? forceReauth = null, bool? browserless = null, bool? forceDeviceCode = null, bool? skipBrowserOpen = null, long? authorizationTimeoutMs = null, long? deviceCodePollIntervalMs = null, long? deviceCodeOfferTimeoutMs = null, string? clientName = null, string? clientIdMetadataUrl = null, string? callbackSuccessMessage = null, long? redirectPort = null, bool? skipCachedAccessToken = null, bool? includeExistingTokenScopes = null, bool? preservePendingFlowReplacementFlags = null, McpOauthWWWAuthenticateParams? wwwAuthenticateParams = null, string? resourceMetadata = null, string? serverName = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(flowId);
         ArgumentNullException.ThrowIfNull(serverUrl);
         _session.ThrowIfDisposed();
 
-        var request = new SessionMcpOauthAuthenticateRequest { SessionId = _session.SessionId, FlowId = flowId, ServerUrl = serverUrl, Sessionless = sessionless, Store = store, SandboxProxy = sandboxProxy, StaticClientConfig = staticClientConfig, ForceReauth = forceReauth, Browserless = browserless, ForceDeviceCode = forceDeviceCode, SkipBrowserOpen = skipBrowserOpen, AuthorizationTimeoutMs = authorizationTimeoutMs, DeviceCodePollIntervalMs = deviceCodePollIntervalMs, DeviceCodeOfferTimeoutMs = deviceCodeOfferTimeoutMs, ClientName = clientName, ClientIdMetadataUrl = clientIdMetadataUrl, CallbackSuccessMessage = callbackSuccessMessage, RedirectPort = redirectPort, SkipCachedAccessToken = skipCachedAccessToken, IncludeExistingTokenScopes = includeExistingTokenScopes, PreservePendingFlowReplacementFlags = preservePendingFlowReplacementFlags, WwwAuthenticateParams = wwwAuthenticateParams, ResourceMetadata = resourceMetadata };
+        var request = new SessionMcpOauthAuthenticateRequest { SessionId = _session.SessionId, FlowId = flowId, ServerUrl = serverUrl, Sessionless = sessionless, Store = store, SandboxProxy = sandboxProxy, StaticClientConfig = staticClientConfig, ForceReauth = forceReauth, Browserless = browserless, ForceDeviceCode = forceDeviceCode, SkipBrowserOpen = skipBrowserOpen, AuthorizationTimeoutMs = authorizationTimeoutMs, DeviceCodePollIntervalMs = deviceCodePollIntervalMs, DeviceCodeOfferTimeoutMs = deviceCodeOfferTimeoutMs, ClientName = clientName, ClientIdMetadataUrl = clientIdMetadataUrl, CallbackSuccessMessage = callbackSuccessMessage, RedirectPort = redirectPort, SkipCachedAccessToken = skipCachedAccessToken, IncludeExistingTokenScopes = includeExistingTokenScopes, PreservePendingFlowReplacementFlags = preservePendingFlowReplacementFlags, WwwAuthenticateParams = wwwAuthenticateParams, ResourceMetadata = resourceMetadata, ServerName = serverName };
         return await CopilotClient.InvokeRpcAsync<SessionMcpOauthAuthenticateResult>(_session.Rpc, "session.mcp.oauth.authenticate", [request], cancellationToken);
     }
 
@@ -95717,6 +95889,19 @@ public sealed class PermissionsApi
         return await CopilotClient.InvokeRpcAsync<SessionPermissionsGetAllowAllResult>(_session.Rpc, "session.permissions.getAllowAll", [request], cancellationToken);
     }
 
+    /// <summary>Checks standing MCP sampling approval against the session's live permission policy. Conditional sandbox-only blanket approval does not preapprove sampling; explicit server and wildcard sampling grants remain effective.</summary>
+    /// <param name="serverName">Name of the MCP server requesting sampling.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Standing sampling approval under the session's current permission policy.</returns>
+    public async Task<SessionPermissionsCheckSamplingApprovalResult> CheckSamplingApprovalAsync(string serverName, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(serverName);
+        _session.ThrowIfDisposed();
+
+        var request = new SessionPermissionsCheckSamplingApprovalRequest { SessionId = _session.SessionId, ServerName = serverName };
+        return await CopilotClient.InvokeRpcAsync<SessionPermissionsCheckSamplingApprovalResult>(_session.Rpc, "session.permissions.checkSamplingApproval", [request], cancellationToken);
+    }
+
     /// <summary>Checks whether the session's current managed policy requires review of a permission request.</summary>
     /// <param name="request">Original permission request, including all request-specific fields.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
@@ -100044,7 +100229,10 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionLspSetRequest))]
 [JsonSerializable(typeof(SessionLspStartResult))]
 [JsonSerializable(typeof(SessionLspStopRequest))]
+[JsonSerializable(typeof(SessionManagedBypassPermissionsMode))]
 [JsonSerializable(typeof(SessionManagedPermissions))]
+[JsonSerializable(typeof(SessionManagedSandbox))]
+[JsonSerializable(typeof(SessionManagedSandboxPermissions))]
 [JsonSerializable(typeof(SessionManagedSettings))]
 [JsonSerializable(typeof(SessionManagedSettingsAwaitAppliedRequest))]
 [JsonSerializable(typeof(SessionManagedSettingsAwaitPublishedRequest))]
@@ -100118,6 +100306,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionModelGenerateBranchSlugRequest))]
 [JsonSerializable(typeof(SessionModelGenerateBranchSlugResult))]
 [JsonSerializable(typeof(SessionModelGetCurrentRequest))]
+[JsonSerializable(typeof(SessionModelGetCurrentRequestWithSession))]
 [JsonSerializable(typeof(SessionModelGetRepositoryPolicyRequest))]
 [JsonSerializable(typeof(SessionModelGetRepositoryPolicyResult))]
 [JsonSerializable(typeof(SessionModelGetSelectionPolicyRequest))]
@@ -100163,6 +100352,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionOpenStateOptions))]
 [JsonSerializable(typeof(SessionOpenToolOptions))]
 [JsonSerializable(typeof(SessionPermissionsAdditionalDirectoriesListRequest))]
+[JsonSerializable(typeof(SessionPermissionsCheckSamplingApprovalRequest))]
+[JsonSerializable(typeof(SessionPermissionsCheckSamplingApprovalResult))]
 [JsonSerializable(typeof(SessionPermissionsEvaluateManagedDenialRequest))]
 [JsonSerializable(typeof(SessionPermissionsEvaluateManagedDenialResult))]
 [JsonSerializable(typeof(SessionPermissionsGetAllowAllRequest))]

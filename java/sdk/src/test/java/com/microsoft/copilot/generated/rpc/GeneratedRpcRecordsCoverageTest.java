@@ -32,6 +32,34 @@ import com.microsoft.copilot.generated.SessionManagedSettingsResolvedEvent.Sessi
  */
 class GeneratedRpcRecordsCoverageTest {
 
+    @Test
+    void managedPermissions_allow_omitted_bypass_mode() throws Exception {
+        var mapper = new ObjectMapper();
+        for (String wire : List.of("{}", "{\"disableAssistedPermissionsMode\":true}")) {
+            var permissions = mapper.readValue(wire, SessionManagedPermissions.class);
+            assertNull(permissions.disableBypassPermissionsMode(), wire);
+            assertEquals(mapper.readTree(wire), mapper.valueToTree(permissions), wire);
+        }
+    }
+
+    @Test
+    void managedBypassMode_preserves_scalars_without_coercing_other_json_kinds() throws Exception {
+        var mapper = new ObjectMapper();
+        var disabled = new SessionManagedBypassPermissionsMode.BooleanValue(false);
+        var legacy = new SessionManagedBypassPermissionsMode.StringValue("future-policy-mode");
+        assertEquals("false", mapper.writeValueAsString(disabled));
+        assertEquals("\"future-policy-mode\"", mapper.writeValueAsString(legacy));
+        assertEquals(disabled, mapper.readValue("false", SessionManagedBypassPermissionsMode.class));
+        assertEquals(legacy, mapper.readValue("\"future-policy-mode\"", SessionManagedBypassPermissionsMode.class));
+        for (String wire : List.of("42", "null", "{}", "[]")) {
+            assertThrows(com.fasterxml.jackson.databind.JsonMappingException.class,
+                    () -> mapper.readValue(wire, SessionManagedBypassPermissionsMode.class), wire);
+            assertThrows(com.fasterxml.jackson.databind.JsonMappingException.class, () -> mapper
+                    .readValue("{\"disableBypassPermissionsMode\":" + wire + "}", SessionManagedPermissions.class),
+                    wire);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"form", "url"})
     void elicitationPromptPreservesMcpExtensions(String mode) throws Exception {

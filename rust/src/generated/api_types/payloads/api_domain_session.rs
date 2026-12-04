@@ -1975,6 +1975,40 @@ pub struct PermissionsCapabilities {
 }
 crate::record_serde::wire_record!(PermissionsCapabilities { assisted_approval: "assistedApproval", bypass_permissions: "bypassPermissions", host_policy_pre_check: "hostPolicyPreCheck" if is_none });
 
+/// MCP server whose standing sampling approval should be checked.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct PermissionsCheckSamplingApprovalRequest {
+    /// Name of the MCP server requesting sampling.
+    pub server_name: String,
+}
+crate::record_serde::wire_record!(PermissionsCheckSamplingApprovalRequest {
+    server_name: "serverName"
+});
+
+/// Standing sampling approval under the session's current permission policy.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct PermissionsCheckSamplingApprovalResult {
+    /// Whether sampling is preapproved by effective blanket approval or an explicit server or wildcard sampling rule.
+    pub approved: bool,
+}
+crate::record_serde::wire_record!(PermissionsCheckSamplingApprovalResult {
+    approved: "approved"
+});
+
 /// No parameters.
 ///
 /// <div class="warning">
@@ -2208,7 +2242,7 @@ pub(crate) struct PermissionsEvaluateManagedDenialResult {
 }
 crate::record_serde::wire_record!(PermissionsEvaluateManagedDenialResult { denial: "denial" if is_none });
 
-/// The verbatim managed `permissions` slice to interpret.
+/// Managed policy to interpret, supplied as either a legacy permissions slice or full settings. The two inputs are mutually exclusive.
 ///
 /// <div class="warning">
 ///
@@ -2218,10 +2252,12 @@ crate::record_serde::wire_record!(PermissionsEvaluateManagedDenialResult { denia
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PermissionsEvaluateManagedPolicyParams {
-    /// The `permissions` object from a managed settings layer, for example `{"disableBypassPermissionsMode":"disable"}`. Omitted or null means no managed policy applies.
+    /// Legacy permissions-only input: the `permissions` object from a managed settings layer, for example `{"disableBypassPermissionsMode":"disable"}`. Mutually exclusive with settings. Omitted or null means no permissions-only policy applies.
     pub permissions: Option<serde_json::Value>,
+    /// Full managed settings object, including root permissions and sandbox.permissions, used to evaluate default and sandboxed bypass restrictions together. Mutually exclusive with permissions. Omit both inputs when no managed policy applies.
+    pub settings: Option<serde_json::Value>,
 }
-crate::record_serde::wire_record!(PermissionsEvaluateManagedPolicyParams { permissions: "permissions" if is_none });
+crate::record_serde::wire_record!(PermissionsEvaluateManagedPolicyParams { permissions: "permissions" if is_none, settings: "settings" if is_none });
 
 /// The policy questions a host asks before granting elevated permissions.
 ///
@@ -2233,7 +2269,7 @@ crate::record_serde::wire_record!(PermissionsEvaluateManagedPolicyParams { permi
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct PermissionsEvaluateManagedPolicyResult {
-    /// True when managed policy forbids bypass-permissions mode, so allow-all style flags must not take effect.
+    /// True when managed policy blocks bypass-permissions mode in both sandboxed and unsandboxed contexts. A false result does not authorize bypass or establish that a sandbox is available.
     pub bypass_permissions_disabled: bool,
     /// True when the managed layer supplies permission rules that the session must enforce.
     pub permission_rules_active: bool,
@@ -2261,7 +2297,7 @@ crate::record_serde::wire_record!(PermissionsEvaluateManagedPolicyResult {
 pub struct PermissionsEvaluateManagedPolicyResultDetails {
     /// True when managed policy forbids assisted permissions mode, so hosts must not start or switch to it. Omitted by runtimes that predate the field.
     pub assisted_permissions_disabled: Option<bool>,
-    /// True when managed policy forbids bypass-permissions mode, so allow-all style flags must not take effect.
+    /// True when managed policy blocks bypass-permissions mode in both sandboxed and unsandboxed contexts. A false result does not authorize bypass or establish that a sandbox is available.
     pub bypass_permissions_disabled: bool,
     /// True when the managed layer supplies permission rules that the session must enforce.
     pub permission_rules_active: bool,
@@ -4712,14 +4748,44 @@ pub struct SessionManagedPermissions {
     pub deny: Option<Vec<String>>,
     /// When true, prevents Assisted Permissions from being activated. An actively Assisted session falls back to Manual Approval while the policy is in force. Omit the key or set it to false to impose no restriction.
     pub disable_assisted_permissions_mode: Option<bool>,
-    /// When set to `disable`, prevents bypass/allow-all permission modes. Advisory auto-approval remains available because normal prompt paths stay active. Any other value is accepted rather than failing the session, but is enforced as `disable`: the key is only present to restrict something, so a mode this runtime cannot interpret fails closed to the most restrictive one it knows. Omit the key entirely to impose no restriction.
-    pub disable_bypass_permissions_mode: Option<String>,
+    /// Default bypass restriction. True prevents bypass/allow-all permission modes; false or omission imposes no default restriction. Legacy mode strings remain accepted; unknown strings are enforced fail-closed. The sandbox.permissions override applies during sandboxed execution.
+    pub disable_bypass_permissions_mode: Option<SessionManagedBypassPermissionsMode>,
     /// Closed-world host boundary expressed as `Domain(hostname)`, `Domain(IP)`, or `Domain(*.example.com)` rules. Schemes, ports, paths, queries, and fragments are rejected because every network request must be enforceable at host-level egress. Multiple managed sources intersect their lists; an empty list denies all hosts.
     pub limit_to: Option<Vec<String>>,
 }
 crate::record_serde::wire_record!(SessionManagedPermissions { allow: "allow" if is_none, ask: "ask" if is_none, deny: "deny" if is_none, disable_assisted_permissions_mode: "disableAssistedPermissionsMode" if is_none, disable_bypass_permissions_mode: "disableBypassPermissionsMode" if is_none, limit_to: "limitTo" if is_none });
 
-/// Managed settings an SDK host may inject at session startup. Only permissions are accepted in this initial contract.
+/// Narrow bypass-permissions override for sandboxed execution.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionManagedSandboxPermissions {
+    /// Overrides this layer's default bypass restriction during sandboxed execution. False permits sandboxed bypass unless another managed layer restricts it; true prohibits it. Omit to inherit the root permission setting.
+    pub disable_bypass_permissions_mode: Option<bool>,
+}
+crate::record_serde::wire_record!(SessionManagedSandboxPermissions { disable_bypass_permissions_mode: "disableBypassPermissionsMode" if is_none });
+
+/// Sandboxed permission override injected by the SDK host. Other sandbox settings are not accepted through this injection contract.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionManagedSandbox {
+    /// Permission override applied to sandboxed execution.
+    pub permissions: Option<SessionManagedSandboxPermissions>,
+}
+crate::record_serde::wire_record!(SessionManagedSandbox { permissions: "permissions" if is_none });
+
+/// Managed permission settings an SDK host may inject at session startup, including the sandboxed bypass override.
 ///
 /// <div class="warning">
 ///
@@ -4731,8 +4797,10 @@ crate::record_serde::wire_record!(SessionManagedPermissions { allow: "allow" if 
 pub struct SessionManagedSettings {
     /// Managed permission policy injected by the SDK host.
     pub permissions: Option<SessionManagedPermissions>,
+    /// Permission override for sandboxed execution. Does not configure or enable the sandbox.
+    pub sandbox: Option<SessionManagedSandbox>,
 }
-crate::record_serde::wire_record!(SessionManagedSettings { permissions: "permissions" if is_none });
+crate::record_serde::wire_record!(SessionManagedSettings { permissions: "permissions" if is_none, sandbox: "sandbox" if is_none });
 
 /// Closes one live opted-in descendant without deleting its saved history or closing its children.
 ///
@@ -11304,6 +11372,25 @@ crate::record_serde::wire_record!(SessionModelGetCurrentParams {
     session_id: "sessionId"
 });
 
+/// Complete wire parameters for a session current model request.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionModelGetCurrentWireParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+    /// Reapplies managed model defaults before the read when true or omitted.
+    /// Pass false to read the stored selection without changing the session.
+    #[doc(hidden)]
+    pub(crate) apply_managed_defaults: Option<bool>,
+}
+crate::record_serde::wire_record!(SessionModelGetCurrentWireParams { session_id: "sessionId", apply_managed_defaults: "applyManagedDefaults" if is_none });
+
 /// The session's authoritative model snapshot. Auto preference fields are configuration for the virtual `auto` model and do not change the selected model identifier. The context tier is restored from the session journal on resume.
 ///
 /// <div class="warning">
@@ -12438,6 +12525,9 @@ pub(crate) struct SessionMcpOauthAuthenticateParams {
     /// Raw protected-resource metadata already fetched by the host.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_metadata: Option<String>,
+    /// Configured MCP server name, shown in the account broker's sign-in window title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_name: Option<String>,
 }
 
 /// Token projection for the existing host-delegated provider.
@@ -18784,6 +18874,40 @@ pub struct SessionPermissionsGetAllowAllResult {
 }
 crate::record_serde::wire_record!(SessionPermissionsGetAllowAllResult { active: "active", approve_all_tools: "approveAllTools" if is_none, auto_approval: "autoApproval", baseline: "baseline", runtime_override: "runtimeOverride", stored_auto_approval: "storedAutoApproval" });
 
+/// MCP server whose standing sampling approval should be checked.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionPermissionsCheckSamplingApprovalParams {
+    /// Name of the MCP server requesting sampling.
+    pub server_name: String,
+}
+crate::record_serde::wire_record!(SessionPermissionsCheckSamplingApprovalParams {
+    server_name: "serverName"
+});
+
+/// Standing sampling approval under the session's current permission policy.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionPermissionsCheckSamplingApprovalResult {
+    /// Whether sampling is preapproved by effective blanket approval or an explicit server or wildcard sampling rule.
+    pub approved: bool,
+}
+crate::record_serde::wire_record!(SessionPermissionsCheckSamplingApprovalResult {
+    approved: "approved"
+});
+
 /// Permission request to evaluate against the session's current managed policy.
 ///
 /// <div class="warning">
@@ -24124,6 +24248,21 @@ impl<'de> Deserialize<'de> for SessionLimitPredictionUnavailableReason {
 pub enum SessionLimitPredictionResult {
     Available(SessionLimitPredictionResultAvailable),
     Unavailable(SessionLimitPredictionResultUnavailable),
+}
+
+/// Boolean bypass restriction, or a legacy mode string. True prevents bypass by default; false imposes no default restriction. Legacy strings remain accepted, including unknown strings that the runtime enforces fail-closed.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SessionManagedBypassPermissionsMode {
+    Bool(bool),
+    String(String),
 }
 
 /// Peer boundary evaluated in the process hosting the native session.

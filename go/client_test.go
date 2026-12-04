@@ -7749,4 +7749,68 @@ func TestSessionRequests_ManagedSettings(t *testing.T) {
 		}
 	})
 
+	t.Run("serializes boolean default and sandbox override on create and resume", func(t *testing.T) {
+		for _, disabled := range []bool{true, false} {
+			sandboxDisabled := !disabled
+			settings := &ManagedSettings{
+				Permissions: &ManagedSettingsPermissions{
+					DisableBypassPermissions: &disabled,
+				},
+				Sandbox: &ManagedSettingsSandbox{
+					Permissions: &ManagedSettingsSandboxPermissions{
+						DisableBypassPermissionsMode: &sandboxDisabled,
+					},
+				},
+			}
+			for _, label := range []string{"create", "resume"} {
+				var (
+					data []byte
+					err  error
+				)
+				if label == "create" {
+					data, err = json.Marshal(createSessionRequest{ManagedSettings: settings})
+				} else {
+					data, err = json.Marshal(resumeSessionRequest{SessionID: "s1", ManagedSettings: settings})
+				}
+				if err != nil {
+					t.Fatalf("%s marshal (disabled=%v): %v", label, disabled, err)
+				}
+				var m map[string]any
+				if err := json.Unmarshal(data, &m); err != nil {
+					t.Fatalf("%s unmarshal: %v", label, err)
+				}
+				wire := sessionWireGroup(m, "policy")["managedSettings"].(map[string]any)
+				perms := wire["permissions"].(map[string]any)
+				if got, ok := perms["disableBypassPermissionsMode"].(bool); !ok || got != disabled {
+					t.Errorf("%s permissions.disableBypassPermissionsMode = %#v, want %v", label, perms["disableBypassPermissionsMode"], disabled)
+				}
+				sandboxPerms := wire["sandbox"].(map[string]any)["permissions"].(map[string]any)
+				if got, ok := sandboxPerms["disableBypassPermissionsMode"].(bool); !ok || got != sandboxDisabled {
+					t.Errorf("%s sandbox.permissions.disableBypassPermissionsMode = %#v, want %v", label, sandboxPerms["disableBypassPermissionsMode"], sandboxDisabled)
+				}
+			}
+		}
+	})
+
+	t.Run("round-trips deserialized boolean and sandbox override and rejects conflicting bypass fields", func(t *testing.T) {
+		var settings ManagedSettings
+		input := `{"permissions":{"disableBypassPermissionsMode":true,"deny":["Shell(rm *)"]},"sandbox":{"permissions":{"disableBypassPermissionsMode":false}}}`
+		if err := json.Unmarshal([]byte(input), &settings); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if settings.Permissions == nil || settings.Permissions.DisableBypassPermissions == nil || !*settings.Permissions.DisableBypassPermissions {
+			t.Fatalf("expected boolean true, got %+v", settings.Permissions)
+		}
+		if settings.Sandbox == nil || settings.Sandbox.Permissions == nil || settings.Sandbox.Permissions.DisableBypassPermissionsMode == nil || *settings.Sandbox.Permissions.DisableBypassPermissionsMode {
+			t.Fatalf("expected sandbox boolean false, got %+v", settings.Sandbox)
+		}
+		conflict := true
+		bad := ManagedSettingsPermissions{
+			DisableBypassPermissionsMode: DisableBypassPermissionsModeDisable,
+			DisableBypassPermissions:     &conflict,
+		}
+		if _, err := json.Marshal(bad); err == nil {
+			t.Fatal("expected error when both DisableBypassPermissions and DisableBypassPermissionsMode are set")
+		}
+	})
 }

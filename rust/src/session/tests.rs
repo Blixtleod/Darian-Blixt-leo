@@ -394,6 +394,40 @@ fn direct_injection_enables_managed_safeguards() {
     assert!(!has_managed_settings(None, None));
 }
 
+#[test]
+fn managed_settings_serializes_boolean_default_and_sandbox_override() {
+    for disabled in [true, false] {
+        let settings = crate::types::ManagedSettings::default()
+            .with_permissions(
+                crate::types::ManagedSettingsPermissions::default()
+                    .with_disable_bypass_permissions(disabled),
+            )
+            .with_sandbox(
+                crate::types::ManagedSettingsSandbox::default().with_permissions(
+                    crate::types::ManagedSettingsSandboxPermissions::default()
+                        .with_disable_bypass_permissions_mode(!disabled),
+                ),
+            );
+        let wire = serde_json::to_value(&settings).unwrap();
+        assert_eq!(
+            wire,
+            json!({
+                "permissions": { "disableBypassPermissionsMode": disabled },
+                "sandbox": { "permissions": { "disableBypassPermissionsMode": !disabled } },
+            })
+        );
+        let round_trip: crate::types::ManagedSettings = serde_json::from_value(wire).unwrap();
+        assert_eq!(round_trip, settings);
+    }
+
+    let conflicting = crate::types::ManagedSettingsPermissions {
+        disable_bypass_permissions: Some(true),
+        disable_bypass_permissions_mode: Some("disable".to_string()),
+        ..Default::default()
+    };
+    assert!(serde_json::to_value(&conflicting).is_err());
+}
+
 fn attribution_context() -> PermissionDecisionContext {
     PermissionDecisionContext {
         outcome: PermissionDecisionOutcome::AutoApproved,

@@ -987,6 +987,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["permissions", "getAllowAll"],
     ),
     (
+        "session.permissions.checkSamplingApproval",
+        &["permissions", "checkSamplingApproval"],
+    ),
+    (
         "session.permissions.managedReviewRequired",
         &["permissions", "managedReviewRequired"],
     ),
@@ -10815,7 +10819,7 @@ impl<'a> ClientRpcPermissions<'a> {
     ///
     /// # Parameters
     ///
-    /// * `params` - The verbatim managed `permissions` slice to interpret.
+    /// * `params` - Managed policy to interpret, supplied as either a legacy permissions slice or full settings. The two inputs are mutually exclusive.
     ///
     /// # Returns
     ///
@@ -10847,7 +10851,7 @@ impl<'a> ClientRpcPermissions<'a> {
     ///
     /// # Parameters
     ///
-    /// * `params` - The verbatim managed `permissions` slice to interpret.
+    /// * `params` - Managed policy to interpret, supplied as either a legacy permissions slice or full settings. The two inputs are mutually exclusive.
     ///
     /// # Returns
     ///
@@ -25724,6 +25728,37 @@ impl<'a> SessionRpcModel<'a> {
             .await
     }
 
+    /// Gets the session's authoritative model snapshot, including the committed Auto preference and any newer unclaimed Auto preference waiting for a future user turn.
+    ///
+    /// Wire method: `session.model.getCurrent`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Optional caller inputs for the current model snapshot.
+    ///
+    /// # Returns
+    ///
+    /// The session's authoritative model snapshot. Auto preference fields are configuration for the virtual `auto` model and do not change the selected model identifier. The context tier is restored from the session journal on resume.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_current_with_params(
+        &self,
+        params: ModelGetCurrentRequest,
+    ) -> Result<CurrentModel, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(rpc_methods::SESSION_MODEL_GETCURRENT, Some(wire_params))
+            .await
+    }
+
     /// Resolves a default model from fresh host settings, the host environment, and the caller's exact catalog snapshot, without retaining the current model or reasoning override. Does not fetch models, read the session catalog cache, or mutate selection. Requires a trusted host because the request supplies a settings context.
     ///
     /// Wire method: `session.model.resolveDefault`.
@@ -26821,6 +26856,40 @@ impl<'a> SessionRpcPermissions<'a> {
             .client()
             .call_typed(
                 rpc_methods::SESSION_PERMISSIONS_GETALLOWALL,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Checks standing MCP sampling approval against the session's live permission policy. Conditional sandbox-only blanket approval does not preapprove sampling; explicit server and wildcard sampling grants remain effective.
+    ///
+    /// Wire method: `session.permissions.checkSamplingApproval`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - MCP server whose standing sampling approval should be checked.
+    ///
+    /// # Returns
+    ///
+    /// Standing sampling approval under the session's current permission policy.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn check_sampling_approval(
+        &self,
+        params: SessionPermissionsCheckSamplingApprovalParams,
+    ) -> Result<PermissionsCheckSamplingApprovalResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_PERMISSIONS_CHECKSAMPLINGAPPROVAL,
                 Some(wire_params),
             )
             .await

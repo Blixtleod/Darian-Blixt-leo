@@ -140,7 +140,7 @@ class GeneratedTypesJacksonRoundTripTest {
     Collection<DynamicTest> roundTripAllGeneratedRecords() throws Exception {
         List<DynamicTest> tests = new ArrayList<>();
         for (Class<?> cls : discoverGeneratedClasses()) {
-            if (!cls.isRecord())
+            if (!cls.isRecord() || hasJsonValue(cls))
                 continue;
             tests.add(DynamicTest.dynamicTest("record round-trip: " + cls.getName(), () -> {
                 // Deserialize from empty JSON — all fields will be null/default

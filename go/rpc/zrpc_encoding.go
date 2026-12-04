@@ -9109,6 +9109,7 @@ func (r *MCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 		RedirectPort                        *int64                          `json:"redirectPort,omitempty"`
 		ResourceMetadata                    *string                         `json:"resourceMetadata,omitempty"`
 		SandboxProxy                        *string                         `json:"sandboxProxy,omitempty"`
+		ServerName                          *string                         `json:"serverName,omitempty"`
 		ServerURL                           string                          `json:"serverUrl"`
 		Sessionless                         *bool                           `json:"sessionless,omitempty"`
 		SkipBrowserOpen                     *bool                           `json:"skipBrowserOpen,omitempty"`
@@ -9136,6 +9137,7 @@ func (r *MCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 	r.RedirectPort = raw.RedirectPort
 	r.ResourceMetadata = raw.ResourceMetadata
 	r.SandboxProxy = raw.SandboxProxy
+	r.ServerName = raw.ServerName
 	r.ServerURL = raw.ServerURL
 	r.Sessionless = raw.Sessionless
 	r.SkipBrowserOpen = raw.SkipBrowserOpen
@@ -14199,6 +14201,58 @@ func (r *SessionList) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func unmarshalSessionManagedBypassPermissionsMode(data []byte) (SessionManagedBypassPermissionsMode, error) {
+	if string(data) == "null" {
+		return nil, nil
+	}
+	{
+		var value bool
+		if err := json.Unmarshal(data, &value); err == nil {
+			return SessionManagedBypassPermissionsModeBoolean(value), nil
+		}
+	}
+	{
+		var value string
+		if err := json.Unmarshal(data, &value); err == nil {
+			return SessionManagedBypassPermissionsModeString(value), nil
+		}
+	}
+	return nil, errors.New("data did not match any union variant for SessionManagedBypassPermissionsMode")
+}
+
+func (r *SessionManagedPermissions) UnmarshalJSON(data []byte) error {
+	type rawSessionManagedPermissions struct {
+		Allow                          []string        `json:"allow,omitzero"`
+		Ask                            []string        `json:"ask,omitzero"`
+		Deny                           []string        `json:"deny,omitzero"`
+		DisableAssistedPermissionsMode *bool           `json:"disableAssistedPermissionsMode,omitempty"`
+		DisableBypassPermissionsMode   json.RawMessage `json:"disableBypassPermissionsMode,omitempty"`
+		LimitTo                        []string        `json:"limitTo,omitzero"`
+	}
+	var raw rawSessionManagedPermissions
+	raw.Allow = r.Allow
+	raw.Ask = r.Ask
+	raw.Deny = r.Deny
+	raw.DisableAssistedPermissionsMode = r.DisableAssistedPermissionsMode
+	raw.LimitTo = r.LimitTo
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	r.Allow = raw.Allow
+	r.Ask = raw.Ask
+	r.Deny = raw.Deny
+	r.DisableAssistedPermissionsMode = raw.DisableAssistedPermissionsMode
+	if raw.DisableBypassPermissionsMode != nil {
+		value, err := unmarshalSessionManagedBypassPermissionsMode(raw.DisableBypassPermissionsMode)
+		if err != nil {
+			return err
+		}
+		r.DisableBypassPermissionsMode = value
+	}
+	r.LimitTo = raw.LimitTo
+	return nil
+}
+
 func (r *SessionMCPExternalClientExchangeRequest) UnmarshalJSON(data []byte) error {
 	type rawSessionMCPExternalClientExchangeRequest struct {
 		Request json.RawMessage `json:"request"`
@@ -14234,6 +14288,7 @@ func (r *SessionMCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 		RedirectPort                        *int64                          `json:"redirectPort,omitempty"`
 		ResourceMetadata                    *string                         `json:"resourceMetadata,omitempty"`
 		SandboxProxy                        *string                         `json:"sandboxProxy,omitempty"`
+		ServerName                          *string                         `json:"serverName,omitempty"`
 		ServerURL                           string                          `json:"serverUrl"`
 		Sessionless                         *bool                           `json:"sessionless,omitempty"`
 		SkipBrowserOpen                     *bool                           `json:"skipBrowserOpen,omitempty"`
@@ -14261,6 +14316,7 @@ func (r *SessionMCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 	r.RedirectPort = raw.RedirectPort
 	r.ResourceMetadata = raw.ResourceMetadata
 	r.SandboxProxy = raw.SandboxProxy
+	r.ServerName = raw.ServerName
 	r.ServerURL = raw.ServerURL
 	r.Sessionless = raw.Sessionless
 	r.SkipBrowserOpen = raw.SkipBrowserOpen

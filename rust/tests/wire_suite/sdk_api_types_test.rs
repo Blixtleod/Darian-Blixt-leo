@@ -495,6 +495,33 @@ fn forge_manifest_retains_nullable_metadata() {
 }
 
 #[test]
+fn managed_bypass_mode_preserves_scalars_and_rejects_other_json_kinds() {
+    use copilot_sdk::rpc::SessionManagedBypassPermissionsMode;
+
+    let disabled = SessionManagedBypassPermissionsMode::Bool(false);
+    let legacy = SessionManagedBypassPermissionsMode::String("future-policy-mode".to_string());
+    assert_eq!(serde_json::to_string(&disabled).unwrap(), "false");
+    assert_eq!(
+        serde_json::to_string(&legacy).unwrap(),
+        "\"future-policy-mode\""
+    );
+    assert!(matches!(
+        serde_json::from_str::<SessionManagedBypassPermissionsMode>("false").unwrap(),
+        SessionManagedBypassPermissionsMode::Bool(false)
+    ));
+    assert!(matches!(
+        serde_json::from_str::<SessionManagedBypassPermissionsMode>("\"future-policy-mode\"").unwrap(),
+        SessionManagedBypassPermissionsMode::String(value) if value == "future-policy-mode"
+    ));
+    for wire in ["42", "null", "{}", "[]"] {
+        assert!(
+            serde_json::from_str::<SessionManagedBypassPermissionsMode>(wire).is_err(),
+            "expected rejection of {wire}"
+        );
+    }
+}
+
+#[test]
 fn shell_environment_debug_redacts_values_without_changing_wire() {
     use copilot_sdk::rpc::{
         ShellBuildInteractiveEnvironmentRequest, ShellBuildInteractiveEnvironmentResult,

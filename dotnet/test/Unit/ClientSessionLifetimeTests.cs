@@ -15,6 +15,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Microsoft.Copilot.Rpc;
 using Microsoft.Copilot.Test.Harness;
 using Microsoft.Extensions.AI;
@@ -26,6 +27,15 @@ namespace Microsoft.Copilot.Test.Unit;
 
 public sealed partial class ClientSessionLifetimeTests
 {
+    private static readonly JsonSerializerOptions ReflectionJsonOptions = new()
+    {
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
+    };
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
+    };
+
     [Theory]
     [InlineData(3, false)]
     [InlineData(3, true)]
@@ -4651,6 +4661,94 @@ public sealed partial class ClientSessionLifetimeTests
         Assert.Equal(
             "future-fail-closed-mode",
             permissions.GetProperty("disableBypassPermissionsMode").GetString());
+    }
+
+    [Fact]
+    public async Task ResumeSessionAsync_Preserves_Deserialized_ManagedSettings_Sandbox_Override()
+    {
+        var settings = JsonSerializer.Deserialize<ManagedSettings>("""
+            {
+                "permissions": { "disableBypassPermissionsMode": "disable" },
+                "sandbox": { "permissions": { "disableBypassPermissionsMode": false } }
+            }
+            """, ReflectionJsonOptions)!;
+        await using var server = await FakeCopilotServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp(server.Host, server.Port) });
+        await client.StartAsync();
+
+        await using var session = await client.ResumeSessionAsync("session-managed", new ResumeSessionOptions
+        {
+            Policy = new SessionPolicyOptions { ManagedSettings = settings },
+            Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }
+        });
+
+        var request = Assert.Single(server.Requests, request => request.Method == "session.resume");
+        var wire = request.Params.GetProperty("policy").GetProperty("managedSettings");
+        Assert.Equal("disable", wire.GetProperty("permissions").GetProperty("disableBypassPermissionsMode").GetString());
+        Assert.False(wire.GetProperty("sandbox").GetProperty("permissions").GetProperty("disableBypassPermissionsMode").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateSessionAsync_Serializes_ManagedSettings_Boolean_Default_And_Sandbox_Override(bool disabled)
+    {
+        await using var server = await FakeCopilotServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp(server.Host, server.Port) });
+        await client.StartAsync();
+
+        await using var session = await client.CreateSessionAsync(new CreateSessionOptions
+        {
+            Policy = new SessionPolicyOptions
+            {
+                ManagedSettings = new ManagedSettings
+                {
+                    Permissions = new ManagedSettingsPermissions { DisableBypassPermissions = disabled },
+                    Sandbox = new ManagedSettingsSandbox
+                    {
+                        Permissions = new ManagedSettingsSandboxPermissions { DisableBypassPermissionsMode = !disabled }
+                    }
+                }
+            },
+            Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }
+        });
+
+        var request = Assert.Single(server.Requests, request => request.Method == "session.create");
+        var settings = request.Params.GetProperty("policy").GetProperty("managedSettings");
+        Assert.Equal(disabled, settings.GetProperty("permissions").GetProperty("disableBypassPermissionsMode").GetBoolean());
+        Assert.Equal(!disabled, settings.GetProperty("sandbox").GetProperty("permissions").GetProperty("disableBypassPermissionsMode").GetBoolean());
+    }
+
+    [Fact]
+    public void ManagedSettingsPermissions_Deserialization_Honors_PropertyNameCaseInsensitive()
+    {
+        var permissions = JsonSerializer.Deserialize<ManagedSettingsPermissions>("""
+            {
+                "Deny": ["Shell(*)"],
+                "DisableBypassPermissionsMode": true
+            }
+            """, WebJsonOptions)!;
+
+        Assert.Equal(["Shell(*)"], permissions.Deny);
+        Assert.True(permissions.DisableBypassPermissions);
+    }
+
+    [Fact]
+    public void ManagedSettingsPermissions_Deserialization_Honors_Disallowed_UnmappedMembers()
+    {
+        var strict = new JsonSerializerOptions(WebJsonOptions) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+        const string json = """{ "denny": ["Shell(*)"] }""";
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ManagedSettingsPermissions>(json, strict));
+        Assert.Null(JsonSerializer.Deserialize<ManagedSettingsPermissions>(json, WebJsonOptions)!.Deny);
+    }
+
+    [Fact]
+    public void ManagedSettingsPermissions_Deserialization_Rejects_NonBoolean_DisableAssistedPermissionsMode_With_JsonException()
+    {
+        const string json = """{ "disableAssistedPermissionsMode": "true" }""";
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ManagedSettingsPermissions>(json, WebJsonOptions));
     }
 
     [Fact]

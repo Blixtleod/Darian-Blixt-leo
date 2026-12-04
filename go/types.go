@@ -2477,12 +2477,29 @@ type sessionOptions struct {
 	ManagedSettings *ManagedSettings
 }
 
-// ManagedSettings is host-injected enterprise managed settings for a session.
-// The first supported contract is permissions-only; unknown sibling keys are
+// ManagedSettings is host-injected enterprise managed settings for a session,
+// including the narrow sandboxed permission override. Unknown sibling keys are
 // rejected by the runtime. Serialized on the wire as managedSettings.
 type ManagedSettings struct {
 	// Permissions is the managed permission policy for the session.
 	Permissions *ManagedSettingsPermissions `json:"permissions,omitempty"`
+	// Sandbox is the sandboxed permission override. Does not configure or enable the sandbox.
+	Sandbox *ManagedSettingsSandbox `json:"sandbox,omitempty"`
+}
+
+// ManagedSettingsSandbox is the sandboxed permission override injected via
+// ManagedSettings. Other sandbox settings are not accepted through this contract.
+type ManagedSettingsSandbox struct {
+	// Permissions overrides this layer's bypass restriction during sandboxed execution.
+	Permissions *ManagedSettingsSandboxPermissions `json:"permissions,omitempty"`
+}
+
+// ManagedSettingsSandboxPermissions holds the sandboxed bypass-permissions override.
+type ManagedSettingsSandboxPermissions struct {
+	// DisableBypassPermissionsMode overrides this layer's default bypass restriction
+	// during sandboxed execution. False permits sandboxed bypass unless another managed
+	// layer restricts it; true prohibits it. Omit to inherit the root permission setting.
+	DisableBypassPermissionsMode *bool `json:"disableBypassPermissionsMode,omitempty"`
 }
 
 // DisableBypassPermissionsMode is the managed bypass-permissions policy.
@@ -2503,10 +2520,14 @@ const (
 // accepts for fetched managed policy (e.g. "Read(**)", "Shell(git push *)");
 // malformed rules are rejected by the runtime at session creation.
 type ManagedSettingsPermissions struct {
-	// DisableBypassPermissionsMode restricts bypass-permissions mode for the
-	// session. See the DisableBypassPermissionsMode constants for known values.
+	// DisableBypassPermissionsMode restricts bypass-permissions mode using a legacy
+	// string value. See the DisableBypassPermissionsMode constants for known values.
 	// Newer values are forwarded unchanged so runtime policies remain fail-closed.
-	DisableBypassPermissionsMode DisableBypassPermissionsMode `json:"disableBypassPermissionsMode,omitempty"`
+	DisableBypassPermissionsMode DisableBypassPermissionsMode `json:"-"`
+	// DisableBypassPermissions sets the boolean default bypass restriction: true
+	// prevents bypass; false imposes no default restriction. Mutually exclusive with
+	// DisableBypassPermissionsMode. Serialized as disableBypassPermissionsMode.
+	DisableBypassPermissions *bool `json:"-"`
 	// DisableAssistedPermissionsMode prevents Assisted Permissions from being
 	// activated when true. Nil or false imposes no restriction.
 	DisableAssistedPermissionsMode *bool `json:"disableAssistedPermissionsMode,omitempty"`
@@ -2522,6 +2543,80 @@ type ManagedSettingsPermissions struct {
 	// queries, and fragments are rejected. Multiple managed layers intersect
 	// their lists. A present empty list denies all hosts.
 	LimitTo []string `json:"limitTo,omitzero"`
+}
+
+func (p ManagedSettingsPermissions) MarshalJSON() ([]byte, error) {
+	if p.DisableBypassPermissions != nil && p.DisableBypassPermissionsMode != "" {
+		return nil, errors.New("managed settings permissions cannot set both DisableBypassPermissions and DisableBypassPermissionsMode")
+	}
+	type wire struct {
+		DisableBypassPermissionsMode   any      `json:"disableBypassPermissionsMode,omitempty"`
+		DisableAssistedPermissionsMode *bool    `json:"disableAssistedPermissionsMode,omitempty"`
+		Deny                           []string `json:"deny,omitzero"`
+		Ask                            []string `json:"ask,omitzero"`
+		Allow                          []string `json:"allow,omitzero"`
+		LimitTo                        []string `json:"limitTo,omitzero"`
+	}
+	out := wire{
+		DisableAssistedPermissionsMode: p.DisableAssistedPermissionsMode,
+		Deny:                           p.Deny,
+		Ask:                            p.Ask,
+		Allow:                          p.Allow,
+		LimitTo:                        p.LimitTo,
+	}
+	if p.DisableBypassPermissions != nil {
+		out.DisableBypassPermissionsMode = p.DisableBypassPermissions
+	} else if p.DisableBypassPermissionsMode != "" {
+		out.DisableBypassPermissionsMode = p.DisableBypassPermissionsMode
+	}
+	return json.Marshal(out)
+}
+
+func (p *ManagedSettingsPermissions) UnmarshalJSON(data []byte) error {
+	type wire struct {
+		DisableBypassPermissionsMode   json.RawMessage `json:"disableBypassPermissionsMode,omitempty"`
+		DisableAssistedPermissionsMode *bool           `json:"disableAssistedPermissionsMode,omitempty"`
+		Deny                           []string        `json:"deny,omitzero"`
+		Ask                            []string        `json:"ask,omitzero"`
+		Allow                          []string        `json:"allow,omitzero"`
+		LimitTo                        []string        `json:"limitTo,omitzero"`
+	}
+	raw := wire{
+		DisableAssistedPermissionsMode: p.DisableAssistedPermissionsMode,
+		Deny:                           p.Deny,
+		Ask:                            p.Ask,
+		Allow:                          p.Allow,
+		LimitTo:                        p.LimitTo,
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	p.DisableAssistedPermissionsMode = raw.DisableAssistedPermissionsMode
+	p.Deny = raw.Deny
+	p.Ask = raw.Ask
+	p.Allow = raw.Allow
+	p.LimitTo = raw.LimitTo
+	if raw.DisableBypassPermissionsMode != nil {
+		trimmed := bytes.TrimSpace(raw.DisableBypassPermissionsMode)
+		if bytes.Equal(trimmed, []byte("null")) {
+			p.DisableBypassPermissions = nil
+			p.DisableBypassPermissionsMode = ""
+		} else {
+			var b bool
+			if err := json.Unmarshal(trimmed, &b); err == nil {
+				p.DisableBypassPermissions = &b
+				p.DisableBypassPermissionsMode = ""
+			} else {
+				var s string
+				if err := json.Unmarshal(trimmed, &s); err != nil {
+					return errors.New("disableBypassPermissionsMode must be a boolean or string")
+				}
+				p.DisableBypassPermissionsMode = DisableBypassPermissionsMode(s)
+				p.DisableBypassPermissions = nil
+			}
+		}
+	}
+	return nil
 }
 
 // ToolDefer controls whether a tool may be deferred (loaded lazily via tool

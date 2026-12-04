@@ -13,7 +13,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import javax.annotation.processing.Generated;
 
 /**
- * Managed settings an SDK host may inject at session startup. Only permissions are accepted in this initial contract.
+ * Managed permission settings an SDK host may inject at session startup, including the sandboxed bypass override.
  *
  * @since 1.0.0
  */
@@ -22,7 +22,9 @@ import javax.annotation.processing.Generated;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SessionManagedSettings(
     /** Managed permission policy injected by the SDK host. */
-    @JsonProperty("permissions") SessionManagedPermissions permissions
+    @JsonProperty("permissions") SessionManagedPermissions permissions,
+    /** Permission override for sandboxed execution. Does not configure or enable the sandbox. */
+    @JsonProperty("sandbox") SessionManagedSandbox sandbox
 ) {
 
     /**
@@ -45,6 +47,7 @@ public record SessionManagedSettings(
     public static final class Builder {
         private Builder() {}
         private SessionManagedPermissions permissions;
+        private SessionManagedSandbox sandbox;
 
         /**
          * Sets the {@code permissions} property.
@@ -58,13 +61,24 @@ public record SessionManagedSettings(
         }
 
         /**
+         * Sets the {@code sandbox} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder sandbox(SessionManagedSandbox value) {
+            this.sandbox = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
          * @since 2.0.0
          */
         public SessionManagedSettings build() {
-            return new SessionManagedSettings(permissions);
+            return new SessionManagedSettings(permissions, sandbox);
         }
     }
 }

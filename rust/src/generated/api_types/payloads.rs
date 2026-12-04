@@ -1898,6 +1898,9 @@ pub mod rpc_methods {
     pub const SESSION_PERMISSIONS_MODIFYRULES: &str = "session.permissions.modifyRules";
     /// `session.permissions.getAllowAll`
     pub const SESSION_PERMISSIONS_GETALLOWALL: &str = "session.permissions.getAllowAll";
+    /// `session.permissions.checkSamplingApproval`
+    pub const SESSION_PERMISSIONS_CHECKSAMPLINGAPPROVAL: &str =
+        "session.permissions.checkSamplingApproval";
     /// `session.permissions.managedReviewRequired`
     pub const SESSION_PERMISSIONS_MANAGEDREVIEWREQUIRED: &str =
         "session.permissions.managedReviewRequired";
@@ -2437,7 +2440,8 @@ pub use api_domain_session::{
     PermissionPendingPromptShownNotification, PermissionPromptShownNotification,
     PermissionRequestResult, PermissionRulesSet, PermissionUrlsConfig,
     PermissionUrlsSetUnrestrictedModeParams, PermissionsAdditionalDirectoriesListResult,
-    PermissionsAllowAllBaseline, PermissionsCapabilities, PermissionsClearResumeEscalationRequest,
+    PermissionsAllowAllBaseline, PermissionsCapabilities, PermissionsCheckSamplingApprovalRequest,
+    PermissionsCheckSamplingApprovalResult, PermissionsClearResumeEscalationRequest,
     PermissionsClearResumeEscalationResult, PermissionsConfigureAdditionalContentExclusionPolicy,
     PermissionsConfigureAdditionalContentExclusionPolicyRule,
     PermissionsConfigureAdditionalContentExclusionPolicyRuleSource,
@@ -2581,7 +2585,8 @@ pub use api_domain_session::{
     SessionLimitPredictionUnavailableReason, SessionList, SessionListFilter,
     SessionLoadDeferredRepoHooksResult, SessionLogResult, SessionLspDiagnoseParams,
     SessionLspDiagnoseResult, SessionLspListResult, SessionLspSetParams, SessionLspStartResult,
-    SessionLspStopParams, SessionManagedPermissions, SessionManagedSettings,
+    SessionLspStopParams, SessionManagedBypassPermissionsMode, SessionManagedPermissions,
+    SessionManagedSandbox, SessionManagedSandboxPermissions, SessionManagedSettings,
     SessionManagedSettingsAwaitAppliedParams, SessionManagedSettingsAwaitPublishedParams,
     SessionManagedSettingsEmitResolvedSnapshotParams,
     SessionManagedSettingsGetCurrentSnapshotParams, SessionManagedSettingsGetCurrentSnapshotResult,
@@ -2660,6 +2665,7 @@ pub use api_domain_session::{
     SessionOpenStateOptions, SessionOpenToolOptions, SessionOptionsUpdateResult,
     SessionPermissionsAdditionalDirectoriesListParams,
     SessionPermissionsAdditionalDirectoriesListResult,
+    SessionPermissionsCheckSamplingApprovalParams, SessionPermissionsCheckSamplingApprovalResult,
     SessionPermissionsClearResumeEscalationResult, SessionPermissionsConfigureResult,
     SessionPermissionsFolderTrustAddSessionTrustedResult,
     SessionPermissionsFolderTrustAddTrustedResult, SessionPermissionsFolderTrustIsTrustedResult,
@@ -2901,13 +2907,14 @@ pub(crate) use api_domain_session::{
     SessionMcpSourceIdeClientParams, SessionMetadataGetLiveMetadataResult,
     SessionModelClearStartupSeedParams, SessionModelClearStartupSeedResult,
     SessionModelGenerateBranchSlugParams, SessionModelGenerateBranchSlugResult,
-    SessionModelGetProviderReasoningDefaultResult, SessionModelGetRepositoryPolicyParams,
-    SessionModelGetRepositoryPolicyResult, SessionModelGetSelectionPolicyWireParams,
-    SessionModelIsAutoAvailableForPickerParams, SessionModelIsAutoAvailableForPickerResult,
-    SessionModelRefinePromptParams, SessionModelRefinePromptResult, SessionNameGenerateParams,
-    SessionNameGenerateResult, SessionPermissionsEvaluateManagedDenialParams,
-    SessionPermissionsEvaluateManagedDenialResult, SessionPersistenceBarrierRequest,
-    SessionPersistenceBarrierResult, SessionPersistenceFlushParams, SessionPersistenceFlushRequest,
+    SessionModelGetCurrentWireParams, SessionModelGetProviderReasoningDefaultResult,
+    SessionModelGetRepositoryPolicyParams, SessionModelGetRepositoryPolicyResult,
+    SessionModelGetSelectionPolicyWireParams, SessionModelIsAutoAvailableForPickerParams,
+    SessionModelIsAutoAvailableForPickerResult, SessionModelRefinePromptParams,
+    SessionModelRefinePromptResult, SessionNameGenerateParams, SessionNameGenerateResult,
+    SessionPermissionsEvaluateManagedDenialParams, SessionPermissionsEvaluateManagedDenialResult,
+    SessionPersistenceBarrierRequest, SessionPersistenceBarrierResult,
+    SessionPersistenceFlushParams, SessionPersistenceFlushRequest,
     SessionPluginInspectExtensionContributionsRequest,
     SessionPluginInspectExtensionContributionsResult, SessionPluginInventoryResult,
     SessionPluginsInspectExtensionContributionsResult, SessionPluginsInspectInventoryResult,
@@ -3252,7 +3259,7 @@ pub use api_domain_models::{
 };
 pub(crate) use api_domain_models::{
     ModelClearStartupSeedRequest, ModelClearStartupSeedResult, ModelGenerateBranchSlugRequest,
-    ModelGenerateBranchSlugResult, ModelGetProviderReasoningDefaultRequest,
+    ModelGenerateBranchSlugResult, ModelGetCurrentRequest, ModelGetProviderReasoningDefaultRequest,
     ModelGetProviderReasoningDefaultResult, ModelGetSelectionPolicyRequest,
     ModelHostAutoAvailabilityRequest, ModelRefinePromptRequest, ModelsHeadlessConfigurationMessage,
     ModelsHostAutoAvailabilityResult, ModelsResolveHeadlessConfigurationRequest,

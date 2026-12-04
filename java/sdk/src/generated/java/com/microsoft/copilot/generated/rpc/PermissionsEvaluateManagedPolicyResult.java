@@ -21,7 +21,7 @@ import javax.annotation.processing.Generated;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 record PermissionsEvaluateManagedPolicyResult(
-    /** True when managed policy forbids bypass-permissions mode, so allow-all style flags must not take effect. */
+    /** True when managed policy blocks bypass-permissions mode in both sandboxed and unsandboxed contexts. A false result does not authorize bypass or establish that a sandbox is available. */
     @JsonProperty("bypassPermissionsDisabled") Boolean bypassPermissionsDisabled,
     /** True when a managed policy exists but this build could not determine its meaning. Hosts fail closed on it rather than assuming permission was granted. */
     @JsonProperty("policyUndetermined") Boolean policyUndetermined,

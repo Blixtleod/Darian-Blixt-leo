@@ -22,8 +22,8 @@ import javax.annotation.processing.Generated;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SessionManagedPermissions(
-    /** When set to `disable`, prevents bypass/allow-all permission modes. Advisory auto-approval remains available because normal prompt paths stay active. Any other value is accepted rather than failing the session, but is enforced as `disable`: the key is only present to restrict something, so a mode this runtime cannot interpret fails closed to the most restrictive one it knows. Omit the key entirely to impose no restriction. */
-    @JsonProperty("disableBypassPermissionsMode") String disableBypassPermissionsMode,
+    /** Default bypass restriction. True prevents bypass/allow-all permission modes; false or omission imposes no default restriction. Legacy mode strings remain accepted; unknown strings are enforced fail-closed. The sandbox.permissions override applies during sandboxed execution. */
+    @JsonProperty("disableBypassPermissionsMode") SessionManagedBypassPermissionsMode disableBypassPermissionsMode,
     /** When true, prevents Assisted Permissions from being activated. An actively Assisted session falls back to Manual Approval while the policy is in force. Omit the key or set it to false to impose no restriction. */
     @JsonProperty("disableAssistedPermissionsMode") Boolean disableAssistedPermissionsMode,
     /** Permission rules that block matching operations. Deny has highest precedence. */
@@ -55,7 +55,7 @@ public record SessionManagedPermissions(
      */
     public static final class Builder {
         private Builder() {}
-        private String disableBypassPermissionsMode;
+        private SessionManagedBypassPermissionsMode disableBypassPermissionsMode;
         private Boolean disableAssistedPermissionsMode;
         private List<String> deny;
         private List<String> ask;
@@ -68,7 +68,7 @@ public record SessionManagedPermissions(
          * @return this builder
          * @since 2.0.0
          */
-        public Builder disableBypassPermissionsMode(String value) {
+        public Builder disableBypassPermissionsMode(SessionManagedBypassPermissionsMode value) {
             this.disableBypassPermissionsMode = value;
             return this;
         }

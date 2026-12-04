@@ -4387,16 +4387,28 @@ public static class DisableBypassPermissionsModes
 /// allowed, and <see cref="DisableBypassPermissionsMode"/> policies compose to
 /// the most restrictive setting.
 /// </remarks>
+[JsonConverter(typeof(ManagedSettingsPermissionsJsonConverter))]
 public sealed class ManagedSettingsPermissions
 {
     /// <summary>
-    /// Restricts bypass-permissions mode for the session regardless of other
-    /// layers. See <see cref="DisableBypassPermissionsModes"/> for well-known
-    /// values. Unknown values are forwarded so newer runtime policies fail closed.
+    /// Restricts bypass-permissions mode using a legacy string value. See
+    /// <see cref="DisableBypassPermissionsModes"/>. Unknown strings fail closed.
+    /// Mutually exclusive with <see cref="DisableBypassPermissions"/>.
     /// Serialized as <c>disableBypassPermissionsMode</c>.
     /// </summary>
     [JsonPropertyName("disableBypassPermissionsMode")]
     public string? DisableBypassPermissionsMode { get; set; }
+
+    /// <summary>
+    /// Boolean default bypass restriction: <see langword="true"/> prevents bypass;
+    /// <see langword="false"/> or omission imposes no default restriction. The
+    /// <see cref="ManagedSettings.Sandbox"/> permission override can replace this
+    /// layer's default. Mutually exclusive with
+    /// <see cref="DisableBypassPermissionsMode"/>.
+    /// Serialized as <c>disableBypassPermissionsMode</c>.
+    /// </summary>
+    [JsonIgnore]
+    public bool? DisableBypassPermissions { get; set; }
 
     /// <summary>
     /// When <see langword="true"/>, prevents Assisted Permissions from being
@@ -4428,9 +4440,199 @@ public sealed class ManagedSettingsPermissions
     public IList<string>? LimitTo { get; set; }
 }
 
+internal sealed class ManagedSettingsPermissionsJsonConverter : JsonConverter<ManagedSettingsPermissions>
+{
+    public override ManagedSettingsPermissions? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return null;
+        }
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            throw new JsonException("Expected object for ManagedSettingsPermissions.");
+        }
+
+        var result = new ManagedSettingsPermissions();
+        var comparison = options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject)
+            {
+                return result;
+            }
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                throw new JsonException("Expected property name in ManagedSettingsPermissions.");
+            }
+
+            var name = reader.GetString();
+            reader.Read();
+            if (string.Equals(name, "disableBypassPermissionsMode", comparison))
+            {
+                if (reader.TokenType == JsonTokenType.True || reader.TokenType == JsonTokenType.False)
+                {
+                    result.DisableBypassPermissions = reader.GetBoolean();
+                    result.DisableBypassPermissionsMode = null;
+                }
+                else if (reader.TokenType == JsonTokenType.String)
+                {
+                    result.DisableBypassPermissionsMode = reader.GetString();
+                    result.DisableBypassPermissions = null;
+                }
+                else if (reader.TokenType == JsonTokenType.Null)
+                {
+                    result.DisableBypassPermissions = null;
+                    result.DisableBypassPermissionsMode = null;
+                }
+                else
+                {
+                    throw new JsonException("Expected boolean or string for disableBypassPermissionsMode.");
+                }
+            }
+            else if (string.Equals(name, "disableAssistedPermissionsMode", comparison))
+            {
+                result.DisableAssistedPermissionsMode = reader.TokenType switch
+                {
+                    JsonTokenType.True => true,
+                    JsonTokenType.False => false,
+                    JsonTokenType.Null => null,
+                    _ => throw new JsonException("Expected boolean for disableAssistedPermissionsMode."),
+                };
+            }
+            else if (string.Equals(name, "deny", comparison))
+            {
+                result.Deny = ReadStringList(ref reader);
+            }
+            else if (string.Equals(name, "ask", comparison))
+            {
+                result.Ask = ReadStringList(ref reader);
+            }
+            else if (string.Equals(name, "allow", comparison))
+            {
+                result.Allow = ReadStringList(ref reader);
+            }
+            else if (string.Equals(name, "limitTo", comparison))
+            {
+                result.LimitTo = ReadStringList(ref reader);
+            }
+            else if (options.UnmappedMemberHandling == JsonUnmappedMemberHandling.Disallow)
+            {
+                throw new JsonException($"The JSON property '{name}' could not be mapped to any member of ManagedSettingsPermissions.");
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+
+        throw new JsonException("Unexpected end of JSON while reading ManagedSettingsPermissions.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, ManagedSettingsPermissions value, JsonSerializerOptions options)
+    {
+        if (value.DisableBypassPermissions.HasValue && value.DisableBypassPermissionsMode is not null)
+        {
+            throw new JsonException("ManagedSettingsPermissions cannot set both DisableBypassPermissions and DisableBypassPermissionsMode.");
+        }
+
+        writer.WriteStartObject();
+        if (value.DisableBypassPermissions.HasValue)
+        {
+            writer.WriteBoolean("disableBypassPermissionsMode", value.DisableBypassPermissions.Value);
+        }
+        else if (value.DisableBypassPermissionsMode is not null)
+        {
+            writer.WriteString("disableBypassPermissionsMode", value.DisableBypassPermissionsMode);
+        }
+
+        if (value.DisableAssistedPermissionsMode.HasValue)
+        {
+            writer.WriteBoolean("disableAssistedPermissionsMode", value.DisableAssistedPermissionsMode.Value);
+        }
+
+        WriteStringList(writer, "deny", value.Deny);
+        WriteStringList(writer, "ask", value.Ask);
+        WriteStringList(writer, "allow", value.Allow);
+        WriteStringList(writer, "limitTo", value.LimitTo);
+        writer.WriteEndObject();
+    }
+
+    private static List<string>? ReadStringList(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return null;
+        }
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            throw new JsonException("Expected array of strings.");
+        }
+
+        var list = new List<string>();
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndArray)
+            {
+                return list;
+            }
+            if (reader.TokenType != JsonTokenType.String)
+            {
+                throw new JsonException("Expected string element in array.");
+            }
+            list.Add(reader.GetString()!);
+        }
+
+        throw new JsonException("Unexpected end of JSON while reading string array.");
+    }
+
+    private static void WriteStringList(Utf8JsonWriter writer, string propertyName, IList<string>? values)
+    {
+        if (values is null)
+        {
+            return;
+        }
+
+        writer.WriteStartArray(propertyName);
+        foreach (var item in values)
+        {
+            writer.WriteStringValue(item);
+        }
+        writer.WriteEndArray();
+    }
+}
+
 /// <summary>
-/// Managed-settings layer injected at session startup. Currently carries only a
-/// <see cref="Permissions"/> object.
+/// Narrow bypass-permissions override for sandboxed execution.
+/// </summary>
+public sealed class ManagedSettingsSandboxPermissions
+{
+    /// <summary>
+    /// Overrides this layer's default bypass restriction during sandboxed execution.
+    /// <see langword="false"/> permits sandboxed bypass unless another managed layer
+    /// restricts it; <see langword="true"/> prohibits it. Omit to inherit the root
+    /// permission setting.
+    /// </summary>
+    [JsonPropertyName("disableBypassPermissionsMode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DisableBypassPermissionsMode { get; set; }
+}
+
+/// <summary>
+/// Sandboxed permission override injected via <see cref="ManagedSettings"/>.
+/// Other sandbox settings are not accepted through this injection contract.
+/// </summary>
+public sealed class ManagedSettingsSandbox
+{
+    /// <summary>Permission override applied to sandboxed execution.</summary>
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ManagedSettingsSandboxPermissions? Permissions { get; set; }
+}
+
+/// <summary>
+/// Managed permission settings injected at session startup, including the narrow
+/// sandboxed permission override.
 /// </summary>
 /// <remarks>
 /// This layer is startup-only and is not persisted with the session. It must be
@@ -4445,6 +4647,10 @@ public sealed class ManagedSettings
     /// <summary>Permission rules for this managed-settings layer.</summary>
     [JsonPropertyName("permissions")]
     public ManagedSettingsPermissions? Permissions { get; set; }
+
+    /// <summary>Sandboxed permission override. Does not configure or enable the sandbox.</summary>
+    [JsonPropertyName("sandbox")]
+    public ManagedSettingsSandbox? Sandbox { get; set; }
 }
 
 /// <summary>

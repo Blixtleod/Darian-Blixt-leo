@@ -171,6 +171,22 @@ public final class SessionPermissionsApi {
     }
 
     /**
+     * Checks standing MCP sampling approval against the session's live permission policy. Conditional sandbox-only blanket approval does not preapprove sampling; explicit server and wildcard sampling grants remain effective.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    public CompletableFuture<SessionPermissionsCheckSamplingApprovalResult> checkSamplingApproval(SessionPermissionsCheckSamplingApprovalParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.permissions.checkSamplingApproval", _p, SessionPermissionsCheckSamplingApprovalResult.class);
+    }
+
+    /**
      * Checks whether the session's current managed policy requires review of a permission request.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

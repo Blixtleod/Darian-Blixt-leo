@@ -279,6 +279,23 @@ pub(crate) struct ModelGenerateBranchSlugResult {
 }
 crate::record_serde::wire_record!(ModelGenerateBranchSlugResult { slug: "slug" });
 
+/// Optional caller inputs for the current model snapshot.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelGetCurrentRequest {
+    /// Reapplies managed model defaults before the read when true or omitted.
+    /// Pass false to read the stored selection without changing the session.
+    #[doc(hidden)]
+    pub(crate) apply_managed_defaults: Option<bool>,
+}
+crate::record_serde::wire_record!(ModelGetCurrentRequest { apply_managed_defaults: "applyManagedDefaults" if is_none });
+
 /// Provider context for a session's initial reasoning effort.
 ///
 /// <div class="warning">

@@ -70,6 +70,7 @@ from ._generated.rpc import (
     SandboxConfig,
     ServerRpc,
     SessionLifecycleMode,
+    SessionManagedSandbox,
     SessionsFindByPrefixRequest,
     UIThreadRunRequest,
     _ConnectResult,
@@ -435,11 +436,12 @@ class ManagedSettingsPermissions:
     rules are rejected by the runtime at session creation.
     """
 
-    disable_bypass_permissions_mode: str | None = None
-    """Restricts bypass-permissions mode for the session. See
-    :class:`DisableBypassPermissionsModes` for well-known values. Unknown values
-    are forwarded so newer runtime policies fail closed. Sent on the wire as
-    ``disableBypassPermissionsMode``."""
+    disable_bypass_permissions_mode: bool | str | None = None
+    """Default bypass restriction: true prevents bypass; false or omission imposes
+    no default restriction. Legacy strings remain supported; see
+    :class:`DisableBypassPermissionsModes`. Unknown strings fail closed.
+    ``sandbox.permissions`` can override this layer's default when sandboxed.
+    Sent on the wire as ``disableBypassPermissionsMode``."""
     deny: list[str] | None = None
     """Operations that must always be denied. Unioned across managed layers."""
     ask: list[str] | None = None
@@ -469,12 +471,14 @@ class ManagedSettings:
     for fetched policy and composes it restrictively with any self-fetched
     (server) and device-managed (MDM) layers.
 
-    The first supported contract is permissions-only; unknown sibling keys are
-    rejected by the runtime. Serialized on the wire as ``managedSettings``.
+    Only permissions and the narrow sandboxed permission override are accepted
+    by the runtime. Serialized on the wire as ``managedSettings``.
     """
 
     permissions: ManagedSettingsPermissions | None = None
     """Managed permission policy for the session."""
+    sandbox: SessionManagedSandbox | None = None
+    """Sandboxed permission override. Does not configure or enable the sandbox."""
 
 
 def _managed_settings_to_dict(settings: ManagedSettings) -> dict[str, Any]:
@@ -495,6 +499,8 @@ def _managed_settings_to_dict(settings: ManagedSettings) -> dict[str, Any]:
         if permissions.limit_to is not None:
             perms["limitTo"] = list(permissions.limit_to)
         wire["permissions"] = perms
+    if settings.sandbox is not None:
+        wire["sandbox"] = settings.sandbox.to_dict()
     return wire
 
 
@@ -4091,7 +4097,7 @@ class CopilotClient:
         if permission_mode is not None:
             payload["permissionMode"] = PermissionMode(permission_mode).value
 
-        # Host-injected managed settings (permissions-only contract)
+        # Host-injected managed permission settings
         if managed_settings is not None:
             payload["managedSettings"] = _managed_settings_to_dict(managed_settings)
 
@@ -5274,7 +5280,7 @@ class CopilotClient:
         if permission_mode is not None:
             payload["permissionMode"] = PermissionMode(permission_mode).value
 
-        # Host-injected managed settings (permissions-only contract)
+        # Host-injected managed permission settings
         if managed_settings is not None:
             payload["managedSettings"] = _managed_settings_to_dict(managed_settings)
 

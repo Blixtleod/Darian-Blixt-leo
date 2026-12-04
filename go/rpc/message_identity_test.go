@@ -22,3 +22,22 @@ func TestUserMessageDataPreservesResponseSchemaPropertyOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestUserMessageDataUnmarshalClearsOmittedFieldsOnReuse(t *testing.T) {
+	var message UserMessageData
+	if err := json.Unmarshal([]byte(`{"content":"first","source":"cron"}`), &message); err != nil {
+		t.Fatalf("first unmarshal: %v", err)
+	}
+	if message.Source == nil || *message.Source != "cron" {
+		t.Fatalf("first Source = %v, want %q", message.Source, "cron")
+	}
+	if err := json.Unmarshal([]byte(`{"content":"second"}`), &message); err != nil {
+		t.Fatalf("second unmarshal: %v", err)
+	}
+	if message.Content != "second" {
+		t.Fatalf("second Content = %q, want %q", message.Content, "second")
+	}
+	if message.Source != nil {
+		t.Fatalf("second Source = %q, want nil", *message.Source)
+	}
+}

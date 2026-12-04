@@ -2580,6 +2580,9 @@ pub struct SessionMcpOauthAuthenticateParams {
     /// Raw protected-resource metadata already fetched by the host.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_metadata: Option<String>,
+    /// Configured MCP server name, shown in the account broker's sign-in window title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_name: Option<String>,
 }
 
 /// Token projection for the existing host-delegated provider.

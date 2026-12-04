@@ -9326,6 +9326,14 @@ export type SessionLimitPredictionUnavailableReason =
 /** @experimental */
 export type SessionListEntry = LocalSessionMetadataValue | RemoteSessionMetadataValue;
 /**
+ * Boolean bypass restriction, or a legacy mode string. True prevents bypass by default; false imposes no default restriction. Legacy strings remain accepted, including unknown strings that the runtime enforces fail-closed.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionManagedBypassPermissionsMode".
+ */
+/** @experimental */
+export type SessionManagedBypassPermissionsMode = boolean | string;
+/**
  * Peer boundary evaluated in the process hosting the native session.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -35442,6 +35450,10 @@ export interface McpOauthAuthenticateRequest {
    * Raw protected-resource metadata already fetched by the host.
    */
   resourceMetadata?: string;
+  /**
+   * Configured MCP server name, shown in the account broker's sign-in window title.
+   */
+  serverName?: string;
 }
 /**
  * A pre-registered OAuth client for this attempt.
@@ -39010,6 +39022,23 @@ export interface ModelGenerateBranchSlugResult {
   slug: string;
 }
 /**
+ * Optional caller inputs for the current model snapshot.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelGetCurrentRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ModelGetCurrentRequest {
+  /**
+   * Reapplies managed model defaults before the read when true or omitted.
+   * Pass false to read the stored selection without changing the session.
+   *
+   * @internal
+   */
+  applyManagedDefaults?: boolean;
+}
+/**
  * Provider context for a session's initial reasoning effort.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -42471,6 +42500,32 @@ export interface PermissionsCapabilities {
   hostPolicyPreCheck?: boolean;
 }
 /**
+ * MCP server whose standing sampling approval should be checked.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PermissionsCheckSamplingApprovalRequest".
+ */
+/** @experimental */
+export interface PermissionsCheckSamplingApprovalRequest {
+  /**
+   * Name of the MCP server requesting sampling.
+   */
+  serverName: string;
+}
+/**
+ * Standing sampling approval under the session's current permission policy.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PermissionsCheckSamplingApprovalResult".
+ */
+/** @experimental */
+export interface PermissionsCheckSamplingApprovalResult {
+  /**
+   * Whether sampling is preapproved by effective blanket approval or an explicit server or wildcard sampling rule.
+   */
+  approved: boolean;
+}
+/**
  * No parameters.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -42706,7 +42761,7 @@ export interface PermissionsEvaluateManagedDenialResult {
   denial?: PermissionDecision;
 }
 /**
- * The verbatim managed `permissions` slice to interpret.
+ * Managed policy to interpret, supplied as either a legacy permissions slice or full settings. The two inputs are mutually exclusive.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "PermissionsEvaluateManagedPolicyParams".
@@ -42715,9 +42770,13 @@ export interface PermissionsEvaluateManagedDenialResult {
 /** @internal */
 export interface PermissionsEvaluateManagedPolicyParams {
   /**
-   * The `permissions` object from a managed settings layer, for example `{"disableBypassPermissionsMode":"disable"}`. Omitted or null means no managed policy applies.
+   * Legacy permissions-only input: the `permissions` object from a managed settings layer, for example `{"disableBypassPermissionsMode":"disable"}`. Mutually exclusive with settings. Omitted or null means no permissions-only policy applies.
    */
   permissions?: JsonValue;
+  /**
+   * Full managed settings object, including root permissions and sandbox.permissions, used to evaluate default and sandboxed bypass restrictions together. Mutually exclusive with permissions. Omit both inputs when no managed policy applies.
+   */
+  settings?: JsonValue;
 }
 /**
  * The policy questions a host asks before granting elevated permissions.
@@ -42728,7 +42787,7 @@ export interface PermissionsEvaluateManagedPolicyParams {
 /** @experimental */
 export interface PermissionsEvaluateManagedPolicyResult {
   /**
-   * True when managed policy forbids bypass-permissions mode, so allow-all style flags must not take effect.
+   * True when managed policy blocks bypass-permissions mode in both sandboxed and unsandboxed contexts. A false result does not authorize bypass or establish that a sandbox is available.
    */
   bypassPermissionsDisabled: boolean;
   /**
@@ -51053,9 +51112,9 @@ export interface SessionLoadedSkillSnapshotEntry {
 /** @experimental */
 export interface SessionManagedPermissions {
   /**
-   * When set to `disable`, prevents bypass/allow-all permission modes. Advisory auto-approval remains available because normal prompt paths stay active. Any other value is accepted rather than failing the session, but is enforced as `disable`: the key is only present to restrict something, so a mode this runtime cannot interpret fails closed to the most restrictive one it knows. Omit the key entirely to impose no restriction.
+   * Default bypass restriction. True prevents bypass/allow-all permission modes; false or omission imposes no default restriction. Legacy mode strings remain accepted; unknown strings are enforced fail-closed. The sandbox.permissions override applies during sandboxed execution.
    */
-  disableBypassPermissionsMode?: string;
+  disableBypassPermissionsMode?: SessionManagedBypassPermissionsMode;
   /**
    * When true, prevents Assisted Permissions from being activated. An actively Assisted session falls back to Manual Approval while the policy is in force. Omit the key or set it to false to impose no restriction.
    */
@@ -51078,7 +51137,33 @@ export interface SessionManagedPermissions {
   limitTo?: string[];
 }
 /**
- * Managed settings an SDK host may inject at session startup. Only permissions are accepted in this initial contract.
+ * Sandboxed permission override injected by the SDK host. Other sandbox settings are not accepted through this injection contract.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionManagedSandbox".
+ */
+/** @experimental */
+export interface SessionManagedSandbox {
+  /**
+   * Permission override applied to sandboxed execution.
+   */
+  permissions?: SessionManagedSandboxPermissions;
+}
+/**
+ * Narrow bypass-permissions override for sandboxed execution.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionManagedSandboxPermissions".
+ */
+/** @experimental */
+export interface SessionManagedSandboxPermissions {
+  /**
+   * Overrides this layer's default bypass restriction during sandboxed execution. False permits sandboxed bypass unless another managed layer restricts it; true prohibits it. Omit to inherit the root permission setting.
+   */
+  disableBypassPermissionsMode?: boolean;
+}
+/**
+ * Managed permission settings an SDK host may inject at session startup, including the sandboxed bypass override.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "SessionManagedSettings".
@@ -51089,6 +51174,10 @@ export interface SessionManagedSettings {
    * Managed permission policy injected by the SDK host.
    */
   permissions?: SessionManagedPermissions;
+  /**
+   * Permission override for sandboxed execution. Does not configure or enable the sandbox.
+   */
+  sandbox?: SessionManagedSandbox;
 }
 /**
  * Closes one live opted-in descendant without deleting its saved history or closing its children.
@@ -65892,6 +65981,23 @@ export interface SessionModelGenerateBranchSlugRequest {
   fallbackPrefix: string;
 }
 /**
+ * Optional caller inputs for the current model snapshot.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionModelGetCurrentRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionModelGetCurrentRequest {
+  /**
+   * Reapplies managed model defaults before the read when true or omitted.
+   * Pass false to read the stored selection without changing the session.
+   *
+   * @internal
+   */
+  applyManagedDefaults?: boolean;
+}
+/**
  * Default selection facts. Resolution does not change the session or persisted settings.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -66485,6 +66591,10 @@ export interface SessionMcpOauthAuthenticateRequest {
    * Raw protected-resource metadata already fetched by the host.
    */
   resourceMetadata?: string;
+  /**
+   * Configured MCP server name, shown in the account broker's sign-in window title.
+   */
+  serverName?: string;
 }
 /**
  * A narrow token-validity query against the chosen credential owner.
@@ -67740,6 +67850,32 @@ export interface SessionPermissionsGetAllowAllResult {
    * Original launch permissions, unchanged by runtime escalation.
    */
   baseline: PermissionsAllowAllBaseline;
+}
+/**
+ * Standing sampling approval under the session's current permission policy.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionPermissionsCheckSamplingApprovalResult".
+ */
+/** @experimental */
+export interface SessionPermissionsCheckSamplingApprovalResult {
+  /**
+   * Whether sampling is preapproved by effective blanket approval or an explicit server or wildcard sampling rule.
+   */
+  approved: boolean;
+}
+/**
+ * MCP server whose standing sampling approval should be checked.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionPermissionsCheckSamplingApprovalRequest".
+ */
+/** @experimental */
+export interface SessionPermissionsCheckSamplingApprovalRequest {
+  /**
+   * Name of the MCP server requesting sampling.
+   */
+  serverName: string;
 }
 /**
  * Permission request to evaluate against the session's current managed policy.
@@ -72349,7 +72485,7 @@ export function createInternalServerRpc(connection: MessageConnection) {
             /**
              * Interprets a verbatim managed `permissions` slice into the three policy questions a host asks before granting elevated permissions: whether bypass-permissions mode is forbidden, whether a policy exists that this build could not determine, and whether the layer supplies permission rules the session must enforce. An absent or empty slice means no managed policy applies. The runtime and its permission service share one policy type, so a new managed permission setting is interpreted in exactly one place; a host that reimplements the reading would silently diverge the first time that set grows. Hosts must fail closed on an undetermined policy rather than treating it as permission granted.
              *
-             * @param params The verbatim managed `permissions` slice to interpret.
+             * @param params Managed policy to interpret, supplied as either a legacy permissions slice or full settings. The two inputs are mutually exclusive.
              *
              * @returns The policy questions a host asks before granting elevated permissions.
              */
@@ -76174,6 +76310,15 @@ export function createSessionRpc(connection: MessageConnection, sessionId: strin
             getAllowAll: async (): Promise<SessionPermissionsGetAllowAllResult> =>
                 connection.sendRequest("session.permissions.getAllowAll", { sessionId }),
             /**
+             * Checks standing MCP sampling approval against the session's live permission policy. Conditional sandbox-only blanket approval does not preapprove sampling; explicit server and wildcard sampling grants remain effective.
+             *
+             * @param params MCP server whose standing sampling approval should be checked.
+             *
+             * @returns Standing sampling approval under the session's current permission policy.
+             */
+            checkSamplingApproval: async (params: SessionPermissionsCheckSamplingApprovalRequest): Promise<SessionPermissionsCheckSamplingApprovalResult> =>
+                connection.sendRequest("session.permissions.checkSamplingApproval", { ...params, sessionId }),
+            /**
              * Checks whether the session's current managed policy requires review of a permission request.
              *
              * @param params Permission request to evaluate against the session's current managed policy.
@@ -76929,6 +77074,15 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             generateBranchSlug: async (params: SessionModelGenerateBranchSlugRequest): Promise<SessionModelGenerateBranchSlugResult> =>
                 connection.sendRequest("session.model.generateBranchSlug", { ...params, sessionId }),
+            /**
+             * Gets the session's authoritative model snapshot, including the committed Auto preference and any newer unclaimed Auto preference waiting for a future user turn.
+             *
+             * @param params Optional caller inputs for the current model snapshot.
+             *
+             * @returns The session's authoritative model snapshot. Auto preference fields are configuration for the virtual `auto` model and do not change the selected model identifier. The context tier is restored from the session journal on resume.
+             */
+            getCurrent: async (params?: SessionModelGetCurrentRequest): Promise<CurrentModel> =>
+                connection.sendRequest("session.model.getCurrent", { ...params, sessionId }),
             /**
              * Resolves a default model from fresh host settings, the host environment, and the caller's exact catalog snapshot, without retaining the current model or reasoning override. Does not fetch models, read the session catalog cache, or mutate selection. Requires a trusted host because the request supplies a settings context.
              *
