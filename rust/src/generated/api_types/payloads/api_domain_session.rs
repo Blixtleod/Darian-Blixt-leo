@@ -2269,6 +2269,30 @@ crate::record_serde::wire_record!(PermissionsEvaluateManagedPolicyResult {
     policy_undetermined: "policyUndetermined"
 });
 
+/// The policy questions a host asks before granting elevated permissions.
+///
+/// Expanded projection for the existing `Client::call` API. It includes fields added after `PermissionsEvaluateManagedPolicyResult` was published.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct PermissionsEvaluateManagedPolicyResultDetails {
+    /// True when managed policy forbids assisted permissions mode, so hosts must not start or switch to it. Omitted by runtimes that predate the field.
+    pub assisted_permissions_disabled: Option<bool>,
+    /// True when managed policy forbids bypass-permissions mode, so allow-all style flags must not take effect.
+    pub bypass_permissions_disabled: bool,
+    /// True when the managed layer supplies permission rules that the session must enforce.
+    pub permission_rules_active: bool,
+    /// True when a managed policy exists but this build could not determine its meaning. Hosts fail closed on it rather than assuming permission was granted.
+    pub policy_undetermined: bool,
+}
+crate::record_serde::wire_record!(PermissionsEvaluateManagedPolicyResultDetails { assisted_permissions_disabled: "assistedPermissionsDisabled" if is_none, bypass_permissions_disabled: "bypassPermissionsDisabled", permission_rules_active: "permissionRulesActive", policy_undetermined: "policyUndetermined" });
+
 /// A user-scoped approval for one installed plugin extension and capability set.
 ///
 /// <div class="warning">
@@ -11474,6 +11498,66 @@ pub struct SessionModelResolveDefaultResult {
     pub warning: Option<String>,
 }
 crate::record_serde::wire_record!(SessionModelResolveDefaultResult { model_id: "modelId" if is_none, provider_id: "providerId" if is_none, reasoning_effort: "reasoningEffort", source: "source", warning: "warning" if is_none });
+
+/// Captured host inputs for resolving a session's selected model.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionModelResolveSelectionParams {
+    /// Explicit command-line selection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cli_model: Option<String>,
+    /// The captured catalog, or absent when no catalog was loaded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<ModelResolveSelectionCatalogEntry>>,
+    /// The calling host's provider context identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_context_id: Option<String>,
+    /// The calling host's staff status.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_staff: Option<bool>,
+    /// Whether Auto is available.
+    pub auto_available: bool,
+    /// The model selection captured before resolution.
+    pub current: ModelResolveSelectionCurrent,
+    /// The effective user settings snapshot.
+    pub settings: ModelResolveSelectionSettings,
+    /// Whether the GPT default experiment is enabled.
+    pub gpt_default_enabled: bool,
+    /// The session model experiment assignment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_model_override: Option<String>,
+    /// Provider model IDs in discovery order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_discovered_model_ids: Option<Vec<String>>,
+    /// The calling host's model environment snapshot.
+    pub environment: ModelResolveSelectionEnvironment,
+}
+
+/// Selection facts without mutating the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionModelResolveSelectionResult {
+    /// Resolved model ID, if available.
+    pub model_id: Option<String>,
+    /// Resolved provider ID, if available.
+    pub provider_id: Option<String>,
+    /// Source of the selected model.
+    pub source: String,
+}
+crate::record_serde::wire_record!(SessionModelResolveSelectionResult { model_id: "modelId" if is_none, provider_id: "providerId" if is_none, source: "source" });
 
 /// A cached startup model snapshot and an optional one-time enablement prompt. This check never resolves credentials or fetches a catalog.
 ///

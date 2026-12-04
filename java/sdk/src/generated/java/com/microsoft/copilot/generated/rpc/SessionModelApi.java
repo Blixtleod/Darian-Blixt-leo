@@ -90,6 +90,22 @@ public final class SessionModelApi {
     }
 
     /**
+     * Resolves a model from a trusted host's captured selection, settings, catalog, and provider context without changing the session.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelResolveSelectionResult> resolveSelection(SessionModelResolveSelectionParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.model.resolveSelection", _p, ModelResolveSelectionResult.class);
+    }
+
+    /**
      * Reads the session's cached startup model state without fetching a catalog or resolving credentials. An interactive host can claim the one-time enablement prompt after applying its startup configuration. Claims remain shared with the owning host and are scoped to this session's lifetime.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

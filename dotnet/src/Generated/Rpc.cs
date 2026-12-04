@@ -15344,6 +15344,11 @@ internal sealed class SandboxSettingsPersistPathGrantRequest
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class PermissionsEvaluateManagedPolicyResult
 {
+    /// <summary>True when managed policy forbids assisted permissions mode, so hosts must not start or switch to it. Omitted by runtimes that predate the field.</summary>
+    [JsonPropertyName("assistedPermissionsDisabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AssistedPermissionsDisabled { get; set; }
+
     /// <summary>True when managed policy forbids bypass-permissions mode, so allow-all style flags must not take effect.</summary>
     [JsonPropertyName("bypassPermissionsDisabled")]
     public bool BypassPermissionsDisabled { get; set; }
@@ -32641,6 +32646,197 @@ internal sealed class SessionModelResolveDefaultRequest
     /// <summary>Settings paths and host environment, read afresh for this request.</summary>
     [JsonPropertyName("settingsContext")]
     public ModelPickerSettingsContext SettingsContext { get => field ??= new(); set; }
+}
+
+/// <summary>Selection facts without mutating the session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionModelResolveSelectionResult
+{
+    /// <summary>Resolved model ID, if available.</summary>
+    [JsonPropertyName("modelId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelId { get; set; }
+
+    /// <summary>Resolved provider ID, if available.</summary>
+    [JsonPropertyName("providerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProviderId { get; set; }
+
+    /// <summary>Source of the selected model.</summary>
+    [JsonPropertyName("source")]
+    public string Source { get; set; } = string.Empty;
+}
+
+/// <summary>Selected model facts captured before resolution.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelResolveSelectionCurrent
+{
+    /// <summary>Selected model ID.</summary>
+    [JsonPropertyName("modelId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelId { get; set; }
+
+    /// <summary>Selected provider ID.</summary>
+    [JsonPropertyName("providerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProviderId { get; set; }
+
+    /// <summary>Selected reasoning effort.</summary>
+    [JsonPropertyName("reasoningEffort")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReasoningEffort { get; set; }
+}
+
+/// <summary>Host environment fields that affect model selection.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelResolveSelectionEnvironment
+{
+    /// <summary>Agent model from the environment.</summary>
+    [JsonPropertyName("agentModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentModel { get; set; }
+
+    /// <summary>Whether alternate providers are enabled.</summary>
+    [JsonPropertyName("altProvidersEnabled")]
+    public bool AltProvidersEnabled { get; set; }
+
+    /// <summary>Model from the environment.</summary>
+    [JsonPropertyName("model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; set; }
+}
+
+/// <summary>Catalog facts used to resolve the selected model.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelResolveSelectionCatalogEntry
+{
+    /// <summary>Billing facts used for default selection.</summary>
+    [JsonPropertyName("billing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ModelDefaultResolutionBilling? Billing { get; set; }
+
+    /// <summary>Presence identifies a custom model.</summary>
+    [JsonPropertyName("custom_model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IDictionary<string, JsonElement>? CustomModel { get; set; }
+
+    /// <summary>Model identifier.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Availability and limitation advisories.</summary>
+    [JsonPropertyName("issues")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<ModelDefaultResolutionIssue>? Issues { get; set; }
+
+    /// <summary>Whether this model is eligible for picker fallback.</summary>
+    [JsonPropertyName("model_picker_enabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ModelPickerEnabled { get; set; }
+
+    /// <summary>Provider identity attached to this model.</summary>
+    [JsonPropertyName("modelProviderId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelProviderId { get; set; }
+
+    /// <summary>Display name for diagnostic messages.</summary>
+    [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; set; }
+
+    /// <summary>Catalog policy state.</summary>
+    [JsonPropertyName("policy")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ModelDefaultResolutionPolicy? Policy { get; set; }
+
+    /// <summary>Preview state used for family aliases.</summary>
+    [JsonPropertyName("preview")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Preview { get; set; }
+
+    /// <summary>Provider metadata, including a fallback provider identity.</summary>
+    [JsonPropertyName("provider")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Provider { get; set; }
+}
+
+/// <summary>User settings that affect model selection.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelResolveSelectionSettings
+{
+    /// <summary>Saved reasoning effort.</summary>
+    [JsonPropertyName("effortLevel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EffortLevel { get; set; }
+
+    /// <summary>Saved model ID.</summary>
+    [JsonPropertyName("model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; set; }
+
+    /// <summary>Saved provider ID.</summary>
+    [JsonPropertyName("modelProviderId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelProviderId { get; set; }
+}
+
+/// <summary>Captured host inputs for resolving a session's selected model.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionModelResolveSelectionRequest
+{
+    /// <summary>Whether Auto is available.</summary>
+    [JsonPropertyName("autoAvailable")]
+    public bool AutoAvailable { get; set; }
+
+    /// <summary>Explicit command-line selection.</summary>
+    [JsonPropertyName("cliModel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CliModel { get; set; }
+
+    /// <summary>The model selection captured before resolution.</summary>
+    [JsonPropertyName("current")]
+    public ModelResolveSelectionCurrent Current { get => field ??= new(); set; }
+
+    /// <summary>The calling host's model environment snapshot.</summary>
+    [JsonPropertyName("environment")]
+    public ModelResolveSelectionEnvironment Environment { get => field ??= new(); set; }
+
+    /// <summary>Whether the GPT default experiment is enabled.</summary>
+    [JsonPropertyName("gptDefaultEnabled")]
+    public bool GptDefaultEnabled { get; set; }
+
+    /// <summary>The calling host's staff status.</summary>
+    [JsonPropertyName("isStaff")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsStaff { get; set; }
+
+    /// <summary>The captured catalog, or absent when no catalog was loaded.</summary>
+    [JsonPropertyName("models")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<ModelResolveSelectionCatalogEntry>? Models { get; set; }
+
+    /// <summary>The calling host's provider context identity.</summary>
+    [JsonPropertyName("providerContextId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProviderContextId { get; set; }
+
+    /// <summary>Provider model IDs in discovery order.</summary>
+    [JsonPropertyName("providerDiscoveredModelIds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? ProviderDiscoveredModelIds { get; set; }
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>The session model experiment assignment.</summary>
+    [JsonPropertyName("sessionModelOverride")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SessionModelOverride { get; set; }
+
+    /// <summary>The effective user settings snapshot.</summary>
+    [JsonPropertyName("settings")]
+    public ModelResolveSelectionSettings Settings { get => field ??= new(); set; }
 }
 
 /// <summary>A cached startup model snapshot and an optional one-time enablement prompt. This check never resolves credentials or fetches a catalog.</summary>
@@ -89178,6 +89374,31 @@ public sealed class ModelApi
         return await CopilotClient.InvokeRpcAsync<SessionModelResolveDefaultResult>(_session.Rpc, "session.model.resolveDefault", [request], cancellationToken);
     }
 
+    /// <summary>Resolves a model from a trusted host's captured selection, settings, catalog, and provider context without changing the session.</summary>
+    /// <param name="autoAvailable">Whether Auto is available.</param>
+    /// <param name="current">The model selection captured before resolution.</param>
+    /// <param name="settings">The effective user settings snapshot.</param>
+    /// <param name="gptDefaultEnabled">Whether the GPT default experiment is enabled.</param>
+    /// <param name="environment">The calling host's model environment snapshot.</param>
+    /// <param name="cliModel">Explicit command-line selection.</param>
+    /// <param name="models">The captured catalog, or absent when no catalog was loaded.</param>
+    /// <param name="providerContextId">The calling host's provider context identity.</param>
+    /// <param name="isStaff">The calling host's staff status.</param>
+    /// <param name="sessionModelOverride">The session model experiment assignment.</param>
+    /// <param name="providerDiscoveredModelIds">Provider model IDs in discovery order.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Selection facts without mutating the session.</returns>
+    internal async Task<SessionModelResolveSelectionResult> ResolveSelectionAsync(bool autoAvailable, ModelResolveSelectionCurrent current, ModelResolveSelectionSettings settings, bool gptDefaultEnabled, ModelResolveSelectionEnvironment environment, string? cliModel = null, IList<ModelResolveSelectionCatalogEntry>? models = null, string? providerContextId = null, bool? isStaff = null, string? sessionModelOverride = null, IList<string>? providerDiscoveredModelIds = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(environment);
+        _session.ThrowIfDisposed();
+
+        var request = new SessionModelResolveSelectionRequest { SessionId = _session.SessionId, AutoAvailable = autoAvailable, Current = current, Settings = settings, GptDefaultEnabled = gptDefaultEnabled, Environment = environment, CliModel = cliModel, Models = models, ProviderContextId = providerContextId, IsStaff = isStaff, SessionModelOverride = sessionModelOverride, ProviderDiscoveredModelIds = providerDiscoveredModelIds };
+        return await CopilotClient.InvokeRpcAsync<SessionModelResolveSelectionResult>(_session.Rpc, "session.model.resolveSelection", [request], cancellationToken);
+    }
+
     /// <summary>Reads the session's cached startup model state without fetching a catalog or resolving credentials. An interactive host can claim the one-time enablement prompt after applying its startup configuration. Claims remain shared with the owning host and are scoped to this session's lifetime.</summary>
     /// <param name="claimEnablement">Claims the session's one-time enablement prompt only when its catalog is ready.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
@@ -97946,6 +98167,10 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(ModelProviderSaveConfigurationRequest))]
 [JsonSerializable(typeof(ModelProviderStatus))]
 [JsonSerializable(typeof(ModelProviderWarning))]
+[JsonSerializable(typeof(ModelResolveSelectionCatalogEntry))]
+[JsonSerializable(typeof(ModelResolveSelectionCurrent))]
+[JsonSerializable(typeof(ModelResolveSelectionEnvironment))]
+[JsonSerializable(typeof(ModelResolveSelectionSettings))]
 [JsonSerializable(typeof(ModelSelectionPolicyEntry))]
 [JsonSerializable(typeof(ModelSetAllowedModelsRequest))]
 [JsonSerializable(typeof(ModelSetAllowedModelsResult))]
@@ -98598,6 +98823,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionModelRefinePromptResult))]
 [JsonSerializable(typeof(SessionModelResolveDefaultRequest))]
 [JsonSerializable(typeof(SessionModelResolveDefaultResult))]
+[JsonSerializable(typeof(SessionModelResolveSelectionRequest))]
+[JsonSerializable(typeof(SessionModelResolveSelectionResult))]
 [JsonSerializable(typeof(SessionNameGenerateRequest))]
 [JsonSerializable(typeof(SessionNameGenerateResult))]
 [JsonSerializable(typeof(SessionNameGetRequest))]

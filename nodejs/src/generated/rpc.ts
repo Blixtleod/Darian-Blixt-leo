@@ -39039,6 +39039,192 @@ export interface ModelResolveDefaultResult {
   warning?: string;
 }
 /**
+ * Catalog facts used to resolve the selected model.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelResolveSelectionCatalogEntry".
+ */
+/** @experimental */
+export interface ModelResolveSelectionCatalogEntry {
+  /**
+   * Model identifier.
+   */
+  id: string;
+  /**
+   * Display name for diagnostic messages.
+   */
+  name?: string;
+  /**
+   * Provider identity attached to this model.
+   */
+  modelProviderId?: string;
+  /**
+   * Provider metadata, including a fallback provider identity.
+   */
+  provider?: JsonValue;
+  /**
+   * Preview state used for family aliases.
+   */
+  preview?: boolean;
+  /**
+   * Billing facts used for default selection.
+   */
+  billing?: ModelDefaultResolutionBilling;
+  /**
+   * Catalog policy state.
+   */
+  policy?: ModelDefaultResolutionPolicy;
+  /**
+   * Availability and limitation advisories.
+   */
+  issues?: ModelDefaultResolutionIssue[];
+  /**
+   * Whether this model is eligible for picker fallback.
+   */
+  model_picker_enabled?: boolean;
+  /**
+   * Presence identifies a custom model.
+   */
+  custom_model?: ModelDefaultResolutionCustomModel;
+}
+/**
+ * Selected model facts captured before resolution.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelResolveSelectionCurrent".
+ */
+/** @experimental */
+export interface ModelResolveSelectionCurrent {
+  /**
+   * Selected model ID.
+   */
+  modelId?: string;
+  /**
+   * Selected provider ID.
+   */
+  providerId?: string;
+  /**
+   * Selected reasoning effort.
+   */
+  reasoningEffort?: string;
+}
+/**
+ * Host environment fields that affect model selection.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelResolveSelectionEnvironment".
+ */
+/** @experimental */
+export interface ModelResolveSelectionEnvironment {
+  /**
+   * Whether alternate providers are enabled.
+   */
+  altProvidersEnabled: boolean;
+  /**
+   * Agent model from the environment.
+   */
+  agentModel?: string;
+  /**
+   * Model from the environment.
+   */
+  model?: string;
+}
+/**
+ * Captured host inputs for resolving a session's selected model.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelResolveSelectionRequest".
+ */
+/** @experimental */
+export interface ModelResolveSelectionRequest {
+  /**
+   * Explicit command-line selection.
+   */
+  cliModel?: string;
+  /**
+   * The captured catalog, or absent when no catalog was loaded.
+   */
+  models?: ModelResolveSelectionCatalogEntry[];
+  /**
+   * The calling host's provider context identity.
+   */
+  providerContextId?: string;
+  /**
+   * The calling host's staff status.
+   */
+  isStaff?: boolean;
+  /**
+   * Whether Auto is available.
+   */
+  autoAvailable: boolean;
+  /**
+   * The model selection captured before resolution.
+   */
+  current: ModelResolveSelectionCurrent;
+  /**
+   * The effective user settings snapshot.
+   */
+  settings: ModelResolveSelectionSettings;
+  /**
+   * Whether the GPT default experiment is enabled.
+   */
+  gptDefaultEnabled: boolean;
+  /**
+   * The session model experiment assignment.
+   */
+  sessionModelOverride?: string;
+  /**
+   * Provider model IDs in discovery order.
+   */
+  providerDiscoveredModelIds?: string[];
+  /**
+   * The calling host's model environment snapshot.
+   */
+  environment: ModelResolveSelectionEnvironment;
+}
+/**
+ * User settings that affect model selection.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelResolveSelectionSettings".
+ */
+/** @experimental */
+export interface ModelResolveSelectionSettings {
+  /**
+   * Saved model ID.
+   */
+  model?: string;
+  /**
+   * Saved provider ID.
+   */
+  modelProviderId?: string;
+  /**
+   * Saved reasoning effort.
+   */
+  effortLevel?: string;
+}
+/**
+ * Selection facts without mutating the session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelResolveSelectionResult".
+ */
+/** @experimental */
+export interface ModelResolveSelectionResult {
+  /**
+   * Resolved model ID, if available.
+   */
+  modelId?: string;
+  /**
+   * Resolved provider ID, if available.
+   */
+  providerId?: string;
+  /**
+   * Source of the selected model.
+   */
+  source: string;
+}
+/**
  * Policy from cached and registered models without a network request.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -41512,6 +41698,10 @@ export interface PermissionsEvaluateManagedPolicyResult {
    * True when the managed layer supplies permission rules that the session must enforce.
    */
   permissionRulesActive: boolean;
+  /**
+   * True when managed policy forbids assisted permissions mode, so hosts must not start or switch to it. Omitted by runtimes that predate the field.
+   */
+  assistedPermissionsDisabled?: boolean;
 }
 /**
  * A user-scoped approval for one installed plugin extension and capability set.
@@ -64693,6 +64883,80 @@ export interface SessionModelResolveDefaultRequest {
   gptDefaultEnabled: boolean;
 }
 /**
+ * Selection facts without mutating the session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionModelResolveSelectionResult".
+ */
+/** @experimental */
+export interface SessionModelResolveSelectionResult {
+  /**
+   * Resolved model ID, if available.
+   */
+  modelId?: string;
+  /**
+   * Resolved provider ID, if available.
+   */
+  providerId?: string;
+  /**
+   * Source of the selected model.
+   */
+  source: string;
+}
+/**
+ * Captured host inputs for resolving a session's selected model.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionModelResolveSelectionRequest".
+ */
+/** @experimental */
+export interface SessionModelResolveSelectionRequest {
+  /**
+   * Explicit command-line selection.
+   */
+  cliModel?: string;
+  /**
+   * The captured catalog, or absent when no catalog was loaded.
+   */
+  models?: ModelResolveSelectionCatalogEntry[];
+  /**
+   * The calling host's provider context identity.
+   */
+  providerContextId?: string;
+  /**
+   * The calling host's staff status.
+   */
+  isStaff?: boolean;
+  /**
+   * Whether Auto is available.
+   */
+  autoAvailable: boolean;
+  /**
+   * The model selection captured before resolution.
+   */
+  current: ModelResolveSelectionCurrent;
+  /**
+   * The effective user settings snapshot.
+   */
+  settings: ModelResolveSelectionSettings;
+  /**
+   * Whether the GPT default experiment is enabled.
+   */
+  gptDefaultEnabled: boolean;
+  /**
+   * The session model experiment assignment.
+   */
+  sessionModelOverride?: string;
+  /**
+   * Provider model IDs in discovery order.
+   */
+  providerDiscoveredModelIds?: string[];
+  /**
+   * The calling host's model environment snapshot.
+   */
+  environment: ModelResolveSelectionEnvironment;
+}
+/**
  * Model-catalog failure facts without host-specific presentation text.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -75461,6 +75725,15 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             resolveDefault: async (params: SessionModelResolveDefaultRequest): Promise<SessionModelResolveDefaultResult> =>
                 connection.sendRequest("session.model.resolveDefault", { ...params, sessionId }),
+            /**
+             * Resolves a model from a trusted host's captured selection, settings, catalog, and provider context without changing the session.
+             *
+             * @param params Captured host inputs for resolving a session's selected model.
+             *
+             * @returns Selection facts without mutating the session.
+             */
+            resolveSelection: async (params: SessionModelResolveSelectionRequest): Promise<SessionModelResolveSelectionResult> =>
+                connection.sendRequest("session.model.resolveSelection", { ...params, sessionId }),
             /**
              * Classifies a serialized model-catalog error and returns request identifiers, authorization details, and the bound account's Copilot settings URL. Hosts use these facts to present catalog failures without parsing provider errors or deriving enterprise URLs themselves. Does not resolve credentials or fetch models.
              *

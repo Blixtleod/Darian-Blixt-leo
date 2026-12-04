@@ -5447,6 +5447,108 @@ pub struct ModelProviderInstance {
 }
 crate::record_serde::wire_record!(ModelProviderInstance { display_name: "displayName", inference_endpoint: "inferenceEndpoint" if is_none, inference_transport: "inferenceTransport" if is_none, inference_type: "inferenceType" if is_none, inference_wire_api: "inferenceWireApi" if is_none, provenance: "provenance", reference: "reference" });
 
+/// Catalog facts used to resolve the selected model.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelResolveSelectionCatalogEntry {
+    /// Billing facts used for default selection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing: Option<ModelDefaultResolutionBilling>,
+    /// Presence identifies a custom model.
+    #[serde(rename = "custom_model", skip_serializing_if = "Option::is_none")]
+    pub custom_model: Option<ModelDefaultResolutionCustomModel>,
+    /// Model identifier.
+    pub id: String,
+    /// Availability and limitation advisories.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issues: Option<Vec<ModelDefaultResolutionIssue>>,
+    /// Whether this model is eligible for picker fallback.
+    #[serde(
+        rename = "model_picker_enabled",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub model_picker_enabled: Option<bool>,
+    /// Provider identity attached to this model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_provider_id: Option<String>,
+    /// Display name for diagnostic messages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Catalog policy state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub policy: Option<ModelDefaultResolutionPolicy>,
+    /// Preview state used for family aliases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<bool>,
+    /// Provider metadata, including a fallback provider identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<serde_json::Value>,
+}
+
+/// Selected model facts captured before resolution.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionCurrent {
+    /// Selected model ID.
+    pub model_id: Option<String>,
+    /// Selected provider ID.
+    pub provider_id: Option<String>,
+    /// Selected reasoning effort.
+    pub reasoning_effort: Option<String>,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionCurrent { model_id: "modelId" if is_none, provider_id: "providerId" if is_none, reasoning_effort: "reasoningEffort" if is_none });
+
+/// Host environment fields that affect model selection.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionEnvironment {
+    /// Agent model from the environment.
+    pub agent_model: Option<String>,
+    /// Whether alternate providers are enabled.
+    pub alt_providers_enabled: bool,
+    /// Model from the environment.
+    pub model: Option<String>,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionEnvironment { agent_model: "agentModel" if is_none, alt_providers_enabled: "altProvidersEnabled", model: "model" if is_none });
+
+/// User settings that affect model selection.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionSettings {
+    /// Saved reasoning effort.
+    pub effort_level: Option<String>,
+    /// Saved model ID.
+    pub model: Option<String>,
+    /// Saved provider ID.
+    pub model_provider_id: Option<String>,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionSettings { effort_level: "effortLevel" if is_none, model: "model" if is_none, model_provider_id: "modelProviderId" if is_none });
+
 ///
 /// <div class="warning">
 ///

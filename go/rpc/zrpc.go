@@ -22858,6 +22858,108 @@ type ModelResolveDefaultResult struct {
 	Warning *string `json:"warning,omitempty"`
 }
 
+// Catalog facts used to resolve the selected model.
+// Experimental: ModelResolveSelectionCatalogEntry is part of an experimental API and may
+// change or be removed.
+type ModelResolveSelectionCatalogEntry struct {
+	// Billing facts used for default selection.
+	Billing *ModelDefaultResolutionBilling `json:"billing,omitempty"`
+	// Presence identifies a custom model.
+	CustomModel *ModelDefaultResolutionCustomModel `json:"custom_model,omitempty"`
+	// Model identifier.
+	ID string `json:"id"`
+	// Availability and limitation advisories.
+	Issues []ModelDefaultResolutionIssue `json:"issues,omitzero"`
+	// Whether this model is eligible for picker fallback.
+	ModelPickerEnabled *bool `json:"model_picker_enabled,omitempty"`
+	// Provider identity attached to this model.
+	ModelProviderID *string `json:"modelProviderId,omitempty"`
+	// Display name for diagnostic messages.
+	Name *string `json:"name,omitempty"`
+	// Catalog policy state.
+	Policy *ModelDefaultResolutionPolicy `json:"policy,omitempty"`
+	// Preview state used for family aliases.
+	Preview *bool `json:"preview,omitempty"`
+	// Provider metadata, including a fallback provider identity.
+	Provider any `json:"provider,omitempty"`
+}
+
+// Selected model facts captured before resolution.
+// Experimental: ModelResolveSelectionCurrent is part of an experimental API and may change
+// or be removed.
+type ModelResolveSelectionCurrent struct {
+	// Selected model ID.
+	ModelID *string `json:"modelId,omitempty"`
+	// Selected provider ID.
+	ProviderID *string `json:"providerId,omitempty"`
+	// Selected reasoning effort.
+	ReasoningEffort *string `json:"reasoningEffort,omitempty"`
+}
+
+// Host environment fields that affect model selection.
+// Experimental: ModelResolveSelectionEnvironment is part of an experimental API and may
+// change or be removed.
+type ModelResolveSelectionEnvironment struct {
+	// Agent model from the environment.
+	AgentModel *string `json:"agentModel,omitempty"`
+	// Whether alternate providers are enabled.
+	AltProvidersEnabled bool `json:"altProvidersEnabled"`
+	// Model from the environment.
+	Model *string `json:"model,omitempty"`
+}
+
+// Captured host inputs for resolving a session's selected model.
+// Experimental: ModelResolveSelectionRequest is part of an experimental API and may change
+// or be removed.
+type ModelResolveSelectionRequest struct {
+	// Whether Auto is available.
+	AutoAvailable bool `json:"autoAvailable"`
+	// Explicit command-line selection.
+	CLIModel *string `json:"cliModel,omitempty"`
+	// The model selection captured before resolution.
+	Current ModelResolveSelectionCurrent `json:"current"`
+	// The calling host's model environment snapshot.
+	Environment ModelResolveSelectionEnvironment `json:"environment"`
+	// Whether the GPT default experiment is enabled.
+	GptDefaultEnabled bool `json:"gptDefaultEnabled"`
+	// The calling host's staff status.
+	IsStaff *bool `json:"isStaff,omitempty"`
+	// The captured catalog, or absent when no catalog was loaded.
+	Models []ModelResolveSelectionCatalogEntry `json:"models,omitzero"`
+	// The calling host's provider context identity.
+	ProviderContextID *string `json:"providerContextId,omitempty"`
+	// Provider model IDs in discovery order.
+	ProviderDiscoveredModelIDs []string `json:"providerDiscoveredModelIds,omitzero"`
+	// The session model experiment assignment.
+	SessionModelOverride *string `json:"sessionModelOverride,omitempty"`
+	// The effective user settings snapshot.
+	Settings ModelResolveSelectionSettings `json:"settings"`
+}
+
+// Selection facts without mutating the session.
+// Experimental: ModelResolveSelectionResult is part of an experimental API and may change
+// or be removed.
+type ModelResolveSelectionResult struct {
+	// Resolved model ID, if available.
+	ModelID *string `json:"modelId,omitempty"`
+	// Resolved provider ID, if available.
+	ProviderID *string `json:"providerId,omitempty"`
+	// Source of the selected model.
+	Source string `json:"source"`
+}
+
+// User settings that affect model selection.
+// Experimental: ModelResolveSelectionSettings is part of an experimental API and may change
+// or be removed.
+type ModelResolveSelectionSettings struct {
+	// Saved reasoning effort.
+	EffortLevel *string `json:"effortLevel,omitempty"`
+	// Saved model ID.
+	Model *string `json:"model,omitempty"`
+	// Saved provider ID.
+	ModelProviderID *string `json:"modelProviderId,omitempty"`
+}
+
 // Policy from cached and registered models without a network request.
 // Experimental: ModelSelectionPolicy is part of an experimental API and may change or be
 // removed.
@@ -24887,6 +24989,23 @@ type PermissionsEvaluateManagedPolicyParams struct {
 // Experimental: PermissionsEvaluateManagedPolicyResult is part of an experimental API and
 // may change or be removed.
 type PermissionsEvaluateManagedPolicyResult struct {
+	// True when managed policy forbids bypass-permissions mode, so allow-all style flags must
+	// not take effect.
+	BypassPermissionsDisabled bool `json:"bypassPermissionsDisabled"`
+	// True when the managed layer supplies permission rules that the session must enforce.
+	PermissionRulesActive bool `json:"permissionRulesActive"`
+	// True when a managed policy exists but this build could not determine its meaning. Hosts
+	// fail closed on it rather than assuming permission was granted.
+	PolicyUndetermined bool `json:"policyUndetermined"`
+}
+
+// The policy questions a host asks before granting elevated permissions.
+// Experimental: PermissionsEvaluateManagedPolicyResultDetails is part of an experimental
+// API and may change or be removed.
+type PermissionsEvaluateManagedPolicyResultDetails struct {
+	// True when managed policy forbids assisted permissions mode, so hosts must not start or
+	// switch to it. Omitted by runtimes that predate the field.
+	AssistedPermissionsDisabled *bool `json:"assistedPermissionsDisabled,omitempty"`
 	// True when managed policy forbids bypass-permissions mode, so allow-all style flags must
 	// not take effect.
 	BypassPermissionsDisabled bool `json:"bypassPermissionsDisabled"`
@@ -34490,6 +34609,46 @@ type SessionModelResolveDefaultResult struct {
 	Source string `json:"source"`
 	// Nonfatal selection warning. The runtime also logs resolver diagnostics.
 	Warning *string `json:"warning,omitempty"`
+}
+
+// Captured host inputs for resolving a session's selected model.
+// Experimental: SessionModelResolveSelectionRequest is part of an experimental API and may
+// change or be removed.
+type SessionModelResolveSelectionRequest struct {
+	// Whether Auto is available.
+	AutoAvailable bool `json:"autoAvailable"`
+	// Explicit command-line selection.
+	CLIModel *string `json:"cliModel,omitempty"`
+	// The model selection captured before resolution.
+	Current ModelResolveSelectionCurrent `json:"current"`
+	// The calling host's model environment snapshot.
+	Environment ModelResolveSelectionEnvironment `json:"environment"`
+	// Whether the GPT default experiment is enabled.
+	GptDefaultEnabled bool `json:"gptDefaultEnabled"`
+	// The calling host's staff status.
+	IsStaff *bool `json:"isStaff,omitempty"`
+	// The captured catalog, or absent when no catalog was loaded.
+	Models []ModelResolveSelectionCatalogEntry `json:"models,omitzero"`
+	// The calling host's provider context identity.
+	ProviderContextID *string `json:"providerContextId,omitempty"`
+	// Provider model IDs in discovery order.
+	ProviderDiscoveredModelIDs []string `json:"providerDiscoveredModelIds,omitzero"`
+	// The session model experiment assignment.
+	SessionModelOverride *string `json:"sessionModelOverride,omitempty"`
+	// The effective user settings snapshot.
+	Settings ModelResolveSelectionSettings `json:"settings"`
+}
+
+// Selection facts without mutating the session.
+// Experimental: SessionModelResolveSelectionResult is part of an experimental API and may
+// change or be removed.
+type SessionModelResolveSelectionResult struct {
+	// Resolved model ID, if available.
+	ModelID *string `json:"modelId,omitempty"`
+	// Resolved provider ID, if available.
+	ProviderID *string `json:"providerId,omitempty"`
+	// Source of the selected model.
+	Source string `json:"source"`
 }
 
 // Input for utility-model session name generation.
@@ -62465,6 +62624,42 @@ func (a *InternalServerPermissionsAPI) EvaluateManagedPolicy(ctx context.Context
 	return &result, nil
 }
 
+// EvaluateManagedPolicyWithDetails interprets a verbatim managed `permissions` slice into
+// the three policy questions a host asks before granting elevated permissions: whether
+// bypass-permissions mode is forbidden, whether a policy exists that this build could not
+// determine, and whether the layer supplies permission rules the session must enforce. An
+// absent or empty slice means no managed policy applies. The runtime and its permission
+// service share one policy type, so a new managed permission setting is interpreted in
+// exactly one place; a host that reimplements the reading would silently diverge the first
+// time that set grows. Hosts must fail closed on an undetermined policy rather than
+// treating it as permission granted.
+//
+// Returns the complete result, including fields added after
+// PermissionsEvaluateManagedPolicyResult.
+//
+// RPC method: permissions.evaluateManagedPolicy.
+//
+// Parameters: The verbatim managed `permissions` slice to interpret.
+//
+// Returns: The policy questions a host asks before granting elevated permissions.
+// Pass nil for params to use the default request options.
+// Internal: EvaluateManagedPolicyWithDetails is part of the SDK's internal
+// handshake/plumbing; external callers should not use it.
+func (a *InternalServerPermissionsAPI) EvaluateManagedPolicyWithDetails(ctx context.Context, params *PermissionsEvaluateManagedPolicyParams) (*PermissionsEvaluateManagedPolicyResultDetails, error) {
+	if params == nil {
+		params = &PermissionsEvaluateManagedPolicyParams{}
+	}
+	raw, err := a.client.Request(ctx, "permissions.evaluateManagedPolicy", params)
+	if err != nil {
+		return nil, err
+	}
+	var result PermissionsEvaluateManagedPolicyResultDetails
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // Experimental: InternalServerPermissionsFolderTrustAPI contains experimental APIs that may
 // change or be removed.
 type InternalServerPermissionsFolderTrustAPI internalServerAPI
@@ -65049,6 +65244,39 @@ func (a *InternalServerUserSettingsAPI) LoadRepo(ctx context.Context, params *Us
 		return nil, err
 	}
 	var result UserSettingsLoadRepoResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// LoadRepoWithDetails reads a repository's checked-in settings document as stored,
+// normalized, together with any diagnostic raised while reading it. This is the repository
+// half of the layering `user.settings.get` reports: `user.settings.loadWithWarning` reads
+// the user's own document, and this reads the one a repository checks in to govern the keys
+// `user.settings.listGovernanceKeys` lists as repo-governable. A document that fails to
+// parse, or that sets a key a repository may not govern, is reported through `warning`
+// while the settings that did load are still returned, so a consumer surfaces the
+// diagnostic and continues rather than failing the session. When `repoRoot` is the user's
+// home directory the Claude-compatible configuration is skipped, so a home-directory
+// session does not inherit a personal config as repository policy.
+//
+// Returns the complete result, including fields added after UserSettingsLoadRepoResult.
+//
+// RPC method: user.settings.loadRepo.
+//
+// Parameters: Selects the repository whose checked-in settings to read.
+//
+// Returns: A repository's settings as stored, together with any diagnostic raised while
+// reading them.
+// Internal: LoadRepoWithDetails is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalServerUserSettingsAPI) LoadRepoWithDetails(ctx context.Context, params *UserSettingsLoadRepoRequest) (*UserSettingsLoadRepoResultDetails, error) {
+	raw, err := a.client.Request(ctx, "user.settings.loadRepo", params)
+	if err != nil {
+		return nil, err
+	}
+	var result UserSettingsLoadRepoResultDetails
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
@@ -77357,6 +77585,54 @@ func (a *InternalModelAPI) ResolveDefault(ctx context.Context, params *SessionMo
 		return nil, err
 	}
 	var result SessionModelResolveDefaultResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// ResolveSelection resolves a model from a trusted host's captured selection, settings,
+// catalog, and provider context without changing the session.
+//
+// RPC method: session.model.resolveSelection.
+//
+// Parameters: Captured host inputs for resolving a session's selected model.
+//
+// Returns: Selection facts without mutating the session.
+// Internal: ResolveSelection is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalModelAPI) ResolveSelection(ctx context.Context, params *SessionModelResolveSelectionRequest) (*SessionModelResolveSelectionResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["autoAvailable"] = params.AutoAvailable
+		if params.CLIModel != nil {
+			req["cliModel"] = *params.CLIModel
+		}
+		req["current"] = params.Current
+		req["environment"] = params.Environment
+		req["gptDefaultEnabled"] = params.GptDefaultEnabled
+		if params.IsStaff != nil {
+			req["isStaff"] = *params.IsStaff
+		}
+		if params.Models != nil {
+			req["models"] = params.Models
+		}
+		if params.ProviderContextID != nil {
+			req["providerContextId"] = *params.ProviderContextID
+		}
+		if params.ProviderDiscoveredModelIDs != nil {
+			req["providerDiscoveredModelIds"] = params.ProviderDiscoveredModelIDs
+		}
+		if params.SessionModelOverride != nil {
+			req["sessionModelOverride"] = *params.SessionModelOverride
+		}
+		req["settings"] = params.Settings
+	}
+	raw, err := a.client.Request(ctx, "session.model.resolveSelection", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionModelResolveSelectionResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}

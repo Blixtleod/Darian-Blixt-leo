@@ -728,6 +728,60 @@ pub struct ModelResolveDefaultResult {
 }
 crate::record_serde::wire_record!(ModelResolveDefaultResult { model_id: "modelId" if is_none, provider_id: "providerId" if is_none, reasoning_effort: "reasoningEffort", source: "source", warning: "warning" if is_none });
 
+/// Captured host inputs for resolving a session's selected model.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionRequest {
+    /// Whether Auto is available.
+    pub auto_available: bool,
+    /// Explicit command-line selection.
+    pub cli_model: Option<String>,
+    /// The model selection captured before resolution.
+    pub current: ModelResolveSelectionCurrent,
+    /// The calling host's model environment snapshot.
+    pub environment: ModelResolveSelectionEnvironment,
+    /// Whether the GPT default experiment is enabled.
+    pub gpt_default_enabled: bool,
+    /// The calling host's staff status.
+    pub is_staff: Option<bool>,
+    /// The captured catalog, or absent when no catalog was loaded.
+    pub models: Option<Vec<ModelResolveSelectionCatalogEntry>>,
+    /// The calling host's provider context identity.
+    pub provider_context_id: Option<String>,
+    /// Provider model IDs in discovery order.
+    pub provider_discovered_model_ids: Option<Vec<String>>,
+    /// The session model experiment assignment.
+    pub session_model_override: Option<String>,
+    /// The effective user settings snapshot.
+    pub settings: ModelResolveSelectionSettings,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionRequest { auto_available: "autoAvailable", cli_model: "cliModel" if is_none, current: "current", environment: "environment", gpt_default_enabled: "gptDefaultEnabled", is_staff: "isStaff" if is_none, models: "models" if is_none, provider_context_id: "providerContextId" if is_none, provider_discovered_model_ids: "providerDiscoveredModelIds" if is_none, session_model_override: "sessionModelOverride" if is_none, settings: "settings" });
+
+/// Selection facts without mutating the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelResolveSelectionResult {
+    /// Resolved model ID, if available.
+    pub model_id: Option<String>,
+    /// Resolved provider ID, if available.
+    pub provider_id: Option<String>,
+    /// Source of the selected model.
+    pub source: String,
+}
+crate::record_serde::wire_record!(ModelResolveSelectionResult { model_id: "modelId" if is_none, provider_id: "providerId" if is_none, source: "source" });
+
 /// Host-supplied exact model selection IDs to allow for this running session. CAPI IDs are intersected with repository `.github/allowed_models.txt` policy; provider-qualified IDs remain exempt from repository-only policy but are restricted by this host list. Omit or pass null to clear the host restriction; an explicit empty or disjoint list is rejected. Validation and pre-selection fallback failures preserve the previous restriction. Failures after a fallback selection commits retain the new restriction and selected model; callers should inspect current session state after such an error.
 ///
 /// <div class="warning">

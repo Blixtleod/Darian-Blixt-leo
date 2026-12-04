@@ -26,7 +26,9 @@ record PermissionsEvaluateManagedPolicyResult(
     /** True when a managed policy exists but this build could not determine its meaning. Hosts fail closed on it rather than assuming permission was granted. */
     @JsonProperty("policyUndetermined") Boolean policyUndetermined,
     /** True when the managed layer supplies permission rules that the session must enforce. */
-    @JsonProperty("permissionRulesActive") Boolean permissionRulesActive
+    @JsonProperty("permissionRulesActive") Boolean permissionRulesActive,
+    /** True when managed policy forbids assisted permissions mode, so hosts must not start or switch to it. Omitted by runtimes that predate the field. */
+    @JsonProperty("assistedPermissionsDisabled") Boolean assistedPermissionsDisabled
 ) {
 
     /**
@@ -51,6 +53,7 @@ record PermissionsEvaluateManagedPolicyResult(
         private Boolean bypassPermissionsDisabled;
         private Boolean policyUndetermined;
         private Boolean permissionRulesActive;
+        private Boolean assistedPermissionsDisabled;
 
         /**
          * Sets the {@code bypassPermissionsDisabled} property.
@@ -86,6 +89,17 @@ record PermissionsEvaluateManagedPolicyResult(
         }
 
         /**
+         * Sets the {@code assistedPermissionsDisabled} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder assistedPermissionsDisabled(Boolean value) {
+            this.assistedPermissionsDisabled = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -95,7 +109,7 @@ record PermissionsEvaluateManagedPolicyResult(
             if (bypassPermissionsDisabled == null) throw new IllegalStateException("Missing required property: bypassPermissionsDisabled");
             if (policyUndetermined == null) throw new IllegalStateException("Missing required property: policyUndetermined");
             if (permissionRulesActive == null) throw new IllegalStateException("Missing required property: permissionRulesActive");
-            return new PermissionsEvaluateManagedPolicyResult(bypassPermissionsDisabled, policyUndetermined, permissionRulesActive);
+            return new PermissionsEvaluateManagedPolicyResult(bypassPermissionsDisabled, policyUndetermined, permissionRulesActive, assistedPermissionsDisabled);
         }
     }
 }

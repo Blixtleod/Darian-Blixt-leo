@@ -113,6 +113,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     ("session.model.getCurrent", &["model", "getCurrent"]),
     ("session.model.resolveDefault", &["model", "resolveDefault"]),
     (
+        "session.model.resolveSelection",
+        &["model", "resolveSelection"],
+    ),
+    (
         "session.model.startupAdmission",
         &["model", "startupAdmission"],
     ),
@@ -10578,6 +10582,40 @@ impl<'a> ClientRpcPermissions<'a> {
         &self,
         params: PermissionsEvaluateManagedPolicyParams,
     ) -> Result<PermissionsEvaluateManagedPolicyResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::PERMISSIONS_EVALUATEMANAGEDPOLICY,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Interprets a verbatim managed `permissions` slice into the three policy questions a host asks before granting elevated permissions: whether bypass-permissions mode is forbidden, whether a policy exists that this build could not determine, and whether the layer supplies permission rules the session must enforce. An absent or empty slice means no managed policy applies. The runtime and its permission service share one policy type, so a new managed permission setting is interpreted in exactly one place; a host that reimplements the reading would silently diverge the first time that set grows. Hosts must fail closed on an undetermined policy rather than treating it as permission granted.
+    ///
+    /// Wire method: `permissions.evaluateManagedPolicy`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - The verbatim managed `permissions` slice to interpret.
+    ///
+    /// # Returns
+    ///
+    /// The policy questions a host asks before granting elevated permissions.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    ///
+    /// Retains additional response fields without changing [`Self::evaluate_managed_policy`].
+    pub(crate) async fn evaluate_managed_policy_details(
+        &self,
+        params: PermissionsEvaluateManagedPolicyParams,
+    ) -> Result<PermissionsEvaluateManagedPolicyResultDetails, Error> {
         let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(
@@ -25273,6 +25311,40 @@ impl<'a> SessionRpcModel<'a> {
         self.session
             .client()
             .call_typed(rpc_methods::SESSION_MODEL_RESOLVEDEFAULT, Some(wire_params))
+            .await
+    }
+
+    /// Resolves a model from a trusted host's captured selection, settings, catalog, and provider context without changing the session.
+    ///
+    /// Wire method: `session.model.resolveSelection`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Captured host inputs for resolving a session's selected model.
+    ///
+    /// # Returns
+    ///
+    /// Selection facts without mutating the session.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn resolve_selection(
+        &self,
+        params: SessionModelResolveSelectionParams,
+    ) -> Result<ModelResolveSelectionResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_MODEL_RESOLVESELECTION,
+                Some(wire_params),
+            )
             .await
     }
 

@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { CopilotClient, RuntimeConnection, type CopilotSession } from "../src/index.js";
 
 type DefaultRequest = Parameters<CopilotSession["internalRpc"]["model"]["resolveDefault"]>[0];
+type SelectionRequest = Parameters<CopilotSession["internalRpc"]["model"]["resolveSelection"]>[0];
 type PublicCatalog = Awaited<ReturnType<CopilotSession["rpc"]["model"]["list"]>>["list"];
 
 /** Preserve public provider references in the captured resolver catalog. */
@@ -40,6 +41,14 @@ export async function formatDefaultModel(
 ): Promise<string> {
     const selection = await session["internalRpc"].model.resolveDefault(request);
     return JSON.stringify(selection, null, 2);
+}
+
+/** Describe a captured selection without changing the live session. */
+export async function formatSelectedModel(
+    session: CopilotSession,
+    request: SelectionRequest
+): Promise<string> {
+    return JSON.stringify(await session["internalRpc"].model.resolveSelection(request), null, 2);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
