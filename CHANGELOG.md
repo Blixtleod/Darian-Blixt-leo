@@ -7,6 +7,242 @@ See [GitHub Releases](https://github.com/github/copilot-sdk/releases) for the fu
 
 ## [Unreleased]
 
+### Feature: workflow arguments on workflow permission requests
+
+Workflow `run` permission requests and prompt requests carry an optional `args` with the validated arguments the agent supplied to the run, so a host or reviewer can see what the run will do when its behavior depends on them. `args` is omitted when the run was called without arguments. In Python the new field is keyword-only, so existing positional constructor arguments do not shift.
+
+**Rust source break:** `PermissionRequestWorkflow` and `PermissionPromptRequestWorkflow` gain `args`. Exhaustive struct literals must add `args: None` or use `..Default::default()`, and destructuring patterns must add `..`.
+
+**Go source break:** `rpc.PermissionRequestWorkflow` and `rpc.PermissionPromptRequestWorkflow` gain `Args`. Positional literals must switch to keyed literals or add the new field.
+
+### Feature: read-only hint on shell permission requests
+
+In `manual` mode, a shell command the runtime would have run without asking, because the only work still needing approval is read-only, now reaches the permission handler instead of running unasked. The shell permission request and the `commands` prompt request carry `readOnly: true` so the host can apply its own policy, for example approving without a prompt. The full command can still run already-approved commands with side effects. A host that approves shell requests (`kind === "shell"`) marked `readOnly: true` keeps the previous behavior. MCP requests carry their own tool-supplied `readOnly` annotation, so approving every request with `readOnly` set would also approve MCP calls that previously required permission.
+
+**Rust source break:** `PermissionRequestShell` and `PermissionPromptRequestCommands` gain `read_only`. Exhaustive struct literals must add `read_only: None` or use `..Default::default()`, and destructuring patterns must add `..`.
+
+**Go source break:** `rpc.PermissionRequestShell` and `rpc.PermissionPromptRequestCommands` gain `ReadOnly`. Positional literals must switch to keyed literals or add the new field.
+
+### Feature: explicit external tool exposure
+
+External tool definitions accept an optional `exposure` mode. Set it to `explicit` to hide the tool from the root agent and wildcard custom agents while allowing custom agents that name it.
+
+**Rust source break:** `ProtocolExternalToolDefinition` gains `exposure`. Exhaustive struct literals must add `exposure: None` or use `..Default::default()`.
+
+**Go source break:** `copilot.Tool` and `rpc.ProtocolExternalToolDefinition` gain `Exposure`. Positional literals must switch to keyed literals or add the new field.
+
+### Feature: conditional built-in tool overrides
+
+External tool definitions accept an optional `onlyOverridesBuiltInTool` flag. When a same-named built-in is enabled for the session and the executing model, the tool replaces it, as with `overridesBuiltInTool`; otherwise the tool is ignored instead of being registered as an ordinary tool. Hosts that don't know which model will run can register replacements for model-specific built-ins, such as `apply_patch` and `edit`, side by side.
+
+**Source break:** `ProtocolExternalToolDefinition` gains a field, as does Go's `copilot.Tool`. Go positional literals of either type, exhaustive Rust struct literals of the experimental `ProtocolExternalToolDefinition`, and direct Java canonical constructor calls must account for it; keyed Go literals, Rust literals using `..Default::default()`, and Java `ProtocolExternalToolDefinition.builder()` callers are unaffected. Python appends the new field after the existing positional parameters.
+
+### Feature: skill catalog diagnostics in session events
+
+The `session.skills_loaded` event includes optional `errors` and `warnings` arrays. Older runtimes can omit these fields.
+
+**Rust source break:** `SessionSkillsLoadedData` gains `errors` and `warnings` fields. Change patterns from `SessionSkillsLoadedData { skills }` to `SessionSkillsLoadedData { skills, .. }`. Add `errors: None` and `warnings: None` to exhaustive struct literals, or use `SessionSkillsLoadedData { skills, ..Default::default() }`.
+
+**Go source break:** `rpc.SessionSkillsLoadedData` gains `Errors` and `Warnings` fields. Change positional literals from `rpc.SessionSkillsLoadedData{skills}` to keyed literals such as `rpc.SessionSkillsLoadedData{Skills: skills}`. Existing keyed literals need no change.
+
+**Java source break:** `SessionSkillsLoadedEventData` gains `warnings` and `errors` components. Java 21+ record patterns must include all three components (replace `SessionSkillsLoadedEventData(var skills)` with `SessionSkillsLoadedEventData(var skills, var warnings, var errors)`), and direct positional constructor callers must switch to `SessionSkillsLoadedEventData.builder()` or the current canonical constructor.
+
+### Fix: project skill removal roots and command identity
+
+Skill removal accepts optional `projectSkillsDirs` to search all project and inherited roots. When omitted, the singular `projectSkillsDir` retains its existing behavior. Session skill listings also expose optional `isCommand` so clients can exclude command files from directory-based removal.
+
+**Rust source break:** Exhaustive literals of the experimental `SkillsRemoveSourceInventory` must add `project_skills_dirs: None` to retain singular-root behavior, or `Some(roots)` to use multiple roots. Exhaustive `Skill` literals must add `is_command: Default::default()`. Literals using `..Default::default()` already accommodate these additions.
+
+**Go source break:** Unkeyed `rpc.SkillsRemoveSourceInventory` and `rpc.Skill` literals no longer compile after these fields are added. Migrate to keyed literals; omitting `ProjectSkillsDirs` retains singular-root behavior, and omitting `IsCommand` preserves its absence.
+
+**Java source break:** Positional construction of `SkillsRemoveSourceInventory` and `Skill` must include the new optional component. Prefer their named builders, which can omit `projectSkillsDirs` and `isCommand` while retaining the existing behavior.
+
+### Bugfix: Java session event handlers no longer block the connection reader
+
+Java session event handlers now run on the client's executor rather than the connection reader. Events remain ordered and serialized within each session, but handlers for different sessions on the same client can run concurrently. Synchronize shared callback state when needed.
+
+Completion of an ordinary RPC no longer guarantees that handlers have observed events received before its response. Wait for the relevant handler explicitly when event delivery matters. A handler can wait for an RPC response, but must not wait for a later event from its own session, including the event that completes `sendAndWait`.
+
+### Feature: idempotent external tools
+
+External tool definitions accept an optional `idempotent` hint. Set it when repeating a call with the same arguments has no further effect, so the runtime can safely re-run a programmatic tool call whose outcome was lost to a crash. It does not affect permission checks.
+
+**Source break:** `ProtocolExternalToolDefinition` gains a field, as does Go's `copilot.Tool`. Go positional literals of either type and exhaustive Rust struct literals of the experimental `ProtocolExternalToolDefinition` must add it; keyed Go literals and Rust literals using `..Default::default()` are unaffected.
+
+### Fix: compatible Go permission forwarding
+
+Go hosts can combine lossless permission requests with runtime-owned MCP refresh.
+Use `CreateSessionWithPermissionEnvelopeAndMCPAuthRuntimeRefresh` or `ResumeSessionWithPermissionEnvelopeAndMCPAuthRuntimeRefresh`.
+Each nil callback retains the corresponding config handlers.
+
+Go permission variants retain their original field layout and comparability.
+Use `CreateSessionWithPermissionEnvelope` or `ResumeSessionWithPermissionEnvelope` to retain unknown JSON during managed review.
+Pass its envelope to `ManagedReviewRequired`; typed edits preserve untouched nested fields, nulls, and numeric precision.
+Use `Replace` for an explicit complete replacement.
+Plain typed values and legacy callbacks keep their original encoding.
+
+### Feature: structured Policy Helper failures and scoped recheck
+
+Managed-settings snapshots across all six SDKs expose bounded Policy Helper failures: messages, remediation, details, help links, and diagnostics. Only applicable `session.create`/`session.resume` errors attach the DTO to `error.data.policyHelperFailure`, preserving primary code/message. Activation callers read `managedSettings.resolve(...).resolved.policyHelperFailure`.
+
+Use `policyHelperCapabilities` to detect support. Older runtimes omit the capability object; the absence of `policyHelperFailure` alone does not prove recovery or support. When `recheck` is true, the new session-scoped RPC performs a fresh helper evaluation for the current policy context.
+
+```ts
+const snapshot = await session.rpc.managedSettings.get();
+if (snapshot.policyHelperCapabilities?.recheck) {
+    await session.rpc.managedSettings.recheckPolicyHelper();
+}
+```
+
+```rust
+let snapshot = session.rpc().managed_settings().get().await?;
+if snapshot
+    .policy_helper_capabilities
+    .as_ref()
+    .is_some_and(|capabilities| capabilities.recheck)
+{
+    session
+        .rpc()
+        .managed_settings()
+        .recheck_policy_helper()
+        .await?;
+}
+```
+
+### Fix: managed-policy refusal reason for permission mode
+
+When a managed policy refuses `/yolo` or `/allow-all`, the permission-mode result now carries `reason: "managed_policy"`, so hosts can show the real cause instead of a generic message. The field is optional and absent when the cause is unknown or the mode change succeeded.
+
+**Source break:** `PermissionsSetModeResult` and `SessionPermissionsSetModeResult` gain a field. Exhaustive Rust struct literals must add `reason: None` or use `..Default::default()`, and Rust destructuring patterns must add `..`. Go positional literals must add the field; keyed Go literals are unaffected. Java records are built with the builder and need no change.
+
+## [v1.0.14](https://github.com/github/copilot-sdk/releases/tag/v1.0.14) (2026-09-16)
+
+### Feature: typed message provenance for user, system, and agent sources
+
+Messages sent through the SDK can now carry typed source provenance, distinguishing human `user` input, internal `system` injections, and identified `agent-` senders, so recipients can reliably tell agent input from human authorization. ([#2573](https://github.com/github/copilot-sdk/pull/2573))
+
+```ts
+await session.send("Looks good to me.", { source: "agent-reviewer" });
+```
+
+```py
+await session.send("Looks good to me.", source=AgentMessageSource("reviewer"))
+```
+
+### Feature: Auto model routing Fast tier
+
+Sessions using `auto` model routing can now select the `fast` tier alongside the existing `efficiency`, `balance`, and `intelligence` tiers, giving integrators a latency-focused routing preset across all six SDKs. ([#2669](https://github.com/github/copilot-sdk/pull/2669))
+
+```ts
+await session.setAutoTier("fast");
+```
+
+### Feature: force-refresh managed settings cache
+
+The new `managedSettings.clearCache` RPC method wipes the persistent server-policy cache and drops the runtime's in-memory retained policy, giving hosts a primitive for a "force refresh account policy" action. ([#2438](https://github.com/github/copilot-sdk/pull/2438))
+
+```ts
+await client.rpc.managedSettings.clearCache();
+```
+
+```cs
+await client.Rpc.ManagedSettings.ClearCacheAsync();
+```
+
+### Feature: Rust SDK model allowlists
+
+`SessionConfig` and `ResumeSessionConfig` in the Rust SDK now accept an optional `allowed_models` list, letting hosts restrict which model IDs a session may use without duplicating runtime validation. ([#2512](https://github.com/github/copilot-sdk/pull/2512))
+
+```rust
+let config = SessionConfig::default().with_allowed_models(["gpt-4o", "claude-3.7-sonnet"]);
+```
+
+### Other changes
+
+- feature: **[Core]** add factory pause checkpoints for the Node.js Agent Factories API, letting a paused run resume without losing invocation limits or execution identity ([#2537](https://github.com/github/copilot-sdk/pull/2537))
+- feature: forward the optional host OAuth client metadata URL across all six SDKs on session create and resume ([#2258](https://github.com/github/copilot-sdk/pull/2258))
+- feature: **[TypeScript]** add `max_output_tokens` to the model capabilities override, previously unreachable without an unsafe cast ([#2569](https://github.com/github/copilot-sdk/pull/2569))
+- bugfix: **[.NET]** include Copilot CLI runtime assets in `PackAsTool` packages so `dotnet pack --no-build` produces a working tool ([#2557](https://github.com/github/copilot-sdk/pull/2557))
+- bugfix: apply the runtime's `connection_close` callback-quiescence contract consistently across all six in-process C ABI adapters, preventing races with freed callback state during disposal ([#2610](https://github.com/github/copilot-sdk/pull/2610), [#2622](https://github.com/github/copilot-sdk/pull/2622))
+- bugfix: **[Rust]** fix codegen for CLI 1.0.84 schemas, correctly mapping the `CatalogTrustEligibility` `unknown` value and re-exporting shared session-event types ([#2631](https://github.com/github/copilot-sdk/pull/2631))
+- bugfix: **[C#]** fix codegen for runtime schema unions, unblocking single-variant `anyOf`/`oneOf` handling ([#2656](https://github.com/github/copilot-sdk/pull/2656))
+- bugfix: **[Rust]** isolate the hostless in-process runtime cache from the bundled CLI cache to prevent cross-deletion of a shared executable ([#2659](https://github.com/github/copilot-sdk/pull/2659))
+- improvement: **[Rust]** harden Copilot CLI download retries with more attempts and a longer backoff window ([#2663](https://github.com/github/copilot-sdk/pull/2663))
+
+### New contributors
+
+- @aurokin made their first contribution in [#2573](https://github.com/github/copilot-sdk/pull/2573)
+- @kondv made their first contribution in [#2557](https://github.com/github/copilot-sdk/pull/2557)
+- @1fanwang made their first contribution in [#2569](https://github.com/github/copilot-sdk/pull/2569)
+- @SamMorrowDrums made their first contribution in [#2258](https://github.com/github/copilot-sdk/pull/2258)
+- @SandraAhlgrimm made their first contribution in [#2603](https://github.com/github/copilot-sdk/pull/2603)
+- @jpbufe3 made their first contribution in [#2512](https://github.com/github/copilot-sdk/pull/2512)
+
+## [v1.0.13](https://github.com/github/copilot-sdk/releases/tag/v1.0.13) (2026-09-04)
+
+### Feature: cancellation for host-owned external tools
+
+Host-owned external tool callbacks are now cancelled when their runtime request completes or their SDK session terminates. The cancellation primitive is idiomatic per SDK: .NET passes a request token to `AIFunction`, Node.js exposes `ToolInvocation.signal`, Go cancels `ToolInvocation.TraceContext`, Java cancels the returned `CompletableFuture`, Python cancels the handler task, and Rust drops the handler future. Go handlers that retain `TraceContext` for background work must derive a separate lifetime because the invocation context is cancelled when the request ends.
+
+### Feature: declare application identity with client info
+
+Client options now accept optional client info (application name and version, integration name and version) across all six SDKs, exposed idiomatically per language (`clientInfo` in Node.js, `client_info` in Python and Rust, `ClientInfo` in Go and .NET, `setClientInfo` in Java). When set, the SDK forwards it on the `server.connect` handshake so the telemetry the runtime emits on the connection is attributed to the application and its Copilot integration instead of the runtime's own build. All fields are optional, and leaving client info unset keeps the runtime's default attribution. See [Client info](./docs/features/client-info.md).
+
+### Feature: Node Agent Factories pagination and run notifications
+
+The experimental Node.js Agent Factories convenience API now supports paginated run history. Existing `session.factory.listRuns()` calls still return the runs array, while calls with `afterSeq`, `beforeSeq`, or `limit` return the full page with cursor and truncation metadata.
+
+Factory `run` and `resume` options now accept `notifyOnComplete` and `logPhaseNames`. The SDK forwards these options to the Copilot CLI for new and resumed runs.
+
+### Feature: selectable `ask_user` session behavior
+
+Session create and cold resume now accept a language-specific `askUserVariant` option with `legacy` and `elicitation` values. SDK sessions retain the legacy question-and-answer tool by default. Select `elicitation` and provide an elicitation handler to expose the structured form-based `ask_user` tool.
+
+### Feature: rotating session-scoped GitHub credentials
+
+All six SDKs can now acquire short-lived GitHub credentials through a session-scoped callback. The SDK registers the callback before session create or resume, maps `initial` and `refresh` requests to the owning session, and removes registrations on rollback, replacement, session close, and client close. Static per-session `gitHubToken` credentials remain supported and are mutually exclusive with the callback.
+
+Token responses use the shared tagged token/cancelled shape and require `expiresIn`, expressed as the positive number of seconds remaining when the callback completes.
+
+Initial acquisition occurs during create or resume; cancellation, callback errors, and invalid credentials reject that operation instead of falling back to ambient authentication. Idle sessions refresh only before their next credential-consuming operation.
+
+### Feature: extensions can request sensitive environment variables
+
+Copilot CLI extensions can now ask for named sensitive environment variables when they join a session. `joinSession()` accepts a `requestedEnvironmentVariables` option listing the variable names the extension needs. The CLI shows a permission prompt naming the extension and the exact variables requested. On approval, only those variables reach that extension and their values are written into the extension process's `process.env` before `joinSession()` resolves. On denial, `joinSession()` rejects, the extension does not load, and its tools never reach the model.
+
+An approval is remembered against the exact set of names the user saw, so an extension that later asks for one more variable prompts again. Names that are unset, or that the CLI does not filter from extensions, are not prompted for. This is the client half of the feature; it requires a Copilot CLI that supports extension environment access, and older CLIs ignore the request and grant nothing.
+
+```ts
+import { joinSession } from "@github/copilot-sdk/extension";
+
+const session = await joinSession({
+    requestedEnvironmentVariables: ["GITHUB_TOKEN"],
+});
+const token = process.env.GITHUB_TOKEN;
+```
+
+### Feature: early session-event subscription (Rust)
+
+The Rust SDK can now observe every event routed to a session, starting with that session's very first routed event. `Client::prepare_session` and `Client::prepare_resume_session` return an inert `PreparedSession` that owns the session's event channel, so a subscription can be installed *before* any protocol activity begins:
+
+```rust
+let prepared = client.prepare_session(
+    SessionConfig::default().with_event_buffer_capacity(2048),
+)?;
+let mut events = prepared.subscribe();
+let session = prepared.start().await?;
+```
+
+Previously, `Session::subscribe` could only be called on the returned session, so events the runtime emitted while `session.create` / `session.resume` was still in flight were broadcast with no receiver installed and dropped. Ephemeral events such as `session.idle` are not persisted, so they could not be recovered with `getMessages` either.
+
+The guarantee is scoped to *routed* events. For cloud sessions where the server assigns the session ID, the SDK cannot route notifications until the `session.create` response arrives and the ID is known, so events emitted before that point are not routable to any session. Pin `session_id` on the config to get router registration before the RPC, and with it complete pre-response coverage.
+
+`prepare_*` is synchronous and inert: it validates the buffer capacity and allocates a local channel, and performs no router registration, task spawn, or wire activity until `start()` is first polled. `start(self)` consumes the handle and `PreparedSession` is not `Clone`, so a prepared session can never produce two event loops. Dropping an unstarted handle leaves no state behind; dropping a polled `start()` future cancels the startup and unregisters the session, so a retry with the same session ID succeeds. Session registrations now carry an ownership identity, so cleanup removes only the exact registration it owns and an abandoned startup can never evict a same-ID retry (or a session that replaced it).
+
+Both `SessionConfig` and `ResumeSessionConfig` gained a runtime-only `event_buffer_capacity` option (default 512, `Some(0)` rejected as an invalid config). The buffer is finite, so slow subscribers observe `Lagged` rather than applying backpressure; consumers that need a lossless view of a large startup burst must size the buffer accordingly or drain concurrently with `start()`.
+
+`create_session` and `resume_session` are unchanged wrappers over `prepare_*(...)?.start()` with identical RPC sequences and error kinds.
+
 ### Feature: host-injected managed settings permissions
 
 Session create and resume accept a new optional `managedSettings` option that injects an enterprise permissions policy at session startup, alongside the existing `enableManagedSettings` self-fetch flag. The current contract is permissions-only: `disableBypassPermissionsMode` (the literal `"disable"`), plus `deny`, `ask`, and `allow` rule lists. The layer composes restrictively with any server- or device-level managed settings (deny/ask are unioned, every present allow list must admit a tool, and `disableBypassPermissionsMode` is deny-wins).
@@ -41,6 +277,44 @@ var session = await client.CreateSessionAsync(new SessionConfig
     },
 });
 ```
+
+### Feature: Auto model routing tier controls
+
+Sessions can now steer `auto` model routing toward efficiency, balance, or intelligence. An Auto tier can be set at session creation, and a new `setAutoTier` (and equivalent `setModel` option) lets sessions stage or reset a tier preference afterward, since the runtime only commits a staged preference on the next successful `auto` model turn. ([#2437](https://github.com/github/copilot-sdk/pull/2437), [#2514](https://github.com/github/copilot-sdk/pull/2514))
+
+```py
+await session.set_auto_tier("efficiency")
+```
+
+### Feature: sandbox bypass and non-object external tool arguments
+
+Sandbox configuration now exposes `allowBypass` across all six SDKs. External tool overrides such as `apply_patch` can also receive non-object JSON argument values, which previously failed before reaching the host handler in .NET. ([#2372](https://github.com/github/copilot-sdk/pull/2372), [#2496](https://github.com/github/copilot-sdk/pull/2496))
+
+### Feature: host-resolved feature flag overrides
+
+Session create and resume now accept a `featureFlags` map across all six SDKs, forwarding host-resolved overrides while preserving the distinction between an unset map and an explicitly empty one. ([#2451](https://github.com/github/copilot-sdk/pull/2451))
+
+### Other changes
+
+- feature: use `session.detach` instead of `session.destroy` for SDK session cleanup so disconnecting one client no longer tears down a shared session for other owners ([#2307](https://github.com/github/copilot-sdk/pull/2307))
+- bugfix: **[Rust]** answer the request ID when a tool handler panics ([#2311](https://github.com/github/copilot-sdk/pull/2311))
+- bugfix: **[Go]** close failed session event loops ([#2360](https://github.com/github/copilot-sdk/pull/2360))
+- bugfix: support bracketed IPv6 runtime URLs ([#2200](https://github.com/github/copilot-sdk/pull/2200))
+- bugfix: **[Python]** serialize native values in tool results ([#2374](https://github.com/github/copilot-sdk/pull/2374))
+- bugfix: **[Rust]** prevent orphaned CLI processes ([#2292](https://github.com/github/copilot-sdk/pull/2292))
+- improvement: **[Rust]** default `ClientMode::Empty` to no built-in skills ([#2410](https://github.com/github/copilot-sdk/pull/2410))
+- improvement: **[Go]** auto-detect bundler package name and avoid duplicate license downloads ([#2452](https://github.com/github/copilot-sdk/pull/2452), [#2453](https://github.com/github/copilot-sdk/pull/2453))
+
+### New contributors
+
+- @lukehoban made their first contribution in [#2292](https://github.com/github/copilot-sdk/pull/2292)
+- @scordio made their first contribution in [#2382](https://github.com/github/copilot-sdk/pull/2382)
+- @OllieinCanada made their first contribution in [#2374](https://github.com/github/copilot-sdk/pull/2374)
+- @gimenete made their first contribution in [#2458](https://github.com/github/copilot-sdk/pull/2458)
+- @gwwar made their first contribution in [#2464](https://github.com/github/copilot-sdk/pull/2464)
+- @Pybsama made their first contribution in [#2163](https://github.com/github/copilot-sdk/pull/2163)
+- @green3sf made their first contribution in [#2360](https://github.com/github/copilot-sdk/pull/2360)
+- @gokhanarkan made their first contribution in [#2532](https://github.com/github/copilot-sdk/pull/2532)
 
 ## [v1.0.7](https://github.com/github/copilot-sdk/releases/tag/v1.0.7) (2026-07-16)
 

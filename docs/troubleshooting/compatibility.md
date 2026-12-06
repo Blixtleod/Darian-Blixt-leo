@@ -4,7 +4,7 @@ This document outlines which Copilot CLI features are available through the SDK 
 
 ## Overview
 
-The Copilot SDK communicates with the CLI via JSON-RPC protocol. Features must be explicitly exposed through this protocol to be available in the SDK. Many interactive CLI features are terminal-specific and not available programmatically.
+The Copilot SDK communicates with the Copilot runtime via JSON-RPC protocol. Features must be explicitly exposed through this protocol to be available in the SDK. Many interactive CLI features are terminal-specific and not available programmatically.
 
 ## Feature comparison
 
@@ -16,7 +16,6 @@ The Copilot SDK communicates with the CLI via JSON-RPC protocol. Features must b
 | Create session | `createSession()` | Full config support |
 | Resume session | `resumeSession()` | With infinite session workspaces |
 | Disconnect session | `disconnect()` | Release in-memory resources |
-| Destroy session *(deprecated)* | `destroy()` | Use `disconnect()` instead |
 | Delete session | `deleteSession()` | Remove from storage |
 | List sessions | `listSessions()` | All stored sessions |
 | Get last session | `getLastSessionId()` | For quick resume |
@@ -32,16 +31,18 @@ The Copilot SDK communicates with the CLI via JSON-RPC protocol. Features must b
 | Get history | `getEvents()` | All session events |
 | Abort | `abort()` | Cancel in-flight request |
 | **Tools** | | |
-| Register custom tools | `registerTools()` | Full JSON Schema support |
+| Register custom tools | `tools.definitions` in session config | Full JSON Schema support |
+| Replace custom tools (mid-session) | `session.setTools()` | Experimental; see [Changing tools during a session](../features/changing-tools.md) |
 | Tool permission control | `onPreToolUse` hook | Allow/deny/ask |
 | Tool result modification | `onPostToolUse` hook | Transform results |
-| Available/excluded tools | `availableTools`, `excludedTools` config | Filter tools |
+| Available/excluded tools | `tools.availableTools`, `tools.excludedTools` config | Filter tools |
 | **Models** | | |
 | List models | `listModels()` | With capabilities, billing, policy |
+| List utility models | `rpc.models.list({ includeUtilityModels: true })` | Adds utility models, marked `utility: true`; sessions on them send background requests |
 | Set model (at creation) | `model` in session config | Per-session |
 | Switch model (mid-session) | `session.setModel()` | Also via `session.rpc.model.switchTo()` |
 | Get current model | `session.rpc.model.getCurrent()` | Query active model |
-| Reasoning effort | `reasoningEffort` config | For supported models |
+| Reasoning effort | `inference.reasoningEffort` config | For supported models |
 | **Agent Mode** | | |
 | Get current mode | `session.rpc.mode.get()` | Returns current mode |
 | Set mode | `session.rpc.mode.set()` | Switch between modes |
@@ -50,48 +51,54 @@ The Copilot SDK communicates with the CLI via JSON-RPC protocol. Features must b
 | Update plan | `session.rpc.plan.update()` | Write plan.md content |
 | Delete plan | `session.rpc.plan.delete()` | Remove plan.md |
 | **Workspace Files** | | |
-| List workspace files | `session.rpc.workspace.listFiles()` | Files in session workspace |
-| Read workspace file | `session.rpc.workspace.readFile()` | Read file content |
-| Create workspace file | `session.rpc.workspace.createFile()` | Create file in workspace |
+| List workspace files | `session.rpc.workspaces.listFiles()` | Files in session workspace |
+| Read workspace file | `session.rpc.workspaces.readFile()` | Read file content |
+| Create workspace file | `session.rpc.workspaces.createFile()` | Create file in workspace |
 | **Authentication** | | |
 | Get auth status | `getAuthStatus()` | Check login state |
-| Use token | `gitHubToken` option | Programmatic auth |
+| Use token | `github.token` option | Programmatic auth |
 | **Connectivity** | | |
-| Ping | `client.ping()` | Health check with server timestamp |
-| Get server status | `client.getStatus()` | Protocol version and server info |
+| Ping | `client.ping()` | Health check with runtime timestamp |
+| Get runtime status | `client.getStatus()` | Runtime version and protocol version |
 | **MCP Servers** | | |
-| Local/stdio servers | `mcpServers` config | Spawn processes |
-| Remote HTTP/SSE | `mcpServers` config | Connect to services |
+| Local/stdio servers | `mcp.servers` config | Spawn processes |
+| Remote HTTP/SSE | `mcp.servers` config | Connect to services |
 | **Hooks** | | |
 | Pre-tool use | `onPreToolUse` | Permission, modify args |
+| Pre-MCP tool call | `onPreMcpToolCall` | Attach or remove MCP request metadata |
 | Post-tool use (success) | `onPostToolUse` | Modify results |
 | Post-tool use (failure) | `onPostToolUseFailure` | Observe failed tool calls, inject retry guidance |
 | User prompt | `onUserPromptSubmitted` | Modify prompts |
+| User prompt transformed | `onUserPromptTransformed` | Inspect or replace model-facing content |
 | Session start/end | `onSessionStart`, `onSessionEnd` | Lifecycle with source/reason |
 | Error handling | `onErrorOccurred` | Custom handling |
+| Agent stop | `onAgentStop` | Validate completion or request another turn |
+| Sub-agent lifecycle | `onSubagentStart`, `onSubagentStop` | Prepend context to a sub-agent's prompt, request another turn or replace its response |
 | **Events** | | |
-| All session events | `on()`, `once()` | 40+ event types |
-| Streaming | `streaming: true` | Delta events |
+| All session events | `on()` | 40+ event types |
+| Streaming | `events.streaming: true` | Delta events |
 | **Session Config** | | |
-| Custom agents | `customAgents` config | Define specialized agents |
+| Custom agents | `agents.definitions` config | Define specialized agents |
 | System message | `systemMessage` config | Append or replace |
-| Custom provider | `provider` config | BYOK support |
-| Infinite sessions | `infiniteSessions` config | Auto-compaction |
-| Permission handler | `onPermissionRequest` | Approve/deny requests |
-| User input handler | `onUserInputRequest` | Handle ask_user |
-| Skills | `skillDirectories` config | Custom skills |
-| Disabled skills | `disabledSkills` config | Disable specific skills |
-| Config directory | `configDir` config | Override default config location |
+| Named providers | `inference.providers` connections | BYOK support |
+| Infinite sessions | `state.infiniteSessions` config | Auto-compaction |
+| Permission handler | `permissions.onRequest` | Approve/deny; `decisionContext.userFeedback` collects explanations only in restricted telemetry |
+| User input handler | `interaction.onUserInputRequest` | Handle ask_user |
+| Shell authentication handler | `interaction.onShellAuthenticationRequest` | Answer shell password prompts; see [Shell password prompts](../features/shell-password-prompts.md) |
+| Skills | `skills.directories` config | Custom skills |
+| Disabled skills | `skills.disabledSkills` config | Disable specific skills |
+| Config directory | `configDirectory` config | Override default config location |
 | Client name | `clientName` config | Identify app in User-Agent |
 | Working directory | `workingDirectory` config | Set session cwd |
-| Additional directories | `additionalDirectories` config | Grant session access beyond the working directory; re-supply on resume |
+| Additional directories | `filesystem.additionalDirectories` config | Grant session access beyond the working directory; re-supply on resume |
 | **Experimental** | | |
 | Agent management | `session.rpc.agent.*` | List, select, deselect, get current agent |
 | Fleet mode | `session.rpc.fleet.start()` | Parallel sub-agent execution; see [Fleet mode](../features/fleet-mode.md) |
 | Manual compaction | `session.rpc.history.compact()` | Trigger compaction on demand |
+| Compaction settings | `session.rpc.history.setCompactionConfig()` | Override the compaction model, prompt and reasoning effort for a live session; `{}` restores defaults; re-apply after resume |
 | Context clearing | `session.rpc.history.clearContext()` | Replace conversation context from a terminal tool |
 | History truncation | `session.rpc.history.truncate()` | Remove events from a point onward |
-| Session forking | `server.rpc.sessions.fork()` | Fork a session at a point in history |
+| Session forking | `client.rpc.sessions.fork()` | Fork a session at a point in history |
 
 ### ❌ Not available in SDK (CLI-only)
 
@@ -108,17 +115,14 @@ The Copilot SDK communicates with the CLI via JSON-RPC protocol. Features must b
 | Theme picker | `/theme` | Terminal UI |
 | Model picker | `/model` | Interactive UI (use SDK `setModel()` instead) |
 | Copy to clipboard | `/copy` | Terminal-specific |
-| Context management | `/context` | Interactive UI |
+| Context management | `/context` | Interactive UI (use SDK `session.rpc.metadata.contextInfo()` instead) |
 | **Research & History** | | |
 | Deep research | `/research` | TUI workflow with web search |
 | Session history tools | `/chronicle` | Standup, tips, improve, reindex |
 | **Terminal Features** | | |
 | Color output | `--no-color` | Terminal-specific |
 | Screen reader mode | `--screen-reader` | Accessibility |
-| Rich diff rendering | `--plain-diff` | Terminal rendering |
 | Startup banner | `--banner` | Visual element |
-| Streamer mode | `/streamer-mode` | TUI display mode |
-| Alternate screen buffer | `--alt-screen`, `--no-alt-screen` | Terminal rendering |
 | Mouse support | `--mouse`, `--no-mouse` | Terminal input |
 | **Path/Permission Shortcuts** | | |
 | Allow all paths | `--allow-all-paths` | Use permission handler |
@@ -130,23 +134,23 @@ The Copilot SDK communicates with the CLI via JSON-RPC protocol. Features must b
 | **Directory Management** | | |
 | Add directory | `/add-dir`, `--add-dir` | Configure in session |
 | List directories | `/list-dirs` | TUI command |
-| Change directory | `/cwd` | TUI command |
+| Change directory | `/cwd` | TUI command (use SDK `session.rpc.metadata.setWorkingDirectory()` instead) |
 | **Plugin/MCP Management** | | |
-| Plugin commands | `/plugin` | Interactive management |
-| MCP server management | `/mcp` | Interactive UI |
+| Plugin commands | `/plugin` | Interactive management (use SDK `client.rpc.plugins.*` for installed plugins and marketplaces, or `session.rpc.plugins.*` to change plugins in a live session) |
+| MCP server management | `/mcp` | Interactive UI (use SDK `client.rpc.mcp.config.*` to edit saved MCP configuration, which does not restart running servers, or `session.rpc.mcp.*` to list, start, stop and reload servers in a live session) |
 | **Account Management** | | |
-| Login flow | `/login`, `copilot auth login` | OAuth device flow |
-| Logout | `/logout`, `copilot auth logout` | Direct CLI |
+| Login flow | `/login`, `copilot login` | OAuth device flow |
+| Logout | `/logout` | Direct CLI |
 | User info | `/user` | TUI command |
 | **Session Operations** | | |
 | Clear conversation | `/clear` | TUI-only |
 | Plan view | `/plan` | TUI-only (use SDK `session.rpc.plan.*` instead) |
-| Session management | `/session`, `/resume`, `/rename` | TUI workflow |
+| Session management | `/session`, `/resume`, `/rename` | TUI workflow (use SDK `resumeSession()` to resume and `session.rpc.name.set()` to rename) |
 | Fleet mode (interactive) | `/fleet` | TUI-only (use SDK `session.rpc.fleet.start()` instead) |
 | **Skills Management** | | |
-| Manage skills | `/skills` | Interactive UI |
+| Manage skills | `/skills` | Interactive UI (use SDK `session.rpc.skills.*` instead) |
 | **Task Management** | | |
-| View background tasks | `/tasks` | TUI command |
+| View background tasks | `/tasks` | TUI command (use SDK `session.rpc.tasks.*` instead) |
 | **Usage & Stats** | | |
 | Token usage | `/usage` | Subscribe to usage events |
 | **Code Review** | | |
@@ -157,18 +161,17 @@ The Copilot SDK communicates with the CLI via JSON-RPC protocol. Features must b
 | Shell integration | `/terminal-setup` | Shell-specific |
 | **Development** | | |
 | Toggle experimental | `/experimental`, `--experimental` | Runtime flag |
-| Custom instructions control | `--no-custom-instructions` | CLI flag |
+| Custom instructions control | `--no-custom-instructions` | CLI flag (use SDK `instructions.skipCustomInstructions` config instead) |
 | Diagnose session | `/diagnose` | TUI command |
-| View/manage instructions | `/instructions` | TUI command |
-| Collect debug logs | `/collect-debug-logs` | Diagnostic tool |
-| Reindex workspace | `/reindex` | TUI command |
+| View/manage instructions | `/instructions` | TUI command (use SDK `session.rpc.instructions.getSources()` instead) |
+| Collect debug logs | `/collect-debug-logs` | Diagnostic tool (use SDK `session.rpc.debug.collectLogs()` instead) |
 | IDE integration | `/ide` | IDE-specific workflow |
 | **Non-interactive Mode** | | |
 | Prompt mode | `-p`, `--prompt` | Single-shot execution |
 | Interactive prompt | `-i`, `--interactive` | Auto-execute then interactive |
 | Silent output | `-s`, `--silent` | Script-friendly |
-| Continue session | `--continue` | Resume most recent |
-| Agent selection | `--agent <agent>` | CLI flag |
+| Continue session | `--continue` | Resume most recent (use SDK `client.rpc.sessions.getLastForContext({ context })` with `resumeSession()` to prefer sessions from the working directory, or `getLastSessionId()` for the most recent session overall) |
+| Agent selection | `--agent <agent>` | CLI flag (use SDK `agents.selected` config or `session.rpc.agent.select()` instead) |
 
 ## Workarounds
 
@@ -182,6 +185,8 @@ The `--share` option is not available via SDK. Workarounds:
 
 1. **Collect events manually** - Subscribe to session events and build your own export:
    ```typescript
+   import type { SessionEvent } from "@microsoft/copilot-sdk";
+
    const events: SessionEvent[] = [];
    session.on((event) => events.push(event));
    // ... after conversation ...
@@ -193,13 +198,17 @@ The `--share` option is not available via SDK. Workarounds:
 
 ### Permission control
 
-The SDK uses a **deny-by-default** permission model. All permission requests (file writes, shell commands, URL fetches, etc.) are denied unless your app provides an `onPermissionRequest` handler.
+The SDK uses a **deny-by-default** permission model. All permission requests (file writes, shell commands, URL fetches, etc.) are denied unless your app provides a `permissions.onRequest` handler.
 
 Instead of `--allow-all-paths` or `--yolo`, use the permission handler:
 
 ```typescript
+import { approveAll } from "@microsoft/copilot-sdk";
+
 const session = await client.createSession({
-  onPermissionRequest: approveAll,
+    permissions: {
+        onRequest: approveAll,
+    },
 });
 ```
 
@@ -223,11 +232,13 @@ Instead of `/compact`, configure automatic compaction or trigger it manually:
 ```typescript
 // Automatic compaction via config
 const session = await client.createSession({
-  infiniteSessions: {
-    enabled: true,
-    backgroundCompactionThreshold: 0.80,  // Start background compaction at 80% context utilization
-    bufferExhaustionThreshold: 0.95,      // Block and compact at 95% context utilization
-  },
+    state: {
+        infiniteSessions: {
+            enabled: true,
+            backgroundCompactionThreshold: 0.8, // Start background compaction at 80% context utilization
+            bufferExhaustionThreshold: 0.95, // Block and compact at 95% context utilization
+        },
+    },
 });
 
 // Manual compaction (experimental)
@@ -270,7 +281,7 @@ await session.send({ prompt: "Next, add tests" });
 
 ## Protocol limitations
 
-The SDK can only access features exposed through the CLI's JSON-RPC protocol. If you need a CLI feature that's not available:
+The SDK can only access features exposed through the runtime's JSON-RPC protocol. If you need a CLI feature that's not available:
 
 1. **Check for alternatives** - Many features have SDK equivalents (see workarounds above)
 1. **Use the CLI directly** - For one-off operations, invoke the CLI
@@ -278,12 +289,13 @@ The SDK can only access features exposed through the CLI's JSON-RPC protocol. If
 
 ## Version compatibility
 
-| SDK Protocol Range | CLI Protocol Version | Compatibility |
-|--------------------|---------------------|---------------|
-| v2–v3 | v3 | Full support |
-| v2–v3 | v2 | Supported with automatic v2 adapters |
+| SDK | Supported runtime protocol versions | Earlier runtimes |
+|-----|-------------------------------------|------------------|
+| Node.js, Python, Go, .NET, Rust, Java | v4 | Not supported: startup fails with a protocol version mismatch error |
 
-The SDK negotiates protocol versions with the CLI at startup. The SDK supports protocol versions 2 through 3. When connecting to a v2 CLI server, the SDK automatically adapts `tool.call` and `permission.request` messages to the v3 event model—no code changes required.
+Grouped options require protocol v4. Old SDKs reject a v4 runtime; new SDKs reject v3 or earlier before creating or resuming sessions. Neither flat option payloads nor legacy aliases are supported. This startup compatibility boundary does not change persisted-session compatibility: existing sessions and stored event formats remain supported.
+
+If you run your own runtime server, upgrade it together with the SDK so that both use the same protocol version.
 
 Check versions at runtime:
 

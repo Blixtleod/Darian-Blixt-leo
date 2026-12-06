@@ -49,7 +49,12 @@ export interface CanvasAction {
     description?: string;
     /** Optional JSON Schema for the action's `input` payload. */
     inputSchema?: CanvasJsonSchema;
-    /** Required per-action dispatch handler. */
+    /**
+     * Required per-action dispatch handler. The returned value becomes the
+     * `invoke_canvas_action` tool result. Return a `ToolResultObject`
+     * (with `binaryResultsForLlm`) to send text and images to the model, as a
+     * tool handler would; any other value is rendered to the model as JSON text.
+     */
     handler: (ctx: CanvasProviderInvokeActionRequest) => Promise<unknown> | unknown;
 }
 
@@ -67,6 +72,8 @@ export interface CanvasDeclaration {
     displayName: string;
     /** Short, single-sentence description shown to the agent in canvas catalogs. */
     description: string;
+    /** Optional icon path, resolved relative to the extension entrypoint. */
+    icon?: string;
     /** Optional JSON Schema for the `input` payload accepted by `canvas.open`. */
     inputSchema?: CanvasJsonSchema;
     /** Agent-invocable actions exposed via `invoke_canvas_action`. */
@@ -111,6 +118,8 @@ export interface CanvasOptions {
     displayName: string;
     /** @see CanvasDeclaration.description */
     description: string;
+    /** @see CanvasDeclaration.icon */
+    icon?: string;
     /** @see CanvasDeclaration.inputSchema */
     inputSchema?: CanvasJsonSchema;
     /**
@@ -165,6 +174,7 @@ export class Canvas {
             id: options.id,
             displayName: options.displayName,
             description: options.description,
+            icon: options.icon,
             inputSchema: options.inputSchema,
             actions: wireActions,
         };

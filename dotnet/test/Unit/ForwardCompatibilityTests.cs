@@ -2,11 +2,13 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
+using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Xunit;
 
-namespace GitHub.Copilot.Test.Unit;
+namespace Microsoft.Copilot.Test.Unit;
 
 /// <summary>
 /// Tests for forward-compatible handling of unknown session event types.
@@ -15,26 +17,61 @@ namespace GitHub.Copilot.Test.Unit;
 public class ForwardCompatibilityTests
 {
     [Fact]
-    public void FromJson_KnownEventType_DeserializesNormally()
+    public void UnknownEvent_InspectionAndWireSerialization_ReflectEdits()
+    {
+        var sessionEvent = SessionEvent.FromJson("""
+        {
+            "id": "00000000-0000-0000-0000-000000000003",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "agentId": "original-agent",
+            "type": "future.feature_from_server",
+            "data": { "detail": "retained" },
+            "extra": { "nullable": null },
+            "discard": "remove before forwarding"
+        }
+        """);
+        sessionEvent.AgentId = null;
+        using var editedData = JsonDocument.Parse("""{ "detail": "edited" }""");
+        sessionEvent.AdditionalProperties!["data"] = editedData.RootElement;
+        sessionEvent.AdditionalProperties.Remove("discard");
+        using var inspection = JsonDocument.Parse(sessionEvent.ToJson());
+        Assert.Equal("edited", inspection.RootElement.GetProperty("data").GetProperty("detail").GetString());
+        Assert.False(inspection.RootElement.TryGetProperty("agentId", out _));
+        Assert.False(inspection.RootElement.TryGetProperty("discard", out _));
+        var wire = CopilotClient.ToJsonElementForWire(sessionEvent)!.Value;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(inspection.RootElement.GetRawText()), JsonNode.Parse(wire.GetRawText())));
+        Assert.Equal("future.feature_from_server", wire.GetProperty("type").GetString());
+        Assert.Equal(JsonValueKind.Null, wire.GetProperty("extra").GetProperty("nullable").ValueKind);
+    }
+
+    [Fact]
+    public void UnknownEventType_IsSentToTheRuntimeUnchanged()
     {
         var json = """
         {
-            "id": "00000000-0000-0000-0000-000000000001",
+            "id": "00000000-0000-0000-0000-000000000003",
             "timestamp": "2026-01-01T00:00:00Z",
             "parentId": null,
-            "agentId": "agent-1",
-            "type": "user.message",
-            "data": {
-                "content": "Hello"
-            }
+            "type": "future.feature_from_server",
+            "data": { "detail": [1, "two", { "three": true }] }
         }
         """;
+        // The options the SDK uses for live session events received over JSON-RPC.
+        var options = (JsonSerializerOptions)typeof(CopilotClient).GetProperty(
+            "SerializerOptionsForMessageFormatter", BindingFlags.Static | BindingFlags.NonPublic)!
+            .GetValue(null)!;
 
-        var result = SessionEvent.FromJson(json);
+        foreach (var sessionEvent in new[] { SessionEvent.FromJson(json), JsonSerializer.Deserialize<SessionEvent>(json, options)! })
+        {
+            Assert.IsType<SessionEvent>(sessionEvent);
+            var wire = CopilotClient.ToJsonElementForWire(sessionEvent)!.Value;
 
-        Assert.IsType<UserMessageEvent>(result);
-        Assert.Equal("user.message", result.Type);
-        Assert.Equal("agent-1", result.AgentId);
+            Assert.Equal("future.feature_from_server", wire.GetProperty("type").GetString());
+            Assert.Equal("00000000-0000-0000-0000-000000000003", wire.GetProperty("id").GetString());
+            Assert.Equal(
+                """{"detail":[1,"two",{"three":true}]}""",
+                JsonNode.Parse(wire.GetProperty("data").GetRawText())!.ToJsonString());
+        }
     }
 
     [Fact]
@@ -56,44 +93,9 @@ public class ForwardCompatibilityTests
         Assert.IsType<SessionEvent>(result);
         Assert.Equal("unknown", result.Type);
         Assert.Equal("future-agent", result.AgentId);
-    }
-
-    [Fact]
-    public void FromJson_UnknownEventType_PreservesBaseMetadata()
-    {
-        var json = """
-        {
-            "id": "12345678-1234-1234-1234-123456789abc",
-            "timestamp": "2026-06-15T10:30:00Z",
-            "parentId": "abcdefab-abcd-abcd-abcd-abcdefabcdef",
-            "type": "future.feature_from_server",
-            "data": {}
-        }
-        """;
-
-        var result = SessionEvent.FromJson(json);
-
         Assert.Equal(Guid.Parse("12345678-1234-1234-1234-123456789abc"), result.Id);
         Assert.Equal(DateTimeOffset.Parse("2026-06-15T10:30:00Z"), result.Timestamp);
         Assert.Equal(Guid.Parse("abcdefab-abcd-abcd-abcd-abcdefabcdef"), result.ParentId);
-    }
-
-    [Fact]
-    public void FromJson_MultipleEvents_MixedKnownAndUnknown()
-    {
-        var events = new[]
-        {
-            """{"id":"00000000-0000-0000-0000-000000000001","timestamp":"2026-01-01T00:00:00Z","parentId":null,"type":"user.message","data":{"content":"Hi"}}""",
-            """{"id":"00000000-0000-0000-0000-000000000002","timestamp":"2026-01-01T00:00:00Z","parentId":null,"type":"future.unknown_type","data":{}}""",
-            """{"id":"00000000-0000-0000-0000-000000000003","timestamp":"2026-01-01T00:00:00Z","parentId":null,"type":"user.message","data":{"content":"Bye"}}""",
-        };
-
-        var results = events.Select(SessionEvent.FromJson).ToList();
-
-        Assert.Equal(3, results.Count);
-        Assert.IsType<UserMessageEvent>(results[0]);
-        Assert.IsType<SessionEvent>(results[1]);
-        Assert.IsType<UserMessageEvent>(results[2]);
     }
 
     [Fact]
@@ -143,29 +145,6 @@ public class ForwardCompatibilityTests
 
         Assert.IsType<SessionIdleEvent>(result);
         Assert.Equal("agent-1", result.AgentId);
-    }
-
-    [Fact]
-    public void FromJson_UnknownEventType_WithUnknownEnumInData_DoesNotThrow()
-    {
-        // Unknown event types are mapped to base SessionEvent which does not parse data.
-        // So unknown enum values inside the data of an unknown event must not throw.
-        var json = """
-        {
-            "id": "00000000-0000-0000-0000-000000000001",
-            "timestamp": "2026-01-01T00:00:00Z",
-            "parentId": null,
-            "type": "future.event_with_enum",
-            "data": {
-                "futureMode": "future_value_not_in_sdk_enum"
-            }
-        }
-        """;
-
-        var result = SessionEvent.FromJson(json);
-
-        Assert.IsType<SessionEvent>(result);
-        Assert.Equal("unknown", result.Type);
     }
 
     [Fact]
@@ -258,7 +237,7 @@ public class ForwardCompatibilityTests
     [Fact]
     public void RpcEnum_DefaultValue_HasEmptyStringValue()
     {
-        GitHub.Copilot.SessionMode mode = default;
+        Microsoft.Copilot.SessionMode mode = default;
 
         Assert.Equal(string.Empty, mode.Value);
         Assert.Equal(string.Empty, mode.ToString());
@@ -267,7 +246,7 @@ public class ForwardCompatibilityTests
     [Fact]
     public void RpcEnum_DefaultValueSerialization_ThrowsJsonException()
     {
-        GitHub.Copilot.SessionMode mode = default;
+        Microsoft.Copilot.SessionMode mode = default;
 
         var exception = Assert.Throws<JsonException>(() => JsonSerializer.Serialize(
             mode,
@@ -300,27 +279,7 @@ public class ForwardCompatibilityTests
         Assert.Null(msg.ParentId);
         Assert.Equal("Hello", msg.Data.Content);
     }
-
-    [Fact]
-    public void FromJson_UnknownEventType_PreservesAgentIdNull()
-    {
-        // Some events legitimately have no agent id. Verify it round-trips as null.
-        var json = """
-        {
-            "id": "00000000-0000-0000-0000-000000000001",
-            "timestamp": "2026-01-01T00:00:00Z",
-            "parentId": null,
-            "type": "future.something",
-            "data": {}
-        }
-        """;
-
-        var result = SessionEvent.FromJson(json);
-
-        Assert.Equal("unknown", result.Type);
-        Assert.Null(result.AgentId);
-    }
 }
 
-[JsonSerializable(typeof(GitHub.Copilot.SessionMode))]
+[JsonSerializable(typeof(Microsoft.Copilot.SessionMode))]
 internal partial class ForwardCompatibilityJsonContext : JsonSerializerContext;

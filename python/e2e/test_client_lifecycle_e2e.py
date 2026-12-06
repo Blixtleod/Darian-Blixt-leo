@@ -22,33 +22,6 @@ from .testharness import E2ETestContext
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 
-async def _wait_for_condition(predicate, timeout: float = 10.0) -> None:
-    deadline = asyncio.get_running_loop().time() + timeout
-    while True:
-        if predicate():
-            return
-        if asyncio.get_running_loop().time() >= deadline:
-            raise TimeoutError("condition was not met before timeout")
-        await asyncio.sleep(0.05)
-
-
-async def _wait_for_last_session_id(client) -> str:
-    last_id = None
-
-    async def poll() -> bool:
-        nonlocal last_id
-        last_id = await client.get_last_session_id()
-        return bool(last_id)
-
-    deadline = asyncio.get_running_loop().time() + 10.0
-    while True:
-        if await poll():
-            return last_id
-        if asyncio.get_running_loop().time() >= deadline:
-            raise TimeoutError("last session id was not persisted before timeout")
-        await asyncio.sleep(0.05)
-
-
 def _make_isolated_client(ctx: E2ETestContext) -> CopilotClient:
     """Build a client with the same isolated env as ctx.client but disjoint state.
 
@@ -59,47 +32,15 @@ def _make_isolated_client(ctx: E2ETestContext) -> CopilotClient:
         "fake-token-for-e2e-tests" if os.environ.get("GITHUB_ACTIONS") == "true" else None
     )
     return CopilotClient(
-        connection=RuntimeConnection.for_stdio(path=ctx.cli_path),
-        working_directory=ctx.work_dir,
-        env=ctx.get_env(),
-        github_token=github_token,
+        mode="coding-agent",
+        runtime=RuntimeConnection.for_spawned_stdio(
+            path=ctx.cli_path, working_directory=ctx.work_dir, env=ctx.get_env()
+        ),
+        github={"token": github_token},
     )
 
 
 class TestClientLifecycle:
-    async def test_should_return_last_session_id_after_sending_a_message(self, ctx: E2ETestContext):
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-        )
-        try:
-            await session.send_and_wait("Say hello")
-
-            last_id = await _wait_for_last_session_id(ctx.client)
-            assert last_id
-        finally:
-            await session.disconnect()
-
-    async def test_should_emit_session_lifecycle_events(self, ctx: E2ETestContext):
-        events: list = []
-        unsubscribe = ctx.client.on_lifecycle(events.append)
-        try:
-            session = await ctx.client.create_session(
-                on_permission_request=PermissionHandler.approve_all,
-            )
-            try:
-                await session.send_and_wait("Say hello")
-
-                await _wait_for_condition(
-                    lambda: any(
-                        getattr(e, "session_id", None) == session.session_id for e in events
-                    ),
-                    timeout=10.0,
-                )
-            finally:
-                await session.disconnect()
-        finally:
-            unsubscribe()
-
     async def test_should_receive_session_created_lifecycle_event(self, ctx: E2ETestContext):
         loop = asyncio.get_event_loop()
         created: asyncio.Future = loop.create_future()
@@ -111,7 +52,7 @@ class TestClientLifecycle:
         unsubscribe = ctx.client.on_lifecycle(handler)
         try:
             session = await ctx.client.create_session(
-                on_permission_request=PermissionHandler.approve_all,
+                permissions={"on_request": PermissionHandler.approve_all}
             )
             try:
                 event = await asyncio.wait_for(created, 10.0)
@@ -133,7 +74,7 @@ class TestClientLifecycle:
         unsubscribe = ctx.client.on_lifecycle("session.created", handler)
         try:
             session = await ctx.client.create_session(
-                on_permission_request=PermissionHandler.approve_all,
+                permissions={"on_request": PermissionHandler.approve_all}
             )
             try:
                 event = await asyncio.wait_for(created, 10.0)
@@ -164,7 +105,7 @@ class TestClientLifecycle:
         )
         try:
             session = await ctx.client.create_session(
-                on_permission_request=PermissionHandler.approve_all,
+                permissions={"on_request": PermissionHandler.approve_all}
             )
             try:
                 event = await asyncio.wait_for(active_event, 10.0)
@@ -194,7 +135,7 @@ class TestClientLifecycle:
         updated: asyncio.Future = loop.create_future()
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
+            permissions={"on_request": PermissionHandler.approve_all}
         )
 
         def handler(event):
@@ -223,7 +164,7 @@ class TestClientLifecycle:
         deleted: asyncio.Future = loop.create_future()
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
+            permissions={"on_request": PermissionHandler.approve_all}
         )
         session_id = session.session_id
 

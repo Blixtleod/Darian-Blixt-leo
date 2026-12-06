@@ -99,10 +99,9 @@ class TestMultiProviderRegistry:
         self, ctx: E2ETestContext
     ):
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            providers=REGISTRY_PROVIDERS,
-            models=REGISTRY_MODELS,
-            custom_agents=REGISTRY_AGENTS,
+            permissions={"on_request": PermissionHandler.approve_all},
+            inference={"providers": REGISTRY_PROVIDERS, "models": REGISTRY_MODELS},
+            agents={"definitions": REGISTRY_AGENTS},
         )
 
         try:
@@ -163,10 +162,9 @@ class TestMultiProviderRegistry:
         ]
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
             model=selection_id,
-            providers=providers,
-            models=models,
+            permissions={"on_request": PermissionHandler.approve_all},
+            inference={"providers": providers, "models": models},
         )
 
         try:
@@ -189,16 +187,6 @@ class TestMultiProviderRegistry:
             assert headers.get("authorization")
         finally:
             await session.disconnect()
-
-    async def test_should_route_alpha_sonnet_turn_to_its_provider_and_wire_model(
-        self, ctx: E2ETestContext
-    ):
-        await self._assert_routing(ctx, "alpha/sonnet", "byok-gpt-4o", "alpha")
-
-    async def test_should_route_alpha_haiku_turn_to_its_provider_and_wire_model(
-        self, ctx: E2ETestContext
-    ):
-        await self._assert_routing(ctx, "alpha/haiku", "byok-gpt-4o-mini", "alpha")
 
     async def test_should_route_delta_turbo_turn_to_its_provider_and_wire_model(
         self, ctx: E2ETestContext

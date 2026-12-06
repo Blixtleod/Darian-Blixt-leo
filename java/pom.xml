@@ -5,13 +5,13 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.github</groupId>
-    <artifactId>copilot-sdk-java-parent</artifactId>
-    <version>1.0.12-preview.2-SNAPSHOT</version>
+    <groupId>com.microsoft</groupId>
+    <artifactId>copilot-sdk-parent</artifactId>
+    <version>${revision}</version>
     <packaging>pom</packaging>
 
-    <name>GitHub Copilot SDK :: Java :: Parent</name>
-    <description>Parent POM for the GitHub Copilot Java SDK multi-module reactor</description>
+    <name>Microsoft Copilot SDK :: Java :: Parent</name>
+    <description>Parent POM for the Microsoft Copilot SDK multi-module reactor</description>
     <url>https://github.com/github/copilot-sdk</url>
 
     <licenses>
@@ -23,8 +23,8 @@
 
     <developers>
         <developer>
-            <name>GitHub Copilot SDK Team</name>
-            <organization>GitHub</organization>
+            <name>Microsoft Copilot SDK Team</name>
+            <organization>Microsoft</organization>
             <organizationUrl>https://github.com/github</organizationUrl>
         </developer>
     </developers>
@@ -46,7 +46,25 @@
         <!-- <module>copilot-native-all</module> -->
     </modules>
 
+    <distributionManagement>
+        <snapshotRepository>
+            <id>central</id>
+            <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+        </snapshotRepository>
+    </distributionManagement>
+
     <properties>
+        <!--
+            CI-friendly version. This single property drives the version of the
+            parent and every module (they all declare <version>${revision}</version>).
+            The committed value stays a -SNAPSHOT for local development.
+            Publishing overrides it with the Java Maven version; previews use
+            a rolling base-version -SNAPSHOT (supplied by .github/workflows/publish.yml); no
+            release or next-development version is ever committed to the repo.
+            flatten-maven-plugin (ossrh mode, configured below) resolves
+            ${revision} into the installed and published POMs.
+        -->
+        <revision>0.0.0-SNAPSHOT</revision>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!--
@@ -55,15 +73,6 @@
             adjust for their directory depth (e.g. sdk/ overrides with ../../).
         -->
         <copilot.sdk.root>${project.basedir}/..</copilot.sdk.root>
-        <!--
-            The pinned version of the @github/copilot npm package used by CI
-            workflows (java-smoke-test.yml, update-copilot-dependency.yml) to
-            install the correct CLI for smoke tests and codegen updates.
-
-            DO NOT EDIT MANUALLY. Updated by the update-copilot-dependency
-            workflow.
-        -->
-        <readonly-copilot-sdk-ref-impl-version-from-lastmerge-file-updated-by-reference-impl-sync>^1.0.79</readonly-copilot-sdk-ref-impl-version-from-lastmerge-file-updated-by-reference-impl-sync>
         <!-- The parent POM is not published to Maven Central. -->
         <maven.deploy.skip>true</maven.deploy.skip>
     </properties>
@@ -79,7 +88,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
-                    <version>3.15.0</version>
+                    <version>3.16.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -104,12 +113,12 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.5.6</version>
+                    <version>3.6.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-failsafe-plugin</artifactId>
-                    <version>3.5.6</version>
+                    <version>3.6.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -119,17 +128,12 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-enforcer-plugin</artifactId>
-                    <version>3.6.3</version>
+                    <version>3.7.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-gpg-plugin</artifactId>
                     <version>3.2.8</version>
-                </plugin>
-                <plugin>
-                    <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-release-plugin</artifactId>
-                    <version>3.1.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -139,39 +143,40 @@
                 <plugin>
                     <groupId>com.github.spotbugs</groupId>
                     <artifactId>spotbugs-maven-plugin</artifactId>
-                    <version>4.10.3.0</version>
+                    <version>4.10.5.0</version>
                 </plugin>
                 <plugin>
                     <groupId>com.diffplug.spotless</groupId>
                     <artifactId>spotless-maven-plugin</artifactId>
-                    <version>2.46.1</version>
+                    <version>3.12.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
-                    <version>0.8.15</version>
+                    <version>0.8.16</version>
                 </plugin>
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>exec-maven-plugin</artifactId>
-                    <version>3.6.3</version>
+                    <version>3.7.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>build-helper-maven-plugin</artifactId>
-                    <version>3.6.1</version>
+                    <version>3.8.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.sonatype.central</groupId>
                     <artifactId>central-publishing-maven-plugin</artifactId>
-                    <version>0.11.0</version>
+                    <version>0.12.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>flatten-maven-plugin</artifactId>
-                    <version>1.7.0</version>
+                    <version>1.10.1</version>
                     <configuration>
                         <flattenMode>ossrh</flattenMode>
+                        <outputDirectory>${project.basedir}</outputDirectory>
                     </configuration>
                     <executions>
                         <execution>

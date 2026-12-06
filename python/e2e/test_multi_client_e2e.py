@@ -22,7 +22,7 @@ from copilot.rpc import (
 from copilot.session import PermissionHandler, PermissionNoResult
 from copilot.tools import ToolInvocation
 
-from .testharness import get_final_assistant_message
+from .testharness import wait_for_event
 from .testharness.proxy import CapiProxy
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -56,17 +56,19 @@ class MultiClientContext:
 
         # Client 1 uses TCP mode so a second client can connect to the same server
         self._client1 = CopilotClient(
-            connection=RuntimeConnection.for_tcp(
-                path=self.cli_path, connection_token="py-tcp-shared-test-token"
+            mode="coding-agent",
+            runtime=RuntimeConnection.for_spawned_tcp(
+                path=self.cli_path,
+                connection_token="py-tcp-shared-test-token",
+                working_directory=self.work_dir,
+                env=self.get_env(),
             ),
-            working_directory=self.work_dir,
-            env=self.get_env(),
-            github_token=github_token,
+            github={"token": github_token},
         )
 
         # Trigger connection by creating and disconnecting an init session
         init_session = await self._client1.create_session(
-            on_permission_request=PermissionHandler.approve_all
+            permissions={"on_request": PermissionHandler.approve_all}
         )
         await init_session.disconnect()
 
@@ -75,9 +77,10 @@ class MultiClientContext:
         assert actual_port is not None, "Client 1 should have an actual port after connecting"
 
         self._client2 = CopilotClient(
-            connection=RuntimeConnection.for_uri(
-                f"localhost:{actual_port}", connection_token="py-tcp-shared-test-token"
-            )
+            mode="coding-agent",
+            runtime=RuntimeConnection.for_tcp(
+                "localhost", actual_port, connection_token="py-tcp-shared-test-token"
+            ),
         )
 
     async def teardown(self, test_failed: bool = False):
@@ -154,15 +157,6 @@ class MultiClientContext:
         return self._client2
 
 
-@pytest.hookimpl(tryfirst=True, hookwrapper=True)
-def pytest_runtest_makereport(item, call):
-    outcome = yield
-    rep = outcome.get_result()
-    if rep.when == "call" and rep.failed:
-        item.session.stash.setdefault("any_test_failed", False)
-        item.session.stash["any_test_failed"] = True
-
-
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def mctx(request):
     """Multi-client test context fixture."""
@@ -187,25 +181,6 @@ async def configure_multi_test(request, mctx):
     yield
 
 
-def wait_for_event(session, predicate, timeout: float = 30.0):
-    loop = asyncio.get_running_loop()
-    future = loop.create_future()
-
-    def on_event(event):
-        if not future.done() and predicate(event):
-            future.set_result(event)
-
-    unsubscribe = session.on(on_event)
-
-    async def wait():
-        try:
-            return await asyncio.wait_for(future, timeout=timeout)
-        finally:
-            unsubscribe()
-
-    return loop.create_task(wait())
-
-
 class TestMultiClientBroadcast:
     async def test_both_clients_see_tool_request_and_completion_events(
         self, mctx: MultiClientContext
@@ -221,12 +196,13 @@ class TestMultiClientBroadcast:
 
         # Client 1 creates a session with a custom tool
         session1 = await mctx.client1.create_session(
-            on_permission_request=PermissionHandler.approve_all, tools=[magic_number]
+            permissions={"on_request": PermissionHandler.approve_all},
+            tools={"definitions": [magic_number]},
         )
 
         # Client 2 resumes with NO tools â€” should not overwrite client 1's tools
         session2 = await mctx.client2.resume_session(
-            session1.session_id, on_permission_request=PermissionHandler.approve_all
+            session1.session_id, permissions={"on_request": PermissionHandler.approve_all}
         )
         waiters = []
         try:
@@ -245,11 +221,12 @@ class TestMultiClientBroadcast:
             waiters = [client1_requested, client2_requested, client1_completed, client2_completed]
 
             # Send a prompt that triggers the custom tool
-            await session1.send(
-                "Use the magic_number tool with seed 'hello' and tell me the result"
-            )
             # Use a longer timeout: first multi-client TCP test on Windows CI needs extra time
-            response = await get_final_assistant_message(session1, timeout=30.0)
+            response = await session1.send_and_wait(
+                "Use the magic_number tool with seed 'hello' and tell me the result",
+                timeout=30.0,
+            )
+            assert response is not None
             assert "MAGIC_hello_42" in (response.data.content or "")
 
             # Both clients should have seen the external_tool.requested and completed events
@@ -269,15 +246,17 @@ class TestMultiClientBroadcast:
 
         # Client 1 creates a session and manually approves permission requests
         session1 = await mctx.client1.create_session(
-            on_permission_request=lambda request, invocation: (
-                permission_requests.append(request) or PermissionDecisionApproveOnce()
-            ),
+            permissions={
+                "on_request": lambda request, invocation: (
+                    permission_requests.append(request) or PermissionDecisionApproveOnce()
+                )
+            }
         )
 
         # Client 2 observes the permission request but leaves the decision to client 1.
         session2 = await mctx.client2.resume_session(
             session1.session_id,
-            on_permission_request=lambda request, invocation: PermissionNoResult(),
+            permissions={"on_request": lambda request, invocation: PermissionNoResult()},
         )
         waiters = []
         try:
@@ -296,8 +275,10 @@ class TestMultiClientBroadcast:
             waiters = [client1_requested, client2_requested, client1_completed, client2_completed]
 
             # Send a prompt that triggers a write operation (requires permission)
-            await session1.send("Create a file called hello.txt containing the text 'hello world'")
-            response = await get_final_assistant_message(session1)
+            response = await session1.send_and_wait(
+                "Create a file called hello.txt containing the text 'hello world'", timeout=10.0
+            )
+            assert response is not None
             assert response.data.content
 
             # Client 1 should have handled permission requests
@@ -323,13 +304,13 @@ class TestMultiClientBroadcast:
         """One client rejects a permission request and both see the result."""
         # Client 1 creates a session and denies all permission requests
         session1 = await mctx.client1.create_session(
-            on_permission_request=lambda request, invocation: PermissionDecisionReject(),
+            permissions={"on_request": lambda request, invocation: PermissionDecisionReject()}
         )
 
         # Client 2 observes the permission request but leaves the decision to client 1.
         session2 = await mctx.client2.resume_session(
             session1.session_id,
-            on_permission_request=lambda request, invocation: PermissionNoResult(),
+            permissions={"on_request": lambda request, invocation: PermissionNoResult()},
         )
         waiters = []
         try:
@@ -345,7 +326,16 @@ class TestMultiClientBroadcast:
             client2_completed = wait_for_event(
                 session2, lambda event: event.type.value == "permission.completed"
             )
-            waiters = [client1_requested, client2_requested, client1_completed, client2_completed]
+            session1_idle = wait_for_event(
+                session1, lambda event: event.type.value == "session.idle"
+            )
+            waiters = [
+                client1_requested,
+                client2_requested,
+                client1_completed,
+                client2_completed,
+                session1_idle,
+            ]
 
             # Create a file that the agent will try to edit
             test_file = os.path.join(mctx.work_dir, "protected.txt")
@@ -353,12 +343,6 @@ class TestMultiClientBroadcast:
                 f.write("protected content")
 
             await session1.send("Edit protected.txt and replace 'protected' with 'hacked'.")
-            await get_final_assistant_message(session1)
-
-            # Verify the file was NOT modified (permission was denied)
-            with open(test_file) as f:
-                content = f.read()
-            assert content == "protected content"
 
             # Both clients should have seen permission.requested and permission.completed
             await asyncio.gather(client1_requested, client2_requested)
@@ -367,6 +351,13 @@ class TestMultiClientBroadcast:
             completed_events = await asyncio.gather(client1_completed, client2_completed)
             for event in completed_events:
                 assert event.data.result.kind == "denied-interactively-by-user"
+
+            assert (await session1_idle).type.value == "session.idle"
+
+            # Verify the file was NOT modified (permission was denied)
+            with open(test_file) as f:
+                content = f.read()
+            assert content == "protected content"
         finally:
             for waiter in waiters:
                 if not waiter.done():
@@ -394,95 +385,30 @@ class TestMultiClientBroadcast:
 
         # Client 1 creates a session with tool A
         session1 = await mctx.client1.create_session(
-            on_permission_request=PermissionHandler.approve_all, tools=[city_lookup]
+            permissions={"on_request": PermissionHandler.approve_all},
+            tools={"definitions": [city_lookup]},
         )
 
         # Client 2 resumes with tool B (different tool, union should have both)
         session2 = await mctx.client2.resume_session(
             session1.session_id,
-            on_permission_request=PermissionHandler.approve_all,
-            tools=[currency_lookup],
+            permissions={"on_request": PermissionHandler.approve_all},
+            tools={"definitions": [currency_lookup]},
         )
 
         # Send prompts sequentially to avoid nondeterministic tool_call ordering
-        await session1.send(
-            "Use the city_lookup tool with countryCode 'US' and tell me the result."
+        response1 = await session1.send_and_wait(
+            "Use the city_lookup tool with countryCode 'US' and tell me the result.",
+            timeout=10.0,
         )
-        response1 = await get_final_assistant_message(session1)
+        assert response1 is not None
         assert "CITY_FOR_US" in (response1.data.content or "")
 
-        await session1.send(
-            "Now use the currency_lookup tool with countryCode 'US' and tell me the result."
+        response2 = await session1.send_and_wait(
+            "Now use the currency_lookup tool with countryCode 'US' and tell me the result.",
+            timeout=10.0,
         )
-        response2 = await get_final_assistant_message(session1)
+        assert response2 is not None
         assert "CURRENCY_FOR_US" in (response2.data.content or "")
 
         await session2.disconnect()
-
-    @pytest.mark.timeout(90)
-    @pytest.mark.skip(
-        reason="Flaky on CI: Python TCP socket close detection is too slow for snapshot replay"
-    )
-    async def test_disconnecting_client_removes_its_tools(self, mctx: MultiClientContext):
-        """Disconnecting a client removes its tools from the session."""
-
-        class InputParams(BaseModel):
-            input: str = Field(description="Input value")
-
-        @define_tool("stable_tool", description="A tool that persists across disconnects")
-        def stable_tool(params: InputParams, invocation: ToolInvocation) -> str:
-            return f"STABLE_{params.input}"
-
-        @define_tool(
-            "ephemeral_tool",
-            description="A tool that will disappear when its client disconnects",
-        )
-        def ephemeral_tool(params: InputParams, invocation: ToolInvocation) -> str:
-            return f"EPHEMERAL_{params.input}"
-
-        # Client 1 creates a session with stable_tool
-        session1 = await mctx.client1.create_session(
-            on_permission_request=PermissionHandler.approve_all, tools=[stable_tool]
-        )
-
-        # Client 2 resumes with ephemeral_tool
-        await mctx.client2.resume_session(
-            session1.session_id,
-            on_permission_request=PermissionHandler.approve_all,
-            tools=[ephemeral_tool],
-        )
-
-        # Verify both tools work before disconnect.
-        # Sequential prompts avoid nondeterministic tool_call ordering.
-        await session1.send("Use the stable_tool with input 'test1' and tell me the result.")
-        stable_response = await get_final_assistant_message(session1)
-        assert "STABLE_test1" in (stable_response.data.content or "")
-
-        await session1.send("Use the ephemeral_tool with input 'test2' and tell me the result.")
-        ephemeral_response = await get_final_assistant_message(session1)
-        assert "EPHEMERAL_test2" in (ephemeral_response.data.content or "")
-
-        # Force disconnect client 2 without destroying the shared session
-        await mctx.client2.force_stop()
-
-        # Give the server time to process the connection close and remove tools
-        await asyncio.sleep(0.5)
-
-        # Recreate client2 for future tests (but don't rejoin the session)
-        actual_port = mctx.client1.runtime_port
-        mctx._client2 = CopilotClient(
-            connection=RuntimeConnection.for_uri(
-                f"localhost:{actual_port}", connection_token="py-tcp-shared-test-token"
-            )
-        )
-
-        # Now only stable_tool should be available
-        await session1.send(
-            "Use the stable_tool with input 'still_here'."
-            " Also try using ephemeral_tool"
-            " if it is available."
-        )
-        after_response = await get_final_assistant_message(session1)
-        assert "STABLE_still_here" in (after_response.data.content or "")
-        # ephemeral_tool should NOT have produced a result
-        assert "EPHEMERAL_" not in (after_response.data.content or "")

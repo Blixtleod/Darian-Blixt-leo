@@ -17,33 +17,33 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 class TestGitHubTelemetryE2E:
     async def test_should_receive_session_start_github_telemetry(self, ctx: E2ETestContext):
-        received: list[GitHubTelemetryNotification] = []
+        received: asyncio.Future[GitHubTelemetryNotification] = (
+            asyncio.get_running_loop().create_future()
+        )
 
         def on_github_telemetry(notification: GitHubTelemetryNotification) -> None:
-            received.append(notification)
+            if not received.done():
+                received.set_result(notification)
 
         client = CopilotClient(
-            connection=RuntimeConnection.for_stdio(path=get_cli_path_for_tests(), args=()),
-            working_directory=ctx.work_dir,
-            env=ctx.get_env(),
-            github_token=DEFAULT_GITHUB_TOKEN,
-            on_github_telemetry=on_github_telemetry,
+            mode="coding-agent",
+            runtime=RuntimeConnection.for_spawned_stdio(
+                path=get_cli_path_for_tests(),
+                args=(),
+                working_directory=ctx.work_dir,
+                env=ctx.get_env(),
+            ),
+            github={"token": DEFAULT_GITHUB_TOKEN, "on_telemetry": on_github_telemetry},
         )
 
         session = None
         try:
             await client.start()
             session = await client.create_session(
-                on_permission_request=PermissionHandler.approve_all,
+                permissions={"on_request": PermissionHandler.approve_all}
             )
 
-            for _ in range(600):
-                if received:
-                    break
-                await asyncio.sleep(0.05)
-
-            assert received
-            notification = received[0]
+            notification = await asyncio.wait_for(received, timeout=30.0)
             assert isinstance(notification.session_id, str)
             assert notification.session_id
             assert isinstance(notification.restricted, bool)

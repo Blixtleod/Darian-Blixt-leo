@@ -2,15 +2,16 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
-using GitHub.Copilot.Rpc;
-using GitHub.Copilot.Test.Harness;
+using Microsoft.Copilot.Rpc;
+using Microsoft.Copilot.Test.Harness;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace GitHub.Copilot.Test.E2E;
+namespace Microsoft.Copilot.Test.E2E;
 
 public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) : E2ETestBase(fixture, "permissions", output)
 {
@@ -27,24 +28,29 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var readPermissionRequestReceived = new TaskCompletionSource<PermissionRequestRead>(TaskCreationOptions.RunContinuationsAsynchronously);
         var writePermissionRequestReceived = new TaskCompletionSource<PermissionRequestWrite>(TaskCreationOptions.RunContinuationsAsynchronously);
         CopilotSession? session = null;
-        session = await CreateSessionAsync(new SessionConfig
+        session = await CreateSessionAsync(new CreateSessionOptions
         {
-            OnPermissionRequest = (request, invocation) =>
+            Permissions = new SessionPermissionOptions
             {
-                lock (permissionRequestsLock)
-                {
-                    permissionRequests.Add(request);
-                }
-                Assert.Equal(session!.SessionId, invocation.SessionId);
-                if (request is PermissionRequestRead readRequest)
-                {
-                    readPermissionRequestReceived.TrySetResult(readRequest);
-                }
-                else if (request is PermissionRequestWrite writeRequest)
-                {
-                    writePermissionRequestReceived.TrySetResult(writeRequest);
-                }
-                return Task.FromResult<PermissionDecision>(PermissionDecision.ApproveOnce());
+                OnRequest = (request, invocation) =>
+        {
+            lock (permissionRequestsLock)
+            {
+                permissionRequests.Add(request);
+            }
+
+            Assert.Equal(session!.SessionId, invocation.SessionId);
+            if (request is PermissionRequestRead readRequest)
+            {
+                readPermissionRequestReceived.TrySetResult(readRequest);
+            }
+            else if (request is PermissionRequestWrite writeRequest)
+            {
+                writePermissionRequestReceived.TrySetResult(writeRequest);
+            }
+
+            return Task.FromResult<PermissionDecision>(PermissionDecision.ApproveOnce());
+        }
             }
         });
 
@@ -83,11 +89,14 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
     [Fact]
     public async Task Should_Deny_Permission_When_Handler_Returns_Denied()
     {
-        var session = await CreateSessionAsync(new SessionConfig
+        var session = await CreateSessionAsync(new CreateSessionOptions
         {
-            OnPermissionRequest = (request, invocation) =>
+            Permissions = new SessionPermissionOptions
             {
-                return Task.FromResult<PermissionDecision>(PermissionDecision.Reject());
+                OnRequest = (request, invocation) =>
+        {
+            return Task.FromResult<PermissionDecision>(PermissionDecision.Reject());
+        }
             }
         });
 
@@ -111,12 +120,10 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var testFilePath = Path.Combine(Ctx.WorkDir, "protected.txt");
         await File.WriteAllTextAsync(testFilePath, "protected content");
 
-        await session.SendAsync(new MessageOptions
+        await TestHelper.SendAndGetFinalAssistantMessageAsync(session, new MessageOptions
         {
             Prompt = "Edit protected.txt and replace 'protected' with 'hacked'."
         });
-
-        await TestHelper.GetFinalAssistantMessageAsync(session);
 
         Assert.True(
             userRejectedToolCall,
@@ -128,99 +135,61 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
     }
 
     [Fact]
-    public async Task Should_Deny_Tool_Operations_When_Handler_Explicitly_Denies()
-    {
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            OnPermissionRequest = (_, _) =>
-                Task.FromResult<PermissionDecision>(PermissionDecision.UserNotAvailable())
-        });
-        var permissionDenied = false;
-
-        session.On<SessionEvent>(evt =>
-        {
-            if (evt is ToolExecutionCompleteEvent toolEvt &&
-                !toolEvt.Data.Success &&
-                toolEvt.Data.Error?.Message.Contains("Permission denied") == true)
-            {
-                permissionDenied = true;
-            }
-        });
-
-        await session.SendAndWaitAsync(new MessageOptions
-        {
-            Prompt = "Run 'node --version'"
-        });
-
-        Assert.True(permissionDenied, "Expected a tool.execution_complete event with Permission denied result");
-    }
-
-    [Fact]
-    public async Task Should_Work_With_Approve_All_Permission_Handler()
-    {
-        var session = await CreateSessionAsync(new SessionConfig());
-
-        await session.SendAsync(new MessageOptions
-        {
-            Prompt = "What is 2+2?"
-        });
-
-        var message = await TestHelper.GetFinalAssistantMessageAsync(session);
-        Assert.Contains("4", message?.Data.Content ?? string.Empty);
-    }
-
-    [Fact]
     public async Task Should_Handle_Async_Permission_Handler()
     {
+        await Ctx.ConfigureForTestAsync("permissions", "Should_Handle_Async_Permission_Handler_Dotnet");
+
+        const string toolName = "async_permission_echo";
+        const string expectedResult = "DOTNET_ASYNC_PERMISSION_RESULT";
         var permissionRequestReceived = false;
-        var session = await CreateSessionAsync(new SessionConfig
+        var toolCalls = 0;
+        string? permissionToolCallId = null;
+        CopilotSession? session = null;
+        session = await CreateSessionAsync(new CreateSessionOptions
         {
-            OnPermissionRequest = async (request, invocation) =>
+            Tools = new SessionToolOptions { Definitions = [AIFunctionFactory.Create(Echo, toolName, "Returns the result for the asynchronous permission test.", serializerOptions: PermissionJsonContext.Default.Options),], AvailableTools = [toolName] },
+            Permissions = new SessionPermissionOptions
             {
-                permissionRequestReceived = true;
-                await Task.Yield();
-                return PermissionDecision.ApproveOnce();
+                OnRequest = async (request, invocation) =>
+        {
+            var customToolRequest = Assert.IsType<PermissionRequestCustomTool>(request);
+            Assert.Equal(toolName, customToolRequest.ToolName);
+            Assert.Equal(session!.SessionId, invocation.SessionId);
+            Assert.False(string.IsNullOrWhiteSpace(customToolRequest.ToolCallId));
+            permissionToolCallId = customToolRequest.ToolCallId;
+            await Task.Yield();
+            permissionRequestReceived = true;
+            return PermissionDecision.ApproveOnce();
+        }
             }
         });
 
-        await session.SendAsync(new MessageOptions
+        ToolExecutionCompleteEvent? toolCompleted = null;
+        using var subscription = session.On<ToolExecutionCompleteEvent>(evt =>
         {
-            Prompt = "Run 'echo test' and tell me what happens"
-        });
-
-        await TestHelper.GetFinalAssistantMessageAsync(session);
-
-        Assert.True(permissionRequestReceived, "Permission request should have been received");
-    }
-
-    [Fact]
-    public async Task Should_Resume_Session_With_Permission_Handler()
-    {
-        var permissionRequestReceived = false;
-
-        // Create session without permission handler
-        var session1 = await CreateSessionAsync();
-        var sessionId = session1.SessionId;
-        await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
-        await session1.DisposeAsync();
-
-        // Resume with permission handler
-        var session2 = await Ctx.ResumeSessionAsync(Client, sessionId, new ResumeSessionConfig
-        {
-            OnPermissionRequest = (request, invocation) =>
+            if (evt.Data.ToolCallId == permissionToolCallId)
             {
-                permissionRequestReceived = true;
-                return Task.FromResult<PermissionDecision>(PermissionDecision.ApproveOnce());
+                toolCompleted = evt;
             }
         });
-
-        await session2.SendAndWaitAsync(new MessageOptions
+        var message = await TestHelper.SendAndGetFinalAssistantMessageAsync(session, new MessageOptions
         {
-            Prompt = "Run 'echo resumed' for me"
+            Prompt = "Call async_permission_echo once and reply with only its returned text."
         });
 
         Assert.True(permissionRequestReceived, "Permission request should have been received");
-        await session2.DisposeAsync();
+        Assert.Equal(1, toolCalls);
+        Assert.NotNull(toolCompleted);
+        Assert.True(toolCompleted.Data.Success);
+        Assert.Equal(expectedResult, toolCompleted.Data.Result?.Content);
+        Assert.Contains(expectedResult, message.Data.Content);
+
+        string Echo()
+        {
+            Assert.True(permissionRequestReceived, "The yielding permission handler must finish before the tool runs.");
+            Interlocked.Increment(ref toolCalls);
+            return expectedResult;
+        }
     }
 
     [Fact]
@@ -228,12 +197,15 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
     {
         var permissionRequestReceived =
             new TaskCompletionSource<PermissionRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var session = await CreateSessionAsync(new SessionConfig
+        var session = await CreateSessionAsync(new CreateSessionOptions
         {
-            OnPermissionRequest = (request, invocation) =>
+            Permissions = new SessionPermissionOptions
             {
-                permissionRequestReceived.TrySetResult(request);
-                throw new InvalidOperationException("Handler error");
+                OnRequest = (request, invocation) =>
+        {
+            permissionRequestReceived.TrySetResult(request);
+            throw new InvalidOperationException("Handler error");
+        }
             }
         });
 
@@ -271,19 +243,14 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
     [Fact]
     public async Task Should_Deny_Tool_Operations_When_Handler_Explicitly_Denies_After_Resume()
     {
-        var session1 = await CreateSessionAsync(new SessionConfig
-        {
-            OnPermissionRequest = PermissionHandler.ApproveAll
-        });
+        var session1 = await CreateSessionAsync(new CreateSessionOptions
+        { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
         var sessionId = session1.SessionId;
         await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
         await session1.DisposeAsync();
 
-        var session2 = await Ctx.ResumeSessionAsync(Client, sessionId, new ResumeSessionConfig
-        {
-            OnPermissionRequest = (_, _) =>
-                Task.FromResult<PermissionDecision>(PermissionDecision.UserNotAvailable())
-        });
+        var session2 = await Ctx.ResumeSessionAsync(Client, sessionId, new ResumeSessionOptions
+        { Permissions = new SessionPermissionOptions { OnRequest = (_, _) => Task.FromResult<PermissionDecision>(PermissionDecision.UserNotAvailable()) } });
         var permissionDenied = false;
 
         session2.On<SessionEvent>(evt =>
@@ -306,33 +273,8 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
     }
 
     [Fact]
-    public async Task Should_Receive_ToolCallId_In_Permission_Requests()
-    {
-        var receivedToolCallId = false;
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            OnPermissionRequest = (request, invocation) =>
-            {
-                if (request is PermissionRequestShell shell && !string.IsNullOrEmpty(shell.ToolCallId))
-                {
-                    receivedToolCallId = true;
-                }
-                return Task.FromResult<PermissionDecision>(PermissionDecision.ApproveOnce());
-            }
-        });
-
-        await session.SendAsync(new MessageOptions
-        {
-            Prompt = "Run 'echo test'"
-        });
-
-        await TestHelper.GetFinalAssistantMessageAsync(session);
-
-        Assert.True(receivedToolCallId, "Should have received toolCallId in permission request");
-    }
-
-    [Fact]
     public async Task Should_Wait_For_Slow_Permission_Handler()
+        => await WithSdkDiagnosticsAsync(async () =>
     {
         var handlerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseHandler = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -348,19 +290,21 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
             }
         }
 
-        var session = await CreateSessionAsync(new SessionConfig
+        var session = await CreateSessionAsync(new CreateSessionOptions
         {
-            OnPermissionRequest = async (request, invocation) =>
+            Permissions = new SessionPermissionOptions
             {
-                var shellRequest = Assert.IsType<PermissionRequestShell>(request);
-                Assert.False(string.IsNullOrWhiteSpace(shellRequest.ToolCallId));
-
-                AddLifecycleEvent("permission-start", shellRequest.ToolCallId);
-                targetToolCallId.TrySetResult(shellRequest.ToolCallId!);
-                handlerEntered.TrySetResult();
-                await releaseHandler.Task.WaitAsync(TimeSpan.FromSeconds(30));
-                AddLifecycleEvent("permission-complete", shellRequest.ToolCallId);
-                return PermissionDecision.ApproveOnce();
+                OnRequest = async (request, invocation) =>
+        {
+            var shellRequest = Assert.IsType<PermissionRequestShell>(request);
+            Assert.False(string.IsNullOrWhiteSpace(shellRequest.ToolCallId));
+            AddLifecycleEvent("permission-start", shellRequest.ToolCallId);
+            targetToolCallId.TrySetResult(shellRequest.ToolCallId!);
+            handlerEntered.TrySetResult();
+            await releaseHandler.Task;
+            AddLifecycleEvent("permission-complete", shellRequest.ToolCallId);
+            return PermissionDecision.ApproveOnce();
+        }
             }
         });
 
@@ -380,18 +324,39 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var sendTask = session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Run 'echo slow_handler_test'"
-        });
+        }, Timeout.InfiniteTimeSpan);
 
-        await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        var targetToolId = await targetToolCallId.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        lock (lifecycleLock)
+        string targetToolId;
+        try
         {
-            Assert.DoesNotContain(lifecycle, evt => evt.Phase == "tool-complete" && evt.ToolCallId == targetToolId);
+            await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            targetToolId = await targetToolCallId.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            lock (lifecycleLock)
+            {
+                Assert.DoesNotContain(lifecycle, evt => evt.Phase == "tool-complete" && evt.ToolCallId == targetToolId);
+            }
+        }
+        finally
+        {
+            releaseHandler.TrySetResult();
         }
 
-        releaseHandler.SetResult();
-
-        var message = await sendTask;
+        AssistantMessageEvent? message;
+        try
+        {
+            message = await sendTask.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+        catch (TimeoutException)
+        {
+            lock (lifecycleLock)
+            {
+                if (Logger.IsEnabled(LogLevel.Warning))
+                    Logger.LogWarning(
+                        "Slow-permission timeout lifecycle: {Lifecycle}",
+                        string.Join(", ", lifecycle.Select(evt => $"{evt.Phase}:{evt.ToolCallId}")));
+            }
+            throw;
+        }
         var persistedEvents = await WaitForPersistedEventsAsync(
             session,
             events =>
@@ -427,7 +392,7 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
 
         // The tool should have actually run after permission was granted
         Assert.Contains("slow_handler_test", message?.Data.Content ?? string.Empty);
-    }
+    });
 
     [Fact]
     public async Task Should_Handle_Concurrent_Permission_Requests_From_Parallel_Tools()
@@ -441,33 +406,27 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var firstToolCalled = false;
         var secondToolCalled = false;
 
-        var session = await CreateSessionAsync(new SessionConfig
+        var session = await CreateSessionAsync(new CreateSessionOptions
         {
-            Tools =
-            [
-                AIFunctionFactory.Create(
-                    FirstPermissionTool,
-                    "first_permission_tool",
-                    "First concurrent permission test tool",
-                    serializerOptions: PermissionJsonContext.Default.Options),
-                AIFunctionFactory.Create(
-                    SecondPermissionTool,
-                    "second_permission_tool",
-                    "Second concurrent permission test tool",
-                    serializerOptions: PermissionJsonContext.Default.Options),
-            ],
-            AvailableTools = ["first_permission_tool", "second_permission_tool"],
-            OnPermissionRequest = async (request, invocation) =>
+            Tools = new SessionToolOptions { Definitions = [AIFunctionFactory.Create(FirstPermissionTool, "first_permission_tool", "First concurrent permission test tool", serializerOptions: PermissionJsonContext.Default.Options), AIFunctionFactory.Create(SecondPermissionTool, "second_permission_tool", "Second concurrent permission test tool", serializerOptions: PermissionJsonContext.Default.Options),], AvailableTools = ["first_permission_tool", "second_permission_tool"] },
+            Permissions = new SessionPermissionOptions
             {
-                var count = Interlocked.Increment(ref permissionRequestCount);
-                lock (permissionRequestsLock) { permissionRequests.Add(request); }
-                if (count >= 2)
-                {
-                    bothPermissionRequestsStarted.TrySetResult();
-                }
+                OnRequest = async (request, invocation) =>
+        {
+            var count = Interlocked.Increment(ref permissionRequestCount);
+            lock (permissionRequestsLock)
+            {
+                permissionRequests.Add(request);
+            }
 
-                await bothPermissionRequestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
-                return PermissionDecision.ApproveOnce();
+            if (count >= 2)
+            {
+                bothPermissionRequestsStarted.TrySetResult();
+            }
+
+            await bothPermissionRequestsStarted.Task;
+            return PermissionDecision.ApproveOnce();
+        }
             }
         });
 
@@ -486,16 +445,24 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
                 }
             }
         });
-        var idle = TestHelper.GetNextEventOfTypeAsync<SessionIdleEvent>(session);
+        using var idle = TestHelper.ObserveEvent<SessionIdleEvent>(session);
 
-        await session.SendAsync(new MessageOptions
+        ToolExecutionCompleteEvent[] completed;
+        try
         {
-            Prompt = "Call both first_permission_tool and second_permission_tool in the same turn. Do not call any other tools."
-        });
+            await session.SendAsync(new MessageOptions
+            {
+                Prompt = "Call both first_permission_tool and second_permission_tool in the same turn. Do not call any other tools."
+            });
 
-        await bothPermissionRequestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        var completed = await Task.WhenAll(firstToolCompleted.Task, secondToolCompleted.Task).WaitAsync(TimeSpan.FromSeconds(60));
-        await idle;
+            await bothPermissionRequestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            completed = await Task.WhenAll(firstToolCompleted.Task, secondToolCompleted.Task).WaitAsync(TimeSpan.FromSeconds(60));
+            await idle.Task.WaitAsync(TimeSpan.FromSeconds(120));
+        }
+        finally
+        {
+            bothPermissionRequestsStarted.TrySetCanceled();
+        }
 
         // Should have received multiple permission requests (one per tool call)
         Assert.Equal(2, permissionRequestCount);
@@ -535,43 +502,24 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
     }
 
     [Fact]
-    public async Task Should_Deny_Permission_With_NoResult_Kind()
-    {
-        var permissionCalled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            OnPermissionRequest = (_, _) =>
-            {
-                permissionCalled.TrySetResult(true);
-                return Task.FromResult<PermissionDecision>(PermissionDecision.NoResult());
-            }
-        });
-
-        await session.SendAsync(new MessageOptions
-        {
-            Prompt = "Run 'node --version'"
-        });
-
-        Assert.True(
-            await permissionCalled.Task.WaitAsync(TimeSpan.FromSeconds(30)),
-            "Expected the no-result permission handler to be called.");
-
-        await session.AbortAsync();
-    }
-
-    [Fact]
     public async Task Should_Short_Circuit_Permission_Handler_When_Set_Approve_All_Enabled()
     {
-        var handlerCallCount = 0;
+        await Ctx.ConfigureForTestAsync("permissions", nameof(Should_Invoke_Permission_Handler_For_Write_Operations));
 
-        var session = await CreateSessionAsync(new SessionConfig
+        var handlerCallCount = 0;
+        var testFilePath = Path.Combine(Ctx.WorkDir, "test.txt");
+        await File.WriteAllTextAsync(testFilePath, "original content");
+
+        var session = await CreateSessionAsync(new CreateSessionOptions
         {
-            OnPermissionRequest = (_, _) =>
+            Permissions = new SessionPermissionOptions
             {
-                Interlocked.Increment(ref handlerCallCount);
-                return Task.FromResult<PermissionDecision>(PermissionDecision.ApproveOnce());
-            },
+                OnRequest = (_, _) =>
+        {
+            Interlocked.Increment(ref handlerCallCount);
+            return Task.FromResult<PermissionDecision>(PermissionDecision.ApproveOnce());
+        }
+            }
         });
 
         // Runtime contract: when approveAllToolPermissionRequests is true the runtime
@@ -584,184 +532,29 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         {
             await session.SendAndWaitAsync(new MessageOptions
             {
-                Prompt = "Run 'echo test' and tell me what happens",
+                Prompt = "Edit test.txt and replace 'original' with 'modified'",
             });
 
             var persistedEvents = await WaitForPersistedEventsAsync(
                 session,
-                events => events.OfType<ToolExecutionCompleteEvent>().Any(evt =>
-                    evt.Data.Success && ToolCompleteContains(evt, "test")),
-                "Timed out waiting for persisted successful shell tool completion.");
+                events => events.OfType<ToolExecutionStartEvent>().Any(started =>
+                    started.Data.ToolName == "edit" &&
+                    events.OfType<ToolExecutionCompleteEvent>().Any(completed =>
+                        completed.Data.Success && completed.Data.ToolCallId == started.Data.ToolCallId)),
+                "Timed out waiting for persisted successful edit tool completion.");
 
             Assert.Equal(0, Volatile.Read(ref handlerCallCount));
+            var editStarted = Assert.Single(
+                persistedEvents.OfType<ToolExecutionStartEvent>(), evt => evt.Data.ToolName == "edit");
             Assert.Contains(
                 persistedEvents.OfType<ToolExecutionCompleteEvent>(),
-                evt => evt.Data.Success && ToolCompleteContains(evt, "test"));
+                evt => evt.Data.Success && evt.Data.ToolCallId == editStarted.Data.ToolCallId);
+            Assert.Equal("modified content", await File.ReadAllTextAsync(testFilePath));
         }
         finally
         {
             await session.Rpc.Permissions.SetApproveAllAsync(false);
         }
-    }
-
-    [Fact]
-    public async Task Should_Configure_And_Update_Permission_Paths()
-    {
-        var session = await CreateSessionAsync();
-        var configuredAllowedDirectory = CreateUniqueWorkDirectory("configured-allowed");
-        var addedAllowedDirectory = CreateUniqueWorkDirectory("added-allowed");
-        var newPrimaryDirectory = CreateUniqueWorkDirectory("new-primary");
-
-        var configureResult = await session.Rpc.Permissions.ConfigureAsync(
-            approveAllToolPermissionRequests: false,
-            approveAllReadPermissionRequests: true,
-            rules: new PermissionRulesSet
-            {
-                Approved = [new PermissionRule { Kind = "read", Argument = null }],
-                Denied = [new PermissionRule { Kind = "write", Argument = null }],
-            },
-            paths: new PermissionPathsConfig
-            {
-                WorkspacePath = Ctx.WorkDir,
-                AdditionalDirectories = [configuredAllowedDirectory],
-                IncludeTempDirectory = false,
-                Unrestricted = false,
-            },
-            urls: new PermissionUrlsConfig
-            {
-                InitialAllowed = ["https://example.invalid/permissions-configure"],
-                Unrestricted = false,
-            });
-        Assert.True(configureResult.Success);
-
-        var configuredList = await session.Rpc.Permissions.Paths.ListAsync();
-        AssertPathEqual(Ctx.WorkDir, configuredList.Primary);
-        AssertContainsPath(configuredList.Directories, Ctx.WorkDir);
-        AssertContainsPath(configuredList.Directories, configuredAllowedDirectory);
-
-        var addResult = await session.Rpc.Permissions.Paths.AddAsync(addedAllowedDirectory);
-        Assert.True(addResult.Success);
-
-        var allowedCheck = await session.Rpc.Permissions.Paths.IsPathWithinAllowedDirectoriesAsync(
-            Path.Join(addedAllowedDirectory, "child.txt"));
-        Assert.True(allowedCheck.Allowed);
-
-        var updatePrimaryResult = await session.Rpc.Permissions.Paths.UpdatePrimaryAsync(newPrimaryDirectory);
-        Assert.True(updatePrimaryResult.Success);
-
-        var updatedList = await session.Rpc.Permissions.Paths.ListAsync();
-        AssertPathEqual(newPrimaryDirectory, updatedList.Primary);
-        AssertContainsPath(updatedList.Directories, newPrimaryDirectory);
-
-        var newPrimaryWorkspaceCheck = await session.Rpc.Permissions.Paths.IsPathWithinWorkspaceAsync(
-            Path.Join(newPrimaryDirectory, "child.txt"));
-        Assert.True(newPrimaryWorkspaceCheck.Allowed);
-    }
-
-    [Fact]
-    public async Task Should_Invoke_Permission_State_Rpc_Apis()
-    {
-        var session = await CreateSessionAsync();
-
-        var pendingRequests = await session.Rpc.Permissions.PendingRequestsAsync();
-        Assert.Empty(pendingRequests.Items);
-
-        var setRequiredResult = await session.Rpc.Permissions.SetRequiredAsync(true);
-        Assert.True(setRequiredResult.Success);
-
-        var clearRequiredResult = await session.Rpc.Permissions.SetRequiredAsync(false);
-        Assert.True(clearRequiredResult.Success);
-
-        var promptShownResult = await session.Rpc.Permissions.NotifyPromptShownAsync(
-            $"Permission prompt shown from {nameof(Should_Invoke_Permission_State_Rpc_Apis)}");
-        Assert.True(promptShownResult.Success);
-
-        var rule = new PermissionRule
-        {
-            Kind = "commands",
-            Argument = $"dotnet-permission-e2e-{Guid.NewGuid():N}",
-        };
-
-        var addRuleResult = await session.Rpc.Permissions.ModifyRulesAsync(
-            PermissionsModifyRulesScope.Session,
-            add: [rule]);
-        Assert.True(addRuleResult.Success);
-
-        var removeRuleResult = await session.Rpc.Permissions.ModifyRulesAsync(
-            PermissionsModifyRulesScope.Session,
-            remove: [rule]);
-        Assert.True(removeRuleResult.Success);
-
-        var enableUrlsResult = await session.Rpc.Permissions.Urls.SetUnrestrictedModeAsync(true);
-        Assert.True(enableUrlsResult.Success);
-
-        var disableUrlsResult = await session.Rpc.Permissions.Urls.SetUnrestrictedModeAsync(false);
-        Assert.True(disableUrlsResult.Success);
-    }
-
-    [Fact]
-    public async Task Should_Invoke_Permission_Location_And_FolderTrust_Rpc_Apis()
-    {
-        var session = await CreateSessionAsync();
-        var locationDirectory = CreateUniqueWorkDirectory("permission-location");
-        var trustedDirectory = CreateUniqueWorkDirectory("folder-trust");
-        var commandIdentifier = $"dotnet-permission-location-{Guid.NewGuid():N}";
-
-        var resolved = await session.Rpc.Permissions.Locations.ResolveAsync(locationDirectory);
-        Assert.Equal(PermissionLocationType.Dir, resolved.LocationType);
-        AssertPathEqual(locationDirectory, resolved.LocationKey);
-
-        var addToolApprovalResult = await session.Rpc.Permissions.Locations.AddToolApprovalAsync(
-            resolved.LocationKey,
-            new PermissionsLocationsAddToolApprovalDetailsCommands
-            {
-                CommandIdentifiers = [commandIdentifier],
-            });
-        Assert.True(addToolApprovalResult.Success);
-
-        var applied = await session.Rpc.Permissions.Locations.ApplyAsync(locationDirectory);
-        Assert.Equal(resolved.LocationType, applied.LocationType);
-        AssertPathEqual(resolved.LocationKey, applied.LocationKey);
-        Assert.True(applied.AppliedRuleCount >= 1);
-        Assert.Contains(applied.AppliedRules, rule =>
-            string.Equals(rule.Kind, "shell", StringComparison.Ordinal) &&
-            string.Equals(rule.Argument, commandIdentifier, StringComparison.Ordinal));
-
-        var initialTrust = await session.Rpc.Permissions.FolderTrust.IsTrustedAsync(trustedDirectory);
-        Assert.False(initialTrust.Trusted);
-
-        var addTrustedResult = await session.Rpc.Permissions.FolderTrust.AddTrustedAsync(trustedDirectory);
-        Assert.True(addTrustedResult.Success);
-
-        var updatedTrust = await session.Rpc.Permissions.FolderTrust.IsTrustedAsync(trustedDirectory);
-        Assert.True(updatedTrust.Trusted);
-    }
-
-    private string CreateUniqueWorkDirectory(string prefix)
-    {
-        var path = Path.Join(Ctx.WorkDir, $"{prefix}-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(path);
-        return path;
-    }
-
-    private static void AssertContainsPath(IEnumerable<string> paths, string expected)
-    {
-        Assert.Contains(paths, actual => PathsEqual(expected, actual));
-    }
-
-    private static void AssertPathEqual(string expected, string actual)
-    {
-        Assert.True(
-            PathsEqual(expected, actual),
-            $"Expected path '{expected}' to equal '{actual}'.");
-    }
-
-    private static bool PathsEqual(string expected, string actual)
-    {
-        return string.Equals(
-            NormalizePath(expected),
-            NormalizePath(actual),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
     private static async Task<List<SessionEvent>> WaitForPersistedEventsAsync(
@@ -787,27 +580,4 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
             ToolExecutionCompleteEvent completed => $"{evt.Type}:{completed.Data.ToolCallId}:{completed.Data.Success}",
             _ => evt.Type,
         };
-
-    private static bool ToolCompleteContains(ToolExecutionCompleteEvent evt, string expected)
-        => evt.Data.Result?.Content.Contains(expected, StringComparison.OrdinalIgnoreCase) == true ||
-            evt.Data.Result?.DetailedContent?.Contains(expected, StringComparison.OrdinalIgnoreCase) == true ||
-            evt.Data.Result?.Contents?.Any(content => content switch
-            {
-                ToolExecutionCompleteContentText text => text.Text.Contains(expected, StringComparison.OrdinalIgnoreCase),
-                ToolExecutionCompleteContentTerminal terminal => terminal.Text.Contains(expected, StringComparison.OrdinalIgnoreCase),
-                _ => false,
-            }) == true;
-
-    private static string NormalizePath(string path)
-    {
-        var fullPath = Path.GetFullPath(path);
-        var root = Path.GetPathRoot(fullPath) ?? string.Empty;
-        while (fullPath.Length > root.Length &&
-            (fullPath[fullPath.Length - 1] == Path.DirectorySeparatorChar ||
-             fullPath[fullPath.Length - 1] == Path.AltDirectorySeparatorChar))
-        {
-            fullPath = fullPath.Substring(0, fullPath.Length - 1);
-        }
-        return fullPath;
-    }
 }

@@ -2,43 +2,47 @@
 //!
 //! Demonstrates the channel-based observer APIs:
 //!
-//! - [`Client::subscribe_lifecycle`] — `tokio::sync::broadcast::Receiver` of
-//!   every `session.lifecycle` notification (created / destroyed / errored /
+//! - [`Client::subscribe_lifecycle`] — a [`LifecycleSubscription`] of
+//!   every `session.lifecycle` notification (created / deleted / updated /
 //!   foreground / background). Filter by matching on `event.event_type` in
 //!   the consumer.
-//! - [`Session::subscribe`] — receiver for the per-session `session.event`
-//!   stream (assistant messages, tool calls, permission prompts, etc.).
+//! - [`Session::subscribe`] — an [`EventSubscription`] for the per-session
+//!   `session.event` stream (assistant messages, tool calls, permission
+//!   prompts, etc.).
 //!   Observe-only — the constructor handler still owns permission decisions.
-//! - [`Client::state`] — current connection state without polling.
 //! - [`Client::get_session_metadata`] — inspect a session without resuming
 //!   it.
 //! - [`Client::force_stop`] — synchronous shutdown for cleanup paths.
 //!
 //! Drop the receiver to unsubscribe — there is no separate cancel handle.
-//! Slow consumers receive `RecvError::Lagged(n)` and resync on the next
-//! event; they do not block the producer.
+//! A slow consumer gets [`RecvErrorKind::Lagged`] with the number of skipped
+//! events and keeps receiving on its next `recv`; it does not block the
+//! producer.
 //!
 //! ```sh
-//! cargo run -p github-copilot-sdk --example lifecycle_observer
+//! cargo run -p copilot-sdk --example lifecycle_observer
 //! ```
 //!
-//! [`Client::subscribe_lifecycle`]: github_copilot_sdk::Client::subscribe_lifecycle
-//! [`Session::subscribe`]: github_copilot_sdk::session::Session::subscribe
-//! [`Client::state`]: github_copilot_sdk::Client::state
-//! [`Client::get_session_metadata`]: github_copilot_sdk::Client::get_session_metadata
-//! [`Client::force_stop`]: github_copilot_sdk::Client::force_stop
+//! [`Client::subscribe_lifecycle`]: copilot_sdk::Client::subscribe_lifecycle
+//! [`LifecycleSubscription`]: copilot_sdk::LifecycleSubscription
+//! [`Session::subscribe`]: copilot_sdk::session::Session::subscribe
+//! [`EventSubscription`]: copilot_sdk::EventSubscription
+//! [`Client::get_session_metadata`]: copilot_sdk::Client::get_session_metadata
+//! [`Client::force_stop`]: copilot_sdk::Client::force_stop
+//! [`RecvErrorKind::Lagged`]: copilot_sdk::subscription::RecvErrorKind::Lagged
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use github_copilot_sdk::handler::ApproveAllHandler;
-use github_copilot_sdk::types::{MessageOptions, SessionConfig, SessionLifecycleEventType};
-use github_copilot_sdk::{Client, ClientOptions};
+use copilot_sdk::handler::ApproveAllHandler;
+use copilot_sdk::subscription::RecvErrorKind;
+use copilot_sdk::types::{CreateSessionOptions, MessageOptions, SessionLifecycleEventType};
+use copilot_sdk::{Client, ClientOptions};
 
 #[tokio::main]
-async fn main() -> Result<(), github_copilot_sdk::Error> {
-    let client = Client::start(ClientOptions::default()).await?;
+async fn main() -> Result<(), copilot_sdk::Error> {
+    let client = Client::start(ClientOptions::new(copilot_sdk::ClientMode::CodingAgent)).await?;
     println!("[client] started, pid: {:?}", client.pid());
 
     // Wildcard lifecycle subscriber: see every session.lifecycle event,
@@ -47,7 +51,13 @@ async fn main() -> Result<(), github_copilot_sdk::Error> {
     let deleted = Arc::new(AtomicUsize::new(0));
     let deleted_clone = Arc::clone(&deleted);
     let lifecycle_task = tokio::spawn(async move {
-        while let Ok(event) = lifecycle_rx.recv().await {
+        loop {
+            let event = match lifecycle_rx.recv().await {
+                Ok(event) => event,
+                // Fell behind: the skipped events are gone, keep receiving.
+                Err(error) if matches!(error.kind(), RecvErrorKind::Lagged(_)) => continue,
+                Err(_) => break,
+            };
             let summary = event
                 .metadata
                 .as_ref()
@@ -63,7 +73,8 @@ async fn main() -> Result<(), github_copilot_sdk::Error> {
         }
     });
 
-    let config = SessionConfig::default().with_permission_handler(Arc::new(ApproveAllHandler));
+    let config = CreateSessionOptions::default()
+        .with_permissions(|group| group.with_on_request(Arc::new(ApproveAllHandler)));
     let session = client.create_session(config).await?;
     println!("[client] session created: {}", session.id());
 
@@ -75,7 +86,12 @@ async fn main() -> Result<(), github_copilot_sdk::Error> {
     let session_events = Arc::new(AtomicUsize::new(0));
     let session_events_clone = Arc::clone(&session_events);
     let session_task = tokio::spawn(async move {
-        while let Ok(event) = session_rx.recv().await {
+        loop {
+            let event = match session_rx.recv().await {
+                Ok(event) => event,
+                Err(error) if matches!(error.kind(), RecvErrorKind::Lagged(_)) => continue,
+                Err(_) => break,
+            };
             session_events_clone.fetch_add(1, Ordering::Relaxed);
             println!("[session-event] {}", event.event_type);
         }
@@ -104,9 +120,10 @@ async fn main() -> Result<(), github_copilot_sdk::Error> {
     // For graceful shutdown in normal flow, prefer `client.stop().await`.
     client.force_stop();
     println!("[client] force-stopped");
+    drop(session);
+    drop(client);
 
-    // Stopping the client closes the broadcast senders, so the consumer
-    // tasks observe `RecvError::Closed` and exit cleanly.
+    // Drop every client owner so the lifecycle broadcast sender closes.
     let _ = lifecycle_task.await;
     let _ = session_task.await;
 

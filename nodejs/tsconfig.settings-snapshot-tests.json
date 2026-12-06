@@ -1,0 +1,11 @@
+{
+    "extends": "./tsconfig.test.json",
+    "compilerOptions": {
+        "lib": ["ES2024"]
+    },
+    "files": [
+        "test/e2e/resources/settings_persistence_contracts.e2e.test.ts",
+        "examples/internal-user-settings.ts"
+    ],
+    "include": []
+}

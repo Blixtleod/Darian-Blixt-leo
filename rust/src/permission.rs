@@ -1,12 +1,12 @@
 //! Permission policy primitives that produce a [`PermissionHandler`](crate::handler::PermissionHandler).
 //!
 //! Compose these into a session via the builder methods
-//! [`SessionConfig::approve_all_permissions`](crate::types::SessionConfig::approve_all_permissions),
-//! [`deny_all_permissions`](crate::types::SessionConfig::deny_all_permissions),
-//! and [`approve_permissions_if`](crate::types::SessionConfig::approve_permissions_if).
+//! [`SessionPermissionOptions::approve_all_permissions`](crate::types::SessionPermissionOptions::approve_all_permissions),
+//! [`deny_all_permissions`](crate::types::SessionPermissionOptions::deny_all_permissions),
+//! and [`approve_permissions_if`](crate::types::SessionPermissionOptions::approve_permissions_if).
 //! The same primitives are also available as standalone functions that
 //! return an `Arc<dyn PermissionHandler>` you can install via
-//! [`SessionConfig::with_permission_handler`](crate::types::SessionConfig::with_permission_handler).
+//! [`SessionPermissionOptions::with_on_request`](crate::types::SessionPermissionOptions::with_on_request).
 //!
 //! For a one-shot approve / deny without composition, see
 //! [`ApproveAllHandler`](crate::handler::ApproveAllHandler) and
@@ -41,7 +41,7 @@ pub fn deny_all() -> Arc<dyn PermissionHandler> {
 /// request. `true` approves, `false` denies.
 ///
 /// ```rust,no_run
-/// # use github_copilot_sdk::permission;
+/// # use copilot_sdk::permission;
 /// let handler = permission::approve_if(|data| {
 ///     data.extra.get("tool").and_then(|v| v.as_str()) != Some("shell")
 /// });
@@ -57,9 +57,9 @@ where
 }
 
 /// Internal policy enum used by both the standalone helpers and the
-/// `SessionConfig` policy builders.
+/// `CreateSessionOptions` policy builders.
 ///
-/// Stored as `pub(crate)` on `SessionConfig::permission_policy` so that
+/// Stored as `pub(crate)` on `CreateSessionOptions::permission_policy` so that
 /// the order of `with_permission_handler(...)` and the policy builders
 /// does not matter -- the policy is applied at `Client::create_session`
 /// time.
@@ -97,8 +97,7 @@ pub(crate) fn resolve_handler(
 ) -> Option<Arc<dyn PermissionHandler>> {
     match (handler, policy) {
         (_, Some(policy)) => Some(Arc::new(PolicyHandler { policy })),
-        (Some(h), None) => Some(h),
-        (None, None) => None,
+        (handler, None) => handler,
     }
 }
 
@@ -136,132 +135,4 @@ impl PermissionHandler for PolicyHandler {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn data() -> PermissionRequestData {
-        PermissionRequestData {
-            extra: serde_json::json!({ "tool": "shell" }),
-            ..Default::default()
-        }
-    }
-
-    #[tokio::test]
-    async fn approve_all_approves() {
-        let h = approve_all();
-        assert!(matches!(
-            h.handle(SessionId::from("s"), RequestId::new("1"), data())
-                .await,
-            PermissionResult::Decision(crate::types::PermissionDecision::ApproveOnce(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn approve_all_fails_when_managed_settings_enabled() {
-        let h = approve_all();
-        let mut request = data();
-        request.managed_settings_enabled = true;
-        assert!(matches!(
-            h.handle(SessionId::from("s"), RequestId::new("1"), request)
-                .await,
-            PermissionResult::Decision(crate::types::PermissionDecision::UserNotAvailable(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn deny_all_denies() {
-        let h = deny_all();
-        assert!(matches!(
-            h.handle(SessionId::from("s"), RequestId::new("1"), data())
-                .await,
-            PermissionResult::Decision(crate::types::PermissionDecision::Reject(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn approve_if_consults_predicate() {
-        let h = approve_if(|d| d.extra.get("tool").and_then(|v| v.as_str()) != Some("shell"));
-        assert!(matches!(
-            h.handle(SessionId::from("s"), RequestId::new("1"), data())
-                .await,
-            PermissionResult::Decision(crate::types::PermissionDecision::Reject(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn approve_if_leaves_managed_approval_pending_when_predicate_approves() {
-        let h = approve_if(|_| true);
-        let mut request = data();
-        request.managed_approval_required = Some(true);
-        assert!(matches!(
-            h.handle(SessionId::from("s"), RequestId::new("1"), request)
-                .await,
-            PermissionResult::NoResult
-        ));
-    }
-
-    #[tokio::test]
-    async fn approve_if_still_rejects_managed_request_when_predicate_denies() {
-        let h = approve_if(|_| false);
-        let mut request = data();
-        request.managed_approval_required = Some(true);
-        assert!(matches!(
-            h.handle(SessionId::from("s"), RequestId::new("1"), request)
-                .await,
-            PermissionResult::Decision(crate::types::PermissionDecision::Reject(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn resolve_handler_policy_wins() {
-        struct AlwaysApprove;
-        #[async_trait]
-        impl PermissionHandler for AlwaysApprove {
-            async fn handle(
-                &self,
-                _: SessionId,
-                _: RequestId,
-                _: PermissionRequestData,
-            ) -> PermissionResult {
-                PermissionResult::approve_once()
-            }
-        }
-        let resolved =
-            resolve_handler(Some(Arc::new(AlwaysApprove)), Some(Policy::DenyAll)).unwrap();
-        // Policy wins -- the AlwaysApprove handler is discarded.
-        assert!(matches!(
-            resolved
-                .handle(SessionId::from("s"), RequestId::new("1"), data())
-                .await,
-            PermissionResult::Decision(crate::types::PermissionDecision::Reject(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn resolve_handler_with_only_handler() {
-        struct H;
-        #[async_trait]
-        impl PermissionHandler for H {
-            async fn handle(
-                &self,
-                _: SessionId,
-                _: RequestId,
-                _: PermissionRequestData,
-            ) -> PermissionResult {
-                PermissionResult::approve_once()
-            }
-        }
-        let resolved = resolve_handler(Some(Arc::new(H)), None).unwrap();
-        assert!(matches!(
-            resolved
-                .handle(SessionId::from("s"), RequestId::new("1"), data())
-                .await,
-            PermissionResult::Decision(crate::types::PermissionDecision::ApproveOnce(_))
-        ));
-    }
-
-    #[test]
-    fn resolve_handler_with_neither_returns_none() {
-        assert!(resolve_handler(None, None).is_none());
-    }
-}
+mod tests;

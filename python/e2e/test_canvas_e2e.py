@@ -19,6 +19,7 @@ from copilot.rpc import (
     CanvasProviderOpenResult,
 )
 from copilot.session import CopilotSession, PermissionHandler
+from copilot.tools import ToolResult
 
 from .testharness import E2ETestContext
 
@@ -74,29 +75,22 @@ async def _create_counter_session(
 ) -> tuple[_CounterCanvasHandler, CopilotSession]:
     handler = _CounterCanvasHandler()
     session = await ctx.client.create_session(
-        on_permission_request=PermissionHandler.approve_all,
-        canvases=[_counter_canvas()],
-        canvas_handler=handler,
+        permissions={"on_request": PermissionHandler.approve_all},
+        canvases={"definitions": [_counter_canvas()], "handler": handler},
     )
     return handler, session
 
 
 class TestCanvasRpc:
-    async def test_should_list_canvases(self, ctx: E2ETestContext):
-        _handler, session = await _create_counter_session(ctx)
-        try:
-            result = await session.rpc.canvas.list()
-
-            assert len(result.canvases) == 1
-            assert result.canvases[0].canvas_id == "counter"
-            assert result.canvases[0].display_name == "Counter"
-            assert result.canvases[0].description == "A simple counter canvas for e2e testing"
-        finally:
-            await session.disconnect()
-
     async def test_should_round_trip_canvas_open(self, ctx: E2ETestContext):
         handler, session = await _create_counter_session(ctx)
         try:
+            declared = await session.rpc.canvas.list()
+            assert len(declared.canvases) == 1
+            assert declared.canvases[0].canvas_id == "counter"
+            assert declared.canvases[0].display_name == "Counter"
+            assert declared.canvases[0].description == "A simple counter canvas for e2e testing"
+
             result = await session.rpc.canvas.open(
                 CanvasOpenRequest(
                     canvas_id="counter",
@@ -119,7 +113,7 @@ class TestCanvasRpc:
         finally:
             await session.disconnect()
 
-    async def test_should_invoke_canvas_action(self, ctx: E2ETestContext):
+    async def test_should_invoke_canvas_action_and_close(self, ctx: E2ETestContext):
         handler, session = await _create_counter_session(ctx)
         try:
             await session.rpc.canvas.open(
@@ -144,26 +138,43 @@ class TestCanvasRpc:
             assert handler.action_calls[0].instance_id == "counter-2"
             assert handler.action_calls[0].action_name == "increment"
             assert handler.action_calls[0].input == {"amount": 5}
+
+            await session.rpc.canvas.close(CanvasCloseRequest(instance_id="counter-2"))
+            assert len(handler.close_calls) == 1
+            assert handler.close_calls[0].canvas_id == "counter"
+            assert handler.close_calls[0].instance_id == "counter-2"
+            open_list = await session.rpc.canvas.list_open()
+            assert open_list.open_canvases == []
         finally:
             await session.disconnect()
 
-    async def test_should_run_close_lifecycle(self, ctx: E2ETestContext):
-        handler, session = await _create_counter_session(ctx)
+    async def test_should_invoke_canvas_action_returning_a_tool_result(self, ctx: E2ETestContext):
+        class _ToolResultCanvasHandler(_CounterCanvasHandler):
+            async def on_action(self, ctx: CanvasProviderInvokeActionRequest) -> ToolResult:
+                self.action_calls.append(ctx)
+                return ToolResult(text_result_for_llm="count is 42")
+
+        handler = _ToolResultCanvasHandler()
+        session = await ctx.client.create_session(
+            permissions={"on_request": PermissionHandler.approve_all},
+            canvases={"definitions": [_counter_canvas()], "handler": handler},
+        )
         try:
             await session.rpc.canvas.open(
-                CanvasOpenRequest(
-                    canvas_id="counter",
+                CanvasOpenRequest(canvas_id="counter", instance_id="counter-3", input={})
+            )
+
+            result = await session.rpc.canvas.action.invoke(
+                CanvasActionInvokeRequest(
+                    action_name="increment",
                     instance_id="counter-3",
-                    input={},
+                    input={"amount": 5},
                 )
             )
-            await session.rpc.canvas.close(CanvasCloseRequest(instance_id="counter-3"))
 
-            assert len(handler.close_calls) == 1
-            assert handler.close_calls[0].canvas_id == "counter"
-            assert handler.close_calls[0].instance_id == "counter-3"
-
-            open_list = await session.rpc.canvas.list_open()
-            assert open_list.open_canvases == []
+            assert result == {
+                "result": {"textResultForLlm": "count is 42", "resultType": "success"}
+            }
+            assert len(handler.action_calls) == 1
         finally:
             await session.disconnect()

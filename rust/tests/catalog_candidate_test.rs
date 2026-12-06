@@ -1,0 +1,143 @@
+#![allow(clippy::unwrap_used)]
+
+use copilot_sdk::rpc::{
+    CardDigest, CatalogCandidate, CatalogMcpServerCandidate, CatalogSearchResult,
+};
+use serde_json::{Value, json};
+
+fn search_result_wire() -> Value {
+    json!({
+        "kind": "succeeded",
+        "candidates": [
+            {
+                "kind": "mcp-server",
+                "displayName": "Postgres",
+                "description": "Query and inspect PostgreSQL databases.",
+                "publisher": "GitHub",
+                "handle": "opaque-mcp-handle",
+                "handleExpiresAt": "2026-09-02T12:00:00Z",
+                "mediaType": "application/mcp-server-card+json",
+                "installability": "installable",
+                "source": {
+                    "kind": "url",
+                    "url": "https://cards.example.test/postgres"
+                },
+                "provenance": {
+                    "authority": "agentfinder.github.com",
+                    "mediaType": "application/mcp-server-card+json",
+                    "observedAt": "2026-09-02T11:00:00Z"
+                }
+            },
+            {
+                "kind": "ai-skill",
+                "displayName": "Lint",
+                "description": "Review code for focused lint and formatting issues.",
+                "publisher": "GitHub",
+                "handle": "opaque-skill-handle",
+                "handleExpiresAt": "2026-09-02T12:00:00Z",
+                "mediaType": "application/ai-skill",
+                "installability": "not-installable-kind",
+                "source": {
+                    "kind": "url",
+                    "url": "https://cards.example.test/lint"
+                },
+                "provenance": {
+                    "authority": "agentfinder.github.com",
+                    "mediaType": "application/ai-skill",
+                    "observedAt": "2026-09-02T11:00:00Z"
+                }
+            }
+        ],
+        "negotiated": {
+            "runtimeProtocolVersion": 3,
+            "grantedCapabilities": ["mcp-server-card", "ai-skill-discovery"]
+        },
+        "searchId": "catalog-search-id",
+        "truncated": false
+    })
+}
+
+#[test]
+fn unknown_null_and_missing_candidate_kinds_are_rejected() {
+    for kind in [Some(json!("future-kind")), Some(Value::Null), None] {
+        let mut wire = search_result_wire()["candidates"][0].clone();
+        if let Some(kind) = kind {
+            wire["kind"] = kind;
+        } else {
+            wire.as_object_mut().unwrap().remove("kind");
+        }
+        assert!(
+            serde_json::from_value::<CatalogCandidate>(wire.clone()).is_err(),
+            "unexpectedly accepted candidate {wire}"
+        );
+    }
+}
+
+#[test]
+fn typed_mcp_candidate_rejects_an_ai_skill_discriminator() {
+    let wire = search_result_wire()["candidates"][1].clone();
+    assert!(serde_json::from_value::<CatalogMcpServerCandidate>(wire).is_err());
+}
+
+#[test]
+fn digest_algorithm_enforces_its_field_constraint() {
+    let mut wire = json!({
+        "algorithm": "sha256-rfc8785",
+        "value": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    });
+    let digest: CardDigest = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(serde_json::to_value(digest).unwrap(), wire);
+
+    wire["algorithm"] = json!("future-algorithm");
+    let error = serde_json::from_value::<CardDigest>(wire).unwrap_err();
+    assert!(error.to_string().contains("sha256-rfc8785"));
+}
+
+#[test]
+fn optional_trust_does_not_reject_candidates_or_discard_unbounded_metadata() {
+    let current = json!({
+        "schemaVersion": "v1",
+        "status": "current",
+        "tier": "T1",
+        "eligibility": "unknown",
+        "provenance": {
+            "source": "agent-finder",
+            "observedAt": "2026-09-02T11:00:00Z"
+        }
+    });
+    let mut inputs = vec![
+        json!(42),
+        json!({"schemaVersion": "v2", "status": null, "eligibility": 42}),
+    ];
+    let mut future_status = current.clone();
+    future_status["status"] = json!("future-status");
+    inputs.push(future_status);
+    let mut missing_provenance = current.clone();
+    missing_provenance
+        .as_object_mut()
+        .unwrap()
+        .remove("provenance");
+    inputs.push(missing_provenance);
+    let mut impossible_date = current.clone();
+    impossible_date["provenance"]["observedAt"] = json!("2026-02-30T10:00:00Z");
+    inputs.push(impossible_date);
+    for extra in [json!("x".repeat(4097)), json!([[[[[["private-depth"]]]]]])] {
+        let mut snapshot = current.clone();
+        snapshot["extra"] = extra;
+        inputs.push(snapshot);
+    }
+    for trust in inputs {
+        let mut wire = search_result_wire();
+        for candidate in wire["candidates"].as_array_mut().unwrap() {
+            candidate["trust"] = trust.clone();
+        }
+        let result: CatalogSearchResult = serde_json::from_value(wire).unwrap();
+        let CatalogSearchResult::Succeeded(result) = result else {
+            panic!("optional trust must not discard a successful search");
+        };
+        assert_eq!(result.candidates.len(), 2);
+        for candidate in result.candidates {
+            assert_eq!(serde_json::to_value(candidate).unwrap()["trust"], trust);
+        }
+    }
+}

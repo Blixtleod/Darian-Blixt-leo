@@ -1,2 +1,3 @@
-com.github.copilot.CopilotExperimentalProcessor
-com.github.copilot.tool.CopilotToolProcessor
+com.microsoft.copilot.CopilotExperimentalProcessor
+com.microsoft.copilot.tool.CopilotToolProcessor
+com.microsoft.copilot.tool.CopilotResponseProcessor

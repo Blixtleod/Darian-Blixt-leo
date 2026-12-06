@@ -4,7 +4,7 @@ This guide walks you through the SDK's session persistence capabilities—how to
 
 ## How sessions work
 
-When you create a session, the Copilot CLI maintains conversation history, tool state, and planning context. By default, this state lives in memory and disappears when the session ends. With persistence enabled, you can resume sessions across restarts, container migrations, or even different client instances.
+When you create a session, the Copilot runtime maintains conversation history, tool state, and planning context. The runtime saves this state to disk once the session handles its first message, so you can resume sessions across restarts, container migrations, or even different client instances.
 
 ```mermaid
 flowchart LR
@@ -21,14 +21,14 @@ flowchart LR
 
 ## Quick start: creating a resumable session
 
-The key to resumable sessions is providing your own `session_id`. Without one, the SDK generates a random ID and the session can't be resumed later.
+Every session that has handled a message is resumable by its ID. Without your own `session_id`, one is generated for you (read it from `session.sessionId` in TypeScript), so you must store it yourself. Providing your own ID lets you derive it from your application's data instead.
 
 ### TypeScript
 
 ```typescript
-import { CopilotClient } from "@github/copilot-sdk";
+import { CopilotClient } from "@microsoft/copilot-sdk";
 
-const client = new CopilotClient();
+const client = new CopilotClient({ mode: "coding-agent" });
 
 // Create a session with a meaningful ID
 const session = await client.createSession({
@@ -49,11 +49,15 @@ await session.sendAndWait({ prompt: "Analyze my codebase" });
 from copilot import CopilotClient
 from copilot.session import PermissionHandler
 
-client = CopilotClient()
+client = CopilotClient(mode="coding-agent")
 await client.start()
 
 # Create a session with a meaningful ID
-session = await client.create_session(on_permission_request=PermissionHandler.approve_all, model="gpt-5.2-codex", session_id="user-123-task-456")
+session = await client.create_session(
+    model="gpt-5.2-codex",
+    session_id="user-123-task-456",
+    permissions={"on_request": PermissionHandler.approve_all},
+)
 
 # Do some work...
 await session.send_and_wait("Analyze my codebase")
@@ -69,23 +73,25 @@ package main
 
 import (
 	"context"
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/rpc"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
 )
 
 func main() {
 	ctx := context.Background()
-	client := copilot.NewClient(nil)
+	client := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent})
 
-	session, _ := client.CreateSession(ctx, &copilot.SessionConfig{
+	// Create a session with a meaningful ID
+	session, _ := client.CreateSession(ctx, &copilot.CreateSessionOptions{
 		SessionID: "user-123-task-456",
 		Model:     "gpt-5.2-codex",
-		OnPermissionRequest: func(req copilot.PermissionRequest, inv copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-			return &rpc.PermissionDecisionApproveOnce{}, nil
-		},
 	})
 
-	session.SendAndWait(ctx, copilot.MessageOptions{Prompt: "Analyze my codebase"})
+	// Do some work...
+	session.SendAndWait(ctx, copilot.MessageOptions{
+		Prompt: "Analyze my codebase",
+	})
+
+	// Session state is automatically persisted
 	_ = session
 }
 ```
@@ -93,43 +99,136 @@ func main() {
 
 ```go
 ctx := context.Background()
-client := copilot.NewClient(nil)
+client := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent})
 
 // Create a session with a meaningful ID
-session, _ := client.CreateSession(ctx, &copilot.SessionConfig{
-    SessionID: "user-123-task-456",
-    Model:     "gpt-5.2-codex",
+session, _ := client.CreateSession(ctx, &copilot.CreateSessionOptions{
+	SessionID: "user-123-task-456",
+	Model:     "gpt-5.2-codex",
 })
 
 // Do some work...
-session.SendAndWait(ctx, copilot.MessageOptions{Prompt: "Analyze my codebase"})
+session.SendAndWait(ctx, copilot.MessageOptions{
+	Prompt: "Analyze my codebase",
+})
 
 // Session state is automatically persisted
+
 ```
 
 ### C# (.NET)
 
 ```csharp
-using GitHub.Copilot;
+using Microsoft.Copilot;
 
-var client = new CopilotClient();
-
+var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent });
 // Create a session with a meaningful ID
-var session = await client.CreateSessionAsync(new SessionConfig
+var session = await client.CreateSessionAsync(new CreateSessionOptions
 {
     SessionId = "user-123-task-456",
-    Model = "gpt-5.2-codex",
+    Model = "gpt-5.2-codex"
 });
-
 // Do some work...
-await session.SendAndWaitAsync(new MessageOptions { Prompt = "Analyze my codebase" });
-
-// Session state is automatically persisted
+await session.SendAndWaitAsync(new MessageOptions
+{
+    Prompt = "Analyze my codebase"
+}); // Session state is automatically persisted
 ```
 
 ## Resuming a session
 
 Later—minutes, hours, or even days—you can resume the session from where you left off.
+
+### Remembered permissions with a session filesystem
+
+When you configure a custom `sessionFs` provider, runtime-owned durable permission choices use provider storage rather than the runtime host's configuration. The files live under the provider's `sessionStatePath` and retain their existing formats:
+
+* `permissions.json`: A top-level `locations` map retaining the existing `tool_approvals` and `allowed_directories` fields
+* `settings.json`: Top-level `allowedUrls` for `approve-permanently` URL approvals and `sandbox` for saved sandbox preferences
+* `config.json`: Top-level `trustedFolders` for remembered folder trust and `sandboxOnboardingShown` for the first-enable sandbox message
+
+Location keys are normalized provider directory paths, such as `/workspace`, without an added prefix. The runtime resolves them lexically using provider path conventions, without inspecting the host filesystem or discovering host Git repositories. An approval saved for `/workspace` is not automatically selected when the working directory is `/workspace/sub`.
+
+Provider-backed folder trust also uses lexical paths: a trusted folder covers itself and its descendants, not linked Git worktrees at other paths. Trust those worktree paths explicitly.
+
+There is no additional session-ID partition inside these files. Sessions that access the same backing files share remembered choices. Use separate provider namespaces when sessions or tenants must not share grants. With a namespace per session, permanent choices survive that session's resumes but do not automatically carry over to new sessions. To restore a session's persisted choices on resume, reconnect it to the same namespace.
+
+Consent updates are serialized per provider endpoint and file within one runtime process. Separate endpoints do not block each other. If different provider endpoints or runtime processes share backing files, the application must coordinate concurrent updates; the runtime cannot infer that those files are shared.
+
+These operations never import, update, or fall back to the host's `permissions-config.json`, `settings.json`, or `config.json`, including when provider reads or writes fail. Existing-format files supplied through the provider are read directly.
+
+As with host configuration, URL approvals are read only from `settings.json`. A legacy `allowedUrls` field in `config.json` is ignored; `config.json` remains the global-state file for remembered folder trust and the sandbox onboarding marker.
+
+Storage routing does not change permission lifetimes, URL denial precedence, or session policy behavior. Approve-once and approve-for-session do not become permanent grants.
+
+Saved sandbox preferences are restored on create and resume. Later explicit SDK `options.update` calls can change the live sandbox configuration without rewriting the saved preference.
+
+Without `sessionFs`, SDK applications in both `empty` and `coding-agent` modes retain existing host-backed persistence. This includes the existing behavior where permanent URL consent saves host settings and grants access in the live session, but a fresh SDK session does not automatically load the host URL allowlist.
+
+See [Multi-tenancy and server deployments](../setup/multi-tenancy.md#sessionfs) for provider isolation responsibilities.
+
+### Transcript recovery
+
+The resume option `allowTranscriptRecovery` controls recovery when the runtime loads a
+transcript from storage. It defaults to `true` in all modes. With `false`, a load that
+would discard damaged records or move `session.start` fails with JSON-RPC error `-32075`
+without rewriting the transcript. An intact final record without a newline is accepted.
+
+Records skipped for forward compatibility still count when checking persisted order.
+If such records precede `session.start`, recovery must move the start record ahead of
+them. A transcript containing only skipped records is not empty and cannot be recovered
+without a valid `session.start`.
+
+When recovery is allowed, the returned session exposes `transcriptRecovery`, including
+the invalid line numbers, whether `session.start` moved, and a planned byte-exact backup
+path. Loading alone does not write that backup; the next durable append performs the
+repair and backup.
+
+> [!NOTE]
+> This option applies to a new transcript load, not to the lifetime of a session.
+> Reconnecting to a session already resident in the runtime reuses its live history
+> without revalidating storage or rejecting recovery authorized by an earlier resume.
+> The recovery report describes the load that performed recovery, not every subsequent
+> reconnect.
+
+### Linked event journals
+
+Set `COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES` in the runtime process environment
+to opt into size-based journal rotation. The value is a positive decimal byte
+count, read once per process. Leaving it unset disables rotation; an invalid
+value logs one warning and disables rotation.
+
+After a committed write reaches the threshold, the runtime can archive the
+current journal as an unused `events.N.jsonl` and atomically replace
+`events.jsonl`. The replacement starts with a predecessor link and checkpoint
+events that reconstruct the session using existing event types. There is no
+separate checkpoint file. Resume reads only this standalone head; it does not
+need the archives or the environment setting.
+
+The threshold counts bytes appended after the checkpoint prefix, not the
+complete head size. Rotation is deferred when state cannot be reconstructed
+losslessly, or when the replacement cannot pay for its copied prefix from the
+preceding append interval. Deferred attempts wait for further journal growth
+rather than rebuilding on every write. Necessary replay state may grow, so
+this is not a constant-size file or disk-usage limit.
+
+History reads exclude `checkpoint: true` prefixes and stop at deleted predecessors.
+Missing heads and malformed data remain errors.
+Removing archives or lines does not change head-only replay. Forks and archived
+rewinds use surviving checkpoints without reconnecting discarded suffixes.
+Pagination locates event identities or expires shifted cursors. Rotation never
+reuses deleted predecessor numbers. Keep linked archives for historical access.
+
+Custom session filesystem providers must implement atomic replacement through
+their existing `rename` operation and coordinate writers that share storage.
+Optional byte-range reads reduce historical I/O; providers without them read
+the needed complete segment. An unresolved publication stops further writes
+rather than guessing whether an asynchronous replacement committed.
+
+Older runtimes can replay the known checkpoint events while ignoring the link.
+If an older runtime rewrites the head and drops that link, newer runtimes do
+not reconnect orphan archives automatically. Current model, permissions and
+other reconstructed state remain readable, but older history is detached.
 
 ```mermaid
 flowchart LR
@@ -149,7 +248,7 @@ flowchart LR
 
 ```typescript
 // Resume from a different client instance (or after restart)
-const session = await client.resumeSession("user-123-task-456");
+const session = await client.resumeSession("user-123-task-456", {});
 
 // Continue where you left off
 await session.sendAndWait({ prompt: "What did we discuss earlier?" });
@@ -158,8 +257,15 @@ await session.sendAndWait({ prompt: "What did we discuss earlier?" });
 ### Python
 
 ```python
+from copilot import CopilotClient
+from copilot.session import PermissionHandler
+
+client = CopilotClient(mode="coding-agent")
+
 # Resume from a different client instance (or after restart)
-session = await client.resume_session("user-123-task-456", on_permission_request=PermissionHandler.approve_all)
+session = await client.resume_session(
+    "user-123-task-456", permissions={"on_request": PermissionHandler.approve_all}
+)
 
 # Continue where you left off
 await session.send_and_wait("What did we discuss earlier?")
@@ -173,16 +279,18 @@ package main
 
 import (
 	"context"
-	copilot "github.com/github/copilot-sdk/go"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
 )
 
 func main() {
 	ctx := context.Background()
-	client := copilot.NewClient(nil)
+	client := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent})
 
 	session, _ := client.ResumeSession(ctx, "user-123-task-456", nil)
 
-	session.SendAndWait(ctx, copilot.MessageOptions{Prompt: "What did we discuss earlier?"})
+	session.SendAndWait(ctx, copilot.MessageOptions{
+		Prompt: "What did we discuss earlier?",
+	})
 	_ = session
 }
 ```
@@ -195,40 +303,25 @@ ctx := context.Background()
 session, _ := client.ResumeSession(ctx, "user-123-task-456", nil)
 
 // Continue where you left off
-session.SendAndWait(ctx, copilot.MessageOptions{Prompt: "What did we discuss earlier?"})
+session.SendAndWait(ctx, copilot.MessageOptions{
+	Prompt: "What did we discuss earlier?",
+})
+
 ```
 
 ### C# (.NET)
 
-<!-- docs-validate: hidden -->
 ```csharp
-using GitHub.Copilot;
-using GitHub.Copilot.Rpc;
+using Microsoft.Copilot;
 
-public static class ResumeSessionExample
-{
-    public static async Task Main()
-    {
-        await using var client = new CopilotClient();
-
-        var session = await client.ResumeSessionAsync("user-123-task-456", new ResumeSessionConfig
-        {
-            OnPermissionRequest = (req, inv) =>
-                Task.FromResult(PermissionDecision.ApproveOnce()),
-        });
-
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "What did we discuss earlier?" });
-    }
-}
-```
-<!-- /docs-validate: hidden -->
-
-```csharp
+var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent });
 // Resume from a different client instance (or after restart)
-var session = await client.ResumeSessionAsync("user-123-task-456");
-
+var session = await client.ResumeSessionAsync("user-123-task-456", new ResumeSessionOptions());
 // Continue where you left off
-await session.SendAndWaitAsync(new MessageOptions { Prompt = "What did we discuss earlier?" });
+await session.SendAndWaitAsync(new MessageOptions
+{
+    Prompt = "What did we discuss earlier?"
+});
 ```
 
 ## Resume options
@@ -239,27 +332,183 @@ When resuming a session, you can optionally reconfigure many settings. This is u
 |--------|-------------|
 | `model` | Change the model for the resumed session |
 | `systemMessage` | Override or extend the system prompt |
-| `availableTools` | Restrict which tools are available |
-| `excludedTools` | Disable specific tools |
-| `provider` | Re-provide BYOK credentials (required for BYOK sessions) |
-| `reasoningEffort` | Adjust reasoning effort level |
-| `streaming` | Enable/disable streaming responses |
+| `tools.availableTools` | Restrict which tools are available |
+| `tools.excludedTools` | Disable specific tools |
+| `inference.providers`, `inference.models` | Restore BYOK connections and model registrations |
+| `github.capi.autoTier` | Override the persisted Auto routing preference |
+| `github.capi.fusionTier` | Override the persisted Auto routing preference with a Copilot Fusion tier |
+| `github.capi.enableWebSocketResponses` | Choose the Responses API transport for the resumed session |
+| `inference.reasoningEffort` | Adjust reasoning effort level |
+| `events.streaming` | Enable/disable streaming responses |
 | `workingDirectory` | Change the working directory |
-| `configDir` | Override configuration directory |
-| `mcpServers` | Configure MCP servers |
-| `customAgents` | Configure custom agents |
-| `agent` | Pre-select a custom agent by name |
-| `skillDirectories` | Directories to load skills from |
-| `disabledSkills` | Skills to disable |
-| `infiniteSessions` | Configure infinite session behavior |
+| `configDirectory` | Override configuration directory |
+| `mcp.servers` | Configure MCP servers |
+| `agents.definitions` | Configure custom agents |
+| `agents.selected` | Pre-select a custom agent by name |
+| `skills.directories` | Directories to load skills from |
+| `skills.disabledSkills` | Skills to disable |
+| `state.infiniteSessions` | Configure infinite session behavior |
+
+### Auto tier persistence
+
+With `model: "auto"`, the optional `github.capi.autoTier` setting selects an Auto routing preference: `efficiency`, `balance`, `intelligence`, or `fast`. In Python, use `github={"capi": {"auto_tier": "balance"}}`. This setting applies to V2 Auto routing; V1 Auto requests are unchanged.
+
+The session's `model.list` RPC also returns optional `auto` metadata from the provider's `/meta` endpoint. Its `tiers` lists the routing preferences in the provider's order, with their identifiers, display names, and descriptions. Offer the descriptors whose `status.enabled` is `true` and that either have `type: "auto"` or name a Copilot Fusion tier in `fusionTier`: the runtime sets `fusionTier` only on descriptors it can run and rejects other execution types. A picker should also leave out descriptors whose `status.pickerVisible` is `false`; they can still be requested explicitly. The existing selection methods and JSON fields accept these identifiers. A discovery failure does not fall back to `/models`, and a successful response without `auto` metadata provides no selectable Auto tiers.
+
+To populate a model picker before any session exists, start the client and use the server-level `models.list` RPC. It returns the same `auto` metadata from the same `/meta` response, with the same no-fallback behavior. The convenience model-list methods return only the model array, so their `auto` entry carries no tiers:
+
+| SDK | Model array only | With `auto` metadata |
+|-----|------------------|----------------------|
+| Node.js | `client.listModels()` | `(await client.rpc.models.list({})).auto` |
+| Python | `client.list_models()` | `(await client.rpc.models.list(ModelsListRequest())).auto` |
+| Go | `client.ListModels(ctx)` | `client.RPC.Models.List(ctx, nil)`, then `.Auto` |
+| .NET | `client.ListModelsAsync()` | `(await client.Rpc.Models.ListAsync()).Auto` |
+| Rust | `client.list_models()` | `client.rpc().models().list().await?.auto` |
+| Java | `client.listModels()` | `client.getRpc().models.list().get().auto()` |
+
+Treat tier identifiers as extensible values, not a closed enumeration. Existing named values remain available; for additional identifiers, use strings in Node.js and Python, `AutoTier("premium-v2")` in Go, `new AutoTier("premium-v2")` in .NET, `AutoTier::Custom` in Rust, or `AutoTier.fromValue` in Java. The provider's `defaultTier` describes its default routing without creating a committed SDK preference.
+
+If a persisted tier is removed or disabled, resume preserves the explicit preference rather than replacing it with the provider's default. Select an available replacement before activating Auto routing.
+
+The interactive CLI also preserves settings-derived preferences during startup, even when a tier is unavailable or dynamic discovery is disabled. You can then select a replacement in the model picker. Explicit SDK create and resume preferences are still validated before the operation succeeds, and Auto activation always validates availability against the resolved discovery mode.
+
+When a create or resume request includes `experiments.assignments`, the runtime installs those assignments before validating an explicit Auto preference. Validation, discovery, and activation use the same resolved feature decision.
+
+`fast` is an integrator-only latency preset, not a first-party GitHub Copilot product preference. Fast is not validated against the `/meta` tier catalog when configuring a session. The SDK does not decide Fast eligibility, inspect client identity, choose it as a default, or fall back to another tier when a runtime does not support it—an older runtime returns its native error unchanged.
+
+The runtime persists the selected tier, so applications do not need to resend it on every resume:
+
+* Omitting the tier when creating a session uses the runtime's default routing behavior.
+* A cold resume restores the persisted tier. Supplying an explicit tier overrides the restored value for the new activation.
+* When resuming a session already resident in the runtime, omitting the tier preserves the current selection and supplying the same tier is a no-op. Supplying a different tier requests a safe switch that the runtime applies after the resume succeeds; it cannot change a turn that is already in flight.
+* Older sessions without a persisted tier retain default routing behavior.
+
+Tier selection is not a live model-switch operation. The SDK forwards the preference; the runtime owns persistence and validation.
+
+The `session.start` and `session.resume` events expose the selected tier in their optional `data.autoTier` field (`data.auto_tier` in Python). When no tier is selected, the field is omitted.
+
+### Changing the Auto tier during a session
+
+Call `setAutoTier` to change the routing preference on a live session without changing the selected model. Pass `null` (Python `None`, Go `nil`) to return to the provider's default Auto routing.
+
+```typescript
+const result = await session.setAutoTier("intelligence");
+if (result.status === "pending") {
+  // Accepted, but not yet in effect.
+}
+```
+
+The runtime does not apply the preference immediately. It records the request and commits it only when a later user turn using the `auto` model successfully obtains a usable model from the provider. A `pending` status therefore confirms that the request was accepted, not that it took effect. Only the most recent request survives: a new request replaces any earlier one that no turn has claimed yet.
+
+If an older request is still validating when a newer preference request or reset arrives, the older call fails with a superseded-request error instead of replacing the newer intent.
+
+Watch for the outcome through these events:
+
+* `session.model_change` when the preference commits.
+* `session.auto_tier_switch_failed` when it does not. This event is ephemeral, so the runtime never persists or replays it on resume. Its `reason` field is one of `policy_rejected`, `request_failed`, `setup_failed`, or `unsupported`, and the previously effective preference stays active.
+
+You can also read the authoritative state at any time through the session's `model.getCurrent` RPC method, which reports the committed `autoTier`, any unclaimed `pendingAutoTier`, and the `activatingAutoTier` currently claimed by an in-progress activation.
+
+| SDK | Change the tier | Return to provider-default routing |
+|-----|-----------------|------------------------------------|
+| Node.js | `session.setAutoTier("balance")` | `session.setAutoTier(null)` |
+| Python | `session.set_auto_tier("balance")` | `session.set_auto_tier(None)` |
+| Go | `session.SetAutoTier(ctx, &tier)` | `session.SetAutoTier(ctx, nil)` |
+| .NET | `session.SetAutoTierAsync(AutoTier.Balance)` | `session.SetAutoTierAsync(null)` |
+| Rust | `session.set_auto_tier(Some(AutoTier::Balance))` | `session.set_auto_tier(None)` |
+| Java | `session.setAutoTier(AutoTier.BALANCE)` | `session.setAutoTier(null)` |
+
+To select the `auto` model and its routing preference in a single call, stage the tier on the model switch instead. The runtime rejects this option when the model is anything other than `auto`.
+
+| SDK | Stage a tier with the switch | Reset to provider-default routing |
+|-----|------------------------------|-----------------------------------|
+| Node.js | `setModel("auto", { autoTier: "balance" })` | `setModel("auto", { autoTier: null })` |
+| Python | `set_model("auto", auto_tier="balance")` | `set_model("auto", auto_tier=None)` |
+| Go | `SetModelOptions{AutoTier: &tier}` | `SetModelOptions{ResetAutoTier: true}` |
+| .NET | `new SetModelOptions { AutoTier = AutoTier.Balance }` | `new SetModelOptions { ResetAutoTier = true }` |
+| Rust | `SetModelOptions::default().with_auto_tier(AutoTier::Balance)` | `SetModelOptions::default().with_reset_auto_tier()` |
+| Java | `new SetModelOptions().setModel("auto").setAutoTier(AutoTier.BALANCE)` | `new SetModelOptions().setModel("auto").setResetAutoTier(true)` |
+
+Node.js, Python, and Rust express all three states in a single value: Node.js and Python because `null`/`None` is distinguishable from an omitted argument, and Rust because `AutoTierPreference::Reset` is a distinct variant of the same option. Go, .NET, and Java have no way to distinguish "reset" from "unset" in one value, so they carry a separate reset flag. Omitting both always means "leave the current preference alone."
+
+### Copilot Fusion names
+
+The SDK accepts the same Copilot Fusion names as the CLI. `model: "fusion"` (case-insensitive) selects Copilot Fusion, and `fusionTier` selects its tier: `standard`, `high`, or `max`. Together they behave like `copilot --model fusion --fusion-tier <tier>`.
+
+<!-- docs-validate: strict -->
+```typescript
+import { approveAll } from "@microsoft/copilot-sdk";
+
+const session = await client.createSession({
+  model: "fusion",
+  github: { capi: { fusionTier: "high" } },
+  permissions: { onRequest: approveAll },
+});
+```
+
+The runtime resolves each tier to the Auto routing preference it stands for, using the same runtime-owned bindings as the CLI's `--fusion-tier`, and then handles it exactly like `autoTier`. The runtime owns these bindings and can change them. Currently they are:
+
+| Fusion tier | Auto routing preference |
+|-------------|-------------------------|
+| `standard` | `balance` |
+| `high` | `hydrafusion` |
+| `max` | `hydrafusion-max` |
+
+The selected model is reported as `auto`, and `model.getCurrent`, `session.model_change`, `session.start`, and `session.resume` report the resolved preference as `autoTier`. The runtime rejects `fusionTier` when it is combined with `autoTier` (including `autoTier: null`), when it is not one of the three tier names, or, on a model switch, when the model is not `fusion` or `auto`. Remote sessions reject `model: "fusion"`.
+
+| SDK | Create or resume | Stage a tier with the switch | Change the tier |
+|-----|------------------|------------------------------|-----------------|
+| Node.js | `github: { capi: { fusionTier: "high" } }` | `setModel("fusion", { fusionTier: "high" })` | `session.setFusionTier("high")` |
+| Python | `github={"capi": {"fusion_tier": "high"}}` | `set_model("fusion", fusion_tier="high")` | `session.set_fusion_tier("high")` |
+| Go | `&CapiSessionOptions{FusionTier: copilot.FusionTierHigh}` | `SetModelOptions{FusionTier: &tier}` | `session.SetFusionTier(ctx, copilot.FusionTierHigh)` |
+| .NET | `new CapiSessionOptions { FusionTier = FusionTier.High }` | `new SetModelOptions { FusionTier = FusionTier.High }` | `session.SetFusionTierAsync(FusionTier.High)` |
+| Rust | `CapiSessionOptions::new().with_fusion_tier(FusionTier::High)` | `SetModelOptions::default().with_fusion_tier(FusionTier::High)` | `session.set_fusion_tier(FusionTier::High)` |
+| Java | `new CapiSessionOptions().setFusionTier(FusionTier.HIGH)` | `new SetModelOptions().setModel("fusion").setFusionTier(FusionTier.HIGH)` | `session.setFusionTier(FusionTier.HIGH)` |
+
+To return to the provider's default routing, use `setAutoTier` with `null`, as described in the previous section.
+
+To find the Fusion tiers the provider advertises as enabled for the signed-in account, read `fusionTier` from the enabled descriptors in the `auto` metadata described in [Auto tier persistence](#auto-tier-persistence). More than one descriptor can serve the same tier. An advertised tier does not guarantee that selecting it by name succeeds: `fusionTier` resolves to the runtime's own identifier for that tier, which the provider can list as disabled while another enabled descriptor serves the same tier. To run a particular descriptor, pass its `id` as `autoTier`. Session and policy checks still apply either way:
+
+<!-- docs-validate: strict -->
+```typescript
+await client.start();
+const { auto } = await client.rpc.models.list({});
+const fusionTiers = new Set(
+  (auto?.tiers ?? []).flatMap((tier) =>
+    tier.status.enabled && tier.fusionTier ? [tier.fusionTier] : [],
+  ),
+);
+```
+
+> [!NOTE]
+> The routing identifiers that the Fusion tiers replace are deprecated: `autoTier` values `balance`, `hydrafusion`, and `hydrafusion-max`, and `model: "hydrafusion"` or `model: "hydrafusion-max"`. They remain accepted and behave as before. Use `model: "fusion"` with `fusionTier` instead.
+
+### Responses transport on resume
+
+The optional `github.capi.enableWebSocketResponses` setting chooses the transport for the CAPI Responses API. It defaults to `true`, so the WebSocket transport is used whenever the selected model advertises the `ws:/responses` endpoint. Setting it to `false` falls back to the HTTP transport. In Python, use `github={"capi": {"enable_web_socket_responses": False}}`.
+
+Supply it on the resume call when you need it. It is worth setting when WebSocket connections fail behind a proxy, and when a resumed session reports `400 input item ID does not belong to this connection`, which is specific to the WebSocket transport.
+
+```typescript
+const session = await client.resumeSession("user-123-task-456", {
+    github: {
+        capi: { enableWebSocketResponses: false },
+    },
+});
+```
+
+Setting this to `false` is equivalent to the `COPILOT_CLI_DISABLE_WEBSOCKET_RESPONSES` environment variable, which has the opposite polarity.
 
 ### Example: changing model on resume
 
 ```typescript
 // Resume with a different model
 const session = await client.resumeSession("user-123-task-456", {
-  model: "claude-sonnet-4",  // Switch to a different model
-  reasoningEffort: "high",   // Increase reasoning effort
+    model: "claude-sonnet-4",
+    inference: {
+        // Switch to a different model
+        reasoningEffort: "high",
+    },
 });
 ```
 
@@ -270,24 +519,29 @@ When using your own API keys, you must re-provide the provider configuration whe
 ```typescript
 // Original session with BYOK
 const session = await client.createSession({
-  sessionId: "user-123-task-456",
-  model: "gpt-5.2-codex",
-  provider: {
-    type: "azure",
-    endpoint: "https://my-resource.openai.azure.com",
-    apiKey: process.env.AZURE_OPENAI_KEY,
-    deploymentId: "my-gpt-deployment",
-  },
+    sessionId: "user-123-task-456",
+    model: "gpt-5.2-codex",
+    github: { capi: { enabled: false } },
+    inference: {
+        defaultProvider: "byok", providers: [{ name: "byok",
+            type: "azure",
+            baseUrl: "https://my-resource.openai.azure.com",
+            apiKey: process.env.AZURE_OPENAI_KEY,
+            azure: { apiVersion: "2024-10-21" },
+        }],
+    },
 });
 
 // When resuming, you MUST re-provide the provider config
 const resumed = await client.resumeSession("user-123-task-456", {
-  provider: {
-    type: "azure",
-    endpoint: "https://my-resource.openai.azure.com",
-    apiKey: process.env.AZURE_OPENAI_KEY,  // Required again
-    deploymentId: "my-gpt-deployment",
-  },
+    inference: {
+        providers: [{ name: "byok",
+            type: "azure",
+            baseUrl: "https://my-resource.openai.azure.com",
+            apiKey: process.env.AZURE_OPENAI_KEY, // Required again
+            azure: { apiVersion: "2024-10-21" },
+        }],
+    },
 });
 ```
 
@@ -298,10 +552,12 @@ Session state is saved to `~/.copilot/session-state/{sessionId}/`:
 ```
 ~/.copilot/session-state/
 └── user-123-task-456/
-    ├── checkpoints/           # Conversation history snapshots
-    │   ├── 001.json          # Initial state
-    │   ├── 002.json          # After first interaction
-    │   └── ...               # Incremental checkpoints
+    ├── events.jsonl          # Conversation history (session event log)
+    ├── workspace.yaml        # Session metadata
+    ├── checkpoints/          # Compaction summaries
+    │   ├── index.md          # Checkpoint index
+    │   ├── 001-<title>.md    # Written when the conversation is compacted
+    │   └── ...
     ├── plan.md               # Agent's planning state (if any)
     └── files/                # Session artifacts
         ├── analysis.md       # Files the agent created
@@ -314,6 +570,7 @@ Session state is saved to `~/.copilot/session-state/{sessionId}/`:
 | Tool call results | ✅ Yes | Cached for context |
 | Agent planning state | ✅ Yes | `plan.md` file |
 | Session artifacts | ✅ Yes | In `files/` directory |
+| Permission grants for the session | ⚠️ Partially | A person's answer that approves something for the rest of the session is restored on resume when the session's owning connection labels it as theirs (`createAttributedPermissionResult` with `source: "human_response"`). Unlabeled and automated approvals last only until the process exits, and a resumed session asks its permission handler again. A denial the session keeps for the rest of the session is restored whoever gave it; approve-once answers are not |
 | Provider/API keys | ❌ No | Security: must re-provide |
 | In-memory tool state | ❌ No | Tools should be stateless |
 
@@ -360,13 +617,14 @@ session_id = create_session_id("alice", "code-review")
 
 ### Listing active sessions
 
+<!-- docs-validate: strict -->
 ```typescript
 // List all sessions
 const sessions = await client.listSessions();
 console.log(`Found ${sessions.length} sessions`);
 
 for (const session of sessions) {
-  console.log(`- ${session.sessionId} (created: ${session.createdAt})`);
+  console.log(`- ${session.sessionId} (started: ${session.startTime.toISOString()})`);
 }
 
 // Filter sessions by repository
@@ -375,21 +633,85 @@ const repoSessions = await client.listSessions({ repository: "owner/repo" });
 
 ### Cleaning up old sessions
 
+Lock cleanup, creation, resume, and sends until all work, including background work, finishes and the owner disconnects. Share locks across processes or clients sharing storage. Failed cancellation blocks reuse, not unrelated cleanup. After correcting the cause, call `recoverSession` with the original resume configuration to reconnect, reacquire ownership, and drain.
+
+<!-- docs-validate: strict -->
 ```typescript
-async function cleanupExpiredSessions(maxAgeMs: number) {
-  const sessions = await client.listSessions();
-  const now = Date.now();
-  
-  for (const session of sessions) {
-    const age = now - new Date(session.createdAt).getTime();
-    if (age > maxAgeMs) {
-      await client.deleteSession(session.sessionId);
-      console.log(`Deleted expired session: ${session.sessionId}`);
+const sessionLocks = new Map<string, Promise<void>>();
+const sessionRecoveries = new Map<string, Awaited<ReturnType<typeof client.resumeSession>>>();
+
+async function withSessionLock<T>(sessionId: string, operation: () => Promise<T>, allowRecovery = false): Promise<T> {
+  const previous = sessionLocks.get(sessionId) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  const tail = previous.then(() => current);
+  sessionLocks.set(sessionId, tail);
+  await previous;
+  try {
+    if (!allowRecovery && sessionRecoveries.has(sessionId)) {
+      throw new Error(`Session ${sessionId} requires recovery; call recoverSession before reuse`);
     }
+    return await operation();
+  } finally {
+    release();
+    if (sessionLocks.get(sessionId) === tail) sessionLocks.delete(sessionId);
   }
 }
 
-// Clean up sessions older than 24 hours
+async function cancelAndDisconnect(sessionId: string, session: Awaited<ReturnType<typeof client.resumeSession>>) {
+  sessionRecoveries.set(sessionId, session);
+  const aborted = await session.rpc.abort({});
+  if (!aborted.success) throw new Error(aborted.error);
+  await session.disconnect();
+  sessionRecoveries.delete(sessionId);
+}
+
+async function recoverSession(sessionId: string, config: Parameters<typeof client.resumeSession>[1]) {
+  await withSessionLock(sessionId, async () => {
+    if (!sessionRecoveries.has(sessionId)) throw new Error(`No recovery pending for session ${sessionId}`);
+    await client.start();
+    const session = await client.resumeSession(sessionId, config);
+    await cancelAndDisconnect(sessionId, session);
+  }, true);
+}
+
+async function sendPrompt(sessionId: string, prompt: string) {
+  return withSessionLock(sessionId, async () => {
+    const session = await client.resumeSession(sessionId, {});
+    let response;
+    try {
+      response = await session.sendAndWait({ prompt });
+    } catch (error) {
+      try {
+        await cancelAndDisconnect(sessionId, session);
+      } catch (recoveryError) {
+        throw new AggregateError([error, recoveryError], "Session requires recovery");
+      }
+      throw error;
+    }
+    await session.disconnect();
+    return response;
+  });
+}
+
+async function cleanupExpiredSessions(maxIdleMs: number) {
+  const sessions = await client.listSessions();
+  
+  for (const session of sessions) {
+    if (Date.now() - session.modifiedTime.getTime() <= maxIdleMs) continue;
+    await withSessionLock(session.sessionId, async () => {
+      if (sessionRecoveries.has(session.sessionId)) return;
+      // The listing can become stale while another session is being deleted.
+      const latest = (await client.listSessions()).find((s) => s.sessionId === session.sessionId);
+      if (latest && Date.now() - latest.modifiedTime.getTime() > maxIdleMs) {
+        await client.deleteSession(session.sessionId);
+        console.log(`Deleted expired session: ${session.sessionId}`);
+      }
+    }, true);
+  }
+}
+
+// Clean up sessions that have been idle for more than 24 hours
 await cleanupExpiredSessions(24 * 60 * 60 * 1000);
 ```
 
@@ -416,12 +738,9 @@ Each SDK also provides idiomatic automatic cleanup patterns:
 | Language | Pattern | Example |
 |----------|---------|---------|
 | **TypeScript** | `Symbol.asyncDispose` | `await using session = await client.createSession(config);` |
-| **Python** | `async with` context manager | `async with await client.create_session(on_permission_request=handler) as session:` |
+| **Python** | `async with` context manager | `async with await client.create_session(permissions={"on_request": handler}) as session:` |
 | **C#** | `IAsyncDisposable` | `await using var session = await client.CreateSessionAsync(config);` |
 | **Go** | `defer` | `defer session.Disconnect()` |
-
-> [!NOTE]
-> `destroy()` is deprecated in favor of `disconnect()`. Existing code using `destroy()` will continue to work but should be migrated.
 
 ### Permanently deleting a session (`deleteSession`)
 
@@ -436,46 +755,49 @@ await client.deleteSession("user-123-task-456");
 
 ## Automatic cleanup: idle timeout
 
-By default, sessions have **no idle timeout** and live indefinitely until explicitly disconnected or deleted. You can optionally configure a server-wide idle timeout via `CopilotClientOptions.sessionIdleTimeoutSeconds`:
+By default, sessions have **no idle timeout** and live indefinitely until explicitly disconnected or deleted. You can optionally configure a server-wide idle timeout with the `sessionIdleTimeoutSeconds` option of the runtime connection:
 
 ```typescript
+import { RuntimeConnection, CopilotClient } from "@microsoft/copilot-sdk";
+
 const client = new CopilotClient({
-  sessionIdleTimeoutSeconds: 30 * 60, // 30 minutes
+    mode: "coding-agent",
+    runtime: RuntimeConnection.forDefault({ sessionIdleTimeoutSeconds: 30 * 60 }),
 });
 ```
 
 When a timeout is configured, sessions without activity for that duration are automatically cleaned up. Set to `0` or omit to disable.
 
 > [!NOTE]
-> This option only applies when the SDK spawns the runtime process. When connecting to an existing server via `cliUrl`, the server's own timeout configuration applies.
+> This option only applies to a runtime the SDK owns, whether it runs in process (the default) or as a spawned process. When connecting to an existing runtime server via a TCP connection (`RuntimeConnection.forTcp`), the server's own timeout configuration applies, such as `copilot-runtime --server --session-idle-timeout <seconds>`.
 
 ```mermaid
 flowchart LR
-    A["⚡ Last Activity"] --> B["⏳ ~5 min before<br/>timeout_warning"] --> C["🧹 Timeout<br/>destroyed"]
+    A["⚡ Last Activity"] --> B["🧹 Timeout<br/>destroyed"]
 ```
 
 Sessions with active work (running commands, background agents) are always protected from idle cleanup, regardless of the timeout setting.
 
-Listen for idle events to react to session inactivity:
+Listen for `session.idle` to know when a session has finished processing and gone idle:
 
 ```typescript
-session.on("session.idle", (event) => {
-  console.log(`Session idle for ${event.idleDurationMs}ms`);
+session.on("session.idle", () => {
+  console.log("Session is idle");
 });
 ```
 
 ## Deployment patterns
 
-### Pattern 1: one CLI server per user (recommended)
+### Pattern 1: one runtime server per user
 
-Best for: Strong isolation, multi-tenant environments, Azure Dynamic Sessions.
+Best for: Process-level isolation, compliance requirements, Azure Dynamic Sessions.
 
 ```mermaid
 flowchart LR
     subgraph Users[" "]
-        UA[User A] --> CA[CLI A]
-        UB[User B] --> CB[CLI B]
-        UC[User C] --> CC[CLI C]
+        UA[User A] --> CA[Runtime A]
+        UB[User B] --> CB[Runtime B]
+        UC[User C] --> CC[Runtime C]
     end
     CA --> SA[(Storage A)]
     CB --> SB[(Storage B)]
@@ -484,18 +806,18 @@ flowchart LR
 
 **Benefits:** ✅ Complete isolation | ✅ Simple security | ✅ Easy scaling
 
-### Pattern 2: shared CLI server (resource efficient)
+### Pattern 2: shared multi-tenant runtime server
 
-Best for: Internal tools, trusted environments, resource-constrained setups.
+Best for: Serving many users from one runtime with per-session credentials and tool allowlists (see [Multi-tenancy and server deployments](../setup/multi-tenancy.md)), and resource-constrained setups.
 
 ```mermaid
 flowchart LR
-    UA[User A] --> CLI
-    UB[User B] --> CLI
-    UC[User C] --> CLI
-    CLI[🖥️ Shared CLI] --> SA[Session A]
-    CLI --> SB[Session B]
-    CLI --> SC[Session C]
+    UA[User A] --> Runtime
+    UB[User B] --> Runtime
+    UC[User C] --> Runtime
+    Runtime[🖥️ Shared runtime] --> SA[Session A]
+    Runtime --> SB[Session B]
+    Runtime --> SC[Session C]
 ```
 
 **Requirements:**
@@ -504,12 +826,14 @@ flowchart LR
 * ⚠️ Session ID validation before operations
 
 ```typescript
-// Application-level access control for shared CLI
+import { CopilotClient, CopilotSession } from "@microsoft/copilot-sdk";
+
+// Application-level access control for a shared runtime
 async function resumeSessionWithAuth(
   client: CopilotClient,
   sessionId: string,
   currentUserId: string
-): Promise<Session> {
+): Promise<CopilotSession> {
   // Parse user from session ID
   const [sessionUserId] = sessionId.split("-");
   
@@ -517,7 +841,7 @@ async function resumeSessionWithAuth(
     throw new Error("Access denied: session belongs to another user");
   }
   
-  return client.resumeSession(sessionId);
+  return client.resumeSession(sessionId, {});
 }
 ```
 
@@ -548,14 +872,14 @@ volumes:
 ```mermaid
 flowchart LR
     subgraph Before["Container A"]
-        CLI1[CLI + Session X]
+        Runtime1[Runtime + Session X]
     end
     
-    CLI1 --> |persist| Azure[(☁️ Azure File Share)]
-    Azure --> |restore| CLI2
+    Runtime1 --> |persist| Azure[(☁️ Azure File Share)]
+    Azure --> |restore| Runtime2
     
     subgraph After["Container B (restart)"]
-        CLI2[CLI + Session X]
+        Runtime2[Runtime + Session X]
     end
 ```
 
@@ -567,12 +891,14 @@ For workflows that might exceed context limits, enable infinite sessions with au
 
 ```typescript
 const session = await client.createSession({
-  sessionId: "long-workflow-123",
-  infiniteSessions: {
-    enabled: true,
-    backgroundCompactionThreshold: 0.80,  // Start compaction at 80% context
-    bufferExhaustionThreshold: 0.95,      // Block at 95% if needed
-  },
+    sessionId: "long-workflow-123",
+    state: {
+        infiniteSessions: {
+            enabled: true,
+            backgroundCompactionThreshold: 0.8, // Start compaction at 80% context
+            bufferExhaustionThreshold: 0.95, // Block at 95% if needed
+        },
+    },
 });
 ```
 
@@ -594,7 +920,7 @@ The SDK doesn't provide built-in session locking. If multiple clients might acce
 
 ```typescript
 // Option 1: Application-level locking with Redis
-import Redis from "ioredis";
+import { Redis } from "ioredis";
 
 const redis = new Redis();
 
@@ -603,7 +929,7 @@ async function withSessionLock<T>(
   fn: () => Promise<T>
 ): Promise<T> {
   const lockKey = `session-lock:${sessionId}`;
-  const acquired = await redis.set(lockKey, "locked", "NX", "EX", 300);
+  const acquired = await redis.set(lockKey, "locked", "EX", 300, "NX");
   
   if (!acquired) {
     throw new Error("Session is in use by another client");
@@ -618,7 +944,7 @@ async function withSessionLock<T>(
 
 // Usage
 await withSessionLock("user-123-task-456", async () => {
-  const session = await client.resumeSession("user-123-task-456");
+  const session = await client.resumeSession("user-123-task-456", {});
   await session.sendAndWait({ prompt: "Continue the task" });
 });
 ```
@@ -627,9 +953,9 @@ await withSessionLock("user-123-task-456", async () => {
 
 | Feature | How to Use |
 |---------|------------|
-| **Create resumable session** | Provide your own `sessionId` |
-| **Resume session** | `client.resumeSession(sessionId)` |
-| **BYOK resume** | Re-provide `provider` config |
+| **Create resumable session** | Create a session and send a message; provide your own `sessionId` to choose the ID |
+| **Resume session** | `client.resumeSession(sessionId, config)` |
+| **BYOK resume** | Re-provide `inference.providers` |
 | **List sessions** | `client.listSessions(filter?)` |
 | **Disconnect from active session** | `session.disconnect()`—releases in-memory resources; session data on disk is preserved for resumption |
 | **Delete session permanently** | `client.deleteSession(sessionId)`—permanently removes all session data from disk; cannot be resumed |

@@ -1,40 +1,49 @@
 package e2e
 
 import (
-	"sync"
 	"testing"
 	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
-	"github.com/github/copilot-sdk/go/rpc"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
 func TestGitHubTelemetryE2E(t *testing.T) {
+	t.Parallel()
 	t.Run("should forward github telemetry for a live session", func(t *testing.T) {
+		// This notification-forwarding test currently runs in the explicit stdio matrix cell.
+		testharness.SkipIfInProcess(t, "GitHub telemetry forwarding is not honored in-process")
+
 		ctx := testharness.NewTestContext(t)
 		ctx.ConfigureForTest(t)
 
-		var mu sync.Mutex
-		var notifications []*rpc.GitHubTelemetryNotification
+		notifications := make(chan *rpc.GitHubTelemetryNotification, 1)
 		client := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.OnGitHubTelemetry = func(notification *rpc.GitHubTelemetryNotification) {
-				mu.Lock()
-				notifications = append(notifications, notification)
-				mu.Unlock()
+			opts.GitHub.OnTelemetry = func(notification *rpc.GitHubTelemetryNotification) {
+				select {
+				case notifications <- notification:
+				default:
+				}
 			}
 		})
 		t.Cleanup(func() { client.ForceStop() })
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 		t.Cleanup(func() { session.Disconnect() })
 
-		notification := waitForGitHubTelemetryNotification(t, &mu, &notifications, 30*time.Second)
+		var notification *rpc.GitHubTelemetryNotification
+		select {
+		case notification = <-notifications:
+			if notification == nil {
+				t.Fatal("Received nil GitHub telemetry notification")
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("Timed out waiting for GitHub telemetry notification after 30s")
+		}
 		if notification.SessionID == nil || *notification.SessionID == "" {
 			t.Fatal("Expected a non-empty SessionID")
 		}
@@ -42,27 +51,4 @@ func TestGitHubTelemetryE2E(t *testing.T) {
 			t.Fatal("Expected a non-empty Event.Kind")
 		}
 	})
-}
-
-func waitForGitHubTelemetryNotification(t *testing.T, mu *sync.Mutex, notifications *[]*rpc.GitHubTelemetryNotification, timeout time.Duration) *rpc.GitHubTelemetryNotification {
-	t.Helper()
-
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		if len(*notifications) > 0 {
-			notification := (*notifications)[0]
-			mu.Unlock()
-			if notification != nil {
-				return notification
-			}
-			t.Fatal("Received nil GitHub telemetry notification")
-		}
-		mu.Unlock()
-
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	t.Fatalf("Timed out waiting for GitHub telemetry notification after %s", timeout)
-	return nil
 }

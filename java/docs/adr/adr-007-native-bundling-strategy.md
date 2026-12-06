@@ -6,7 +6,7 @@ The Copilot SDK for Java supports an experimental in-process connection that loa
 
 ### The runtime artifact
 
-The artifact to be embedded is `runtime.node`, a Rust [`cdylib`](#references) produced by the `src/runtime` crate in `github/copilot-agent-runtime` using the [napi-rs](#references) build toolchain. Despite the `.node` file extension (a naming convention of napi-rs), this is an ordinary platform-specific shared library (`.so` on Linux, `.dylib` on macOS, `.dll` on Windows). It exposes two front doors built over the same internal engine:
+The artifact to be embedded is `runtime.node`, a Rust [`cdylib`](#references) produced by the `src/runtime` crate in the Copilot runtime source tree using the [napi-rs](#references) build toolchain. Despite the `.node` file extension (a naming convention of napi-rs), this is an ordinary platform-specific shared library (`.so` on Linux, `.dylib` on macOS, `.dll` on Windows). It exposes two front doors built over the same internal engine:
 
 * **[napi](#references) front door**: loaded by a Node.js process as a native addon for the current CLI path.
 * **[C ABI](#references) front door**: a fixed set of 5 `extern "C"` lifecycle and transport entry points that any language can call in-process via [FFI](#references) ([JNA](#references) for Java, Python/cffi, C#/`DllImport`, Go/purego). All API methods travel as JSON-RPC data through this fixed transport; the export list does not change as the method set grows.
@@ -37,7 +37,7 @@ The Java SDK does not independently spawn this child for JSON-RPC transport. The
 
 ### Platform dimensions
 
-The runtime must be built for each unique combination of OS, CPU architecture, and (on Linux) C runtime variant. The build system in `github/copilot-agent-runtime` produces eight Rust target triples:
+The runtime must be built for each unique combination of OS, CPU architecture, and (on Linux) C runtime variant. The runtime build system produces eight Rust target triples:
 
 | Platform label    | Rust triple                  | Constraint                                                       |
 | ----------------- | ---------------------------- | ---------------------------------------------------------------- |
@@ -66,7 +66,7 @@ If the Linux executable cannot be read or its interpreter is not recognized, the
 
 ### Size baseline
 
-Measured from `github/copilot-agent-runtime` release `cli-1.0.69-2` (2026-07-06):
+Measured from runtime release `cli-1.0.69-2` (2026-07-06):
 
 | Platform          | `runtime.node` (uncompressed) | Compressed (~40% deflate) |
 | ----------------- | ----------------------------- | ------------------------- |
@@ -185,10 +185,11 @@ Adding a classifier JAR does not change the client's connection automatically. U
 
 ```java
 CopilotClientOptions options = new CopilotClientOptions()
+    .setMode(CopilotClientMode.CODING_AGENT)
     .setConnection(RuntimeConnection.forInProcess());
 ```
 
-The `COPILOT_SDK_DEFAULT_CONNECTION=inprocess` environment variable also selects the in-process connection when no explicit or legacy subprocess options override it.
+The `COPILOT_SDK_DEFAULT_CONNECTION=inprocess` environment variable also selects the in-process connection when no explicit connection overrides it.
 
 The selected connection is strict:
 
@@ -208,7 +209,9 @@ If none succeeds, startup fails. The PATH fallback does not claim to support eve
 
 ### Current platform scope
 
-The platform detector recognizes the 8 classifiers listed in this ADR. The current Maven packaging and documented experimental support publish only `linux-x64`. Additional classifier artifacts remain follow-up work.
+The platform detector recognizes the 8 classifiers listed in this ADR. The Maven build binds native packaging only for a host matching an implemented classifier. Linux x64 and ARM64 hosts can opt in with `copilot.native.libc=glibc` or `copilot.native.libc=musl`, while Windows x64, Windows ARM64, Intel macOS, and Apple Silicon macOS hosts package `win32-x64`, `win32-arm64`, `darwin-x64`, or `darwin-arm64` automatically. The `inprocess` test profile selects the matching implemented classifier automatically on all eight supported OS, architecture, and libc combinations. Every path validates the host before downloading or packaging native files. Other unsupported hosts build only the OS-neutral placeholder, sources, and Javadoc artifacts unless they explicitly request in-process tests, which fail during host validation. Additional classifier artifacts remain follow-up work.
+
+Maven Central release and snapshot workflows build each classifier in its matching native environment from the same immutable source. The Linux ARM64, Linux musl x64, Linux musl ARM64, Windows x64, Windows ARM64, Intel macOS, and Apple Silicon macOS jobs each upload only their verified classifier and checksum manifest. The Ubuntu x64 job verifies and attaches all seven, builds `linux-x64` with the glibc opt-in, and performs the only Maven deployment. Release signing therefore covers the neutral artifacts and all eight classifiers in one deployment.
 
 ## Binding technology: JNA over Panama FFM
 
@@ -359,8 +362,9 @@ The pattern follows DJL's `LibUtils.loadLibrary()` approach: detect the platform
   2. Locates the matching `runtime.node` binary on the classpath (via `getResourceAsStream` from the classifier JAR).
   3. Extracts `runtime.node` and the transitional CLI entrypoint into `~/.copilot/runtime-cache/` if valid cached files are not already present.
   4. Loads it via [JNA](#references) using the C ABI entry points, per the [binding technology decision](#binding-technology-jna-over-panama-ffm) above. The JNA-specific code is confined behind an internal binding interface to preserve a future FFM migration path.
-* The Java build fetches the pinned `@github/copilot-<classifier>` npm package, verifies its SHA-512 integrity from `nodejs/package-lock.json`, and packages the version-matched runtime and CLI files.
-* The current release work publishes the `linux-x64` classifier. The planned classifier set expands to the other detected platforms.
+* A validated supported-host profile fetches the matching platform tarball from the pinned `github/copilot-cli` release, verifies its release SHA-256, and packages the version-matched runtime files.
+* The current release work publishes the `linux-x64`, `linux-arm64`, `linuxmusl-x64`, `linuxmusl-arm64`, `win32-x64`, `win32-arm64`, `darwin-x64`, and `darwin-arm64` classifiers. The planned classifier set expands to the other detected platforms.
+* Adding an implemented platform requires validated host activation, a profile that supplies the classifier and platform CLI filename, and lifecycle bindings for the shared host validation, fetch, script test, package, and verification executions.
 * `cli-native.node` is not bundled. It provides terminal UI features that are irrelevant to the Java SDK's programmatic API surface.
 
 ## Related work items
@@ -397,7 +401,7 @@ Additional source references:
 - DJL native distribution pattern: https://github.com/deepjavalibrary/djl/tree/master/engines/pytorch/pytorch-native
 - DJL `Platform.fromSystem()` (OS/arch detection): https://github.com/deepjavalibrary/djl/blob/master/api/src/main/java/ai/djl/util/Platform.java
 - `detect-libc` npm package (ELF PT_INTERP libc detection): https://github.com/lovell/detect-libc
-- `github/copilot-agent-runtime` C ABI front door (`cabi.rs`): `src/runtime/src/interop/cabi.rs`
-- `github/copilot-agent-runtime` build target definitions: `script/build-runtime.ts`
-- `github/copilot-agent-runtime` glibc sysroot and verification: `script/linux/install-sysroot.cjs`, `script/linux/verify-glibc-requirements.sh`
+- Runtime C ABI front door (`cabi.rs`): `src/runtime/src/interop/cabi.rs`
+- Runtime build target definitions: `script/build-runtime.ts`
+- Runtime glibc sysroot and verification: `script/linux/install-sysroot.cjs`, `script/linux/verify-glibc-requirements.sh`
 - ONNX Runtime Java on Maven Central (size comparable): https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime/1.21.0/

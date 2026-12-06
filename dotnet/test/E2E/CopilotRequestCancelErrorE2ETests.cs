@@ -3,13 +3,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 using System.Net.Http;
-using GitHub.Copilot.Test.Harness;
+using Microsoft.Copilot.Test.Harness;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace GitHub.Copilot.Test.E2E;
+namespace Microsoft.Copilot.Test.E2E;
 
-#pragma warning disable GHCP001 // The LLM inference surface is intentionally experimental.
+#pragma warning disable MCPSDK001 // The LLM inference surface is intentionally experimental.
 
 /// <summary>
 /// Cancellation and error coverage for <see cref="CopilotRequestHandler"/>. These
@@ -43,8 +43,9 @@ public class CopilotRequestCancelErrorE2ETests(E2ETestFixture fixture, ITestOutp
     private CopilotClient CreateClientWith(CopilotRequestHandler handler) =>
         Ctx.CreateClient(options: new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForStdio(),
-            RequestHandler = handler,
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForSpawnedStdio(),
+            Models = new ClientModelOptions { RequestHandler = handler }
         });
 
     [Fact]
@@ -54,10 +55,8 @@ public class CopilotRequestCancelErrorE2ETests(E2ETestFixture fixture, ITestOutp
         await using var client = CreateClientWith(handler);
         await client.StartAsync();
 
-        var session = await Ctx.CreateSessionAsync(client, new SessionConfig
-        {
-            OnPermissionRequest = PermissionHandler.ApproveAll,
-        });
+        var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
+        { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
         try
         {
@@ -81,39 +80,23 @@ public class CopilotRequestCancelErrorE2ETests(E2ETestFixture fixture, ITestOutp
         await using var client = CreateClientWith(handler);
         await client.StartAsync();
 
-        var session = await Ctx.CreateSessionAsync(client, new SessionConfig
-        {
-            OnPermissionRequest = PermissionHandler.ApproveAll,
-        });
+        var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
+        { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
         try
         {
             await session.SendAsync(new MessageOptions { Prompt = "Say OK." });
-            await WaitForAsync(() => handler.InferenceEntered, TimeSpan.FromSeconds(60));
+            await handler.InferenceEntered.Task.WaitAsync(TimeSpan.FromSeconds(60));
             await session.AbortAsync();
-            await WaitForAsync(() => handler.SawAbort, TimeSpan.FromSeconds(30));
+            await handler.SawAbort.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
         finally
         {
             await session.DisposeAsync();
         }
 
-        Assert.True(handler.InferenceEntered, "expected the inference callback to be entered");
-        Assert.True(handler.SawAbort, "expected the callback to observe runtime cancellation");
-    }
-
-    private static async Task WaitForAsync(Func<bool> predicate, TimeSpan timeout)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (!predicate())
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                throw new TimeoutException("WaitForAsync timed out");
-            }
-
-            await Task.Delay(50);
-        }
+        Assert.True(handler.InferenceEntered.Task.Status == TaskStatus.RanToCompletion, "expected the inference callback to be entered");
+        Assert.True(handler.SawAbort.Task.Status == TaskStatus.RanToCompletion, "expected the callback to observe runtime cancellation");
     }
 }
 
@@ -140,12 +123,8 @@ internal sealed class ThrowingRequestHandler : CopilotRequestHandler
 /// <summary>Blocks every inference request until the runtime cancels it.</summary>
 internal sealed class CancellingRequestHandler : CopilotRequestHandler
 {
-    private volatile bool _inferenceEntered;
-    private volatile bool _sawAbort;
-
-    public bool InferenceEntered => _inferenceEntered;
-
-    public bool SawAbort => _sawAbort;
+    public TaskCompletionSource InferenceEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource SawAbort { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     protected override async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CopilotRequestContext ctx)
     {
@@ -155,7 +134,7 @@ internal sealed class CancellingRequestHandler : CopilotRequestHandler
             return RecordingRequestHandler.BuildNonInferenceResponse(url);
         }
 
-        _inferenceEntered = true;
+        InferenceEntered.TrySetResult();
         try
         {
             // Never produce a response; wait for the runtime to cancel us.
@@ -163,7 +142,7 @@ internal sealed class CancellingRequestHandler : CopilotRequestHandler
         }
         catch (OperationCanceledException)
         {
-            _sawAbort = true;
+            SawAbort.TrySetResult();
             throw;
         }
 

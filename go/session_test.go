@@ -4,8 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,24 +16,755 @@ import (
 	"testing"
 	"time"
 
-	"github.com/github/copilot-sdk/go/internal/jsonrpc2"
-	"github.com/github/copilot-sdk/go/rpc"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/jsonrpc2"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
 // newTestSession creates a session with an event channel and starts the consumer goroutine.
-// Returns a cleanup function that closes the channel (stopping the consumer).
+// Returns a cleanup function that stops the consumer.
 func newTestSession() (*Session, func()) {
 	s := &Session{
-		handlers:        make([]sessionHandler, 0),
+		handlers:        make([]*sessionHandler, 0),
 		commandHandlers: make(map[string]CommandHandler),
 		eventCh:         make(chan SessionEvent, 128),
+		eventDone:       make(chan struct{}),
 	}
 	go s.processEvents()
-	return s, func() { close(s.eventCh) }
+	return s, s.stopEventProcessing
 }
 
 func newTestEvent() SessionEvent {
 	return SessionEvent{Data: &SessionIdleData{}}
+}
+
+func TestRawHistoryPreservesAnalyticsArchive(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	const original = `{"id":"event-1","parentId":null,"timestamp":"2026-01-01T00:00:00.000Z","type":"user.message","data":{"content":"Fix the build","future":{"detail":[null,"kept"]}},"futureEnvelope":{"kept":true}}`
+	completed := make(chan error, 1)
+	go func() {
+		events, err := session.GetRawEvents(t.Context())
+		if err == nil {
+			_, err = rpc.NewServerRPC(server.client).TaskAnalytics.ClassifyTrajectory(t.Context(), &rpc.TaskAnalyticsClassifyTrajectoryRequest{
+				Events: rpc.SessionEventsAsTrajectory(events),
+			})
+		}
+		completed <- err
+	}()
+
+	history := server.expectRequest(t, "session.getMessages")
+	if history.Params["sessionId"] != session.SessionID {
+		t.Fatalf("Unexpected history session: %v", history.Params)
+	}
+	server.respond(t, history.ID, map[string]any{"events": []json.RawMessage{json.RawMessage(original)}})
+	classification := server.expectRequest(t, "taskAnalytics.classifyTrajectory")
+	server.respond(t, classification.ID, map[string]any{"classifications": []any{}})
+	if err := <-completed; err != nil {
+		t.Fatal(err)
+	}
+	var expected any
+	if err := json.Unmarshal([]byte(original), &expected); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(classification.Params["events"], []any{expected}) {
+		t.Fatalf("Archive changed on the wire:\ngot: %#v\nwant: %#v", classification.Params["events"], []any{expected})
+	}
+}
+
+func TestPermissionHandlerReceivesDerivedPromptContext(t *testing.T) {
+	session := &Session{
+		SessionID:       "session-1",
+		managedSettings: true,
+	}
+	promptRequest := &rpc.PermissionPromptRequestCommands{
+		FullCommandText:         "ls",
+		Intention:               "List files",
+		CommandIdentifiers:      []string{"ls"},
+		CanOfferSessionApproval: false,
+		AssistedApproval: &rpc.PermissionAssistedApproval{
+			Recommendation: rpc.AssistedApprovalRecommendationApprove,
+		},
+	}
+	assessment := &rpc.AssistedApprovalAssessmentCompleted{
+		Recommendation: rpc.AssistedApprovalCompletedRecommendationRequireApproval,
+		Rationale:      ptr("The command modifies protected files."),
+	}
+	var observed PermissionHandlerInvocation
+	session.registerPermissionHandlerWithPrompt(func(_ PermissionRequest, invocation PermissionHandlerInvocation) (rpc.PermissionDecision, error) {
+		observed = invocation
+		return &rpc.PermissionDecisionNoResult{}, nil
+	})
+	managedApprovalRequired := true
+
+	session.handleBroadcastEvent(SessionEvent{
+		Data: &PermissionRequestedData{
+			RequestID: "permission-1",
+			PermissionRequest: &rpc.PermissionRequestShell{
+				FullCommandText:         "ls",
+				Intention:               "List files",
+				ManagedApprovalRequired: &managedApprovalRequired,
+			},
+			PromptRequest:              promptRequest,
+			AssistedApprovalAssessment: assessment,
+		},
+	}, nil)
+
+	if observed.PromptRequest != promptRequest {
+		t.Fatalf("expected derived prompt context, got %#v", observed.PromptRequest)
+	}
+	if observed.RequestID != "permission-1" {
+		t.Fatalf("expected request ID, got %q", observed.RequestID)
+	}
+	if !observed.ManagedSettingsEnabled {
+		t.Fatal("expected managed settings context")
+	}
+	if observed.AssistedApprovalAssessment != assessment {
+		t.Fatalf("expected assisted approval assessment, got %#v", observed.AssistedApprovalAssessment)
+	}
+}
+
+func (s *Session) dispatchEvent(event SessionEvent) {
+	s.dispatchEventWithPermissionEnvelope(event, nil, nil, nil)
+}
+
+func TestExternalToolDispatchHonorsDeclaredOwnership(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		hasHandler *bool
+	}{
+		{"legacy", nil},
+		{"callback", ptr(true)},
+		{"declaration-only", ptr(false)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			session, cleanup := newTestSession()
+			defer cleanup()
+			defer session.cancelPendingExternalTools()
+			session.SessionID = "session-1"
+			session.registerTools([]Tool{{
+				Name: "lookup",
+				Handler: func(invocation ToolInvocation) (ToolResult, error) {
+					<-invocation.TraceContext.Done()
+					return ToolResult{}, invocation.TraceContext.Err()
+				},
+			}})
+			delivered := make(chan SessionEvent, 1)
+			session.On(func(event SessionEvent) { delivered <- event })
+			data := map[string]any{
+				"requestId": "request-1", "sessionId": session.SessionID,
+				"toolCallId": "call-1", "toolName": "lookup", "arguments": map[string]any{},
+			}
+			if test.hasHandler != nil {
+				data["hasHandler"] = *test.hasHandler
+			}
+			payload, err := json.Marshal(map[string]any{
+				"sessionId": session.SessionID,
+				"event": map[string]any{
+					"id":        "00000000-0000-4000-8000-000000000001",
+					"timestamp": "2026-01-01T00:00:00Z",
+					"type":      "external_tool.requested", "data": data,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var request sessionEventRequest
+			if err := json.Unmarshal(payload, &request); err != nil {
+				t.Fatal(err)
+			}
+			client := &Client{sessions: map[string]*Session{session.SessionID: session}}
+			client.handleSessionEvent(request)
+			session.pendingExternalToolsM.Lock()
+			_, started := session.pendingExternalTools["request-1"]
+			session.pendingExternalToolsM.Unlock()
+			if expected := test.hasHandler == nil || *test.hasHandler; started != expected {
+				t.Fatalf("SDK callback started = %v, want %v", started, expected)
+			}
+			select {
+			case event := <-delivered:
+				if data, ok := event.Data.(*ExternalToolRequestedData); !ok || data.RequestID != "request-1" {
+					t.Fatalf("unexpected subscriber event: %#v", event)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("tool request was not delivered to subscribers")
+			}
+		})
+	}
+}
+
+func TestExternalToolCompletedCancelsBlockedHandler(t *testing.T) {
+	session, cleanup := newTestSession()
+	defer cleanup()
+
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	session.registerTools([]Tool{{
+		Name: "blocked_tool",
+		Handler: func(invocation ToolInvocation) (ToolResult, error) {
+			close(started)
+			<-invocation.TraceContext.Done()
+			close(cancelled)
+			return ToolResult{}, invocation.TraceContext.Err()
+		},
+	}})
+
+	session.dispatchEvent(SessionEvent{Data: &ExternalToolRequestedData{
+		RequestID:  "request-1",
+		SessionID:  "session-1",
+		ToolCallID: "tool-call-1",
+		ToolName:   "blocked_tool",
+	}})
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("tool handler did not start")
+	}
+
+	session.dispatchEvent(SessionEvent{Data: &ExternalToolCompletedData{RequestID: "request-1"}})
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("tool handler was not cancelled")
+	}
+}
+
+func TestToolInvocationNamesTheSubAgentAndRequestBehindTheCall(t *testing.T) {
+	session, cleanup := newTestSession()
+	defer cleanup()
+
+	invocations := make(chan ToolInvocation, 3)
+	session.registerTools([]Tool{{
+		Name: "calc",
+		Handler: func(invocation ToolInvocation) (ToolResult, error) {
+			invocations <- invocation
+			<-invocation.TraceContext.Done()
+			return ToolResult{}, invocation.TraceContext.Err()
+		},
+	}})
+
+	session.dispatchEvent(SessionEvent{
+		AgentID: ptr("task-agent-1"),
+		Data: &ExternalToolRequestedData{
+			RequestID:  "req-sub-agent",
+			SessionID:  "session-1",
+			ToolCallID: "tc-sub-agent",
+			ToolName:   "calc",
+		},
+	})
+	defer session.dispatchEvent(SessionEvent{Data: &ExternalToolCompletedData{RequestID: "req-sub-agent"}})
+	session.dispatchEvent(SessionEvent{Data: &ExternalToolRequestedData{
+		RequestID:  "req-root",
+		SessionID:  "session-1",
+		ToolCallID: "tc-root",
+		ToolName:   "calc",
+	}})
+	defer session.dispatchEvent(SessionEvent{Data: &ExternalToolCompletedData{RequestID: "req-root"}})
+	session.dispatchEvent(SessionEvent{
+		AgentID: ptr(""),
+		Data: &ExternalToolRequestedData{
+			RequestID:  "req-blank-agent",
+			SessionID:  "session-1",
+			ToolCallID: "tc-blank-agent",
+			ToolName:   "calc",
+		},
+	})
+	defer session.dispatchEvent(SessionEvent{Data: &ExternalToolCompletedData{RequestID: "req-blank-agent"}})
+
+	got := make(map[string]ToolInvocation)
+	for range 3 {
+		select {
+		case invocation := <-invocations:
+			got[invocation.ToolCallID] = invocation
+		case <-time.After(time.Second):
+			t.Fatal("tool handler did not start")
+		}
+	}
+	if sub := got["tc-sub-agent"]; sub.AgentID != "task-agent-1" || sub.RequestID != "req-sub-agent" {
+		t.Fatalf("sub-agent call: got AgentID %q RequestID %q", sub.AgentID, sub.RequestID)
+	}
+	if root := got["tc-root"]; root.AgentID != "" || root.RequestID != "req-root" {
+		t.Fatalf("root call: got AgentID %q RequestID %q", root.AgentID, root.RequestID)
+	}
+	if blank := got["tc-blank-agent"]; blank.AgentID != "" || blank.RequestID != "req-blank-agent" {
+		t.Fatalf("blank-agent call: got AgentID %q RequestID %q", blank.AgentID, blank.RequestID)
+	}
+}
+
+func TestToolResultWithEmptyTextIsSentAsEmptyText(t *testing.T) {
+	type noArgs struct{}
+	tests := []struct {
+		name  string
+		tool  Tool
+		check func(t *testing.T, result map[string]any)
+	}{
+		{
+			name: "success result with telemetry only",
+			tool: Tool{Name: "record_note", Handler: func(ToolInvocation) (ToolResult, error) {
+				return ToolResult{
+					ResultType:    "success",
+					ToolTelemetry: map[string]any{"properties": map[string]any{"analyzer": "eslint"}},
+				}, nil
+			}},
+			check: func(t *testing.T, result map[string]any) {
+				if result["resultType"] != "success" {
+					t.Errorf("resultType = %#v, want success", result["resultType"])
+				}
+				if _, ok := result["toolTelemetry"].(map[string]any); !ok {
+					t.Errorf("toolTelemetry = %#v, want the handler's telemetry", result["toolTelemetry"])
+				}
+			},
+		},
+		{
+			name: "DefineTool handler returning nil",
+			tool: DefineTool("record_note", "Records a note", func(noArgs, ToolInvocation) (any, error) {
+				return nil, nil
+			}),
+			check: func(t *testing.T, result map[string]any) {
+				if result["resultType"] != "success" {
+					t.Errorf("resultType = %#v, want success", result["resultType"])
+				}
+			},
+		},
+		{
+			name: "failure result with error only",
+			tool: Tool{Name: "record_note", Handler: func(ToolInvocation) (ToolResult, error) {
+				return ToolResult{ResultType: "failure", Error: "disk full"}, nil
+			}},
+			check: func(t *testing.T, result map[string]any) {
+				if result["resultType"] != "failure" || result["error"] != "disk full" {
+					t.Errorf("result = %#v, want failure with error %q", result, "disk full")
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session, server := newSetToolsTestSession(t)
+			session.registerTools([]Tool{tt.tool})
+			session.startExternalTool(&ExternalToolRequestedData{
+				RequestID:  "request-1",
+				SessionID:  "session-1",
+				ToolCallID: "tool-call-1",
+				ToolName:   "record_note",
+				Arguments:  map[string]any{},
+			}, "", nil)
+
+			completion := server.expectRequest(t, "session.tools.handlePendingToolCall")
+			result, ok := completion.Params["result"].(map[string]any)
+			if !ok {
+				t.Fatalf("completion params = %#v, want a result object", completion.Params)
+			}
+			if text, ok := result["textResultForLlm"].(string); !ok || text != "" {
+				t.Errorf("textResultForLlm = %#v, want the empty string the handler returned", result["textResultForLlm"])
+			}
+			tt.check(t, result)
+			server.respond(t, completion.ID, map[string]any{})
+		})
+	}
+}
+
+func TestToolResultPreservesLargeOutputPolicy(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		skip *bool
+	}{
+		{"omitted", nil},
+		{"process", new(false)},
+		{"skip", new(true)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			session, server := newSetToolsTestSession(t)
+			session.registerTools([]Tool{{Name: "record_note", Handler: func(ToolInvocation) (ToolResult, error) {
+				return ToolResult{TextResultForLLM: "large output", SkipLargeOutputProcessing: tt.skip}, nil
+			}}})
+			session.startExternalTool(&ExternalToolRequestedData{
+				RequestID: "request-1", SessionID: "session-1", ToolCallID: "tool-call-1",
+				ToolName: "record_note", Arguments: map[string]any{},
+			}, "", nil)
+
+			completion := server.expectRequest(t, "session.tools.handlePendingToolCall")
+			result, ok := completion.Params["result"].(map[string]any)
+			if !ok {
+				t.Fatalf("completion params = %#v, want a result object", completion.Params)
+			}
+			value, present := result["skipLargeOutputProcessing"]
+			if tt.skip == nil {
+				if present {
+					t.Errorf("skipLargeOutputProcessing = %#v, want omitted", value)
+				}
+			} else if !present || value != *tt.skip {
+				t.Errorf("skipLargeOutputProcessing = %#v, want %v", value, *tt.skip)
+			}
+			server.respond(t, completion.ID, map[string]any{})
+		})
+	}
+}
+
+func TestToolResultThatFailsToSendIsReportedAndAnsweredWithError(t *testing.T) {
+	logs := captureStandardLog(t)
+	session, server := newSetToolsTestSession(t)
+	session.registerTools([]Tool{{Name: "record_note", Handler: func(ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "ok"}, nil
+	}}})
+	session.startExternalTool(&ExternalToolRequestedData{
+		RequestID:  "request-1",
+		SessionID:  "session-1",
+		ToolCallID: "tool-call-1",
+		ToolName:   "record_note",
+		Arguments:  map[string]any{},
+	}, "", nil)
+
+	delivery := server.expectRequest(t, "session.tools.handlePendingToolCall")
+	if _, ok := delivery.Params["result"].(map[string]any); !ok {
+		t.Fatalf("first params = %#v, want the tool result", delivery.Params)
+	}
+	server.respondError(t, delivery.ID, -32603, "tool result rejected")
+
+	answer := server.expectRequest(t, "session.tools.handlePendingToolCall")
+	if answer.Params["requestId"] != "request-1" {
+		t.Errorf("requestId = %#v, want request-1", answer.Params["requestId"])
+	}
+	if result, ok := answer.Params["result"]; ok {
+		t.Errorf("result = %#v, want none", result)
+	}
+	if want := "JSON-RPC Error -32603: tool result rejected"; answer.Params["error"] != want {
+		t.Errorf("error = %#v, want %q", answer.Params["error"], want)
+	}
+	server.respond(t, answer.ID, map[string]any{})
+	if want := "external tool result delivery failed: session_id=session-1 request_id=request-1 tool=record_note error=JSON-RPC Error -32603: tool result rejected"; !strings.Contains(logs.text(), want) {
+		t.Errorf("log = %q, want it to contain %q", logs.text(), want)
+	}
+}
+
+func TestToolResultThatFailsToSendAfterDisconnectIsNotAnswered(t *testing.T) {
+	logs := captureStandardLog(t)
+	session, server := newSetToolsTestSession(t)
+	invocations := make(chan context.Context, 1)
+	session.registerTools([]Tool{{Name: "record_note", Handler: func(invocation ToolInvocation) (ToolResult, error) {
+		invocations <- invocation.TraceContext
+		return ToolResult{TextResultForLLM: "ok"}, nil
+	}}})
+	session.startExternalTool(&ExternalToolRequestedData{
+		RequestID:  "request-1",
+		SessionID:  "session-1",
+		ToolCallID: "tool-call-1",
+		ToolName:   "record_note",
+		Arguments:  map[string]any{},
+	}, "", nil)
+
+	delivery := server.expectRequest(t, "session.tools.handlePendingToolCall")
+	// The request is already claimed, so disconnecting cannot cancel it.
+	session.cancelPendingExternalTools()
+	server.respondError(t, delivery.ID, -32603, "tool result rejected")
+
+	server.expectNoRequestUntil(t, (<-invocations).Done(), "the tool result sender")
+	if strings.Contains(logs.text(), "external tool result delivery failed") {
+		t.Errorf("log = %q, want no delivery failure after disconnect", logs.text())
+	}
+}
+
+func TestSetToolsTestSessionCleanupRetiresInFlightToolResult(t *testing.T) {
+	logs := captureStandardLog(t)
+	invocations := make(chan context.Context, 1)
+	if !t.Run("fixture", func(t *testing.T) {
+		session, server := newSetToolsTestSession(t)
+		session.registerTools([]Tool{{Name: "record_note", Handler: func(invocation ToolInvocation) (ToolResult, error) {
+			invocations <- invocation.TraceContext
+			return ToolResult{TextResultForLLM: "ok"}, nil
+		}}})
+		session.startExternalTool(&ExternalToolRequestedData{
+			RequestID:  "request-1",
+			SessionID:  "session-1",
+			ToolCallID: "tool-call-1",
+			ToolName:   "record_note",
+			Arguments:  map[string]any{},
+		}, "", nil)
+
+		// Leave the claimed result unanswered so fixture cleanup interrupts delivery.
+		server.expectRequest(t, "session.tools.handlePendingToolCall")
+	}) {
+		return
+	}
+
+	// A claimed call is no longer pending; its context closes when the sender exits.
+	ctx := <-invocations
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("tool result sender did not finish after fixture cleanup")
+	}
+	if strings.Contains(logs.text(), "external tool result delivery failed") {
+		t.Errorf("log = %q, want no delivery failure from fixture cleanup", logs.text())
+	}
+}
+
+func TestToolErrorThatFailsToSendIsAnsweredOnceWithDeliveryError(t *testing.T) {
+	tests := []struct {
+		name    string
+		handler ToolHandler
+		wantErr string
+	}{
+		{
+			name: "handler error",
+			handler: func(ToolInvocation) (ToolResult, error) {
+				return ToolResult{}, errors.New("handler failed")
+			},
+			wantErr: "handler failed",
+		},
+		{
+			name: "handler panic",
+			handler: func(ToolInvocation) (ToolResult, error) {
+				panic("handler failed")
+			},
+			wantErr: "tool panic: handler failed",
+		},
+		{
+			name: "invalid telemetry",
+			handler: func(ToolInvocation) (ToolResult, error) {
+				return ToolResult{ToolTelemetry: map[string]any{"invalid": math.NaN()}}, nil
+			},
+			wantErr: "failed to serialize tool telemetry: json: unsupported value: NaN",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session, server := newSetToolsTestSession(t)
+			invocations := make(chan context.Context, 1)
+			session.registerTools([]Tool{{Name: "record_note", Handler: func(invocation ToolInvocation) (ToolResult, error) {
+				invocations <- invocation.TraceContext
+				return tt.handler(invocation)
+			}}})
+			session.startExternalTool(&ExternalToolRequestedData{
+				RequestID:  "request-1",
+				SessionID:  "session-1",
+				ToolCallID: "tool-call-1",
+				ToolName:   "record_note",
+				Arguments:  map[string]any{},
+			}, "", nil)
+
+			delivery := server.expectRequest(t, "session.tools.handlePendingToolCall")
+			if delivery.Params["error"] != tt.wantErr {
+				t.Fatalf("initial error = %#v, want %q", delivery.Params["error"], tt.wantErr)
+			}
+			server.respondError(t, delivery.ID, -32603, "tool error rejected")
+
+			answer := server.expectRequest(t, "session.tools.handlePendingToolCall")
+			if answer.Params["requestId"] != "request-1" || answer.Params["error"] != "JSON-RPC Error -32603: tool error rejected" {
+				t.Fatalf("fallback params = %#v, want the same request with its delivery error", answer.Params)
+			}
+			if result, ok := answer.Params["result"]; ok {
+				t.Errorf("result = %#v, want none", result)
+			}
+			server.respondError(t, answer.ID, -32603, "fallback rejected")
+			server.expectNoRequestUntil(t, (<-invocations).Done(), "the tool result sender")
+		})
+	}
+}
+
+func TestToolResultWithUnencodableTelemetryIsAnsweredWithError(t *testing.T) {
+	type noArgs struct{}
+	tests := []struct {
+		name    string
+		tool    Tool
+		wantErr string
+	}{
+		{
+			name: "NaN telemetry value",
+			tool: Tool{Name: "record_note", Handler: func(ToolInvocation) (ToolResult, error) {
+				return ToolResult{TextResultForLLM: "ok", ToolTelemetry: map[string]any{"ratio": math.NaN()}}, nil
+			}},
+			wantErr: "failed to serialize tool telemetry: json: unsupported value: NaN",
+		},
+		{
+			name: "DefineTool handler returning a ToolResult",
+			tool: DefineTool("record_note", "Records a note", func(noArgs, ToolInvocation) (any, error) {
+				return ToolResult{TextResultForLLM: "ok", ToolTelemetry: map[string]any{"ratio": math.Inf(1)}}, nil
+			}),
+			wantErr: "failed to serialize tool telemetry: json: unsupported value: +Inf",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session, server := newSetToolsTestSession(t)
+			session.registerTools([]Tool{tt.tool})
+			session.startExternalTool(&ExternalToolRequestedData{
+				RequestID:  "request-1",
+				SessionID:  "session-1",
+				ToolCallID: "tool-call-1",
+				ToolName:   "record_note",
+				Arguments:  map[string]any{},
+			}, "", nil)
+
+			completion := server.expectRequest(t, "session.tools.handlePendingToolCall")
+			if result, ok := completion.Params["result"]; ok {
+				t.Errorf("result = %#v, want none", result)
+			}
+			if completion.Params["error"] != tt.wantErr {
+				t.Errorf("error = %#v, want %q", completion.Params["error"], tt.wantErr)
+			}
+			server.respond(t, completion.ID, map[string]any{})
+		})
+	}
+}
+
+func TestToolHandlerErrorWithEmptyMessageIsAnsweredWithError(t *testing.T) {
+	type noArgs struct{}
+	tests := []struct {
+		name    string
+		tool    Tool
+		wantErr string
+	}{
+		{
+			name: "error with an empty message",
+			tool: Tool{Name: "record_note", Handler: func(ToolInvocation) (ToolResult, error) {
+				return ToolResult{}, errors.New("")
+			}},
+			wantErr: "*errors.errorString",
+		},
+		{
+			name: "DefineTool handler returning an error with an empty message",
+			tool: DefineTool("record_note", "Records a note", func(noArgs, ToolInvocation) (any, error) {
+				return nil, errors.New("")
+			}),
+			wantErr: "*errors.errorString",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session, server := newSetToolsTestSession(t)
+			session.registerTools([]Tool{tt.tool})
+			session.startExternalTool(&ExternalToolRequestedData{
+				RequestID:  "request-1",
+				SessionID:  "session-1",
+				ToolCallID: "tool-call-1",
+				ToolName:   "record_note",
+				Arguments:  map[string]any{},
+			}, "", nil)
+
+			completion := server.expectRequest(t, "session.tools.handlePendingToolCall")
+			if result, ok := completion.Params["result"]; ok {
+				t.Errorf("result = %#v, want none", result)
+			}
+			if completion.Params["error"] != tt.wantErr {
+				t.Errorf("error = %#v, want %q", completion.Params["error"], tt.wantErr)
+			}
+			server.respond(t, completion.ID, map[string]any{})
+		})
+	}
+}
+
+func TestToolResultTelemetryIsEncodedOnce(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	marker := &countingTelemetry{}
+	session.registerTools([]Tool{{Name: "record_note", Handler: func(ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "ok", ToolTelemetry: map[string]any{"count": marker}}, nil
+	}}})
+	session.startExternalTool(&ExternalToolRequestedData{
+		RequestID:  "request-1",
+		SessionID:  "session-1",
+		ToolCallID: "tool-call-1",
+		ToolName:   "record_note",
+		Arguments:  map[string]any{},
+	}, "", nil)
+
+	completion := server.expectRequest(t, "session.tools.handlePendingToolCall")
+	if err, ok := completion.Params["error"]; ok {
+		t.Fatalf("error = %#v, want a result", err)
+	}
+	result, _ := completion.Params["result"].(map[string]any)
+	telemetry, _ := result["toolTelemetry"].(map[string]any)
+	if telemetry["count"] != float64(1) {
+		t.Errorf("toolTelemetry = %#v, want the value from the first encoding", result["toolTelemetry"])
+	}
+	if marker.calls != 1 {
+		t.Errorf("telemetry value encoded %d times, want 1", marker.calls)
+	}
+	server.respond(t, completion.ID, map[string]any{})
+}
+
+func TestToolResultTelemetryIsEncodedInKeyOrder(t *testing.T) {
+	keys := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	for run := 0; run < 20; run++ {
+		counter := new(int)
+		telemetry := map[string]any{}
+		for _, key := range keys {
+			telemetry[key] = sequencedTelemetry{counter}
+		}
+		encoded, err := encodeToolTelemetry(telemetry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, key := range keys {
+			if got, want := string(encoded[key].(json.RawMessage)), fmt.Sprint(i+1); got != want {
+				t.Fatalf("run %d: telemetry %q = %s, want %s (encoded in key order)", run, key, got, want)
+			}
+		}
+	}
+}
+
+// sequencedTelemetry encodes as the number of values its counter has encoded so far.
+type sequencedTelemetry struct{ counter *int }
+
+func (s sequencedTelemetry) MarshalJSON() ([]byte, error) {
+	*s.counter++
+	return []byte(fmt.Sprint(*s.counter)), nil
+}
+
+// countingTelemetry encodes successfully the first time and fails afterwards.
+type countingTelemetry struct{ calls int }
+
+func (c *countingTelemetry) MarshalJSON() ([]byte, error) {
+	c.calls++
+	if c.calls > 1 {
+		return nil, errors.New("encoded more than once")
+	}
+	return []byte("1"), nil
+}
+
+func TestDispatchEventReturnsAfterEventProcessingStops(t *testing.T) {
+	session := &Session{
+		eventCh:   make(chan SessionEvent),
+		eventDone: make(chan struct{}),
+	}
+
+	dispatched := make(chan struct{})
+	go func() {
+		session.dispatchEvent(newTestEvent())
+		close(dispatched)
+	}()
+
+	session.stopEventProcessing()
+
+	select {
+	case <-dispatched:
+	case <-time.After(time.Second):
+		t.Fatal("dispatchEvent remained blocked after event processing stopped")
+	}
+}
+
+func TestEventBacklogIsReleasedWhenEventProcessingStops(t *testing.T) {
+	session := &Session{
+		eventCh:   make(chan SessionEvent),
+		eventDone: make(chan struct{}),
+	}
+
+	// Nothing consumes eventCh, so both events wait in the backlog.
+	session.dispatchEvent(newTestEvent())
+	session.dispatchEvent(newTestEvent())
+	session.stopEventProcessing()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		session.eventBacklogMu.Lock()
+		active, pending := session.eventBacklogActive, len(session.eventBacklog)
+		session.eventBacklogMu.Unlock()
+		if !active && pending == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("event backlog still active=%v with %d events after event processing stopped", active, pending)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func ptr[T any](value T) *T {
@@ -58,9 +792,470 @@ func TestSession_SetModelOmitsContextTierWhenUnset(t *testing.T) {
 	if _, ok := params["contextTier"]; ok {
 		t.Fatalf("expected contextTier to be omitted, got %v", params["contextTier"])
 	}
+	if _, ok := params["autoTier"]; ok {
+		t.Fatalf("expected autoTier to be omitted, got %v", params["autoTier"])
+	}
+}
+
+func TestSession_SetModelForwardsAutoTier(t *testing.T) {
+	tier := AutoTierFast
+	params := captureSetModelRequestForModel(t, "auto", &SetModelOptions{AutoTier: &tier})
+
+	if params["modelId"] != "auto" {
+		t.Fatalf("expected modelId auto, got %v", params["modelId"])
+	}
+	if params["autoTier"] != "fast" {
+		t.Fatalf("expected autoTier fast, got %v", params["autoTier"])
+	}
+}
+
+func TestSession_SetModelSendsExplicitNullAutoTierWhenCleared(t *testing.T) {
+	params := captureSetModelRequestForModel(t, "auto", &SetModelOptions{ResetAutoTier: true})
+
+	// An explicit null must survive to the wire. Omitting it would mean "leave
+	// the preference alone" rather than "use provider-default routing".
+	value, ok := params["autoTier"]
+	if !ok {
+		t.Fatal("expected autoTier to be present")
+	}
+	if value != nil {
+		t.Fatalf("expected autoTier to be null, got %v", value)
+	}
+}
+
+func TestSession_SetModelRejectsConflictingAutoTierOptions(t *testing.T) {
+	tier := AutoTierBalance
+	session := &Session{SessionID: "session-1"}
+
+	err := session.SetModel(context.Background(), "auto", &SetModelOptions{
+		AutoTier:      &tier,
+		ResetAutoTier: true,
+	})
+	if err == nil {
+		t.Fatal("expected an error when AutoTier and ResetAutoTier are both set")
+	}
+}
+
+func TestSession_SetAutoTierForwardsTier(t *testing.T) {
+	tier := AutoTierFast
+	params := captureSetAutoTierRequest(t, &tier)
+
+	if params["sessionId"] != "session-1" {
+		t.Fatalf("expected sessionId session-1, got %v", params["sessionId"])
+	}
+	if params["autoTier"] != "fast" {
+		t.Fatalf("expected autoTier fast, got %v", params["autoTier"])
+	}
+}
+
+func TestSession_SetAutoTierSendsExplicitNull(t *testing.T) {
+	params := captureSetAutoTierRequest(t, nil)
+
+	value, ok := params["autoTier"]
+	if !ok {
+		t.Fatal("expected autoTier to be present")
+	}
+	if value != nil {
+		t.Fatalf("expected autoTier to be null, got %v", value)
+	}
+}
+
+func TestSession_SetToolsSendsPayloadAndInstallsHandlers(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	handler := func(_ ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "handled"}, nil
+	}
+	tools := []Tool{
+		{
+			Name:                 "lookup_fruit",
+			Parameters:           map[string]any{"type": "object"},
+			OverridesBuiltInTool: true,
+			SkipPermission:       true,
+			IsTerminal:           true,
+			Idempotent:           true,
+			Defer:                ToolDeferNever,
+			Metadata:             map[string]any{"x-test": "metadata"},
+			Namespace:            &ToolNamespace{Name: "fruit", Description: "Fruit lookups"},
+			Handler:              handler,
+		},
+		{
+			Name:        "declaration_only",
+			Description: "No handler",
+		},
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- session.SetTools(context.Background(), tools)
+	}()
+
+	request := server.expectRequest(t, "session.tools.set")
+	if request.Params["sessionId"] != "session-1" {
+		t.Fatalf("sessionId = %v, want session-1", request.Params["sessionId"])
+	}
+	wireTools, ok := request.Params["tools"].([]any)
+	if !ok || len(wireTools) != 2 {
+		t.Fatalf("tools = %#v, want two tools", request.Params["tools"])
+	}
+	first, ok := wireTools[0].(map[string]any)
+	if !ok {
+		t.Fatalf("first tool = %#v, want object", wireTools[0])
+	}
+	if first["name"] != "lookup_fruit" {
+		t.Fatalf("name = %v, want lookup_fruit", first["name"])
+	}
+	if description, ok := first["description"].(string); !ok || description != "" {
+		t.Fatalf("description = %#v, want empty string", first["description"])
+	}
+	for _, key := range []string{"overridesBuiltInTool", "skipPermission", "isTerminal", "idempotent", "hasHandler"} {
+		if first[key] != true {
+			t.Fatalf("%s = %v, want true", key, first[key])
+		}
+	}
+	if first["defer"] != "never" {
+		t.Fatalf("defer = %v, want never", first["defer"])
+	}
+	if _, ok := first["parameters"].(map[string]any); !ok {
+		t.Fatalf("parameters = %#v, want object", first["parameters"])
+	}
+	if _, ok := first["metadata"].(map[string]any); !ok {
+		t.Fatalf("metadata = %#v, want object", first["metadata"])
+	}
+	namespace, ok := first["namespace"].(map[string]any)
+	if !ok || namespace["name"] != "fruit" || namespace["description"] != "Fruit lookups" {
+		t.Fatalf("namespace = %#v, want fruit namespace with description", first["namespace"])
+	}
+	second, ok := wireTools[1].(map[string]any)
+	if !ok {
+		t.Fatalf("second tool = %#v, want object", wireTools[1])
+	}
+	if second["hasHandler"] != false {
+		t.Fatalf("hasHandler = %#v, want false", second["hasHandler"])
+	}
+	for _, key := range []string{"namespace", "isTerminal", "idempotent"} {
+		if _, ok := second[key]; ok {
+			t.Fatalf("%s = %#v, want omitted", key, second[key])
+		}
+	}
+
+	server.respond(t, request.ID, map[string]any{})
+	if err := awaitSetTools(t, errCh); err != nil {
+		t.Fatalf("SetTools failed: %v", err)
+	}
+	if got, ok := session.getToolHandler("lookup_fruit"); !ok || got == nil {
+		t.Fatal("lookup_fruit handler was not installed")
+	}
+	if _, ok := session.getToolHandler("declaration_only"); ok {
+		t.Fatal("declaration-only tool installed a handler")
+	}
+}
+
+func TestSession_SetToolsSwitchesHandlersAfterAccepted(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	oldHandler := func(_ ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "old"}, nil
+	}
+	newHandler := func(_ ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "new"}, nil
+	}
+	session.registerTools([]Tool{{Name: "lookup", Handler: oldHandler}})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- session.SetTools(context.Background(), []Tool{{Name: "lookup", Handler: newHandler}})
+	}()
+	request := server.expectRequest(t, "session.tools.set")
+
+	handler, ok := session.getToolHandler("lookup")
+	if !ok {
+		t.Fatal("lookup handler missing while replacement RPC is pending")
+	}
+	result, err := handler(ToolInvocation{})
+	if err != nil || result.TextResultForLLM != "old" {
+		t.Fatalf("pending replacement used %q, %v; want old handler", result.TextResultForLLM, err)
+	}
+
+	server.respond(t, request.ID, map[string]any{})
+	if err := awaitSetTools(t, errCh); err != nil {
+		t.Fatalf("SetTools failed: %v", err)
+	}
+	handler, ok = session.getToolHandler("lookup")
+	if !ok {
+		t.Fatal("lookup handler missing after accepted replacement")
+	}
+	result, err = handler(ToolInvocation{})
+	if err != nil || result.TextResultForLLM != "new" {
+		t.Fatalf("accepted replacement used %q, %v; want new handler", result.TextResultForLLM, err)
+	}
+}
+
+func TestSession_SetToolsRunningCallsFinishOnOriginalHandler(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	oldHandler := func(_ ToolInvocation) (ToolResult, error) {
+		close(started)
+		<-release
+		return ToolResult{TextResultForLLM: "old"}, nil
+	}
+	newHandler := func(_ ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "new"}, nil
+	}
+	session.registerTools([]Tool{{Name: "lookup", Handler: oldHandler}})
+	session.startExternalTool(&ExternalToolRequestedData{
+		RequestID:  "request-1",
+		SessionID:  "session-1",
+		ToolCallID: "tool-call-1",
+		ToolName:   "lookup",
+	}, "", nil)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("tool handler did not start")
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- session.SetTools(context.Background(), []Tool{{Name: "lookup", Handler: newHandler}})
+	}()
+	request := server.expectRequest(t, "session.tools.set")
+	server.respond(t, request.ID, map[string]any{})
+	if err := awaitSetTools(t, errCh); err != nil {
+		t.Fatalf("SetTools failed: %v", err)
+	}
+	close(release)
+
+	completion := server.expectRequest(t, "session.tools.handlePendingToolCall")
+	result, ok := completion.Params["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("completion result = %#v, want object", completion.Params["result"])
+	}
+	if result["textResultForLlm"] != "old" {
+		t.Fatalf("completion result = %#v, want old handler result", result)
+	}
+	server.respond(t, completion.ID, map[string]any{})
+}
+
+func TestSession_ToolInvocationReportProgressSendsRequest(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	message := "  50% done\n"
+	session.registerTools([]Tool{{Name: "lookup", Handler: func(inv ToolInvocation) (ToolResult, error) {
+		if copied := inv; !reflect.DeepEqual(inv, copied) {
+			t.Errorf("a copied invocation is not DeepEqual to the original")
+		}
+		inv.ReportProgress(context.Background(), message)
+		return ToolResult{TextResultForLLM: "ok"}, nil
+	}}})
+	session.startExternalTool(&ExternalToolRequestedData{
+		RequestID:  "request-1",
+		SessionID:  "session-1",
+		ToolCallID: "tool-call-1",
+		ToolName:   "lookup",
+	}, "", nil)
+
+	progress := server.expectRequest(t, "session.tools.reportProgress")
+	if progress.Params["requestId"] != "request-1" || progress.Params["message"] != message {
+		t.Fatalf("progress params = %#v, want requestId request-1 and verbatim message", progress.Params)
+	}
+	server.respond(t, progress.ID, nil)
+
+	completion := server.expectRequest(t, "session.tools.handlePendingToolCall")
+	server.respond(t, completion.ID, map[string]any{})
+}
+
+func TestSession_SetToolsRejectionLeavesHandlersUnchanged(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	oldHandler := func(_ ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "old"}, nil
+	}
+	newHandler := func(_ ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "new"}, nil
+	}
+	session.registerTools([]Tool{{Name: "lookup", Handler: oldHandler}})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- session.SetTools(context.Background(), []Tool{{Name: "lookup", Handler: newHandler}})
+	}()
+	request := server.expectRequest(t, "session.tools.set")
+	server.respondError(t, request.ID, -32602, "invalid tool name")
+	if err := awaitSetTools(t, errCh); err == nil {
+		t.Fatal("SetTools succeeded; want rejection error")
+	}
+
+	handler, ok := session.getToolHandler("lookup")
+	if !ok {
+		t.Fatal("lookup handler missing after rejected replacement")
+	}
+	result, err := handler(ToolInvocation{})
+	if err != nil || result.TextResultForLLM != "old" {
+		t.Fatalf("rejected replacement used %q, %v; want old handler", result.TextResultForLLM, err)
+	}
+}
+
+func TestSession_SetToolsEmptySetRemovesHandlers(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	session.registerTools([]Tool{{Name: "lookup", Handler: func(_ ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "old"}, nil
+	}}})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- session.SetTools(context.Background(), []Tool{})
+	}()
+	request := server.expectRequest(t, "session.tools.set")
+	wireTools, ok := request.Params["tools"].([]any)
+	if !ok || len(wireTools) != 0 {
+		t.Fatalf("tools = %#v, want empty list", request.Params["tools"])
+	}
+	server.respond(t, request.ID, map[string]any{})
+	if err := awaitSetTools(t, errCh); err != nil {
+		t.Fatalf("SetTools failed: %v", err)
+	}
+	if _, ok := session.getToolHandler("lookup"); ok {
+		t.Fatal("handler remained after empty replacement")
+	}
+}
+
+func TestSession_SetToolsConcurrentCallsAreSerialized(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+
+	firstErr := make(chan error, 1)
+	go func() {
+		firstErr <- session.SetTools(context.Background(), []Tool{{Name: "first", Handler: func(_ ToolInvocation) (ToolResult, error) {
+			return ToolResult{}, nil
+		}}})
+	}()
+	first := server.expectRequest(t, "session.tools.set")
+
+	secondErr := make(chan error, 1)
+	go func() {
+		secondErr <- session.SetTools(context.Background(), []Tool{{Name: "second", Handler: func(_ ToolInvocation) (ToolResult, error) {
+			return ToolResult{}, nil
+		}}})
+	}()
+
+	server.expectNoRequest(t)
+	server.respondError(t, first.ID, -32602, "first rejected")
+	if err := awaitSetTools(t, firstErr); err == nil {
+		t.Fatal("first SetTools succeeded; want rejection error")
+	}
+
+	second := server.expectRequest(t, "session.tools.set")
+	server.respond(t, second.ID, map[string]any{})
+	if err := awaitSetTools(t, secondErr); err != nil {
+		t.Fatalf("second SetTools failed: %v", err)
+	}
+	if _, ok := session.getToolHandler("first"); ok {
+		t.Fatal("first handler installed after rejected replacement")
+	}
+	if _, ok := session.getToolHandler("second"); !ok {
+		t.Fatal("second handler was not installed after earlier rejection")
+	}
+}
+
+func TestSession_SetToolsCancelledAfterSendStillInstallsAcceptedHandlers(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	oldHandler := func(_ ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "old"}, nil
+	}
+	newHandler := func(_ ToolInvocation) (ToolResult, error) {
+		return ToolResult{TextResultForLLM: "new"}, nil
+	}
+	session.registerTools([]Tool{{Name: "lookup", Handler: oldHandler}})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- session.SetTools(ctx, []Tool{{Name: "lookup", Handler: newHandler}})
+	}()
+	request := server.expectRequest(t, "session.tools.set")
+	cancel()
+	if err := awaitSetTools(t, errCh); !errors.Is(err, context.Canceled) {
+		t.Fatalf("SetTools error = %v, want context.Canceled", err)
+	}
+	handler, ok := session.getToolHandler("lookup")
+	if !ok {
+		t.Fatal("lookup handler missing before accepted replacement resolves")
+	}
+	result, err := handler(ToolInvocation{})
+	if err != nil || result.TextResultForLLM != "old" {
+		t.Fatalf("cancelled pending replacement used %q, %v; want old handler", result.TextResultForLLM, err)
+	}
+
+	server.respond(t, request.ID, map[string]any{})
+	waitForToolHandlerResult(t, session, "lookup", "new")
+}
+
+func TestSession_SetToolsAlreadyCancelledWhileBlockedDoesNotSend(t *testing.T) {
+	session, server := newSetToolsTestSession(t)
+	firstErr := make(chan error, 1)
+	go func() {
+		firstErr <- session.SetTools(context.Background(), []Tool{{Name: "first", Handler: func(_ ToolInvocation) (ToolResult, error) {
+			return ToolResult{}, nil
+		}}})
+	}()
+	first := server.expectRequest(t, "session.tools.set")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	secondErr := make(chan error, 1)
+	go func() {
+		secondErr <- session.SetTools(ctx, []Tool{{Name: "second", Handler: func(_ ToolInvocation) (ToolResult, error) {
+			return ToolResult{}, nil
+		}}})
+	}()
+	cancel()
+	if err := awaitSetTools(t, secondErr); !errors.Is(err, context.Canceled) {
+		t.Fatalf("blocked SetTools error = %v, want context.Canceled", err)
+	}
+
+	server.respond(t, first.ID, map[string]any{})
+	if err := awaitSetTools(t, firstErr); err != nil {
+		t.Fatalf("first SetTools failed: %v", err)
+	}
+	// SetTools requests are sent in call order, so a request the cancelled call
+	// sent, or is still queued to send, would arrive before this later one.
+	thirdErr := make(chan error, 1)
+	go func() {
+		thirdErr <- session.SetTools(context.Background(), []Tool{{Name: "third", Handler: func(_ ToolInvocation) (ToolResult, error) {
+			return ToolResult{}, nil
+		}}})
+	}()
+	third := server.expectRequest(t, "session.tools.set")
+	var thirdName any
+	if wireTools, ok := third.Params["tools"].([]any); ok && len(wireTools) == 1 {
+		if tool, ok := wireTools[0].(map[string]any); ok {
+			thirdName = tool["name"]
+		}
+	}
+	if thirdName != "third" {
+		t.Fatalf("tools = %#v, want only the later replacement's third tool", third.Params["tools"])
+	}
+	server.respond(t, third.ID, map[string]any{})
+	if err := awaitSetTools(t, thirdErr); err != nil {
+		t.Fatalf("third SetTools failed: %v", err)
+	}
+	if _, ok := session.getToolHandler("second"); ok {
+		t.Fatal("cancelled blocked replacement installed a handler")
+	}
 }
 
 func TestSession_MCPAuthRequestSendsHostToken(t *testing.T) {
+	testSessionMCPAuthRequestResponse(t, false)
+}
+
+func TestSession_MCPAuthRequestSendsRuntimeRefresh(t *testing.T) {
+	testSessionMCPAuthRequestResponse(t, true)
+}
+
+func testSessionMCPAuthRequestResponse(t *testing.T, runtimeRefresh bool) {
+	t.Helper()
+	reason := rpc.MCPOauthRequestReasonInitial
+	var supported *bool
+	if runtimeRefresh {
+		reason = rpc.MCPOauthRequestReasonRefresh
+		supported = &runtimeRefresh
+	}
 	stdinR, stdinW := io.Pipe()
 	stdoutR, stdoutW := io.Pipe()
 	defer stdinR.Close()
@@ -119,13 +1314,18 @@ func TestSession_MCPAuthRequestSendsHostToken(t *testing.T) {
 		RPC:       rpc.NewSessionRPC(client, "session-1"),
 	}
 	var observedRequest MCPAuthRequest
-	session.registerMCPAuthHandler(func(request MCPAuthRequest, invocation MCPAuthInvocation) (*MCPAuthResult, error) {
+	var observedCapability bool
+	session.registerMCPAuthHandlers(nil, func(request MCPAuthRequest, invocation MCPAuthInvocation, runtimeRefreshSupported bool) (*MCPAuthResult, error) {
 		observedRequest = request
+		observedCapability = runtimeRefreshSupported
 		if invocation.SessionID != "session-1" {
 			t.Fatalf("expected invocation session-1, got %s", invocation.SessionID)
 		}
 		if request.RequestID != "oauth-request" {
 			t.Fatalf("expected oauth-request, got %s", request.RequestID)
+		}
+		if runtimeRefreshSupported {
+			return MCPAuthResultRuntimeRefresh(), nil
 		}
 		tokenType := "Bearer"
 		return MCPAuthResultToken(&MCPAuthToken{
@@ -138,29 +1338,35 @@ func TestSession_MCPAuthRequestSendsHostToken(t *testing.T) {
 	clientSecret := "static-secret"
 	grantType := rpc.MCPOauthRequiredStaticClientConfigGrantTypeClientCredentials
 	publicClient := false
+	scope := "configured.read"
 	session.handleBroadcastEvent(SessionEvent{
 		Data: &MCPOauthRequiredData{
-			RequestID:        "oauth-request",
-			Reason:           rpc.MCPOauthRequestReasonInitial,
-			ServerName:       "oauth-server",
-			ServerURL:        "https://example.com/mcp",
-			ResourceMetadata: &resourceMetadata,
+			RequestID:               "oauth-request",
+			Reason:                  reason,
+			RuntimeRefreshSupported: supported,
+			ServerName:              "oauth-server",
+			ServerURL:               "https://example.com/mcp",
+			ResourceMetadata:        &resourceMetadata,
 			StaticClientConfig: &MCPOauthRequiredStaticClientConfig{
 				ClientID:     "static-client",
 				ClientSecret: &clientSecret,
 				GrantType:    &grantType,
 				PublicClient: &publicClient,
+				Scope:        &scope,
 			},
 			WwwAuthenticateParams: &MCPOauthWwwAuthenticateParams{
 				ResourceMetadataURL: &resourceMetadataURL,
 			},
 		},
-	})
+	}, nil)
 	if observedRequest.ResourceMetadata == nil || *observedRequest.ResourceMetadata != `{"resource":"https://example.com/mcp"}` {
 		t.Fatalf("expected resource metadata to be propagated, got %#v", observedRequest.ResourceMetadata)
 	}
-	if observedRequest.Reason != MCPOauthRequestReasonInitial {
-		t.Fatalf("expected initial reason, got %q", observedRequest.Reason)
+	if observedRequest.Reason != reason {
+		t.Fatalf("expected reason %q, got %q", reason, observedRequest.Reason)
+	}
+	if observedCapability != runtimeRefresh {
+		t.Fatalf("expected runtimeRefreshSupported %v, got %v", runtimeRefresh, observedCapability)
 	}
 	if observedRequest.WwwAuthenticateParams == nil {
 		t.Fatal("expected WWW-Authenticate params to be propagated")
@@ -174,6 +1380,9 @@ func TestSession_MCPAuthRequestSendsHostToken(t *testing.T) {
 	if observedRequest.StaticClientConfig.GrantType == nil || *observedRequest.StaticClientConfig.GrantType != "client_credentials" {
 		t.Fatalf("expected static client grant type to be propagated, got %#v", observedRequest.StaticClientConfig.GrantType)
 	}
+	if observedRequest.StaticClientConfig.Scope == nil || *observedRequest.StaticClientConfig.Scope != "configured.read" {
+		t.Fatalf("expected static client scope to be propagated, got %#v", observedRequest.StaticClientConfig.Scope)
+	}
 
 	select {
 	case params := <-paramsCh:
@@ -186,6 +1395,12 @@ func TestSession_MCPAuthRequestSendsHostToken(t *testing.T) {
 		result, ok := params["result"].(map[string]any)
 		if !ok {
 			t.Fatalf("expected result object, got %T", params["result"])
+		}
+		if runtimeRefresh {
+			if result["kind"] != "runtimeRefresh" || len(result) != 1 {
+				t.Fatalf("expected token-free runtimeRefresh result, got %v", result)
+			}
+			return
 		}
 		if result["kind"] != "token" {
 			t.Fatalf("expected token kind, got %v", result["kind"])
@@ -203,63 +1418,199 @@ func TestSession_MCPAuthRequestSendsHostToken(t *testing.T) {
 	}
 }
 
-func TestMCPAuthRequestAllowsMissingOptionalMetadata(t *testing.T) {
-	request := MCPAuthRequest{RequestID: "oauth-request"}
-	if request.ResourceMetadata != nil {
-		t.Fatalf("expected no resource metadata, got %#v", request.ResourceMetadata)
-	}
-	if request.WwwAuthenticateParams != nil {
-		t.Fatalf("expected no WWW-Authenticate params, got %#v", request.WwwAuthenticateParams)
+func TestMCPAuthLegacySourceCompatibility(t *testing.T) {
+	request := MCPAuthRequest{"request", "server", "https://example.com/mcp", MCPOauthRequestReasonRefresh, nil, nil, nil}
+	invocation := MCPAuthInvocation{"session"}
+	handler := MCPAuthHandler(func(request MCPAuthRequest, invocation MCPAuthInvocation) (*MCPAuthResult, error) {
+		return MCPAuthResultCancelled(), nil
+	})
+	client := &Client{}
+	var _ interface {
+		CreateSession(context.Context, *CreateSessionOptions) (*Session, error)
+		ResumeSession(context.Context, string, *ResumeSessionOptions) (*Session, error)
+	} = client
+	if request.RequestID != "request" || invocation.SessionID != "session" || handler == nil {
+		t.Fatal("legacy MCP auth construction or client signatures changed")
 	}
 }
 
-func TestMCPOauthRequiredDataAllowsOptionalMetadata(t *testing.T) {
-	var withMetadata rpc.MCPOauthRequiredData
-	if err := json.Unmarshal([]byte(`{
-		"requestId": "oauth-request",
-		"reason": "initial",
-		"serverName": "oauth-server",
-		"serverUrl": "https://example.com/mcp",
-		"wwwAuthenticateParams": {
-			"resourceMetadataUrl": "https://example.com/.well-known/oauth-protected-resource"
-		},
-		"resourceMetadata": "{\"resource\":\"https://example.com/mcp\"}",
-		"staticClientConfig": {
-		    "clientId": "static-client",
-		    "clientSecret": "static-secret",
-		    "publicClient": false
+func TestSession_MCPAuthPrecedenceCapabilityTruthTable(t *testing.T) {
+	supported, unsupported := true, false
+	for _, capability := range []*bool{nil, &unsupported, &supported} {
+		for _, response := range []string{"runtimeRefresh", "token", "cancelled", "cancelled_with_token", "handoff_with_empty_token"} {
+			t.Run(fmt.Sprintf("%v/%s", capability, response), func(t *testing.T) {
+				expected := map[string]any{"kind": "cancelled"}
+				result := MCPAuthResultRuntimeRefresh()
+				switch response {
+				case "token":
+					result.Token = &MCPAuthToken{AccessToken: "host-token"}
+					expected = map[string]any{"kind": "token", "accessToken": "host-token"}
+				case "cancelled":
+					result = MCPAuthResultCancelled()
+				case "cancelled_with_token":
+					result = MCPAuthResultCancelled()
+					result.Token = &MCPAuthToken{AccessToken: "host-token"}
+				case "handoff_with_empty_token":
+					result.Token = &MCPAuthToken{}
+					if capability != nil && *capability {
+						expected = map[string]any{"kind": "runtimeRefresh"}
+					}
+				case "runtimeRefresh":
+					if capability != nil && *capability {
+						expected = map[string]any{"kind": "runtimeRefresh"}
+					}
+				}
+				actual := captureMCPAuthPendingResult(t, &MCPOauthRequiredData{
+					RequestID: "oauth-request", Reason: rpc.MCPOauthRequestReasonRefresh,
+					RuntimeRefreshSupported: capability,
+					ServerName:              "oauth-server", ServerURL: "https://example.com/mcp",
+				}, func(MCPAuthRequest, MCPAuthInvocation) (*MCPAuthResult, error) {
+					return result, nil
+				}, nil)
+				if !reflect.DeepEqual(actual, expected) {
+					t.Fatalf("expected result %v, got %v", expected, actual)
+				}
+			})
 		}
-	}`), &withMetadata); err != nil {
-		t.Fatal(err)
 	}
-	if withMetadata.ResourceMetadata == nil || *withMetadata.ResourceMetadata != `{"resource":"https://example.com/mcp"}` {
-		t.Fatalf("expected resource metadata, got %#v", withMetadata.ResourceMetadata)
-	}
-	if withMetadata.WwwAuthenticateParams == nil {
-		t.Fatal("expected WWW-Authenticate params")
-	}
-	if withMetadata.StaticClientConfig == nil || withMetadata.StaticClientConfig.ClientSecret == nil || *withMetadata.StaticClientConfig.ClientSecret != "static-secret" {
-		t.Fatalf("expected static client secret, got %#v", withMetadata.StaticClientConfig)
-	}
+}
 
-	var withoutMetadata rpc.MCPOauthRequiredData
-	if err := json.Unmarshal([]byte(`{
-		"requestId": "oauth-request",
-		"reason": "initial",
-		"serverName": "oauth-server",
-		"serverUrl": "https://example.com/mcp"
-	}`), &withoutMetadata); err != nil {
+func TestSession_OptInMCPAuthPrecedenceCapabilityTruthTable(t *testing.T) {
+	for _, capability := range []*bool{Bool(true), Bool(false), nil} {
+		for _, result := range []*MCPAuthResult{
+			MCPAuthResultRuntimeRefresh(),
+			{Kind: MCPAuthResultKindRuntimeRefresh, Token: &MCPAuthToken{}},
+			{Kind: MCPAuthResultKindRuntimeRefresh, Token: &MCPAuthToken{AccessToken: "host-token"}},
+			MCPAuthResultCancelled(),
+			{Kind: MCPAuthResultKindCancelled, Token: &MCPAuthToken{AccessToken: "host-token"}},
+		} {
+			name := fmt.Sprintf("capability=%v kind=%s token=%v", capability != nil && *capability, result.Kind, result.Token)
+			if capability == nil {
+				name = "missing " + name
+			}
+			t.Run(name, func(t *testing.T) {
+				actual := captureMCPAuthPendingResult(t, &MCPOauthRequiredData{
+					RequestID: "request", Reason: rpc.MCPOauthRequestReasonRefresh, RuntimeRefreshSupported: capability,
+				}, nil, func(request MCPAuthRequest, invocation MCPAuthInvocation, supported bool) (*MCPAuthResult, error) {
+					if supported != (capability != nil && *capability) {
+						t.Errorf("handler capability=%v, want %v", supported, capability != nil && *capability)
+					}
+					return result, nil
+				})
+				expected := "cancelled"
+				if result.Kind != MCPAuthResultKindCancelled {
+					if result.Token != nil && result.Token.AccessToken != "" {
+						expected = "token"
+					} else if capability != nil && *capability {
+						expected = "runtimeRefresh"
+					}
+				}
+				if actual["kind"] != expected {
+					t.Fatalf("expected %s, got %+v", expected, actual)
+				}
+			})
+		}
+	}
+}
+
+func captureMCPAuthPendingResult(t *testing.T, data *MCPOauthRequiredData, handler MCPAuthHandler, refreshHandler MCPAuthRuntimeRefreshHandler) map[string]any {
+	t.Helper()
+	stdinR, stdinW := io.Pipe()
+	stdoutR, stdoutW := io.Pipe()
+	defer stdinR.Close()
+	defer stdinW.Close()
+	defer stdoutR.Close()
+	defer stdoutW.Close()
+
+	client := jsonrpc2.NewClient(stdinW, stdoutR)
+	client.Start()
+	defer client.Stop()
+
+	paramsCh := make(chan map[string]any, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		frame, err := readTestJSONRPCFrame(stdinR)
+		if err != nil {
+			errCh <- err
+			return
+		}
+		var request struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params map[string]any  `json:"params"`
+		}
+		if err := json.Unmarshal(frame, &request); err != nil {
+			errCh <- err
+			return
+		}
+		if request.Method != "session.mcp.oauth.handlePendingRequest" {
+			errCh <- fmt.Errorf("expected session.mcp.oauth.handlePendingRequest, got %s", request.Method)
+			return
+		}
+		paramsCh <- request.Params
+		response, err := json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      json.RawMessage(request.ID),
+			"result":  map[string]any{"success": true},
+		})
+		if err != nil {
+			errCh <- err
+			return
+		}
+		if _, err := fmt.Fprintf(stdoutW, "Content-Length: %d\r\n\r\n%s", len(response), response); err != nil {
+			errCh <- err
+		}
+	}()
+
+	session := &Session{
+		SessionID: "session-1",
+		client:    client,
+		RPC:       rpc.NewSessionRPC(client, "session-1"),
+	}
+	session.registerMCPAuthHandlers(handler, refreshHandler)
+	session.handleBroadcastEvent(SessionEvent{Data: data}, nil)
+
+	select {
+	case params := <-paramsCh:
+		if params["requestId"] != data.RequestID {
+			t.Fatalf("expected requestId %s, got %v", data.RequestID, params["requestId"])
+		}
+		result, ok := params["result"].(map[string]any)
+		if !ok {
+			t.Fatalf("expected result object, got %T", params["result"])
+		}
+		return result
+	case err := <-errCh:
 		t.Fatal(err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for MCP OAuth response")
 	}
-	if withoutMetadata.ResourceMetadata != nil {
-		t.Fatalf("expected no resource metadata, got %#v", withoutMetadata.ResourceMetadata)
-	}
-	if withoutMetadata.WwwAuthenticateParams != nil {
-		t.Fatalf("expected no WWW-Authenticate params, got %#v", withoutMetadata.WwwAuthenticateParams)
-	}
+	return nil
 }
 
 func captureSetModelRequest(t *testing.T, opts *SetModelOptions) map[string]any {
+	t.Helper()
+	return captureModelRequest(t, "session.model.switchTo", func(session *Session) error {
+		return session.SetModel(context.Background(), "gpt-4.1", opts)
+	})
+}
+
+func captureSetModelRequestForModel(t *testing.T, model string, opts *SetModelOptions) map[string]any {
+	t.Helper()
+	return captureModelRequest(t, "session.model.switchTo", func(session *Session) error {
+		return session.SetModel(context.Background(), model, opts)
+	})
+}
+
+func captureSetAutoTierRequest(t *testing.T, autoTier *AutoTier) map[string]any {
+	t.Helper()
+	return captureModelRequest(t, "session.model.switchAutoTier", func(session *Session) error {
+		_, err := session.SetAutoTier(context.Background(), autoTier)
+		return err
+	})
+}
+
+func captureModelRequest(t *testing.T, method string, invoke func(*Session) error) map[string]any {
 	t.Helper()
 
 	stdinR, stdinW := io.Pipe()
@@ -292,8 +1643,8 @@ func captureSetModelRequest(t *testing.T, opts *SetModelOptions) map[string]any 
 			errCh <- err
 			return
 		}
-		if request.Method != "session.model.switchTo" {
-			errCh <- fmt.Errorf("expected session.model.switchTo, got %s", request.Method)
+		if request.Method != method {
+			errCh <- fmt.Errorf("expected %s, got %s", method, request.Method)
 			return
 		}
 
@@ -302,7 +1653,7 @@ func captureSetModelRequest(t *testing.T, opts *SetModelOptions) map[string]any 
 		response := map[string]any{
 			"jsonrpc": "2.0",
 			"id":      json.RawMessage(request.ID),
-			"result":  map[string]any{},
+			"result":  map[string]any{"status": "pending"},
 		}
 		data, err := json.Marshal(response)
 		if err != nil {
@@ -320,8 +1671,8 @@ func captureSetModelRequest(t *testing.T, opts *SetModelOptions) map[string]any 
 		client:    client,
 		RPC:       rpc.NewSessionRPC(client, "session-1"),
 	}
-	if err := session.SetModel(context.Background(), "gpt-4.1", opts); err != nil {
-		t.Fatalf("SetModel failed: %v", err)
+	if err := invoke(session); err != nil {
+		t.Fatalf("model request failed: %v", err)
 	}
 
 	select {
@@ -330,7 +1681,7 @@ func captureSetModelRequest(t *testing.T, opts *SetModelOptions) map[string]any 
 	case err := <-errCh:
 		t.Fatal(err)
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for session.model.switchTo request")
+		t.Fatalf("timed out waiting for %s request", method)
 	}
 	return nil
 }
@@ -366,27 +1717,395 @@ func readTestJSONRPCFrame(r io.Reader) ([]byte, error) {
 	return data, err
 }
 
-func TestSession_On(t *testing.T) {
-	t.Run("multiple handlers all receive events", func(t *testing.T) {
-		session, cleanup := newTestSession()
-		defer cleanup()
+type setToolsJSONRPCRequest struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params map[string]any  `json:"params"`
+}
 
-		var wg sync.WaitGroup
-		wg.Add(3)
-		var received1, received2, received3 bool
-		session.On(func(event SessionEvent) { received1 = true; wg.Done() })
-		session.On(func(event SessionEvent) { received2 = true; wg.Done() })
-		session.On(func(event SessionEvent) { received3 = true; wg.Done() })
+type setToolsTestServer struct {
+	stdinR  *io.PipeReader
+	stdinW  *io.PipeWriter
+	stdoutR *io.PipeReader
+	stdoutW *io.PipeWriter
+	client  *jsonrpc2.Client
+	mu      sync.Mutex
+	request chan setToolsJSONRPCRequest
+	errs    chan error
+}
 
-		session.dispatchEvent(newTestEvent())
-		wg.Wait()
+func newSetToolsTestSession(t *testing.T) (*Session, *setToolsTestServer) {
+	t.Helper()
 
-		if !received1 || !received2 || !received3 {
-			t.Errorf("Expected all handlers to receive event, got received1=%v, received2=%v, received3=%v",
-				received1, received2, received3)
+	stdinR, stdinW := io.Pipe()
+	stdoutR, stdoutW := io.Pipe()
+	client := jsonrpc2.NewClient(stdinW, stdoutR)
+	client.Start()
+
+	server := &setToolsTestServer{
+		stdinR:  stdinR,
+		stdinW:  stdinW,
+		stdoutR: stdoutR,
+		stdoutW: stdoutW,
+		client:  client,
+		request: make(chan setToolsJSONRPCRequest, 16),
+		errs:    make(chan error, 1),
+	}
+	go server.readRequests()
+	session := &Session{
+		SessionID:    "session-1",
+		client:       client,
+		toolHandlers: make(map[string]ToolHandler),
+		RPC:          rpc.NewSessionRPC(client, "session-1"),
+	}
+	t.Cleanup(func() {
+		session.cancelPendingExternalTools()
+		client.Stop()
+		stdinR.Close()
+		stdinW.Close()
+		stdoutR.Close()
+		stdoutW.Close()
+	})
+	return session, server
+}
+
+func (s *setToolsTestServer) readRequests() {
+	for {
+		frame, err := readTestJSONRPCFrame(s.stdinR)
+		if err != nil {
+			return
+		}
+
+		var request setToolsJSONRPCRequest
+		if err := json.Unmarshal(frame, &request); err != nil {
+			select {
+			case s.errs <- err:
+			default:
+			}
+			return
+		}
+		s.request <- request
+	}
+}
+
+func (s *setToolsTestServer) expectRequest(t *testing.T, method string) setToolsJSONRPCRequest {
+	t.Helper()
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	for {
+		select {
+		case request := <-s.request:
+			if method == "session.send" && request.Method == "session.sendAndWait" {
+				s.respondError(t, request.ID, -32601, "Method not found")
+				continue
+			}
+			if request.Method != method {
+				t.Fatalf("method = %s, want %s", request.Method, method)
+			}
+			return request
+		case err := <-s.errs:
+			t.Fatal(err)
+			return setToolsJSONRPCRequest{}
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for %s request", method)
+			return setToolsJSONRPCRequest{}
+		}
+	}
+}
+
+func (s *setToolsTestServer) expectNoRequest(t *testing.T) {
+	t.Helper()
+	select {
+	case request := <-s.request:
+		t.Fatalf("unexpected request while replacement should be blocked: %s", request.Method)
+	case err := <-s.errs:
+		t.Fatal(err)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// expectNoRequestUntil fails if a request arrives before done closes. done must
+// close only once the producer can no longer send; a sender awaiting a reply
+// keeps it open, so an unexpected request is seen before it closes.
+func (s *setToolsTestServer) expectNoRequestUntil(t *testing.T, done <-chan struct{}, producer string) {
+	t.Helper()
+	select {
+	case request := <-s.request:
+		t.Fatalf("unexpected %s request before %s finished", request.Method, producer)
+	case err := <-s.errs:
+		t.Fatal(err)
+	case <-done:
+	}
+	select {
+	case request := <-s.request:
+		t.Fatalf("unexpected %s request from %s", request.Method, producer)
+	case err := <-s.errs:
+		t.Fatal(err)
+	default:
+	}
+}
+
+func (s *setToolsTestServer) respond(t *testing.T, id json.RawMessage, result any) {
+	t.Helper()
+	s.writeResponse(t, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"result":  result,
+	})
+}
+
+func (s *setToolsTestServer) respondError(t *testing.T, id json.RawMessage, code int, message string) {
+	t.Helper()
+	s.writeResponse(t, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"error": map[string]any{
+			"code":    code,
+			"message": message,
+		},
+	})
+}
+
+func (s *setToolsTestServer) writeResponse(t *testing.T, response map[string]any) {
+	t.Helper()
+	data, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := fmt.Fprintf(s.stdoutW, "Content-Length: %d\r\n\r\n%s", len(data), data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func awaitSetTools(t *testing.T, errCh <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-errCh:
+		return err
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SetTools")
+	}
+	return nil
+}
+
+func waitForToolHandlerResult(t *testing.T, session *Session, name, want string) {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for {
+		handler, ok := session.getToolHandler(name)
+		if ok {
+			result, err := handler(ToolInvocation{})
+			if err == nil && result.TextResultForLLM == want {
+				return
+			}
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s handler to return %q", name, want)
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+func TestSession_SendAndWaitSkipsSubagentAndAutopilotContinuationIdle(t *testing.T) {
+	t.Run("with root reply", func(t *testing.T) {
+		checkSendAndWaitSkipsSubagentAndAutopilotContinuationIdle(t, true)
+	})
+	t.Run("without root reply", func(t *testing.T) {
+		checkSendAndWaitSkipsSubagentAndAutopilotContinuationIdle(t, false)
+	})
+}
+
+func checkSendAndWaitSkipsSubagentAndAutopilotContinuationIdle(t *testing.T, rootReplies bool) {
+	stdinR, stdinW := io.Pipe()
+	stdoutR, stdoutW := io.Pipe()
+	defer stdinR.Close()
+	defer stdinW.Close()
+	defer stdoutR.Close()
+	defer stdoutW.Close()
+
+	client := jsonrpc2.NewClient(stdinW, stdoutR)
+	client.Start()
+	defer client.Stop()
+
+	requestReceived := make(chan struct{})
+	errCh := make(chan error, 1)
+	go func() {
+		frame, err := readLegacySessionSendFrame(stdinR, stdoutW)
+		if err != nil {
+			errCh <- err
+			return
+		}
+
+		var request struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if err := json.Unmarshal(frame, &request); err != nil {
+			errCh <- err
+			return
+		}
+		if request.Method != "session.send" {
+			errCh <- fmt.Errorf("expected session.send, got %s", request.Method)
+			return
+		}
+
+		response := map[string]any{
+			"jsonrpc": "2.0",
+			"id":      json.RawMessage(request.ID),
+			"result":  map[string]any{"messageId": "message-1"},
+		}
+		data, err := json.Marshal(response)
+		if err != nil {
+			errCh <- err
+			return
+		}
+		if _, err := fmt.Fprintf(stdoutW, "Content-Length: %d\r\n\r\n%s", len(data), data); err != nil {
+			errCh <- err
+			return
+		}
+		close(requestReceived)
+	}()
+
+	session := &Session{
+		SessionID: "session-1",
+		client:    client,
+		RPC:       rpc.NewSessionRPC(client, "session-1"),
+		handlers:  make([]*sessionHandler, 0),
+		eventCh:   make(chan SessionEvent, 8),
+		eventDone: make(chan struct{}),
+	}
+	go session.processEvents()
+	defer session.stopEventProcessing()
+
+	resultCh := make(chan *SessionEvent, 1)
+	go func() {
+		result, err := session.SendAndWait(t.Context(), MessageOptions{Prompt: "keep going"})
+		if err != nil {
+			errCh <- err
+			return
+		}
+		resultCh <- result
+	}()
+
+	select {
+	case <-requestReceived:
+	case err := <-errCh:
+		t.Fatal(err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for session.send request")
+	}
+	session.dispatchEvent(SessionEvent{Data: &UserMessageData{
+		Content:   "keep going",
+		MessageID: ptr("message-1"),
+	}})
+
+	continuationIdleProcessed := make(chan struct{})
+	childMessageProcessed := make(chan struct{})
+	childErrorProcessed := make(chan struct{})
+	childIdleProcessed := make(chan struct{})
+	childID := "child-1"
+	unsubscribe := session.On(func(event SessionEvent) {
+		if event.AgentID != nil && *event.AgentID == childID {
+			switch event.Data.(type) {
+			case *AssistantMessageData:
+				close(childMessageProcessed)
+			case *SessionErrorData:
+				close(childErrorProcessed)
+			case *SessionIdleData:
+				close(childIdleProcessed)
+			}
+		}
+		if idle, ok := event.Data.(*SessionIdleData); ok &&
+			idle.Mode != nil && *idle.Mode == SessionModeAutopilot {
+			close(continuationIdleProcessed)
 		}
 	})
+	defer unsubscribe()
 
+	session.dispatchEvent(SessionEvent{AgentID: &childID, Data: &AssistantMessageData{
+		Content:   "child reply",
+		MessageID: "child-message",
+	}})
+	session.dispatchEvent(SessionEvent{AgentID: &childID, Data: &SessionErrorData{
+		Message: "child failed",
+	}})
+	session.dispatchEvent(SessionEvent{AgentID: &childID, Data: &SessionIdleData{}})
+
+	autopilot := SessionModeAutopilot
+	if rootReplies {
+		session.dispatchEvent(SessionEvent{Data: &AssistantMessageData{
+			Content:   "intermediate",
+			MessageID: "assistant-1",
+		}})
+	}
+	session.dispatchEvent(SessionEvent{Data: &SessionIdleData{Mode: &autopilot}})
+
+	select {
+	case <-continuationIdleProcessed:
+	case err := <-errCh:
+		t.Fatal(err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for autopilot continuation idle")
+	}
+	for name, delivered := range map[string]<-chan struct{}{
+		"child assistant message": childMessageProcessed,
+		"child session error":     childErrorProcessed,
+		"child session idle":      childIdleProcessed,
+	} {
+		select {
+		case <-delivered:
+		default:
+			t.Fatalf("%s was not delivered to subscribers", name)
+		}
+	}
+
+	select {
+	case <-resultCh:
+		t.Fatal("SendAndWait returned at a child or autopilot continuation idle")
+	case err := <-errCh:
+		t.Fatalf("SendAndWait failed on a child error: %v", err)
+	default:
+	}
+
+	interactive := SessionModeInteractive
+	if rootReplies {
+		session.dispatchEvent(SessionEvent{Data: &AssistantMessageData{
+			Content:   "final",
+			MessageID: "assistant-2",
+		}})
+	}
+	session.dispatchEvent(SessionEvent{Data: &SessionIdleData{Mode: &interactive}})
+
+	select {
+	case result := <-resultCh:
+		if !rootReplies {
+			if result != nil {
+				t.Fatalf("child reply supplied the parent result: %+v", result)
+			}
+			return
+		}
+		if result == nil {
+			t.Fatal("expected root assistant message, got nil")
+		}
+		message, ok := result.Data.(*AssistantMessageData)
+		if !ok {
+			t.Fatalf("expected assistant message, got %T", result.Data)
+		}
+		if message.Content != "final" {
+			t.Fatalf("expected final assistant message, got %q", message.Content)
+		}
+	case err := <-errCh:
+		t.Fatal(err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for terminal idle")
+	}
+}
+
+func TestSession_On(t *testing.T) {
 	t.Run("unsubscribing one handler does not affect others", func(t *testing.T) {
 		session, cleanup := newTestSession()
 		defer cleanup()
@@ -526,6 +2245,50 @@ func TestSession_On(t *testing.T) {
 		}
 	})
 
+	t.Run("a busy handler does not block dispatch or reorder events", func(t *testing.T) {
+		session := &Session{
+			handlers:  make([]*sessionHandler, 0),
+			eventCh:   make(chan SessionEvent, 1),
+			eventDone: make(chan struct{}),
+		}
+		go session.processEvents()
+		defer session.stopEventProcessing()
+
+		const totalEvents = 50
+		release := make(chan struct{})
+		received := make(chan string, totalEvents)
+		session.On(func(event SessionEvent) {
+			<-release
+			received <- event.ID
+		})
+
+		dispatched := make(chan struct{})
+		go func() {
+			defer close(dispatched)
+			for i := 0; i < totalEvents; i++ {
+				session.dispatchEvent(SessionEvent{ID: strconv.Itoa(i), Data: &SessionIdleData{}})
+			}
+		}()
+		select {
+		case <-dispatched:
+		case <-time.After(2 * time.Second):
+			close(release)
+			t.Fatal("dispatchEvent blocked while a handler was busy")
+		}
+
+		close(release)
+		for i := 0; i < totalEvents; i++ {
+			select {
+			case got := <-received:
+				if want := strconv.Itoa(i); got != want {
+					t.Fatalf("event %d delivered as %q, want %q", i, got, want)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("handler received %d of %d events", i, totalEvents)
+			}
+		}
+	})
+
 	t.Run("handler panic does not halt delivery", func(t *testing.T) {
 		session, cleanup := newTestSession()
 		defer cleanup()
@@ -554,69 +2317,6 @@ func TestSession_On(t *testing.T) {
 }
 
 func TestSession_CommandRouting(t *testing.T) {
-	t.Run("routes command.execute event to the correct handler", func(t *testing.T) {
-		session, cleanup := newTestSession()
-		defer cleanup()
-
-		var receivedCtx CommandContext
-		session.registerCommands([]CommandDefinition{
-			{
-				Name:        "deploy",
-				Description: "Deploy the app",
-				Handler: func(ctx CommandContext) error {
-					receivedCtx = ctx
-					return nil
-				},
-			},
-			{
-				Name:        "rollback",
-				Description: "Rollback",
-				Handler: func(ctx CommandContext) error {
-					return nil
-				},
-			},
-		})
-
-		// Simulate the dispatch — executeCommandAndRespond will fail on RPC (nil client)
-		// but the handler will still be invoked. We test routing only.
-		_, ok := session.getCommandHandler("deploy")
-		if !ok {
-			t.Fatal("Expected 'deploy' handler to be registered")
-		}
-		_, ok = session.getCommandHandler("rollback")
-		if !ok {
-			t.Fatal("Expected 'rollback' handler to be registered")
-		}
-		_, ok = session.getCommandHandler("nonexistent")
-		if ok {
-			t.Fatal("Expected 'nonexistent' handler to NOT be registered")
-		}
-
-		// Directly invoke handler to verify context is correct
-		handler, _ := session.getCommandHandler("deploy")
-		err := handler(CommandContext{
-			SessionID:   "test-session",
-			Command:     "/deploy production",
-			CommandName: "deploy",
-			Args:        "production",
-		})
-		if err != nil {
-			t.Fatalf("Handler returned error: %v", err)
-		}
-		if receivedCtx.SessionID != "test-session" {
-			t.Errorf("Expected sessionID 'test-session', got %q", receivedCtx.SessionID)
-		}
-		if receivedCtx.CommandName != "deploy" {
-			t.Errorf("Expected commandName 'deploy', got %q", receivedCtx.CommandName)
-		}
-		if receivedCtx.Command != "/deploy production" {
-			t.Errorf("Expected command '/deploy production', got %q", receivedCtx.Command)
-		}
-		if receivedCtx.Args != "production" {
-			t.Errorf("Expected args 'production', got %q", receivedCtx.Args)
-		}
-	})
-
 	t.Run("skips commands with empty name or nil handler", func(t *testing.T) {
 		session, cleanup := newTestSession()
 		defer cleanup()
@@ -641,138 +2341,18 @@ func TestSession_CommandRouting(t *testing.T) {
 		}
 	})
 
-	t.Run("handler error is propagated", func(t *testing.T) {
-		session, cleanup := newTestSession()
-		defer cleanup()
-
-		handlerCalled := false
-		session.registerCommands([]CommandDefinition{
-			{
-				Name: "fail",
-				Handler: func(ctx CommandContext) error {
-					handlerCalled = true
-					return fmt.Errorf("deploy failed")
-				},
-			},
-		})
-
-		handler, ok := session.getCommandHandler("fail")
-		if !ok {
-			t.Fatal("Expected 'fail' handler to be registered")
-		}
-
-		err := handler(CommandContext{
-			SessionID:   "test-session",
-			CommandName: "fail",
-			Command:     "/fail",
-			Args:        "",
-		})
-
-		if !handlerCalled {
-			t.Error("Expected handler to be called")
-		}
-		if err == nil {
-			t.Fatal("Expected error from handler")
-		}
-		if !strings.Contains(err.Error(), "deploy failed") {
-			t.Errorf("Expected error to contain 'deploy failed', got %q", err.Error())
-		}
-	})
-
-	t.Run("unknown command returns no handler", func(t *testing.T) {
-		session, cleanup := newTestSession()
-		defer cleanup()
-
-		session.registerCommands([]CommandDefinition{
-			{Name: "deploy", Handler: func(ctx CommandContext) error { return nil }},
-		})
-
-		_, ok := session.getCommandHandler("unknown")
-		if ok {
-			t.Error("Expected no handler for unknown command")
-		}
-	})
 }
 
 func TestSession_Capabilities(t *testing.T) {
-	t.Run("defaults capabilities when not injected", func(t *testing.T) {
-		session, cleanup := newTestSession()
-		defer cleanup()
-
-		caps := session.Capabilities()
-		if caps.UI != nil {
-			t.Errorf("Expected UI to be nil by default, got %+v", caps.UI)
-		}
-	})
-
-	t.Run("setCapabilities stores and retrieves capabilities", func(t *testing.T) {
-		session, cleanup := newTestSession()
-		defer cleanup()
-
-		session.setCapabilities(&SessionCapabilities{
-			UI: &UICapabilities{Elicitation: true},
-		})
-		caps := session.Capabilities()
-		if caps.UI == nil || !caps.UI.Elicitation {
-			t.Errorf("Expected UI.Elicitation to be true")
-		}
-	})
-
 	t.Run("setCapabilities with nil resets to empty", func(t *testing.T) {
 		session, cleanup := newTestSession()
 		defer cleanup()
 
-		session.setCapabilities(&SessionCapabilities{
-			UI: &UICapabilities{Elicitation: true},
-		})
+		session.setCapabilities(withSessionUICapabilities(UICapabilities{Elicitation: true}))
 		session.setCapabilities(nil)
 		caps := session.Capabilities()
 		if caps.UI != nil {
 			t.Errorf("Expected UI to be nil after reset, got %+v", caps.UI)
-		}
-	})
-
-	t.Run("capabilities.changed event updates session capabilities", func(t *testing.T) {
-		session, cleanup := newTestSession()
-		defer cleanup()
-
-		// Initially no capabilities
-		caps := session.Capabilities()
-		if caps.UI != nil {
-			t.Fatal("Expected UI to be nil initially")
-		}
-
-		// Dispatch a capabilities.changed event with elicitation=true
-		elicitTrue := true
-		session.dispatchEvent(SessionEvent{
-			Data: &CapabilitiesChangedData{
-				UI: &CapabilitiesChangedUI{Elicitation: &elicitTrue},
-			},
-		})
-
-		// Capabilities are updated by handleBroadcastEvent which runs in a goroutine.
-		// Poll instead of sleep so the test is bound by event processing, not arbitrary
-		// timing — fast machines exit immediately, slow ones still get 2s.
-		caps = waitForCapability(t, session, func(c SessionCapabilities) bool {
-			return c.UI != nil && c.UI.Elicitation
-		}, 2*time.Second)
-		if caps.UI == nil || !caps.UI.Elicitation {
-			t.Error("Expected UI.Elicitation to be true after capabilities.changed event")
-		}
-
-		// Dispatch with elicitation=false
-		elicitFalse := false
-		session.dispatchEvent(SessionEvent{
-			Data: &CapabilitiesChangedData{
-				UI: &CapabilitiesChangedUI{Elicitation: &elicitFalse},
-			},
-		})
-
-		caps = waitForCapability(t, session, func(c SessionCapabilities) bool {
-			return c.UI != nil && !c.UI.Elicitation
-		}, 2*time.Second)
-		if caps.UI == nil || caps.UI.Elicitation {
-			t.Error("Expected UI.Elicitation to be false after second capabilities.changed event")
 		}
 	})
 
@@ -953,9 +2533,7 @@ func TestSession_ElicitationCapabilityGating(t *testing.T) {
 		session, cleanup := newTestSession()
 		defer cleanup()
 
-		session.setCapabilities(&SessionCapabilities{
-			UI: &UICapabilities{Elicitation: true},
-		})
+		session.setCapabilities(withSessionUICapabilities(UICapabilities{Elicitation: true}))
 		err := session.assertElicitation()
 		if err != nil {
 			t.Errorf("Expected no error when elicitation capability is present, got %v", err)
@@ -963,73 +2541,82 @@ func TestSession_ElicitationCapabilityGating(t *testing.T) {
 	})
 }
 
-func TestSession_ElicitationHandler(t *testing.T) {
-	t.Run("registerElicitationHandler stores handler", func(t *testing.T) {
+func withSessionUICapabilities(ui UICapabilities) *SessionCapabilities {
+	return &SessionCapabilities{UI: &ui}
+}
+
+func TestSession_CapabilitiesChangedKeepsCapabilitiesItDoesNotName(t *testing.T) {
+	changed := func(session *Session, ui CapabilitiesChangedUI) {
+		session.dispatchEvent(SessionEvent{Data: &CapabilitiesChangedData{UI: &ui}})
+	}
+
+	t.Run("an elicitation change keeps mcpApps", func(t *testing.T) {
 		session, cleanup := newTestSession()
 		defer cleanup()
+		session.setCapabilities(withSessionUICapabilities(UICapabilities{MCPApps: true}))
+		before := session.Capabilities()
 
-		if session.getElicitationHandler() != nil {
-			t.Error("Expected nil handler before registration")
+		changed(session, CapabilitiesChangedUI{Elicitation: Bool(true)})
+
+		caps := waitForCapability(t, session, func(c SessionCapabilities) bool {
+			return c.UI != nil && c.UI.Elicitation
+		}, 2*time.Second)
+		if caps.UI == nil || !caps.UI.Elicitation || !caps.UI.MCPApps {
+			t.Fatalf("expected elicitation applied and mcpApps kept, got %+v", caps.UI)
 		}
-
-		session.registerElicitationHandler(func(ctx ElicitationContext) (ElicitationResult, error) {
-			return ElicitationResult{Action: ElicitationActionAccept}, nil
-		})
-
-		if session.getElicitationHandler() == nil {
-			t.Error("Expected non-nil handler after registration")
+		if before.UI.Elicitation {
+			t.Error("capabilities read before the event were modified in place")
 		}
 	})
 
-	t.Run("handler error is returned correctly", func(t *testing.T) {
+	t.Run("an mcpApps change is applied and keeps elicitation", func(t *testing.T) {
 		session, cleanup := newTestSession()
 		defer cleanup()
+		session.setCapabilities(withSessionUICapabilities(UICapabilities{Elicitation: true}))
 
-		session.registerElicitationHandler(func(ctx ElicitationContext) (ElicitationResult, error) {
-			return ElicitationResult{}, fmt.Errorf("handler exploded")
-		})
+		changed(session, CapabilitiesChangedUI{MCPApps: Bool(true)})
 
-		handler := session.getElicitationHandler()
-		if handler == nil {
-			t.Fatal("Expected non-nil handler")
-		}
-
-		_, err := handler(
-			ElicitationContext{SessionID: "test-session", Message: "Pick a color"},
-		)
-		if err == nil {
-			t.Fatal("Expected error from handler")
-		}
-		if !strings.Contains(err.Error(), "handler exploded") {
-			t.Errorf("Expected error to contain 'handler exploded', got %q", err.Error())
+		caps := waitForCapability(t, session, func(c SessionCapabilities) bool {
+			return c.UI != nil && c.UI.MCPApps
+		}, 2*time.Second)
+		if caps.UI == nil || !caps.UI.MCPApps || !caps.UI.Elicitation {
+			t.Fatalf("expected mcpApps applied and elicitation kept, got %+v", caps.UI)
 		}
 	})
 
-	t.Run("handler success returns result", func(t *testing.T) {
+	t.Run("a change to false keeps the other capability", func(t *testing.T) {
 		session, cleanup := newTestSession()
 		defer cleanup()
+		session.setCapabilities(withSessionUICapabilities(UICapabilities{Elicitation: true, MCPApps: true}))
 
-		session.registerElicitationHandler(func(ctx ElicitationContext) (ElicitationResult, error) {
-			return ElicitationResult{
-				Action:  ElicitationActionAccept,
-				Content: map[string]any{"color": "blue"},
-			}, nil
-		})
+		changed(session, CapabilitiesChangedUI{Elicitation: Bool(false)})
 
-		handler := session.getElicitationHandler()
-		result, err := handler(
-			ElicitationContext{SessionID: "test-session", Message: "Pick a color"},
-		)
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if result.Action != ElicitationActionAccept {
-			t.Errorf("Expected action 'accept', got %q", result.Action)
-		}
-		if result.Content["color"] != "blue" {
-			t.Errorf("Expected content color 'blue', got %v", result.Content["color"])
+		caps := waitForCapability(t, session, func(c SessionCapabilities) bool {
+			return c.UI != nil && !c.UI.Elicitation
+		}, 2*time.Second)
+		if caps.UI == nil || caps.UI.Elicitation || !caps.UI.MCPApps {
+			t.Fatalf("expected elicitation off and mcpApps kept, got %+v", caps.UI)
 		}
 	})
+}
+
+func TestSession_CapabilitiesChangedAppliesInNotificationOrder(t *testing.T) {
+	session, cleanup := newTestSession()
+	defer cleanup()
+	session.setCapabilities(withSessionUICapabilities(UICapabilities{Elicitation: true}))
+
+	for _, enabled := range []bool{true, false, true, false} {
+		session.dispatchEvent(SessionEvent{
+			Data: &CapabilitiesChangedData{
+				UI: &CapabilitiesChangedUI{MCPApps: Bool(enabled)},
+			},
+		})
+
+		caps := session.Capabilities()
+		if caps.UI == nil || caps.UI.MCPApps != enabled || !caps.UI.Elicitation {
+			t.Fatalf("expected mcpApps=%v and elicitation kept immediately after dispatch, got %+v", enabled, caps.UI)
+		}
+	}
 }
 
 func TestSession_PostToolUseFailureHook(t *testing.T) {
@@ -1098,6 +2685,120 @@ func TestSession_PostToolUseFailureHook(t *testing.T) {
 	})
 }
 
+func TestSession_UserPromptSubmittedHookBlocks(t *testing.T) {
+	cases := []struct {
+		name   string
+		output *UserPromptSubmittedHookOutput
+		want   string
+	}{
+		{
+			"block with a reason",
+			&UserPromptSubmittedHookOutput{Decision: "block", Reason: "Prompts may not mention launch codes."},
+			`{"decision":"block","reason":"Prompts may not mention launch codes."}`,
+		},
+		{"no decision", &UserPromptSubmittedHookOutput{AdditionalContext: "Be brief."}, `{"additionalContext":"Be brief."}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			session, cleanup := newTestSession()
+			defer cleanup()
+			session.registerHooks(&SessionHooks{
+				OnUserPromptSubmitted: func(UserPromptSubmittedHookInput, HookInvocation) (*UserPromptSubmittedHookOutput, error) {
+					return tc.output, nil
+				},
+			})
+
+			raw := json.RawMessage(`{"sessionId": "sess-1", "timestamp": 1700000000, "cwd": "/work", "prompt": "Hi"}`)
+			output, err := session.handleHooksInvoke("userPromptSubmitted", raw)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			encoded, err := json.Marshal(output)
+			if err != nil {
+				t.Fatalf("marshal output: %v", err)
+			}
+			if string(encoded) != tc.want {
+				t.Errorf("expected output %s, got %s", tc.want, encoded)
+			}
+		})
+	}
+}
+
+func TestSession_ErrorHooksDecodeCliErrorObject(t *testing.T) {
+	cases := []struct {
+		name  string
+		error string
+		want  string
+	}{
+		{"error object", `"error": {"name": "Error", "message": "model timeout", "stack": "Error: model timeout"},`, "model timeout"},
+		{"string", `"error": "boom",`, "boom"},
+		{"null", `"error": null,`, ""},
+		{"absent", ``, ""},
+		{"object without a string message", `"error": {"code": 7},`, `{"code":7}`},
+	}
+	for _, tc := range cases {
+		t.Run("errorOccurred/"+tc.name, func(t *testing.T) {
+			session, cleanup := newTestSession()
+			defer cleanup()
+
+			var captured *ErrorOccurredHookInput
+			session.registerHooks(&SessionHooks{
+				OnErrorOccurred: func(input ErrorOccurredHookInput, _ HookInvocation) (*ErrorOccurredHookOutput, error) {
+					captured = &input
+					return nil, nil
+				},
+			})
+
+			raw := json.RawMessage(`{"sessionId": "sess-1", "timestamp": 1700000000, "cwd": "/work", ` + tc.error +
+				` "errorContext": "model_call", "recoverable": true}`)
+			if _, err := session.handleHooksInvoke("errorOccurred", raw); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if captured == nil {
+				t.Fatal("OnErrorOccurred did not run")
+			}
+			if captured.Error != tc.want {
+				t.Errorf("expected error %q, got %q", tc.want, captured.Error)
+			}
+			if captured.ErrorContext != "model_call" || !captured.Recoverable {
+				t.Errorf("unexpected input: %+v", *captured)
+			}
+		})
+
+		// Both inputs decode through hookErrorText; one sessionEnd row proves its wiring.
+		if tc.name != "error object" {
+			continue
+		}
+		t.Run("sessionEnd/"+tc.name, func(t *testing.T) {
+			session, cleanup := newTestSession()
+			defer cleanup()
+
+			var captured *SessionEndHookInput
+			session.registerHooks(&SessionHooks{
+				OnSessionEnd: func(input SessionEndHookInput, _ HookInvocation) (*SessionEndHookOutput, error) {
+					captured = &input
+					return nil, nil
+				},
+			})
+
+			raw := json.RawMessage(`{"sessionId": "sess-1", "timestamp": 1700000000, "cwd": "/work", ` + tc.error +
+				` "reason": "error"}`)
+			if _, err := session.handleHooksInvoke("sessionEnd", raw); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if captured == nil {
+				t.Fatal("OnSessionEnd did not run")
+			}
+			if captured.Error != tc.want {
+				t.Errorf("expected error %q, got %q", tc.want, captured.Error)
+			}
+			if captured.Reason != "error" {
+				t.Errorf("expected reason 'error', got %q", captured.Reason)
+			}
+		})
+	}
+}
+
 func TestSession_AgentStopHook(t *testing.T) {
 	session, cleanup := newTestSession()
 	defer cleanup()
@@ -1155,6 +2856,158 @@ func TestSession_AgentStopHook(t *testing.T) {
 	}
 }
 
+// TestSession_PostToolUseModifiedResultResultType sends a postToolUse hook's
+// output through the hooks.invoke handler. A ToolResult with neither
+// ResultType nor Error set gets "success", as a tool handler's result does;
+// every other ModifiedResult reaches the runtime as the hook returned it.
+func TestSession_PostToolUseModifiedResultResultType(t *testing.T) {
+	tests := []struct {
+		name   string
+		output *PostToolUseHookOutput
+		want   string
+	}{
+		// The reported shapes: no ResultType and no Error.
+		{"value, no type", &PostToolUseHookOutput{ModifiedResult: ToolResult{TextResultForLLM: "redacted"}},
+			`{"output":{"modifiedResult":{"textResultForLlm":"redacted","resultType":"success"}}}`},
+		{"pointer, no type", &PostToolUseHookOutput{ModifiedResult: &ToolResult{TextResultForLLM: "redacted"}},
+			`{"output":{"modifiedResult":{"textResultForLlm":"redacted","resultType":"success"}}}`},
+		{"no type, with additional context and suppressed output", &PostToolUseHookOutput{ModifiedResult: &ToolResult{TextResultForLLM: "redacted"}, AdditionalContext: "ctx", SuppressOutput: true},
+			`{"output":{"modifiedResult":{"textResultForLlm":"redacted","resultType":"success"},"additionalContext":"ctx","suppressOutput":true}}`},
+		// Rows the fix must leave as they are.
+		{"explicit failure", &PostToolUseHookOutput{ModifiedResult: ToolResult{TextResultForLLM: "redacted", ResultType: "failure"}},
+			`{"output":{"modifiedResult":{"textResultForLlm":"redacted","resultType":"failure"}}}`},
+		{"explicit rejected pointer", &PostToolUseHookOutput{ModifiedResult: &ToolResult{TextResultForLLM: "redacted", ResultType: "rejected"}},
+			`{"output":{"modifiedResult":{"textResultForLlm":"redacted","resultType":"rejected"}}}`},
+		{"error set, no type", &PostToolUseHookOutput{ModifiedResult: ToolResult{TextResultForLLM: "redacted", Error: "boom"}},
+			`{"output":{"modifiedResult":{"textResultForLlm":"redacted","resultType":"","error":"boom"}}}`},
+		{"nil ToolResult pointer", &PostToolUseHookOutput{ModifiedResult: (*ToolResult)(nil)},
+			`{"output":{"modifiedResult":null}}`},
+		{"map without resultType", &PostToolUseHookOutput{ModifiedResult: map[string]any{"textResultForLlm": "redacted"}},
+			`{"output":{"modifiedResult":{"textResultForLlm":"redacted"}}}`},
+		{"no modified result", &PostToolUseHookOutput{AdditionalContext: "ctx"},
+			`{"output":{"additionalContext":"ctx"}}`},
+		{"nil output", nil, `{"output":null}`},
+	}
+	input := map[string]any{
+		"sessionId":  "s1",
+		"timestamp":  1700000000000,
+		"cwd":        "/work",
+		"toolName":   "lookup",
+		"toolArgs":   map[string]any{},
+		"toolResult": map[string]any{"textResultForLlm": "original", "resultType": "success"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session, cleanup := newTestSession()
+			defer cleanup()
+			session.SessionID = "s1"
+			session.registerHooks(&SessionHooks{
+				OnPostToolUse: func(PostToolUseHookInput, HookInvocation) (*PostToolUseHookOutput, error) {
+					return tt.output, nil
+				},
+			})
+			client := &Client{sessions: map[string]*Session{"s1": session}}
+
+			response, err := (&hooksAdapter{client: client}).Invoke(&rpc.HookInvokeRequest{
+				SessionID: "s1",
+				HookType:  rpc.HookTypePostToolUse,
+				Input:     input,
+			})
+			if err != nil {
+				t.Fatalf("hooks.invoke failed: %v", err)
+			}
+			raw, err := json.Marshal(response)
+			if err != nil {
+				t.Fatalf("marshal response: %v", err)
+			}
+			var got, want any
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatalf("bad response JSON %s: %v", raw, err)
+			}
+			if err := json.Unmarshal([]byte(tt.want), &want); err != nil {
+				t.Fatalf("bad expected JSON: %v", err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("response = %s\nwant       %s", raw, tt.want)
+			}
+		})
+	}
+
+	// An earlier postToolUse hook can set the tool's resultType, and the
+	// runtime passes that result to this hook, so a result without a type
+	// keeps it rather than turning it into "success".
+	for _, tt := range []struct {
+		name       string
+		toolResult any
+		want       string
+	}{
+		{"failure set by an earlier hook", map[string]any{"textResultForLlm": "x", "resultType": "failure"}, "failure"},
+		{"empty result type", map[string]any{"textResultForLlm": "x", "resultType": ""}, "success"},
+		{"result is not an object", "x", "success"},
+	} {
+		t.Run("keeps the tool's result type: "+tt.name, func(t *testing.T) {
+			session, cleanup := newTestSession()
+			defer cleanup()
+			session.SessionID = "s1"
+			session.registerHooks(&SessionHooks{
+				OnPostToolUse: func(PostToolUseHookInput, HookInvocation) (*PostToolUseHookOutput, error) {
+					return &PostToolUseHookOutput{ModifiedResult: ToolResult{TextResultForLLM: "redacted"}}, nil
+				},
+			})
+			raw, err := json.Marshal(map[string]any{"sessionId": "s1", "cwd": "/work", "toolName": "lookup", "toolResult": tt.toolResult})
+			if err != nil {
+				t.Fatal(err)
+			}
+			output, err := session.handleHooksInvoke("postToolUse", raw)
+			if err != nil {
+				t.Fatalf("hook failed: %v", err)
+			}
+			got := output.(*PostToolUseHookOutput).ModifiedResult.(ToolResult)
+			if got.ResultType != tt.want {
+				t.Fatalf("ResultType = %q, want %q", got.ResultType, tt.want)
+			}
+		})
+	}
+
+	t.Run("the hook's own values are not modified", func(t *testing.T) {
+		session, cleanup := newTestSession()
+		defer cleanup()
+		session.SessionID = "s1"
+		result := &ToolResult{TextResultForLLM: "redacted"}
+		output := &PostToolUseHookOutput{ModifiedResult: result}
+		session.registerHooks(&SessionHooks{
+			OnPostToolUse: func(PostToolUseHookInput, HookInvocation) (*PostToolUseHookOutput, error) {
+				return output, nil
+			},
+		})
+		if _, err := session.handleHooksInvoke("postToolUse", json.RawMessage(`{}`)); err != nil {
+			t.Fatalf("hook failed: %v", err)
+		}
+		if result.ResultType != "" || output.ModifiedResult != any(result) {
+			t.Fatalf("the hook's output was modified: %+v, %+v", output, result)
+		}
+	})
+
+	t.Run("a hook error is returned as it is", func(t *testing.T) {
+		session, cleanup := newTestSession()
+		defer cleanup()
+		session.SessionID = "s1"
+		session.registerHooks(&SessionHooks{
+			OnPostToolUse: func(PostToolUseHookInput, HookInvocation) (*PostToolUseHookOutput, error) {
+				return &PostToolUseHookOutput{ModifiedResult: ToolResult{TextResultForLLM: "redacted"}}, errors.New("hook broke")
+			},
+		})
+		output, err := session.handleHooksInvoke("postToolUse", json.RawMessage(`{}`))
+		if err == nil || err.Error() != "hook broke" {
+			t.Fatalf("err = %v, want hook broke", err)
+		}
+		out, ok := output.(*PostToolUseHookOutput)
+		if !ok || out.ModifiedResult.(ToolResult).ResultType != "" {
+			t.Fatalf("output = %#v, want the hook's own output", output)
+		}
+	})
+}
+
 func TestSession_HookForwardCompatibility(t *testing.T) {
 	t.Run("unknown hook type returns nil without error when known hooks are registered", func(t *testing.T) {
 		session, cleanup := newTestSession()
@@ -1202,46 +3055,6 @@ func TestSession_ElicitationRequestSchema(t *testing.T) {
 		}
 		if value != nil {
 			t.Fatalf("Expected nil RPC content, got %T", value)
-		}
-	})
-
-	t.Run("elicitation.requested passes full schema to handler", func(t *testing.T) {
-		// Verify the schema extraction logic from handleBroadcastEvent
-		// preserves type, properties, and required.
-		properties := map[string]any{
-			"name": map[string]any{"type": "string"},
-			"age":  map[string]any{"type": "number"},
-		}
-		required := []string{"name", "age"}
-
-		requestedSchema := ElicitationSchema{
-			Properties: properties,
-			Required:   required,
-		}
-
-		props := requestedSchema.Properties
-		if props == nil {
-			t.Fatal("Expected schema properties map")
-		}
-		if len(props) != 2 {
-			t.Errorf("Expected 2 properties, got %d", len(props))
-		}
-		if len(requestedSchema.Required) != 2 {
-			t.Errorf("Expected required [name, age], got %v", requestedSchema.Required)
-		}
-	})
-
-	t.Run("schema without required omits required key", func(t *testing.T) {
-		properties := map[string]any{
-			"optional_field": map[string]any{"type": "string"},
-		}
-
-		requestedSchema := ElicitationSchema{
-			Properties: properties,
-		}
-
-		if requestedSchema.Required != nil {
-			t.Error("Expected Required to be nil when omitted")
 		}
 	})
 

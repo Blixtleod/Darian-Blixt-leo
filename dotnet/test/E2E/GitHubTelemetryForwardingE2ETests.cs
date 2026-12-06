@@ -2,15 +2,14 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
-using System.Collections.Concurrent;
-using GitHub.Copilot.Rpc;
-using GitHub.Copilot.Test.Harness;
+using Microsoft.Copilot.Rpc;
+using Microsoft.Copilot.Test.Harness;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace GitHub.Copilot.Test.E2E;
+namespace Microsoft.Copilot.Test.E2E;
 
-#pragma warning disable GHCP001 // GitHub telemetry forwarding is experimental.
+#pragma warning disable MCPSDK001 // GitHub telemetry forwarding is experimental.
 
 // TODO(BYOK): Anthropic Messages produced no GitHub telemetry notification. Determine whether
 // provider-backed sessions should forward the same telemetry before keeping this CAPI-only.
@@ -21,32 +20,34 @@ public class GitHubTelemetryForwardingE2ETests(E2ETestFixture fixture, ITestOutp
     [Fact]
     public async Task Should_Forward_GitHub_Telemetry_For_A_Live_Session()
     {
-        var notifications = new ConcurrentQueue<GitHubTelemetryNotification>();
+        var sessionId = Guid.NewGuid().ToString();
+        var notificationReceived = new TaskCompletionSource<GitHubTelemetryNotification>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         await using var client = Ctx.CreateClient(options: new CopilotClientOptions
         {
-            OnGitHubTelemetry = notification =>
+            Mode = CopilotClientMode.CodingAgent,
+            GitHub = new ClientGitHubOptions
             {
-                notifications.Enqueue(notification);
-                return Task.CompletedTask;
-            },
+                OnTelemetry = notification =>
+                        {
+                            if (notification.SessionId == sessionId)
+                            {
+                                notificationReceived.TrySetResult(notification);
+                            }
+                            return Task.CompletedTask;
+                        }
+            }
         });
 
         CopilotSession? session = null;
         try
         {
-            session = await Ctx.CreateSessionAsync(client, new SessionConfig
-            {
-                OnPermissionRequest = PermissionHandler.ApproveAll,
-            });
+            session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
+            { SessionId = sessionId, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
-            await TestHelper.WaitForConditionAsync(
-                () => !notifications.IsEmpty,
-                timeout: TimeSpan.FromSeconds(30),
-                timeoutMessage: "Timed out waiting for GitHub telemetry notification.");
-
-            Assert.True(notifications.TryPeek(out var notification));
+            var notification = await notificationReceived.Task.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.False(string.IsNullOrEmpty(notification.SessionId));
+            Assert.Equal(session.SessionId, notification.SessionId);
             Assert.NotNull(notification.Event);
             Assert.NotEmpty(notification.Event.Kind);
             Assert.IsType<bool>(notification.Restricted);
@@ -63,4 +64,4 @@ public class GitHubTelemetryForwardingE2ETests(E2ETestFixture fixture, ITestOutp
     }
 }
 
-#pragma warning restore GHCP001
+#pragma warning restore MCPSDK001

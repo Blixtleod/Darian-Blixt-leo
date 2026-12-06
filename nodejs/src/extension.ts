@@ -3,13 +3,17 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CopilotClient } from "./client.js";
+import { normalizeSessionOptions } from "./optionsCompatibility.js";
 import type { CopilotSession } from "./session.js";
 import {
     defaultJoinSessionPermissionHandler,
-    type PermissionHandler,
-    type ResumeSessionConfig,
+    type ResumeSessionOptions,
+    type SessionExtensionOptions,
+    type SessionPermissionOptions,
+    type SessionSkillOptions,
+    type SessionToolOptions,
 } from "./types.js";
-import type { FactoryHandle } from "./factory.js";
+import type { WorkflowHandle } from "./workflow.js";
 
 export {
     Canvas,
@@ -22,47 +26,99 @@ export {
     type CanvasOptions,
 } from "./canvas.js";
 
-export type JoinSessionConfig = Omit<
-    ResumeSessionConfig,
-    "onPermissionRequest" | "extensionSdkPath"
+export type JoinSessionOptions = Omit<
+    ResumeSessionOptions,
+    "extensions" | "extensionSources" | "extensionPaths" | "skills" | "tools" | "permissions"
 > & {
-    onPermissionRequest?: PermissionHandler;
+    extensions?: Omit<SessionExtensionOptions, "sdkPath">;
+    skills?: Omit<SessionSkillOptions, "provider">;
+    tools?: Omit<SessionToolOptions, "imageGeneration">;
+    permissions?: Omit<SessionPermissionOptions, "hostPolicyPreCheck">;
     /**
-     * Factory handles to register when the extension joins the session.
+     * Names of sensitive environment variables this extension needs, such as
+     * `"GITHUB_TOKEN"`.
      *
-     * @experimental Part of the experimental Agent Factories surface and may
+     * The Copilot CLI strips sensitive variables from every extension process
+     * before it starts, so an extension that needs one must ask for it by name.
+     * The CLI prompts the user with the extension's name and the exact list of
+     * variables requested. On approval the granted values are written into this
+     * process's `process.env` before {@link joinSession} resolves, so they are
+     * readable afterwards. On denial the join rejects and the extension does not
+     * load, so its tools never reach the model.
+     *
+     * An approval is remembered against the exact set of names the user saw, so
+     * asking for an additional variable later prompts again. Names that are unset
+     * or that the CLI does not filter from extensions are not prompted for. An
+     * empty list means the same as omitting the option: nothing is requested.
+     *
+     * Requires a Copilot CLI that supports extension environment access; older
+     * CLIs ignore the request and grant nothing.
+     *
+     * @example
+     * ```typescript
+     * const session = await joinSession({
+     *     requestedEnvironmentVariables: ["GITHUB_TOKEN"],
+     * });
+     * const token = process.env.GITHUB_TOKEN;
+     * ```
+     */
+    requestedEnvironmentVariables?: string[];
+    /**
+     * Workflow handles to register when the extension joins the session.
+     *
+     * @experimental Part of the experimental Dynamic Workflows surface and may
      * change or be removed in future SDK or CLI releases.
      */
-    factories?: FactoryHandle[];
+    workflows?: WorkflowHandle[];
 };
 
-export type { ExtensionInfo, FactoryLimits, FactoryMeta } from "./types.js";
+export type { ExtensionInfo } from "./types.js";
+
+/** A joined session with HTTP transport owned by the extension's connection. */
+export interface JoinedSession extends CopilotSession {
+    /**
+     * Create, send, read, and cancel HTTP requests through the shared runtime transport.
+     *
+     * @experimental These methods may change or be removed in future SDK or CLI releases.
+     */
+    readonly fetch: CopilotClient["rpc"]["fetch"];
+}
+
 export {
-    defineFactory,
-    FactoryResumeError,
-    isFactoryRunTerminal,
-    type RunOptions,
-    type ResumeOptions,
-    type FactoryResumeErrorCode,
-    type SessionFactoryApi,
-    type FactoryAgentOptions,
-    type FactoryContext,
-    type FactoryDefinition,
-    type FactoryHandle,
-    type FactoryJsonSchema,
+    defineWorkflow,
+    WorkflowResumeError,
+    isWorkflowRunTerminal,
+    type WorkflowRunOptions,
+    type WorkflowResumeOptions,
+    type WorkflowLimitOverrides,
+    type WorkflowResumeErrorCode,
+    type SessionWorkflowApi,
+    type WorkflowAgentOptions,
+    type WorkflowContext,
+    type WorkflowDefinition,
+    type WorkflowHandle,
+    type WorkflowAgentReference,
     type JsonValue,
-    type FactoryPipelineStage,
-    type FactoryStepOptions,
-    type FactoryRunResult,
-    type FactoryRunStatus,
-    type FactoryRunSummary,
-    type FactoryRunDetail,
-    type FactoryProgressPage,
-    type FactoryProgressLine,
-    type FactoryPhaseObservation,
-    type FactoryPhaseStatus,
-    type FactoryAgentSummary,
-} from "./factory.js";
+    type WorkflowJsonSchema,
+    type WorkflowLimits,
+    type WorkflowMeta,
+    type WorkflowPipelineStage,
+    type WorkflowStepOptions,
+    type WorkflowRunResult,
+    type WorkflowRunStatus,
+    type WorkflowRunSummary,
+    type WorkflowListRunsOptions,
+    type WorkflowRunsPage,
+    type WorkflowRunDetail,
+    type WorkflowProgressPage,
+    type WorkflowProgressLine,
+    type WorkflowPhaseObservation,
+    type WorkflowPhaseStatus,
+    type WorkflowAgentContextObservation,
+    type WorkflowAgentModelObservation,
+    type WorkflowAgentReasoningEffortObservation,
+    type WorkflowAgentSummary,
+} from "./workflow.js";
 
 /**
  * Joins the current foreground session.
@@ -72,12 +128,13 @@ export {
  *
  * @example
  * ```typescript
- * import { joinSession } from "@github/copilot-sdk/extension";
+ * import { joinSession } from "@microsoft/copilot-sdk/extension";
  *
- * const session = await joinSession({ tools: [myTool] });
+ * const session = await joinSession({ tools: { definitions: [myTool] } });
  * ```
  */
-export async function joinSession(config: JoinSessionConfig = {}): Promise<CopilotSession> {
+export async function joinSession(config: JoinSessionOptions = {}): Promise<JoinedSession> {
+    config = normalizeSessionOptions(config);
     const sessionId = process.env.SESSION_ID;
     if (!sessionId) {
         throw new Error(
@@ -85,28 +142,52 @@ export async function joinSession(config: JoinSessionConfig = {}): Promise<Copil
         );
     }
 
-    const client = new CopilotClient({ _internalConnection: { kind: "parent-process" } });
+    const client = new CopilotClient({
+        mode: "coding-agent",
+        _internalConnection: { kind: "parent-process" },
+    });
 
-    // Strip `extensionSdkPath` at runtime even though `JoinSessionConfig` omits it
+    // Strip owner-only options even though JoinSessionOptions omits them
     // at the type level — untyped (JS) callers can still slip it through, and
     // honoring it here would be misleading since the extension subprocess has
-    // already been forked by the host with the SDK the host chose.
-    const {
-        extensionSdkPath: _stripped,
-        factories,
-        ...rest
-    } = config as JoinSessionConfig & {
-        extensionSdkPath?: string;
-    };
+    // already been forked by the host with the SDK the host chose. Skill
+    // providers belong to the session's owning client, and the CLI rejects them
+    // from extensions.
+    const { workflows, requestedEnvironmentVariables, ...rest } = config;
+    const resumeOptions: ResumeSessionOptions = rest;
+    delete resumeOptions.extensionPaths;
+    const { sdkPath: _stripped, ...extensions } = (config.extensions ??
+        {}) as SessionExtensionOptions;
+    const { provider: _strippedSkillProvider, ...skills } = (config.skills ??
+        {}) as SessionSkillOptions;
+    const { imageGeneration: _strippedImageGeneration, ...tools } = (config.tools ??
+        {}) as SessionToolOptions;
+    const { hostPolicyPreCheck: _strippedHostPolicyPreCheck, ...permissions } =
+        (config.permissions ?? {}) as SessionPermissionOptions;
     void _stripped;
+    void _strippedSkillProvider;
+    // Image generation consent belongs to the session owner, not joining extensions.
+    void _strippedImageGeneration;
+    // Only the session's owning connection may declare a host-policy pre-check.
+    void _strippedHostPolicyPreCheck;
 
-    return client.resumeSessionForExtension(
+    const session = await client.resumeSessionForExtension(
         sessionId,
         {
-            ...rest,
-            onPermissionRequest: config.onPermissionRequest ?? defaultJoinSessionPermissionHandler,
+            ...resumeOptions,
+            extensions,
+            skills,
+            tools,
+            permissions: {
+                ...permissions,
+                onRequest: config.permissions?.onRequest ?? defaultJoinSessionPermissionHandler,
+            },
             suppressResumeEvent: config.suppressResumeEvent ?? true,
         },
-        factories
+        { workflows },
+        requestedEnvironmentVariables?.length ? { requestedEnvironmentVariables } : undefined
     );
+    return Object.defineProperty(session, "fetch", {
+        get: () => client.rpc.fetch,
+    }) as JoinedSession;
 }

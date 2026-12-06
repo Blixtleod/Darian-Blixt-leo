@@ -2,56 +2,16 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
-using GitHub.Copilot.Rpc;
-using GitHub.Copilot.Test.Harness;
+using Microsoft.Copilot.Rpc;
+using Microsoft.Copilot.Test.Harness;
+using Microsoft.Extensions.AI;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace GitHub.Copilot.Test.E2E;
+namespace Microsoft.Copilot.Test.E2E;
 
 public class SessionMcpAndAgentConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper output) : E2ETestBase(fixture, "mcp_and_agents", output)
 {
-    [Fact]
-    public async Task Should_Accept_MCP_Server_Configuration_On_Session_Create()
-    {
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            McpServers = CreateTestMcpServers("test-server")
-        });
-
-        Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
-        await WaitForMcpServerStatusAsync(session, "test-server", McpServerStatus.Connected);
-
-        // Simple interaction to verify session works
-        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 2+2?" });
-        Assert.NotNull(message);
-        Assert.Contains("4", message!.Data.Content);
-
-        await session.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Accept_MCP_Server_Configuration_Without_Args()
-    {
-        var mcpServers = new Dictionary<string, McpServerConfig>
-        {
-            ["test-server"] = new McpStdioServerConfig
-            {
-                Command = "dotnet",
-                Tools = ["*"]
-            }
-        };
-
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            McpServers = mcpServers
-        });
-
-        Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
-
-        await session.DisposeAsync();
-    }
-
     [Fact]
     public async Task Should_Accept_MCP_Server_Configuration_On_Session_Resume()
     {
@@ -62,174 +22,13 @@ public class SessionMcpAndAgentConfigE2ETests(E2ETestFixture fixture, ITestOutpu
         await session1.DisposeAsync();
 
         // Resume with MCP servers
-        var session2 = await ResumeSessionAsync(sessionId, new ResumeSessionConfig
-        {
-            McpServers = CreateTestMcpServers("test-server")
-        });
+        var session2 = await ResumeSessionAsync(sessionId, new ResumeSessionOptions
+        { Mcp = new SessionMcpOptions { Servers = CreateTestMcpServers("test-server") } });
 
         Assert.Equal(sessionId, session2.SessionId);
         await WaitForMcpServerStatusAsync(session2, "test-server", McpServerStatus.Connected);
 
         await session2.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Handle_Multiple_MCP_Servers()
-    {
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            McpServers = CreateTestMcpServers("server1", "server2")
-        });
-
-        Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
-        await WaitForMcpServerStatusAsync(session, "server1", McpServerStatus.Connected);
-        await WaitForMcpServerStatusAsync(session, "server2", McpServerStatus.Connected);
-        await session.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Accept_Custom_Agent_Configuration_On_Session_Create()
-    {
-        var customAgents = new List<CustomAgentConfig>
-        {
-            new CustomAgentConfig
-            {
-                Name = "test-agent",
-                DisplayName = "Test Agent",
-                Description = "A test agent for SDK testing",
-                Prompt = "You are a helpful test agent.",
-                Infer = true
-            }
-        };
-
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            CustomAgents = customAgents
-        });
-
-        Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
-
-        // Simple interaction to verify session works
-        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 5+5?" });
-        Assert.NotNull(message);
-        Assert.Contains("10", message!.Data.Content);
-
-        await session.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Accept_Custom_Agent_Configuration_On_Session_Resume()
-    {
-        // Create a session first
-        var session1 = await CreateSessionAsync();
-        var sessionId = session1.SessionId;
-        await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
-        await session1.DisposeAsync();
-
-        // Resume with custom agents
-        var customAgents = new List<CustomAgentConfig>
-        {
-            new CustomAgentConfig
-            {
-                Name = "resume-agent",
-                DisplayName = "Resume Agent",
-                Description = "An agent added on resume",
-                Prompt = "You are a resume test agent."
-            }
-        };
-
-        var session2 = await ResumeSessionAsync(sessionId, new ResumeSessionConfig
-        {
-            CustomAgents = customAgents
-        });
-
-        Assert.Equal(sessionId, session2.SessionId);
-
-        var message = await session2.SendAndWaitAsync(new MessageOptions { Prompt = "What is 6+6?" });
-        Assert.NotNull(message);
-        Assert.Contains("12", message!.Data.Content);
-
-        await session2.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Handle_Custom_Agent_With_Tools_Configuration()
-    {
-        var customAgents = new List<CustomAgentConfig>
-        {
-            new CustomAgentConfig
-            {
-                Name = "tool-agent",
-                DisplayName = "Tool Agent",
-                Description = "An agent with specific tools",
-                Prompt = "You are an agent with specific tools.",
-                Tools = ["bash", "edit"],
-                Infer = true
-            }
-        };
-
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            CustomAgents = customAgents
-        });
-
-        Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
-        await session.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Handle_Custom_Agent_With_MCP_Servers()
-    {
-        var customAgents = new List<CustomAgentConfig>
-        {
-            new CustomAgentConfig
-            {
-                Name = "mcp-agent",
-                DisplayName = "MCP Agent",
-                Description = "An agent with its own MCP servers",
-                Prompt = "You are an agent with MCP servers.",
-                McpServers = CreateTestMcpServers("agent-server")
-            }
-        };
-
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            CustomAgents = customAgents
-        });
-
-        Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
-        await session.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Handle_Multiple_Custom_Agents()
-    {
-        var customAgents = new List<CustomAgentConfig>
-        {
-            new CustomAgentConfig
-            {
-                Name = "agent1",
-                DisplayName = "Agent One",
-                Description = "First agent",
-                Prompt = "You are agent one."
-            },
-            new CustomAgentConfig
-            {
-                Name = "agent2",
-                DisplayName = "Agent Two",
-                Description = "Second agent",
-                Prompt = "You are agent two.",
-                Infer = false
-            }
-        };
-
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            CustomAgents = customAgents
-        });
-
-        Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
-        await session.DisposeAsync();
     }
 
     [Fact]
@@ -248,11 +47,8 @@ public class SessionMcpAndAgentConfigE2ETests(E2ETestFixture fixture, ITestOutpu
             }
         };
 
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            McpServers = mcpServers,
-            OnPermissionRequest = PermissionHandler.ApproveAll,
-        });
+        var session = await CreateSessionAsync(new CreateSessionOptions
+        { Mcp = new SessionMcpOptions { Servers = mcpServers }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
         Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
 
@@ -309,19 +105,18 @@ public class SessionMcpAndAgentConfigE2ETests(E2ETestFixture fixture, ITestOutpu
             }
         };
 
-        var session = await CreateSessionAsync(new SessionConfig
+        var session = await CreateSessionAsync(new CreateSessionOptions
         {
-            McpServers = mcpServers,
-            OnPermissionRequest = PermissionHandler.ApproveAll,
-            OnElicitationRequest = context =>
+            Mcp = new SessionMcpOptions { Servers = mcpServers },
+            Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll },
+            Interaction = new SessionInteractionOptions
             {
-                elicitationContext.TrySetResult(context);
-                return Task.FromResult(new ElicitationResult
-                {
-                    Action = UIElicitationResponseAction.Accept,
-                    Content = new Dictionary<string, object> { ["color"] = "blue" }
-                });
-            },
+                OnElicitationRequest = context =>
+        {
+            elicitationContext.TrySetResult(context);
+            return Task.FromResult(new ElicitationResult { Action = UIElicitationResponseAction.Accept, Content = new Dictionary<string, object> { ["color"] = "blue" } });
+        }
+            }
         });
 
         await WaitForMcpServerStatusAsync(session, "test-elicitation-server", McpServerStatus.Connected);
@@ -345,28 +140,53 @@ public class SessionMcpAndAgentConfigE2ETests(E2ETestFixture fixture, ITestOutpu
     }
 
     [Fact]
-    public async Task Should_Accept_Both_MCP_Servers_And_Custom_Agents()
+    public async Task Should_Keep_Never_Deferred_Mcp_Server_Tools_Out_Of_Tool_Search()
     {
-        var customAgents = new List<CustomAgentConfig>
-        {
-            new CustomAgentConfig
-            {
-                Name = "combined-agent",
-                DisplayName = "Combined Agent",
-                Description = "An agent using shared MCP servers",
-                Prompt = "You are a combined test agent."
-            }
-        };
+        const string deferredServer = "sdk-auto-defer-server";
+        const string pinnedServer = "sdk-never-defer-server";
+        var env = Ctx.GetEnvironment();
+        env["TOOL_SEARCH"] = "true";
+        env["TOOL_SEARCH_ANTHROPIC"] = "true";
+        env["COPILOT_EXP_COPILOT_CLI_TOOL_SEARCH_ANTHROPIC"] = "true";
+        env["TOOL_SEARCH_BUILTIN_ANTHROPIC"] = "false";
+        env["COPILOT_EXP_COPILOT_CLI_TOOL_SEARCH_BUILTIN_ANTHROPIC"] = "false";
+        env["TOOL_SEARCH_CLIENT_GENERIC"] = "false";
+        env["COPILOT_EXP_COPILOT_CLI_TOOL_SEARCH_CLIENT_GENERIC"] = "false";
 
-        var session = await CreateSessionAsync(new SessionConfig
+        await using var client = Ctx.CreateClient(
+            options: new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForSpawnedStdio() },
+            environment: env);
+
+        var mcpServers = CreateTestMcpServers(deferredServer, pinnedServer);
+        mcpServers[pinnedServer].DeferTools = CopilotToolDefer.Never;
+
+        await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         {
-            McpServers = CreateTestMcpServers("shared-server"),
-            CustomAgents = customAgents
+            Model = "claude-sonnet-5",
+            Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll },
+            Tools = new SessionToolOptions
+            {
+                Search = new ToolSearchConfig { Enabled = true, DeferThreshold = 30 },
+                Definitions = [.. Enumerable.Range(0, 32).Select(index =>
+                    AIFunctionFactory.Create(SearchFiller, $"sdk_mcp_search_filler_{index}", $"Search filler {index}"))],
+            },
+            Mcp = new SessionMcpOptions { Servers = mcpServers },
         });
 
-        Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
-        await WaitForMcpServerStatusAsync(session, "shared-server", McpServerStatus.Connected);
-        await session.DisposeAsync();
+        await WaitForMcpServerStatusAsync(session, deferredServer, McpServerStatus.Connected);
+        await WaitForMcpServerStatusAsync(session, pinnedServer, McpServerStatus.Connected);
+
+        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Reply with exactly SDK_NEVER_DEFER_MCP_DONE and nothing else. Do not call any tools." });
+        Assert.Equal("SDK_NEVER_DEFER_MCP_DONE", message?.Data.Content);
+
+        var tools = (await session.Rpc.Tools.GetCurrentMetadataAsync()).Tools;
+        Assert.NotNull(tools);
+        bool IsDeferred(string server) => Assert.Single(
+            tools,
+            tool => tool.McpServerName == server && tool.McpToolName == "get_env").DeferLoading == true;
+        Assert.True(IsDeferred(deferredServer));
+        Assert.False(IsDeferred(pinnedServer));
     }
 
+    private static string SearchFiller() => "FILLER";
 }

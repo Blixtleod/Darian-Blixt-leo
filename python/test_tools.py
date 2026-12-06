@@ -1,12 +1,13 @@
+# Copyright (c) Microsoft Corporation. All rights reserved.
+
 """Unit tests for define_tool"""
 
 import json
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, create_model, field_validator
 
 from copilot import define_tool
-from copilot.generated.rpc import ExternalToolTextResultForLlm
 from copilot.tools import (
     ToolBinaryResult,
     ToolInvocation,
@@ -18,18 +19,26 @@ from copilot.tools import (
 
 
 class TestDefineTool:
-    def test_creates_tool_with_correct_name_and_description(self):
-        class Params(BaseModel):
-            query: str
+    @pytest.mark.parametrize("patch", ["", "*** Begin Patch\n*** End Patch"])
+    async def test_string_schema_handler_preserves_scalar_arguments(self, patch: str):
+        calls = []
 
-        @define_tool("search", description="Search for something")
-        def search(params: Params, invocation: ToolInvocation) -> str:
-            return "result"
+        @define_tool("apply_patch", description="Apply a patch", overrides_built_in_tool=True)
+        def apply_patch(params: RootModel[str], invocation: ToolInvocation) -> str:
+            calls.append((params.root, invocation.arguments))
+            return "accepted"
 
-        assert search.name == "search"
-        assert search.description == "Search for something"
-        assert search.handler is not None
-        assert search.parameters is not None
+        result = await apply_patch.handler(
+            ToolInvocation(
+                session_id="session-1",
+                tool_call_id="call-1",
+                tool_name="apply_patch",
+                arguments=patch,
+            )
+        )
+
+        assert result.result_type == "success", result.error
+        assert calls == [(patch, patch)]
 
     def test_infers_name_from_function(self):
         class Params(BaseModel):
@@ -50,6 +59,9 @@ class TestDefineTool:
         def get_weather(params: Params, invocation: ToolInvocation) -> str:
             return "sunny"
 
+        assert get_weather.name == "get_weather"
+        assert get_weather.description == "Get weather"
+        assert get_weather.handler is not None
         schema = get_weather.parameters
         assert schema is not None
         assert schema["type"] == "object"
@@ -63,16 +75,18 @@ class TestDefineTool:
             count: int
 
         received_params = None
+        received_inv = None
 
         @define_tool("test", description="Test tool")
         def test_tool(params: Params, invocation: ToolInvocation) -> str:
-            nonlocal received_params
+            nonlocal received_params, received_inv
             received_params = params
+            received_inv = invocation
             return "ok"
 
         invocation = ToolInvocation(
-            session_id="session-1",
-            tool_call_id="call-1",
+            session_id="session-123",
+            tool_call_id="call-456",
             tool_name="test",
             arguments={"name": "Alice", "count": 42},
         )
@@ -82,28 +96,6 @@ class TestDefineTool:
         assert received_params is not None
         assert received_params.name == "Alice"
         assert received_params.count == 42
-
-    async def test_handler_receives_invocation(self):
-        class Params(BaseModel):
-            pass
-
-        received_inv = None
-
-        @define_tool("test", description="Test tool")
-        def test_tool(params: Params, invocation: ToolInvocation) -> str:
-            nonlocal received_inv
-            received_inv = invocation
-            return "ok"
-
-        invocation = ToolInvocation(
-            session_id="session-123",
-            tool_call_id="call-456",
-            tool_name="test",
-            arguments={},
-        )
-
-        await test_tool.handler(invocation)
-
         assert received_inv.session_id == "session-123"
         assert received_inv.tool_call_id == "call-456"
 
@@ -337,6 +329,108 @@ class TestDefineTool:
             )
 
 
+class TestAdvertisedParameterDefaults:
+    """The runtime reads JSON integers exactly only within the 64-bit ranges."""
+
+    @pytest.mark.parametrize(
+        ("annotation", "default", "advertised"),
+        [
+            (int, 7, True),
+            (int, 2**53, True),
+            (int, 2**53 + 1, True),
+            (int, -(2**53 + 1), True),
+            (int, 2**63 - 1, True),
+            (int, -(2**63), True),
+            (int, 2**64 - 1, True),
+            (int, 2**64, False),
+            (int, 2**64 + 1, False),
+            (int, -(2**63) - 1, False),
+            (float, 0.1, True),
+            (float, 1e300, True),
+            (bool, True, True),
+            (str, "18446744073709551616", True),
+            (int | None, None, True),
+            (int | None, 2**64, False),
+            (list[int], [1, 2**64 - 1], True),
+            (list[int], [1, 2**64], False),
+            (dict[str, int], {"a": -(2**63) - 1}, False),
+            (tuple[int, int], (1, 2**64), False),
+        ],
+    )
+    def test_default_is_advertised_only_when_the_runtime_reads_it_exactly(
+        self, annotation, default, advertised
+    ):
+        Params = create_model("Params", value=(annotation, default))
+        expected = Params.model_json_schema()
+        if not advertised:
+            del expected["properties"]["value"]["default"]
+
+        decorated = define_tool(
+            "decorated",
+            description="Decorated tool",
+            handler=lambda params, invocation: "ok",
+            params_type=Params,
+        )
+        declared = define_tool("declared", description="Declared tool", params_type=Params)
+
+        assert json.dumps(decorated.parameters) == json.dumps(expected)
+        assert json.dumps(declared.parameters) == json.dumps(expected)
+
+    def test_only_default_keywords_are_left_out(self):
+        class Inner(BaseModel):
+            exact: int = 2**64 - 1
+            inexact: int = 2**64
+
+        class Params(BaseModel):
+            default: int = -(2**63) - 1
+            bounded: int = Field(default=1, ge=0, le=2**70)
+            noted: int = Field(default=2, json_schema_extra={"examples": [2**64]})
+            inner: Inner = Inner()
+            inners: list[Inner] = []
+            required: str
+
+        expected = Params.model_json_schema()
+        del expected["properties"]["default"]["default"]
+        del expected["properties"]["inner"]["default"]
+        del expected["$defs"]["Inner"]["properties"]["inexact"]["default"]
+
+        schema = define_tool("nested", description="Nested tool", params_type=Params).parameters
+
+        assert schema is not None
+        assert json.dumps(schema) == json.dumps(expected)
+        assert schema["properties"]["bounded"]["maximum"] == 2**70
+        assert schema["properties"]["noted"]["examples"] == [2**64]
+        assert schema["required"] == ["required"]
+
+    async def test_handler_still_receives_a_left_out_default(self):
+        class Params(BaseModel):
+            above: int = 2**64 + 1
+            below: int = -(2**63) - 1
+
+        received = []
+
+        @define_tool("big_defaults", description="Big defaults")
+        def big_defaults(params: Params) -> str:
+            received.append((params.above, params.below))
+            return "ok"
+
+        assert big_defaults.parameters is not None
+        assert "default" not in big_defaults.parameters["properties"]["above"]
+        assert "default" not in big_defaults.parameters["properties"]["below"]
+
+        result = await big_defaults.handler(
+            ToolInvocation(
+                session_id="session-1",
+                tool_call_id="call-1",
+                tool_name="big_defaults",
+                arguments={},
+            )
+        )
+
+        assert result.result_type == "success", result.error
+        assert received == [(2**64 + 1, -(2**63) - 1)]
+
+
 class TestNormalizeResult:
     def test_none_returns_empty_success(self):
         result = _normalize_result(None)
@@ -353,30 +447,12 @@ class TestNormalizeResult:
             text_result_for_llm="custom",
             result_type="failure",
             error="some error",
+            tool_references=["get_weather", "check_status"],
         )
         result = _normalize_result(input_result)
         assert result.text_result_for_llm == "custom"
         assert result.result_type == "failure"
-
-    def test_dict_is_json_serialized(self):
-        result = _normalize_result({"key": "value", "num": 42})
-        parsed = json.loads(result.text_result_for_llm)
-        assert parsed == {"key": "value", "num": 42}
-        assert result.result_type == "success"
-
-    def test_list_is_json_serialized(self):
-        result = _normalize_result(["a", "b", "c"])
-        assert result.text_result_for_llm == '["a", "b", "c"]'
-        assert result.result_type == "success"
-
-    def test_pydantic_model_is_serialized(self):
-        class Response(BaseModel):
-            status: str
-            count: int
-
-        result = _normalize_result(Response(status="ok", count=5))
-        parsed = json.loads(result.text_result_for_llm)
-        assert parsed == {"status": "ok", "count": 5}
+        assert result.tool_references == ["get_weather", "check_status"]
 
     def test_list_of_pydantic_models_is_serialized(self):
         class Item(BaseModel):
@@ -420,6 +496,39 @@ class TestNormalizeResult:
             "id": "12345678-1234-5678-1234-567812345678",
             "created": "2026-01-15T10:30:00",
             "day": "2026-01-15",
+            "score": "99.5",
+            "status": "active",
+            "tags": parsed["tags"],
+        }
+        assert set(parsed["tags"]) == {"python", "sdk"}
+        assert result.result_type == "success"
+
+    def test_plain_dict_with_non_primitive_fields_is_serialized(self):
+        from datetime import date, datetime, time
+        from decimal import Decimal
+        from enum import Enum
+        from uuid import UUID
+
+        class Status(Enum):
+            ACTIVE = "active"
+
+        result = _normalize_result(
+            {
+                "id": UUID("12345678-1234-5678-1234-567812345678"),
+                "created": datetime(2026, 1, 15, 10, 30, 0),
+                "day": date(2026, 1, 15),
+                "at": time(10, 30, 0),
+                "score": Decimal("99.5"),
+                "status": Status.ACTIVE,
+                "tags": {"python", "sdk"},
+            }
+        )
+        parsed = json.loads(result.text_result_for_llm)
+        assert parsed == {
+            "id": "12345678-1234-5678-1234-567812345678",
+            "created": "2026-01-15T10:30:00",
+            "day": "2026-01-15",
+            "at": "10:30:00",
             "score": "99.5",
             "status": "active",
             "tags": parsed["tags"],
@@ -555,43 +664,6 @@ class TestConvertMcpCallToolResult:
         assert parsed == {"content": [{"type": "text", "text": "hello"}]}
 
 
-class TestToolReferences:
-    def test_tool_references_pass_through_normalize(self):
-        input_result = ToolResult(
-            text_result_for_llm="found 2 tools",
-            result_type="success",
-            tool_references=["get_weather", "check_status"],
-        )
-        result = _normalize_result(input_result)
-        assert result.tool_references == ["get_weather", "check_status"]
-
-    def test_tool_references_serialized_to_wire(self):
-        wire = ExternalToolTextResultForLlm(
-            text_result_for_llm="found 2 tools",
-            result_type="success",
-            tool_references=["get_weather", "check_status"],
-        )
-        data = wire.to_dict()
-        assert data["toolReferences"] == ["get_weather", "check_status"]
-
-    def test_tool_references_omitted_when_none(self):
-        wire = ExternalToolTextResultForLlm(
-            text_result_for_llm="ok",
-            result_type="success",
-        )
-        assert "toolReferences" not in wire.to_dict()
-
-    def test_tool_references_round_trip_from_wire(self):
-        wire = ExternalToolTextResultForLlm.from_dict(
-            {
-                "textResultForLlm": "found tools",
-                "resultType": "success",
-                "toolReferences": ["alpha", "beta"],
-            }
-        )
-        assert wire.tool_references == ["alpha", "beta"]
-
-
 class TestToolResultToExternalToolTextResultForLlm:
     def test_forwards_binary_results_and_session_log(self):
         tool_result = ToolResult(
@@ -606,6 +678,7 @@ class TestToolResultToExternalToolTextResultForLlm:
             ],
             session_log="tool execution details",
             tool_telemetry={"duration_ms": 42},
+            tool_references=["get_weather", "check_status"],
         )
 
         rpc_result = tool_result_to_external_tool_text_result_for_llm(tool_result)
@@ -613,6 +686,7 @@ class TestToolResultToExternalToolTextResultForLlm:
         assert rpc_result.text_result_for_llm == "screenshot captured"
         assert rpc_result.session_log == "tool execution details"
         assert rpc_result.tool_telemetry == {"duration_ms": 42}
+        assert rpc_result.tool_references == ["get_weather", "check_status"]
         assert rpc_result.binary_results_for_llm is not None
         assert len(rpc_result.binary_results_for_llm) == 1
         assert rpc_result.binary_results_for_llm[0].data == "base64data"
@@ -625,12 +699,3 @@ class TestToolResultToExternalToolTextResultForLlm:
         rpc_result = tool_result_to_external_tool_text_result_for_llm(tool_result)
         assert rpc_result.binary_results_for_llm is None
         assert rpc_result.session_log is None
-
-    def test_forwards_tool_references(self):
-        tool_result = ToolResult(
-            text_result_for_llm="found tools",
-            result_type="success",
-            tool_references=["get_weather", "check_status"],
-        )
-        rpc_result = tool_result_to_external_tool_text_result_for_llm(tool_result)
-        assert rpc_result.tool_references == ["get_weather", "check_status"]

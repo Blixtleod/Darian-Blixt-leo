@@ -5,12 +5,16 @@
 package copilot
 
 import (
+	"encoding/base64"
 	"errors"
 	"os"
 	"time"
 
-	"github.com/github/copilot-sdk/go/rpc"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
+
+const maxSessionFSBinaryBytes = (64*1024*1024 - 1024) / 4 * 3
+const maxSessionFSBinaryContentLength = (maxSessionFSBinaryBytes + 2) / 3 * 4
 
 // SessionFSProvider is the interface that SDK users implement to provide
 // a session filesystem. Methods use idiomatic Go error handling: return an
@@ -23,6 +27,7 @@ type SessionFSProvider interface {
 	ReadFile(path string) (string, error)
 	// WriteFile writes content to a file, creating it and parent directories if needed.
 	// mode is an optional POSIX-style permission mode. Pass nil to use the OS default.
+	// Return a *SessionFSWriteFailure if the failed write changed the target.
 	WriteFile(path string, content string, mode *int) error
 	// AppendFile appends content to a file, creating it and parent directories if needed.
 	// mode is an optional POSIX-style permission mode. Pass nil to use the OS default.
@@ -46,6 +51,47 @@ type SessionFSProvider interface {
 	Remove(path string, recursive bool, force bool) error
 	// Rename moves/renames a file or directory.
 	Rename(src string, dest string) error
+}
+
+// SessionFSWriteFailure reports that a failed WriteFile changed its target.
+// Wrap the original error so its cause remains available to errors.Is and errors.As.
+type SessionFSWriteFailure struct {
+	Err error
+}
+
+func (e *SessionFSWriteFailure) Error() string {
+	if e == nil || e.Err == nil {
+		return "session filesystem write failed after changing the target"
+	}
+	return e.Err.Error()
+}
+func (e *SessionFSWriteFailure) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// SessionFSByteRange contains raw bytes and the authoritative total file byte length at the read.
+type SessionFSByteRange struct {
+	Content    []byte
+	ByteLength int64
+}
+
+// SessionFSReadFileRangeProvider is an optional bounded-read capability, independent
+// of SessionFSBinaryProvider. Advertise ReadFileRange only when every provider implements it.
+type SessionFSReadFileRangeProvider interface {
+	// ReadFileRange reads raw bytes starting at offset. A nil length reads through EOF;
+	// zero returns only byte length. At or beyond EOF, content is empty.
+	// Offsets and lengths must be non-negative safe integers. Boundaries may split UTF-8.
+	ReadFileRange(path string, offset int64, length *int64) (*SessionFSByteRange, error)
+}
+
+// SessionFSBinaryProvider is an optional interface for exact file bytes.
+// Declare capabilities.binary only when the provider implements both methods.
+type SessionFSBinaryProvider interface {
+	ReadFileBytes(path string) ([]byte, error)
+	WriteFileBytes(path string, content []byte, mode *int) error
 }
 
 // SessionFSSqliteProvider is an optional interface that a [SessionFSProvider]
@@ -114,47 +160,176 @@ type SessionFSFileInfo struct {
 // sessionFSAdapter wraps a SessionFSProvider to implement rpc.SessionFSHandler,
 // converting idiomatic Go errors into SessionFSError results.
 type sessionFSAdapter struct {
-	provider SessionFSProvider
+	provider        SessionFSProvider
+	resolveProvider func() (SessionFSProvider, error)
+	beginCallback   func() func()
 }
 
-func newSessionFSAdapter(provider SessionFSProvider) rpc.SessionFSHandler {
+func newSessionFSAdapter(provider SessionFSProvider) *sessionFSAdapter {
 	return &sessionFSAdapter{provider: provider}
 }
 
+func (a *sessionFSAdapter) getProvider() (SessionFSProvider, error) {
+	if a.resolveProvider != nil {
+		return a.resolveProvider()
+	}
+	return a.provider, nil
+}
+
+func (a *sessionFSAdapter) callbackScope() func() {
+	if a.beginCallback != nil {
+		return a.beginCallback()
+	}
+	return func() {}
+}
+
 func (a *sessionFSAdapter) ReadFile(request *rpc.SessionFSReadFileRequest) (*rpc.SessionFSReadFileResult, error) {
-	content, err := a.provider.ReadFile(request.Path)
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	content, err := provider.ReadFile(request.Path)
 	if err != nil {
 		return &rpc.SessionFSReadFileResult{Error: toSessionFSError(err)}, nil
 	}
 	return &rpc.SessionFSReadFileResult{Content: content}, nil
 }
 
+func (a *sessionFSAdapter) ReadFileBytes(request *rpc.SessionFSReadFileBytesRequest) (*rpc.SessionFSReadFileBytesResult, error) {
+	defer a.callbackScope()()
+	resolved, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	provider, ok := resolved.(SessionFSBinaryProvider)
+	if !ok {
+		return &rpc.SessionFSReadFileBytesResult{Error: toSessionFSError(errors.New("binary reads are not supported"))}, nil
+	}
+	bytes, err := provider.ReadFileBytes(request.Path)
+	if err != nil {
+		return &rpc.SessionFSReadFileBytesResult{Error: toSessionFSError(err)}, nil
+	}
+	if len(bytes) > maxSessionFSBinaryBytes {
+		return &rpc.SessionFSReadFileBytesResult{
+			Error: toSessionFSError(errors.New("sessionFs.readFileBytes content exceeds the binary read limit")),
+		}, nil
+	}
+	return &rpc.SessionFSReadFileBytesResult{Content: base64.StdEncoding.EncodeToString(bytes)}, nil
+}
+
+func (a *sessionFSAdapter) ReadFileRange(request *rpc.SessionFSReadFileRangeRequest) (*rpc.SessionFSReadFileRangeResult, error) {
+	defer a.callbackScope()()
+	resolved, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	if request.Offset < 0 || request.Offset > 9_007_199_254_740_991 ||
+		request.Length != nil && (*request.Length < 0 || *request.Length > 9_007_199_254_740_991) {
+		return &rpc.SessionFSReadFileRangeResult{Error: toSessionFSError(errors.New("SessionFS byte offset and length must be non-negative safe integers"))}, nil
+	}
+	provider, ok := resolved.(SessionFSReadFileRangeProvider)
+	if !ok {
+		return &rpc.SessionFSReadFileRangeResult{Error: toSessionFSError(errors.New("byte-range reads are not supported by this SessionFS provider"))}, nil
+	}
+	result, err := provider.ReadFileRange(request.Path, request.Offset, request.Length)
+	if err != nil {
+		return &rpc.SessionFSReadFileRangeResult{Error: toSessionFSError(err)}, nil
+	}
+	if result == nil || result.ByteLength < 0 || result.ByteLength > 9_007_199_254_740_991 {
+		return &rpc.SessionFSReadFileRangeResult{Error: toSessionFSError(errors.New("SessionFS byte length must be a non-negative safe integer"))}, nil
+	}
+	expected := max(int64(0), result.ByteLength-request.Offset)
+	if request.Length != nil {
+		expected = min(expected, *request.Length)
+	}
+	if int64(len(result.Content)) != expected {
+		return &rpc.SessionFSReadFileRangeResult{Error: toSessionFSError(errors.New("SessionFS returned an incorrect byte range length"))}, nil
+	}
+	return &rpc.SessionFSReadFileRangeResult{Content: base64.StdEncoding.EncodeToString(result.Content), ByteLength: result.ByteLength}, nil
+}
+
 func (a *sessionFSAdapter) WriteFile(request *rpc.SessionFSWriteFileRequest) (*rpc.SessionFSError, error) {
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
 	var mode *int
 	if request.Mode != nil {
 		m := int(*request.Mode)
 		mode = &m
 	}
-	if err := a.provider.WriteFile(request.Path, request.Content, mode); err != nil {
+	if err := provider.WriteFile(request.Path, request.Content, mode); err != nil {
+		wire := toSessionFSError(err)
+		var changed *SessionFSWriteFailure
+		if errors.As(err, &changed) && changed != nil {
+			value := true
+			wire.WriteChanged = &value
+		}
+		return wire, nil
+	}
+	return nil, nil
+}
+
+func (a *sessionFSAdapter) WriteFileBytes(request *rpc.SessionFSWriteFileBytesRequest) (*rpc.SessionFSError, error) {
+	defer a.callbackScope()()
+	resolved, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	provider, ok := resolved.(SessionFSBinaryProvider)
+	if !ok {
+		return toSessionFSError(errors.New("binary writes are not supported")), nil
+	}
+	if len(request.Content) > maxSessionFSBinaryContentLength {
+		return toSessionFSError(errors.New("sessionFs.writeFileBytes content exceeds the binary write limit")), nil
+	}
+	content, err := base64.StdEncoding.Strict().DecodeString(request.Content)
+	if err != nil {
+		return toSessionFSError(err), nil
+	}
+	if base64.StdEncoding.EncodeToString(content) != request.Content {
+		return toSessionFSError(errors.New("invalid sessionFs.writeFileBytes base64 content")), nil
+	}
+	if len(content) > maxSessionFSBinaryBytes {
+		return toSessionFSError(errors.New("sessionFs.writeFileBytes content exceeds the binary write limit")), nil
+	}
+	var mode *int
+	if request.Mode != nil {
+		m := int(*request.Mode)
+		mode = &m
+	}
+	if err := provider.WriteFileBytes(request.Path, content, mode); err != nil {
 		return toSessionFSError(err), nil
 	}
 	return nil, nil
 }
 
 func (a *sessionFSAdapter) AppendFile(request *rpc.SessionFSAppendFileRequest) (*rpc.SessionFSError, error) {
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
 	var mode *int
 	if request.Mode != nil {
 		m := int(*request.Mode)
 		mode = &m
 	}
-	if err := a.provider.AppendFile(request.Path, request.Content, mode); err != nil {
+	if err := provider.AppendFile(request.Path, request.Content, mode); err != nil {
 		return toSessionFSError(err), nil
 	}
 	return nil, nil
 }
 
 func (a *sessionFSAdapter) Exists(request *rpc.SessionFSExistsRequest) (*rpc.SessionFSExistsResult, error) {
-	exists, err := a.provider.Exists(request.Path)
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	exists, err := provider.Exists(request.Path)
 	if err != nil {
 		return &rpc.SessionFSExistsResult{Exists: false}, nil
 	}
@@ -162,7 +337,12 @@ func (a *sessionFSAdapter) Exists(request *rpc.SessionFSExistsRequest) (*rpc.Ses
 }
 
 func (a *sessionFSAdapter) Stat(request *rpc.SessionFSStatRequest) (*rpc.SessionFSStatResult, error) {
-	info, err := a.provider.Stat(request.Path)
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	info, err := provider.Stat(request.Path)
 	if err != nil {
 		return &rpc.SessionFSStatResult{Error: toSessionFSError(err)}, nil
 	}
@@ -176,20 +356,30 @@ func (a *sessionFSAdapter) Stat(request *rpc.SessionFSStatRequest) (*rpc.Session
 }
 
 func (a *sessionFSAdapter) Mkdir(request *rpc.SessionFSMkdirRequest) (*rpc.SessionFSError, error) {
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
 	recursive := request.Recursive != nil && *request.Recursive
 	var mode *int
 	if request.Mode != nil {
 		m := int(*request.Mode)
 		mode = &m
 	}
-	if err := a.provider.MakeDirectory(request.Path, recursive, mode); err != nil {
+	if err := provider.MakeDirectory(request.Path, recursive, mode); err != nil {
 		return toSessionFSError(err), nil
 	}
 	return nil, nil
 }
 
 func (a *sessionFSAdapter) Readdir(request *rpc.SessionFSReaddirRequest) (*rpc.SessionFSReaddirResult, error) {
-	entries, err := a.provider.ReadDirectory(request.Path)
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := provider.ReadDirectory(request.Path)
 	if err != nil {
 		return &rpc.SessionFSReaddirResult{Error: toSessionFSError(err)}, nil
 	}
@@ -197,7 +387,12 @@ func (a *sessionFSAdapter) Readdir(request *rpc.SessionFSReaddirRequest) (*rpc.S
 }
 
 func (a *sessionFSAdapter) ReaddirWithTypes(request *rpc.SessionFSReaddirWithTypesRequest) (*rpc.SessionFSReaddirWithTypesResult, error) {
-	entries, err := a.provider.ReadDirectoryWithTypes(request.Path)
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := provider.ReadDirectoryWithTypes(request.Path)
 	if err != nil {
 		return &rpc.SessionFSReaddirWithTypesResult{Error: toSessionFSError(err)}, nil
 	}
@@ -205,23 +400,38 @@ func (a *sessionFSAdapter) ReaddirWithTypes(request *rpc.SessionFSReaddirWithTyp
 }
 
 func (a *sessionFSAdapter) Rm(request *rpc.SessionFSRmRequest) (*rpc.SessionFSError, error) {
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
 	recursive := request.Recursive != nil && *request.Recursive
 	force := request.Force != nil && *request.Force
-	if err := a.provider.Remove(request.Path, recursive, force); err != nil {
+	if err := provider.Remove(request.Path, recursive, force); err != nil {
 		return toSessionFSError(err), nil
 	}
 	return nil, nil
 }
 
 func (a *sessionFSAdapter) Rename(request *rpc.SessionFSRenameRequest) (*rpc.SessionFSError, error) {
-	if err := a.provider.Rename(request.Src, request.Dest); err != nil {
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	if err := provider.Rename(request.Src, request.Dest); err != nil {
 		return toSessionFSError(err), nil
 	}
 	return nil, nil
 }
 
 func (a *sessionFSAdapter) SqliteQuery(request *rpc.SessionFSSqliteQueryRequest) (*rpc.SessionFSSqliteQueryResult, error) {
-	sp, ok := a.provider.(SessionFSSqliteProvider)
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	sp, ok := provider.(SessionFSSqliteProvider)
 	if !ok {
 		msg := "SQLite is not supported by this session filesystem provider"
 		return &rpc.SessionFSSqliteQueryResult{
@@ -252,7 +462,12 @@ func (a *sessionFSAdapter) SqliteQuery(request *rpc.SessionFSSqliteQueryRequest)
 }
 
 func (a *sessionFSAdapter) SqliteTransaction(request *rpc.SessionFSSqliteTransactionRequest) (*rpc.SessionFSSqliteTransactionResult, error) {
-	sp, ok := a.provider.(SessionFSSqliteTransactionProvider)
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	sp, ok := provider.(SessionFSSqliteTransactionProvider)
 	if !ok {
 		return &rpc.SessionFSSqliteTransactionResult{
 			Results: []rpc.SessionFSSqliteQueryResult{},
@@ -294,13 +509,18 @@ func toWireSqliteQueryResult(result SessionFSSqliteQueryResult) rpc.SessionFSSql
 }
 
 func (a *sessionFSAdapter) SqliteExists(request *rpc.SessionFSSqliteExistsRequest) (*rpc.SessionFSSqliteExistsResult, error) {
-	sp, ok := a.provider.(SessionFSSqliteProvider)
+	defer a.callbackScope()()
+	provider, err := a.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	sp, ok := provider.(SessionFSSqliteProvider)
 	if !ok {
 		return &rpc.SessionFSSqliteExistsResult{Exists: false}, nil
 	}
 	exists, err := sp.SqliteExists()
 	if err != nil {
-		return &rpc.SessionFSSqliteExistsResult{Exists: false}, nil
+		return nil, err
 	}
 	return &rpc.SessionFSSqliteExistsResult{Exists: exists}, nil
 }

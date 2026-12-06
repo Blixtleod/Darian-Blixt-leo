@@ -14,7 +14,7 @@ The `onPreToolUse` hook is called **before** a tool executes. Use it to:
 
 <!-- docs-validate: hidden -->
 ```ts
-import type { PreToolUseHookInput, HookInvocation, PreToolUseHookOutput } from "@github/copilot-sdk";
+import type { PreToolUseHookInput, HookInvocation, PreToolUseHookOutput } from "@microsoft/copilot-sdk";
 type PreToolUseHandler = (
   input: PreToolUseHookInput,
   invocation: HookInvocation
@@ -36,12 +36,16 @@ type PreToolUseHandler = (
 <!-- docs-validate: hidden -->
 ```python
 from copilot.session import PreToolUseHookInput, PreToolUseHookOutput
+from copilot.session import PreToolUseHandler as SdkPreToolUseHandler
 from typing import Callable, Awaitable
 
 PreToolUseHandler = Callable[
     [PreToolUseHookInput, dict[str, str]],
     Awaitable[PreToolUseHookOutput | None]
 ]
+
+def check(handler: PreToolUseHandler) -> SdkPreToolUseHandler:
+    return handler
 ```
 <!-- /docs-validate: hidden -->
 ```python
@@ -60,12 +64,21 @@ PreToolUseHandler = Callable[
 ```go
 package main
 
-import copilot "github.com/github/copilot-sdk/go"
+import copilot "github.com/microsoft/copilot-sdk/go/v2"
+
+// Aliases let the signature below use the package's own type names.
+type (
+    PreToolUseHookInput  = copilot.PreToolUseHookInput
+    HookInvocation       = copilot.HookInvocation
+    PreToolUseHookOutput = copilot.PreToolUseHookOutput
+)
 
 type PreToolUseHandler func(
-    input copilot.PreToolUseHookInput,
-    invocation copilot.HookInvocation,
-) (*copilot.PreToolUseHookOutput, error)
+    input PreToolUseHookInput,
+    invocation HookInvocation,
+) (*PreToolUseHookOutput, error)
+
+var _ = copilot.PreToolUseHandler(PreToolUseHandler(nil))
 
 func main() {}
 ```
@@ -84,11 +97,17 @@ type PreToolUseHandler func(
 
 <!-- docs-validate: hidden -->
 ```csharp
-using GitHub.Copilot;
+using Microsoft.Copilot;
 
 public delegate Task<PreToolUseHookOutput?> PreToolUseHandler(
     PreToolUseHookInput input,
     HookInvocation invocation);
+
+static class PreToolUseHandlerCheck
+{
+    static SessionHooks Check(PreToolUseHandler handler) =>
+        new() { OnPreToolUse = handler.Invoke };
+}
 ```
 <!-- /docs-validate: hidden -->
 ```csharp
@@ -104,12 +123,28 @@ public delegate Task<PreToolUseHookOutput?> PreToolUseHandler(
 
 <!-- docs-validate: hidden -->
 ```java
-import com.github.copilot.rpc.*;
+import com.microsoft.copilot.rpc.*;
 import java.util.concurrent.CompletableFuture;
 
 public class PreToolUseSignature {
-    PreToolUseHandler handler = (PreToolUseHookInput input, HookInvocation invocation) ->
-        CompletableFuture.completedFuture(PreToolUseHookOutput.allow());
+    static class Documented {
+        @FunctionalInterface
+        public interface PreToolUseHandler {
+            CompletableFuture<PreToolUseHookOutput> handle(
+                PreToolUseHookInput input,
+                HookInvocation invocation);
+        }
+    }
+
+    // The documented interface and the SDK's accept each other's implementations.
+    static PreToolUseHandler toSdk(Documented.PreToolUseHandler documented) {
+        return documented::handle;
+    }
+
+    static Documented.PreToolUseHandler fromSdk(PreToolUseHandler sdk) {
+        return sdk::handle;
+    }
+
     public static void main(String[] args) {}
 }
 ```
@@ -129,10 +164,20 @@ public interface PreToolUseHandler {
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `timestamp` | number | Unix timestamp when the hook was triggered |
-| `cwd` | string | Current working directory |
+| `timestamp` | SDK timestamp type | When the hook was triggered |
+| `workingDirectory` | string | Current working directory |
+| `sessionId` | string | Session reported by the hook input, not necessarily the callback owner's session |
+| `toolCallId` | string (optional) | Original tool-call ID, unchanged by argument modifications |
+| `traceparent` | string (optional) | Existing W3C trace context |
+| `tracestate` | string (optional) | Existing W3C vendor trace state |
 | `toolName` | string | Name of the tool being called |
 | `toolArgs` | object | Arguments passed to the tool |
+
+Tracing fields are exposed in TypeScript, Python, Go, Rust, and Java, not .NET.
+See [Hook metadata](./hooks-overview.md#hook-metadata) for language-specific
+accessors and compatibility with older runtimes. Correlate with success or
+failure hooks and tool-execution events using `(input.sessionId, input.toolCallId)`.
+A pre-hook does not guarantee a matching post-hook.
 
 ## Output
 
@@ -142,7 +187,7 @@ Return `null` or `undefined` to allow the tool to execute with no changes. Other
 |-------|------|-------------|
 | `permissionDecision` | `"allow"` \| `"deny"` \| `"ask"` | Whether to allow the tool call |
 | `permissionDecisionReason` | string | Explanation shown to user (for deny/ask) |
-| `modifiedArgs` | object | Modified arguments to pass to the tool |
+| `modifiedArgs` | object | Modified arguments to pass to the tool when `permissionDecision` is `"allow"` or not set. Ignored with `"ask"`: that hook's `modifiedArgs` is not applied, but a later `preToolUse` hook can still return `modifiedArgs` for the same call |
 | `additionalContext` | string | Extra context injected into the conversation |
 | `suppressOutput` | boolean | If true, tool output won't appear in conversation |
 
@@ -180,13 +225,15 @@ const getWeather = defineTool("get_weather", {
 
 ```typescript
 const session = await client.createSession({
-  hooks: {
-    onPreToolUse: async (input, invocation) => {
-      console.log(`[${invocation.sessionId}] Calling ${input.toolName}`);
-      console.log(`  Args: ${JSON.stringify(input.toolArgs)}`);
-      return { permissionDecision: "allow" };
+    hooks: {
+        handlers: {
+            onPreToolUse: async (input, invocation) => {
+                console.log(`[${invocation.sessionId}] Calling ${input.toolName}`);
+                console.log(`  Args: ${JSON.stringify(input.toolArgs)}`);
+                return { permissionDecision: "allow" };
+            },
+        },
     },
-  },
 });
 ```
 
@@ -196,14 +243,22 @@ const session = await client.createSession({
 <summary><strong>Python</strong></summary>
 
 ```python
+from copilot import CopilotClient
 from copilot.session import PermissionHandler
+
+client = CopilotClient(mode="coding-agent")
+
 
 async def on_pre_tool_use(input_data, invocation):
     print(f"[{invocation['session_id']}] Calling {input_data['toolName']}")
     print(f"  Args: {input_data['toolArgs']}")
     return {"permissionDecision": "allow"}
 
-session = await client.create_session(on_permission_request=PermissionHandler.approve_all, hooks={"on_pre_tool_use": on_pre_tool_use})
+
+session = await client.create_session(
+    permissions={"on_request": PermissionHandler.approve_all},
+    hooks={"handlers": {"on_pre_tool_use": on_pre_tool_use}},
+)
 ```
 
 </details>
@@ -218,20 +273,21 @@ package main
 import (
 	"context"
 	"fmt"
-	copilot "github.com/github/copilot-sdk/go"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
 )
 
 func main() {
-	client := copilot.NewClient(nil)
-	session, _ := client.CreateSession(context.Background(), &copilot.SessionConfig{
-		OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		Hooks: &copilot.SessionHooks{
-			OnPreToolUse: func(input copilot.PreToolUseHookInput, inv copilot.HookInvocation) (*copilot.PreToolUseHookOutput, error) {
-				fmt.Printf("[%s] Calling %s\n", inv.SessionID, input.ToolName)
-				fmt.Printf("  Args: %v\n", input.ToolArgs)
-				return &copilot.PreToolUseHookOutput{
-					PermissionDecision: "allow",
-				}, nil
+	client := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent})
+	session, _ := client.CreateSession(context.Background(), &copilot.CreateSessionOptions{
+		Hooks: copilot.SessionHookOptions{
+			Handlers: &copilot.SessionHooks{
+				OnPreToolUse: func(input copilot.PreToolUseHookInput, inv copilot.HookInvocation) (*copilot.PreToolUseHookOutput, error) {
+					fmt.Printf("[%s] Calling %s\n", inv.SessionID, input.ToolName)
+					fmt.Printf("  Args: %v\n", input.ToolArgs)
+					return &copilot.PreToolUseHookOutput{
+						PermissionDecision: "allow",
+					}, nil
+				},
 			},
 		},
 	})
@@ -240,17 +296,20 @@ func main() {
 ```
 <!-- /docs-validate: hidden -->
 ```go
-session, _ := client.CreateSession(context.Background(), &copilot.SessionConfig{
-    Hooks: &copilot.SessionHooks{
-        OnPreToolUse: func(input copilot.PreToolUseHookInput, inv copilot.HookInvocation) (*copilot.PreToolUseHookOutput, error) {
-            fmt.Printf("[%s] Calling %s\n", inv.SessionID, input.ToolName)
-            fmt.Printf("  Args: %v\n", input.ToolArgs)
-            return &copilot.PreToolUseHookOutput{
-                PermissionDecision: "allow",
-            }, nil
-        },
-    },
+session, _ := client.CreateSession(context.Background(), &copilot.CreateSessionOptions{
+	Hooks: copilot.SessionHookOptions{
+		Handlers: &copilot.SessionHooks{
+			OnPreToolUse: func(input copilot.PreToolUseHookInput, inv copilot.HookInvocation) (*copilot.PreToolUseHookOutput, error) {
+				fmt.Printf("[%s] Calling %s\n", inv.SessionID, input.ToolName)
+				fmt.Printf("  Args: %v\n", input.ToolArgs)
+				return &copilot.PreToolUseHookOutput{
+					PermissionDecision: "allow",
+				}, nil
+			},
+		},
+	},
 })
+
 ```
 
 </details>
@@ -258,47 +317,24 @@ session, _ := client.CreateSession(context.Background(), &copilot.SessionConfig{
 <details>
 <summary><strong>.NET</strong></summary>
 
-<!-- docs-validate: hidden -->
 ```csharp
-using GitHub.Copilot;
-
-public static class PreToolUseExample
+var session = await client.CreateSessionAsync(new CreateSessionOptions
 {
-    public static async Task Main()
+    Hooks = new SessionHookOptions
     {
-        await using var client = new CopilotClient();
-        var session = await client.CreateSessionAsync(new SessionConfig
+        Handlers = new SessionHooks
         {
-            Hooks = new SessionHooks
+            OnPreToolUse = (input, invocation) =>
             {
-                OnPreToolUse = (input, invocation) =>
+                Console.WriteLine($"[{invocation.SessionId}] Calling {input.ToolName}");
+                Console.WriteLine($"  Args: {input.ToolArgs}");
+                return Task.FromResult<PreToolUseHookOutput?>(new PreToolUseHookOutput
                 {
-                    Console.WriteLine($"[{invocation.SessionId}] Calling {input.ToolName}");
-                    Console.WriteLine($"  Args: {input.ToolArgs}");
-                    return Task.FromResult<PreToolUseHookOutput?>(
-                        new PreToolUseHookOutput { PermissionDecision = "allow" }
-                    );
-                },
+                    PermissionDecision = "allow"
+                });
             },
-        });
+        }
     }
-}
-```
-<!-- /docs-validate: hidden -->
-```csharp
-var session = await client.CreateSessionAsync(new SessionConfig
-{
-    Hooks = new SessionHooks
-    {
-        OnPreToolUse = (input, invocation) =>
-        {
-            Console.WriteLine($"[{invocation.SessionId}] Calling {input.ToolName}");
-            Console.WriteLine($"  Args: {input.ToolArgs}");
-            return Task.FromResult<PreToolUseHookOutput?>(
-                new PreToolUseHookOutput { PermissionDecision = "allow" }
-            );
-        },
-    },
 });
 ```
 
@@ -307,24 +343,69 @@ var session = await client.CreateSessionAsync(new SessionConfig
 <details>
 <summary><strong>Java</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
 ```java
-import com.github.copilot.*;
-import com.github.copilot.rpc.*;
+import com.microsoft.copilot.*;
+import com.microsoft.copilot.rpc.*;
+import java.util.concurrent.CompletableFuture;
+
+public class LogAllToolCallsExample {
+    public static void main(String[] args) throws Exception {
+        try (var client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT))) {
+            var hooks = new SessionHooks()
+                    .setOnPreToolUse((input, invocation) -> {
+                        System.out
+                                .println("[" + invocation
+                                        .getSessionId() + "] Calling "
+                                        + input
+                                                .getToolName());
+                        System.out
+                                .println("  Args: " + input
+                                        .getToolArgs());
+                        return CompletableFuture
+                                .completedFuture(PreToolUseHookOutput
+                                        .allow());
+                    });
+
+            var session = client
+                    .createSession(new CreateSessionOptions()
+                            .setPermissions(new SessionPermissionOptions()
+                                    .setOnRequest(PermissionHandler.APPROVE_ALL))
+                            .setHooks(new SessionHookOptions()
+                                    .setHandlers(hooks)))
+                    .get();
+        }
+    }
+}
+```
+<!-- /docs-validate: hidden -->
+```java
+import com.microsoft.copilot.*;
+import com.microsoft.copilot.rpc.*;
 import java.util.concurrent.CompletableFuture;
 
 var hooks = new SessionHooks()
-    .setOnPreToolUse((input, invocation) -> {
-        System.out.println("[" + invocation.getSessionId() + "] Calling " + input.getToolName());
-        System.out.println("  Args: " + input.getToolArgs());
-        return CompletableFuture.completedFuture(PreToolUseHookOutput.allow());
-    });
+        .setOnPreToolUse((input, invocation) -> {
+            System.out
+                    .println("[" + invocation
+                            .getSessionId() + "] Calling "
+                            + input
+                                    .getToolName());
+            System.out
+                    .println("  Args: " + input
+                            .getToolArgs());
+            return CompletableFuture
+                    .completedFuture(PreToolUseHookOutput
+                            .allow());
+        });
 
-var session = client.createSession(
-    new SessionConfig()
-        .setOnPermissionRequest(PermissionHandler.APPROVE_ALL)
-        .setHooks(hooks)
-).get();
+var session = client
+        .createSession(new CreateSessionOptions()
+                .setPermissions(new SessionPermissionOptions()
+                        .setOnRequest(PermissionHandler.APPROVE_ALL))
+                .setHooks(new SessionHookOptions()
+                        .setHandlers(hooks)))
+        .get();
 ```
 
 </details>
@@ -335,17 +416,19 @@ var session = client.createSession(
 const BLOCKED_TOOLS = ["shell", "bash", "write_file", "delete_file"];
 
 const session = await client.createSession({
-  hooks: {
-    onPreToolUse: async (input) => {
-      if (BLOCKED_TOOLS.includes(input.toolName)) {
-        return {
-          permissionDecision: "deny",
-          permissionDecisionReason: `Tool '${input.toolName}' is not permitted in this environment`,
-        };
-      }
-      return { permissionDecision: "allow" };
+    hooks: {
+        handlers: {
+            onPreToolUse: async (input) => {
+                if (BLOCKED_TOOLS.includes(input.toolName)) {
+                    return {
+                        permissionDecision: "deny",
+                        permissionDecisionReason: `Tool '${input.toolName}' is not permitted in this environment`,
+                    };
+                }
+                return { permissionDecision: "allow" };
+            },
+        },
     },
-  },
 });
 ```
 
@@ -353,22 +436,24 @@ const session = await client.createSession({
 
 ```typescript
 const session = await client.createSession({
-  hooks: {
-    onPreToolUse: async (input) => {
-      // Add a default timeout to all shell commands
-      if (input.toolName === "shell" && input.toolArgs) {
-        const args = input.toolArgs as { command: string; timeout?: number };
-        return {
-          permissionDecision: "allow",
-          modifiedArgs: {
-            ...args,
-            timeout: args.timeout ?? 30000, // Default 30s timeout
-          },
-        };
-      }
-      return { permissionDecision: "allow" };
+    hooks: {
+        handlers: {
+            onPreToolUse: async (input) => {
+                // Add a default timeout to all shell commands
+                if (input.toolName === "shell" && input.toolArgs) {
+                    const args = input.toolArgs as { command: string; timeout?: number };
+                    return {
+                        permissionDecision: "allow",
+                        modifiedArgs: {
+                            ...args,
+                            timeout: args.timeout ?? 30000, // Default 30s timeout
+                        },
+                    };
+                }
+                return { permissionDecision: "allow" };
+            },
+        },
     },
-  },
 });
 ```
 
@@ -378,24 +463,24 @@ const session = await client.createSession({
 const ALLOWED_DIRECTORIES = ["/home/user/projects", "/tmp"];
 
 const session = await client.createSession({
-  hooks: {
-    onPreToolUse: async (input) => {
-      if (input.toolName === "read_file" || input.toolName === "write_file") {
-        const args = input.toolArgs as { path: string };
-        const isAllowed = ALLOWED_DIRECTORIES.some(dir => 
-          args.path.startsWith(dir)
-        );
-        
-        if (!isAllowed) {
-          return {
-            permissionDecision: "deny",
-            permissionDecisionReason: `Access to '${args.path}' is not permitted. Allowed directories: ${ALLOWED_DIRECTORIES.join(", ")}`,
-          };
-        }
-      }
-      return { permissionDecision: "allow" };
+    hooks: {
+        handlers: {
+            onPreToolUse: async (input) => {
+                if (input.toolName === "read_file" || input.toolName === "write_file") {
+                    const args = input.toolArgs as { path: string };
+                    const isAllowed = ALLOWED_DIRECTORIES.some((dir) => args.path.startsWith(dir));
+
+                    if (!isAllowed) {
+                        return {
+                            permissionDecision: "deny",
+                            permissionDecisionReason: `Access to '${args.path}' is not permitted. Allowed directories: ${ALLOWED_DIRECTORIES.join(", ")}`,
+                        };
+                    }
+                }
+                return { permissionDecision: "allow" };
+            },
+        },
     },
-  },
 });
 ```
 
@@ -405,14 +490,16 @@ const session = await client.createSession({
 const VERBOSE_TOOLS = ["list_directory", "search_files"];
 
 const session = await client.createSession({
-  hooks: {
-    onPreToolUse: async (input) => {
-      return {
-        permissionDecision: "allow",
-        suppressOutput: VERBOSE_TOOLS.includes(input.toolName),
-      };
+    hooks: {
+        handlers: {
+            onPreToolUse: async (input) => {
+                return {
+                    permissionDecision: "allow",
+                    suppressOutput: VERBOSE_TOOLS.includes(input.toolName),
+                };
+            },
+        },
     },
-  },
 });
 ```
 
@@ -420,17 +507,20 @@ const session = await client.createSession({
 
 ```typescript
 const session = await client.createSession({
-  hooks: {
-    onPreToolUse: async (input) => {
-      if (input.toolName === "query_database") {
-        return {
-          permissionDecision: "allow",
-          additionalContext: "Remember: This database uses PostgreSQL syntax. Always use parameterized queries.",
-        };
-      }
-      return { permissionDecision: "allow" };
+    hooks: {
+        handlers: {
+            onPreToolUse: async (input) => {
+                if (input.toolName === "query_database") {
+                    return {
+                        permissionDecision: "allow",
+                        additionalContext:
+                            "Remember: This database uses PostgreSQL syntax. Always use parameterized queries.",
+                    };
+                }
+                return { permissionDecision: "allow" };
+            },
+        },
     },
-  },
 });
 ```
 

@@ -6,17 +6,17 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>com.github</groupId>
-        <artifactId>copilot-sdk-java-parent</artifactId>
-        <version>1.0.12-preview.2-SNAPSHOT</version>
+        <groupId>com.microsoft</groupId>
+        <artifactId>copilot-sdk-parent</artifactId>
+        <version>${revision}</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <groupId>com.github</groupId>
-    <artifactId>copilot-sdk-java</artifactId>
+    <groupId>com.microsoft</groupId>
+    <artifactId>copilot-sdk</artifactId>
     <packaging>jar</packaging>
 
-    <name>GitHub Copilot SDK :: Java</name>
+    <name>Microsoft Copilot SDK :: Java</name>
     <description>Official SDK for programmatic control of GitHub Copilot CLI</description>
     <url>https://github.com/github/copilot-sdk</url>
 
@@ -27,13 +27,6 @@
         <tag>HEAD</tag>
     </scm>
 
-    <distributionManagement>
-        <snapshotRepository>
-            <id>central</id>
-            <url>https://central.sonatype.com/repository/maven-snapshots/</url>
-        </snapshotRepository>
-    </distributionManagement>
-
     <properties>
         <!--
             Root of the monorepo. The sdk module lives at java/sdk/, so two
@@ -42,38 +35,29 @@
         <copilot.sdk.root>${project.basedir}/../..</copilot.sdk.root>
         <copilot.tests.dir>${copilot.sdk.root}/test</copilot.tests.dir>
         <!--
-            Path to the Copilot CLI entry point used by the SDK tests. Defaults
-            to the CLI installed under the monorepo's nodejs/ directory.
-            Surefire injects this into the test JVM as the COPILOT_CLI_PATH
-            environment variable, so `mvn verify` is self-contained and the
-            developer never has to set it manually. Override on the command
-            line to point at a different CLI build, e.g.:
-              mvn verify -Dcopilot.cli.path=/some/other/copilot/npm-loader.js
+            Optional runtime override for SDK tests. In-process tests otherwise
+            use the host classifier JAR; subprocess helpers prepare the release
+            pinned by nodejs/package.json. For a different runtime build:
+              mvn verify -Dcopilot.cli.path=/some/other/copilot
         -->
-        <copilot.cli.path>${copilot.sdk.root}/nodejs/node_modules/@github/copilot/npm-loader.js</copilot.cli.path>
-        <!--
-            Path to the platform-specific Copilot CLI binary (not the
-            npm-loader.js dispatcher) used by the -Pinprocess profile: the
-            in-process FFI host loads runtime.node directly, so it needs the
-            real per-platform binary/prebuilds layout, not the thin loader
-            script. Override with -Dcopilot.inprocess.cli.path=... for other
-            platforms/architectures; Linux-x64 is the only supported platform
-            for InProcess E2E tests in this phase.
-        -->
-        <copilot.inprocess.cli.path>${copilot.sdk.root}/nodejs/node_modules/@github/copilot-linux-x64/copilot</copilot.inprocess.cli.path>
+        <copilot.cli.path />
         <!-- Set to true (via -Pskip-test-harness) to skip npm install of test harness -->
         <skip.test.harness>false</skip.test.harness>
         <!--
             Whether to skip the install-nodejs-cli-dependencies execution
-            (npm ci of the @github/copilot CLI). Defaults to ${skip.test.harness}
-            so it tracks the rest of the test-harness setup, but is also
-            forced to true when Maven tests are skipped (-DskipTests or
+            (npm ci for the Node.js runtime preparation tooling and Java
+            compatibility fixtures). Also required by ordinary runtime-backed
+            tests, independently of compatibility fixture generation. Forced
+            to true when Maven tests are skipped (-DskipTests or
             -Dmaven.test.skip) via the skip-cli-install-when-tests-skipped
             and skip-cli-install-when-maven-test-skip profiles below, so that
             non-test builds (e.g. package/deploy with tests skipped) do not
             require npm or network access.
         -->
-        <skip.cli.install>${skip.test.harness}</skip.cli.install>
+        <skip.cli.install>false</skip.cli.install>
+        <!-- Compiler-driven checks and fixtures opt in with -Pjava-compatibility. -->
+        <skip.java.compat.fixtures>true</skip.java.compat.fixtures>
+        <java.test.excluded.groups>java-compatibility</java.test.excluded.groups>
         <!-- Override with -Dnpm.loglevel=verbose when troubleshooting npm. -->
         <npm.loglevel>notice</npm.loglevel>
         <!-- Extra JVM args for Surefire; overridden by the jdk21+ profile -->
@@ -82,6 +66,18 @@
         <maven.deploy.skip>false</maven.deploy.skip>
         <!-- JNA version — pin deliberately; a JNA upgrade must rerun the callback spike. -->
         <jna.version>5.19.1</jna.version>
+        <!-- Host profiles below override the Linux x64 test classifier. -->
+        <copilot.native.classifier>linux-x64</copilot.native.classifier>
+        <!-- Class fixtures own their proxies; methods within one fixture stay serial. -->
+        <e2e.parallelism>4</e2e.parallelism>
+        <e2e.configurationParameters>
+            junit.jupiter.execution.parallel.enabled=true
+            junit.jupiter.execution.parallel.mode.default=same_thread
+            junit.jupiter.execution.parallel.mode.classes.default=concurrent
+            junit.jupiter.execution.parallel.config.strategy=fixed
+            junit.jupiter.execution.parallel.config.fixed.parallelism=${e2e.parallelism}
+            junit.jupiter.execution.parallel.config.fixed.max-pool-size=${e2e.parallelism}
+        </e2e.configurationParameters>
     </properties>
 
     <dependencies>
@@ -89,50 +85,52 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>2.22.1</version>
+            <version>2.23.0</version>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-annotations</artifactId>
-            <version>2.22</version>
+            <version>2.23</version>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.datatype</groupId>
             <artifactId>jackson-datatype-jsr310</artifactId>
-            <version>2.22.1</version>
+            <version>2.23.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jdk8</artifactId>
+            <version>2.23.0</version>
         </dependency>
 
-        <!-- SpotBugs annotations for suppressing warnings -->
         <dependency>
-            <groupId>com.github.spotbugs</groupId>
-            <artifactId>spotbugs-annotations</artifactId>
-            <version>4.10.3</version>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+            <version>1.0.1</version>
             <scope>provided</scope>
         </dependency>
 
         <!--
-            JNA — required only when using InProcess transport. Optional so that
-            subprocess-only consumers do not receive JNA transitively.
+            JNA — required by the default in-process transport.
             Pin the version; a JNA upgrade must rerun the callback spike.
         -->
         <dependency>
             <groupId>net.java.dev.jna</groupId>
             <artifactId>jna</artifactId>
             <version>${jna.version}</version>
-            <optional>true</optional>
         </dependency>
 
         <!-- Test dependencies -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
-            <version>5.14.4</version>
+            <version>5.14.5</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
-            <version>5.23.0</version>
+            <version>5.25.0</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -165,6 +163,21 @@
                     </compilerArgs>
                     <proc>none</proc>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <proc>full</proc>
+                            <annotationProcessors>
+                                <annotationProcessor>com.microsoft.copilot.tool.CopilotResponseProcessor</annotationProcessor>
+                            </annotationProcessors>
+                            <compilerArgs combine.children="append">
+                                <arg>-processorpath</arg>
+                                <arg>${project.build.outputDirectory}</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -197,21 +210,16 @@
                         </goals>
                         <configuration>
                             <skip>${skip.test.harness}</skip>
-                            <executable>npm</executable>
+                            <executable>pnpm</executable>
                             <workingDirectory>${copilot.sdk.root}/test/harness</workingDirectory>
                             <arguments>
-                                <argument>ci</argument>
-                                <argument>--loglevel</argument>
-                                <argument>${npm.loglevel}</argument>
+                                <argument>install</argument>
+                                <argument>--frozen-lockfile</argument>
+                                <argument>--ignore-scripts</argument>
                             </arguments>
                         </configuration>
                     </execution>
-                    <!--
-                        Install the @github/copilot CLI declared by the
-                        monorepo's nodejs/package.json. This is the CLI version
-                        the SDK tests must run against. Uses npm ci with the
-                        ignore-scripts flag, matching build-test.yml.
-                    -->
+                    <!-- Install the Node.js runtime preparation tooling. -->
                     <execution>
                         <id>install-nodejs-cli-dependencies</id>
                         <phase>generate-test-resources</phase>
@@ -220,14 +228,83 @@
                         </goals>
                         <configuration>
                             <skip>${skip.cli.install}</skip>
-                            <executable>npm</executable>
+                            <executable>pnpm</executable>
                             <workingDirectory>${copilot.sdk.root}/nodejs</workingDirectory>
                             <arguments>
-                                <argument>ci</argument>
+                                <argument>install</argument>
+                                <argument>--frozen-lockfile</argument>
                                 <argument>--ignore-scripts</argument>
-                                <argument>--loglevel</argument>
-                                <argument>${npm.loglevel}</argument>
                             </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>generate-java-compatibility-fixtures</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${skip.java.compat.fixtures}</skip>
+                            <executable>pnpm</executable>
+                            <workingDirectory>${copilot.sdk.root}/nodejs</workingDirectory>
+                            <arguments>
+                                <argument>run</argument>
+                                <argument>generate:java-compat-fixtures</argument>
+                                <argument>--output</argument>
+                                <argument>${project.build.directory}/generated-test-resources/java-compatibility</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.11.0</version>
+                <executions>
+                    <!-- Stage a stable path for direct Surefire goals on JDK 17 too. -->
+                    <execution>
+                        <id>prepare-mockito-agent</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${maven.test.skip}</skip>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>org.mockito</groupId>
+                                    <artifactId>mockito-core</artifactId>
+                                    <outputDirectory>${project.build.directory}</outputDirectory>
+                                    <destFileName>mockito-agent.jar</destFileName>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>packaged-consumer-dependencies</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>copy-dependencies</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${maven.test.skip}</skip>
+                            <includeScope>runtime</includeScope>
+                            <outputDirectory>${project.build.directory}/consumer-dependencies</outputDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>packaged-consumer-native-runtime</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>copy-dependencies</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${maven.test.skip}</skip>
+                            <includeScope>test</includeScope>
+                            <includeGroupIds>com.microsoft</includeGroupIds>
+                            <includeArtifactIds>copilot-sdk-runtime</includeArtifactIds>
+                            <outputDirectory>${project.build.directory}/consumer-dependencies</outputDirectory>
                         </configuration>
                     </execution>
                 </executions>
@@ -237,7 +314,7 @@
                 JAR (after the package phase). Used to validate multi-release
                 JAR behaviour end-to-end without reflecting on private fields
                 or hand-rolling a synthetic JAR. See
-                src/test/java/com/github/copilot/InternalExecutorProviderIT.java.
+                src/test/java/com/microsoft/copilot/InternalExecutorProviderIT.java.
             -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -252,6 +329,9 @@
                 </executions>
                 <configuration>
                     <forkNode implementation="org.apache.maven.plugin.surefire.extensions.SurefireForkNodeFactory" />
+                    <properties>
+                        <configurationParameters>${e2e.configurationParameters}</configurationParameters>
+                    </properties>
                     <systemPropertyVariables>
                         <project.build.directory>${project.build.directory}</project.build.directory>
                         <project.build.finalName>${project.build.finalName}</project.build.finalName>
@@ -259,12 +339,13 @@
                     </systemPropertyVariables>
                     <!--
                         Keep the integration-test JVM aligned with Surefire so
-                        tests like SlashCommandsIT resolve the pinned CLI from
-                        the monorepo nodejs install at
-                        ${copilot.sdk.root}/nodejs.
+                        integration tests resolve the pinned CLI using
+                        the monorepo Node.js runtime preparation tooling.
                     -->
                     <environmentVariables>
                         <COPILOT_CLI_PATH>${copilot.cli.path}</COPILOT_CLI_PATH>
+                        <!-- Host admission is separate from typed session feature flags. -->
+                        <COPILOT_MCP_APPS>true</COPILOT_MCP_APPS>
                     </environmentVariables>
                 </configuration>
             </plugin>
@@ -273,31 +354,25 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <runOrder>alphabetical</runOrder>
+                    <excludedGroups>${java.test.excluded.groups}</excludedGroups>
                     <forkNode implementation="org.apache.maven.plugin.surefire.extensions.SurefireForkNodeFactory" />
-                    <!-- Inject JaCoCo agent + any JDK-version-specific flags -->
-                    <argLine>${testExecutionAgentArgs} ${surefire.jvm.args} --add-opens com.github.copilot.java/com.github.copilot.e2e=ALL-UNNAMED</argLine>
-                    <!--
-                        Automatically retry tests that fail on the first attempt.
-                        This handles intermittent failures in E2E tests (e.g.,
-                        CompactionTest) where snapshot matching can be sensitive
-                        to non-deterministic compaction behaviour.
-                        Revisit this once this issue is successfully resolved.
-                        https://github.com/github/copilot-sdk/issues/1227
-                    -->
-                    <rerunFailingTestsCount>2</rerunFailingTestsCount>
+                    <!-- Initialize inline mocking without Mockito's external self-attachment. -->
+                    <argLine>${testExecutionAgentArgs} -javaagent:"${project.build.directory}/mockito-agent.jar" ${surefire.jvm.args} --add-opens com.microsoft.copilot.java/com.microsoft.copilot.e2e=ALL-UNNAMED</argLine>
+                    <rerunFailingTestsCount>0</rerunFailingTestsCount>
                     <systemPropertyVariables>
                         <copilot.tests.dir>${copilot.tests.dir}</copilot.tests.dir>
                         <copilot.sdk.dir>${copilot.sdk.root}</copilot.sdk.dir>
+                        <copilot.java.compat.fixtures.dir>${project.build.directory}/generated-test-resources/java-compatibility</copilot.java.compat.fixtures.dir>
                     </systemPropertyVariables>
                     <!--
                         Set COPILOT_CLI_PATH for the forked test JVM so the SDK
-                        tests transparently use the pinned CLI under
-                        ${copilot.sdk.root}/nodejs/. See the copilot.cli.path
-                        property above for the override mechanism and override
-                        support.
+                        tests use an explicit CLI override when provided. When
+                        empty, test helpers prepare the release pinned by the
+                        Node.js SDK.
                     -->
                     <environmentVariables>
                         <COPILOT_CLI_PATH>${copilot.cli.path}</COPILOT_CLI_PATH>
+                        <COPILOT_MCP_APPS>true</COPILOT_MCP_APPS>
                     </environmentVariables>
                 </configuration>
                 <executions>
@@ -325,7 +400,21 @@
                     <execution>
                         <id>default-test</id>
                         <configuration>
-                            <excludedGroups>isolated-resume</excludedGroups>
+                            <excludedGroups>isolated-resume | e2e | ${java.test.excluded.groups}</excludedGroups>
+                        </configuration>
+                    </execution>
+                    <!-- Keep unit tests with global mocks outside the parallel E2E run. -->
+                    <execution>
+                        <id>e2e-tests</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <groups>e2e &amp; !isolated-resume</groups>
+                            <properties>
+                                <configurationParameters>${e2e.configurationParameters}</configurationParameters>
+                            </properties>
                         </configuration>
                     </execution>
                 </executions>
@@ -359,6 +448,12 @@
                         </excludes>
                         <eclipse>
                             <version>4.33</version>
+                            <p2Mirrors>
+                                <p2Mirror>
+                                    <prefix>https://download.eclipse.org/eclipse/updates/4.33/</prefix>
+                                    <url>https://ftp.fau.de/eclipse/eclipse/updates/4.33/</url>
+                                </p2Mirror>
+                            </p2Mirrors>
                         </eclipse>
                         <removeUnusedImports />
                         <trimTrailingWhitespace />
@@ -388,11 +483,11 @@
                             <propertyName>testExecutionAgentArgs</propertyName>
                             <!-- Focus on SDK package, exclude test harness utilities -->
                             <includes>
-                                <include>com/github/copilot/**</include>
+                                <include>com/microsoft/copilot/**</include>
                             </includes>
                             <excludes>
-                                <exclude>com/github/copilot/E2ETestContext*</exclude>
-                                <exclude>com/github/copilot/CapiProxy*</exclude>
+                                <exclude>com/microsoft/copilot/E2ETestContext*</exclude>
+                                <exclude>com/microsoft/copilot/CapiProxy*</exclude>
                             </excludes>
                         </configuration>
                     </execution>
@@ -478,9 +573,9 @@
                             <rules>
                                 <requireFilesExist>
                                     <files>
-                                        <file>${project.build.outputDirectory}/META-INF/versions/25/com/github/copilot/InternalExecutorProvider.class</file>
+                                        <file>${project.build.outputDirectory}/META-INF/versions/25/com/microsoft/copilot/InternalExecutorProvider.class</file>
                                     </files>
-                                    <message>Multi-Release JAR overlay missing: META-INF/versions/25/com/github/copilot/InternalExecutorProvider.class was not compiled. Ensure the build runs on JDK 25+.</message>
+                                    <message>Multi-Release JAR overlay missing: META-INF/versions/25/com/microsoft/copilot/InternalExecutorProvider.class was not compiled. Ensure the build runs on JDK 25+.</message>
                                 </requireFilesExist>
                             </rules>
                         </configuration>
@@ -491,9 +586,42 @@
     </build>
 
     <profiles>
-        <!-- Enable dynamic agent loading on JDK 21+ so Mockito/ByteBuddy
-             can attach at runtime (JEP 451). The flag does not exist on
-             earlier JDKs, so it must be conditional. -->
+        <profile>
+            <id>java-compatibility</id>
+            <properties>
+                <skip.java.compat.fixtures>false</skip.java.compat.fixtures>
+                <skip.test.harness>true</skip.test.harness>
+                <java.test.excluded.groups>isolated-resume</java.test.excluded.groups>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <groups>java-compatibility</groups>
+                            <failIfNoTests>true</failIfNoTests>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>isolated-resume-tests</id>
+                                <configuration>
+                                    <skipTests>true</skipTests>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>e2e-tests</id>
+                                <configuration>
+                                    <skipTests>true</skipTests>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- Retain dynamic agent loading on JDK 21+ (JEP 451).
+             The flag does not exist on earlier JDKs, so it must be conditional. -->
         <profile>
             <id>jdk21+</id>
             <activation>
@@ -563,12 +691,12 @@
                                     <target>
                                         <condition property="java25.overlay.present">
                                             <resourceexists>
-                                                <zipentry zipfile="${project.build.directory}/${project.build.finalName}.jar" name="META-INF/versions/25/com/github/copilot/InternalExecutorProvider.class" />
+                                                <zipentry zipfile="${project.build.directory}/${project.build.finalName}.jar" name="META-INF/versions/25/com/microsoft/copilot/InternalExecutorProvider.class" />
                                             </resourceexists>
                                         </condition>
                                         <fail unless="java25.overlay.present">
 JDK 25 multi-release overlay class is missing from the packaged JAR.
-Expected entry: META-INF/versions/25/com/github/copilot/InternalExecutorProvider.class
+Expected entry: META-INF/versions/25/com/microsoft/copilot/InternalExecutorProvider.class
 JAR: ${project.build.directory}/${project.build.finalName}.jar
 
 This usually means the 'java25-multi-release' Maven profile did not activate
@@ -591,35 +719,41 @@ did not produce the multi-release output. Re-build on JDK 25+ and verify the
                 <skip.test.harness>true</skip.test.harness>
             </properties>
         </profile>
+        <!-- Compiler-only checks retain the native-download opt-out. -->
+        <profile>
+            <id>native-test-runtime</id>
+            <activation>
+                <property>
+                    <name>copilot.native.skip.download</name>
+                    <value>!true</value>
+                </property>
+            </activation>
+            <dependencies>
+                <!-- Production consumers add their own matching native classifier. -->
+                <dependency>
+                    <groupId>com.microsoft</groupId>
+                    <artifactId>copilot-sdk-runtime</artifactId>
+                    <version>${project.version}</version>
+                    <classifier>${copilot.native.classifier}</classifier>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+        </profile>
         <!--
-            Runs the E2E suite over the in-process (FFI) transport instead of
-            the default child-process transport. COPILOT_SDK_DEFAULT_CONNECTION
+            Runs the E2E suite explicitly over the default in-process (FFI)
+            transport. COPILOT_SDK_DEFAULT_CONNECTION
             makes CopilotClient host the runtime in-process (see
-            CopilotClient.resolveDefaultConnection). forkCount=1 and
-            parallel=none are required because InProcessEnvGuard and the FFI
-            host mutate process-global state (the native process environment
-            block and JNA callback registration).
+            CopilotClient.resolveDefaultConnection). Keep one JVM so concurrent
+            class fixtures exercise independent runtime hosts in the same process.
+            E2E class parallelism is shared with the subprocess run.
         -->
         <profile>
             <id>inprocess</id>
             <properties>
                 <COPILOT_SDK_DEFAULT_CONNECTION>inprocess</COPILOT_SDK_DEFAULT_CONNECTION>
+                <!-- Force classpath resolution of runtime.node and the embedded CLI. -->
+                <copilot.inprocess.cli.path />
             </properties>
-            <dependencies>
-                <!--
-                    Classpath resource native/linux-x64/runtime.node, resolved by
-                    NativeRuntimeLoader when no runtime.node is found next to
-                    COPILOT_CLI_PATH. Test-scoped: production consumers add the
-                    classifier they need themselves.
-                -->
-                <dependency>
-                    <groupId>com.github</groupId>
-                    <artifactId>copilot-sdk-java-runtime</artifactId>
-                    <version>${project.version}</version>
-                    <classifier>linux-x64</classifier>
-                    <scope>test</scope>
-                </dependency>
-            </dependencies>
             <build>
                 <plugins>
                     <plugin>
@@ -628,8 +762,8 @@ did not produce the multi-release output. Re-build on JDK 25+ and verify the
                         <configuration>
                             <skipTests>false</skipTests>
                             <forkCount>1</forkCount>
-                            <parallel>none</parallel>
                             <environmentVariables>
+                                <COPILOT_CLI_PATH>${copilot.inprocess.cli.path}</COPILOT_CLI_PATH>
                                 <COPILOT_SDK_DEFAULT_CONNECTION>inprocess</COPILOT_SDK_DEFAULT_CONNECTION>
                             </environmentVariables>
                         </configuration>
@@ -639,7 +773,6 @@ did not produce the multi-release output. Re-build on JDK 25+ and verify the
                         <artifactId>maven-failsafe-plugin</artifactId>
                         <configuration>
                             <forkCount>1</forkCount>
-                            <parallel>none</parallel>
                             <environmentVariables>
                                 <COPILOT_CLI_PATH>${copilot.inprocess.cli.path}</COPILOT_CLI_PATH>
                                 <COPILOT_SDK_DEFAULT_CONNECTION>inprocess</COPILOT_SDK_DEFAULT_CONNECTION>
@@ -648,6 +781,98 @@ did not produce the multi-release output. Re-build on JDK 25+ and verify the
                     </plugin>
                 </plugins>
             </build>
+        </profile>
+        <profile>
+            <id>native-linux-arm64</id>
+            <activation>
+                <os>
+                    <name>Linux</name>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>linux-arm64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>native-linuxmusl-x64</id>
+            <activation>
+                <os>
+                    <name>Linux</name>
+                    <arch>amd64</arch>
+                </os>
+                <property>
+                    <name>copilot.native.libc</name>
+                    <value>musl</value>
+                </property>
+            </activation>
+            <properties>
+                <copilot.native.classifier>linuxmusl-x64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>native-linuxmusl-arm64</id>
+            <activation>
+                <os>
+                    <name>Linux</name>
+                    <arch>aarch64</arch>
+                </os>
+                <property>
+                    <name>copilot.native.libc</name>
+                    <value>musl</value>
+                </property>
+            </activation>
+            <properties>
+                <copilot.native.classifier>linuxmusl-arm64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>native-win32-x64</id>
+            <activation>
+                <os>
+                    <family>Windows</family>
+                    <arch>amd64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>win32-x64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>native-win32-arm64</id>
+            <activation>
+                <os>
+                    <family>Windows</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>win32-arm64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>native-darwin-x64</id>
+            <activation>
+                <os>
+                    <family>mac</family>
+                    <arch>x86_64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>darwin-x64</copilot.native.classifier>
+            </properties>
+        </profile>
+        <profile>
+            <id>native-darwin-arm64</id>
+            <activation>
+                <os>
+                    <family>mac</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <copilot.native.classifier>darwin-arm64</copilot.native.classifier>
+            </properties>
         </profile>
         <!--
             Skip the install-nodejs-cli-dependencies (npm ci) execution when
@@ -665,6 +890,7 @@ did not produce the multi-release output. Re-build on JDK 25+ and verify the
             </activation>
             <properties>
                 <skip.cli.install>true</skip.cli.install>
+                <skip.java.compat.fixtures>true</skip.java.compat.fixtures>
             </properties>
         </profile>
         <!--
@@ -680,6 +906,7 @@ did not produce the multi-release output. Re-build on JDK 25+ and verify the
             </activation>
             <properties>
                 <skip.cli.install>true</skip.cli.install>
+                <skip.java.compat.fixtures>true</skip.java.compat.fixtures>
             </properties>
         </profile>
         <!-- Debug profile for FINE logging during tests -->
@@ -695,57 +922,6 @@ did not produce the multi-release output. Re-build on JDK 25+ and verify the
                                 <java.util.logging.config.file>${project.basedir}/src/test/resources/logging-debug.properties</java.util.logging.config.file>
                             </systemPropertyVariables>
                         </configuration>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-        <!-- Update the @github/copilot npm schema package to a new version.
-             Usage: mvn generate-sources -Pupdate-schemas-from-npm-artifact -Dcopilot.schema.version=1.0.25 -->
-        <profile>
-            <id>update-schemas-from-npm-artifact</id>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.codehaus.mojo</groupId>
-                        <artifactId>exec-maven-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>update-copilot-schema-version</id>
-                                <phase>generate-sources</phase>
-                                <goals>
-                                    <goal>exec</goal>
-                                </goals>
-                                <configuration>
-                                    <executable>npm</executable>
-                                    <workingDirectory>${project.parent.basedir}/scripts/codegen</workingDirectory>
-                                    <arguments>
-                                        <argument>install</argument>
-                                        <argument>@github/copilot@${copilot.schema.version}</argument>
-                                    </arguments>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-enforcer-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>require-schema-version</id>
-                                <phase>validate</phase>
-                                <goals>
-                                    <goal>enforce</goal>
-                                </goals>
-                                <configuration>
-                                    <rules>
-                                        <requireProperty>
-                                            <property>copilot.schema.version</property>
-                                            <message>You must specify -Dcopilot.schema.version=VERSION (e.g. 1.0.25)</message>
-                                        </requireProperty>
-                                    </rules>
-                                </configuration>
-                            </execution>
-                        </executions>
                     </plugin>
                 </plugins>
             </build>
@@ -767,10 +943,12 @@ did not produce the multi-release output. Re-build on JDK 25+ and verify the
                                     <goal>exec</goal>
                                 </goals>
                                 <configuration>
-                                    <executable>npm</executable>
+                                    <executable>pnpm</executable>
                                     <workingDirectory>${project.parent.basedir}/scripts/codegen</workingDirectory>
                                     <arguments>
-                                        <argument>ci</argument>
+                                        <argument>install</argument>
+                                        <argument>--frozen-lockfile</argument>
+                                        <argument>--ignore-scripts</argument>
                                     </arguments>
                                 </configuration>
                             </execution>
@@ -781,7 +959,7 @@ did not produce the multi-release output. Re-build on JDK 25+ and verify the
                                     <goal>exec</goal>
                                 </goals>
                                 <configuration>
-                                    <executable>npm</executable>
+                                    <executable>pnpm</executable>
                                     <workingDirectory>${project.parent.basedir}/scripts/codegen</workingDirectory>
                                     <arguments>
                                         <argument>run</argument>

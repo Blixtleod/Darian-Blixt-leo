@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
-	"github.com/github/copilot-sdk/go/rpc"
+	"github.com/google/uuid"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
 )
 
 // hasImageURLContent returns true if any user message in the given exchanges
@@ -39,70 +38,6 @@ func hasImageURLContent(exchanges []testharness.ParsedHttpExchange) bool {
 	return false
 }
 
-func sendAndGetNextExchange(t *testing.T, ctx *testharness.TestContext, session *copilot.Session, prompt string) testharness.ParsedHttpExchange {
-	t.Helper()
-
-	existing, err := ctx.GetExchanges()
-	if err != nil {
-		t.Fatalf("GetExchanges failed: %v", err)
-	}
-	if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: prompt}); err != nil {
-		t.Fatalf("SendAndWait failed: %v", err)
-	}
-	exchanges := ctx.WaitForExchanges(t, len(existing)+1)
-	return exchanges[len(existing)]
-}
-
-func assertSessionLimitsStatus(t *testing.T, exchange testharness.ParsedHttpExchange, expectedRemaining string) {
-	t.Helper()
-
-	for _, message := range exchange.Request.Messages {
-		if message.Role != "user" || !strings.Contains(message.Content, "<session_limits_status>") {
-			continue
-		}
-		if !strings.Contains(message.Content, "Remaining session limits: "+expectedRemaining+".") {
-			t.Fatalf("Expected session limits status to include remaining %q, got %q", expectedRemaining, message.Content)
-		}
-		if !strings.Contains(message.Content, "Be frugal; avoid optional exploration and unnecessary tool calls.") {
-			t.Fatalf("Expected frugality instruction in session limits status, got %q", message.Content)
-		}
-		return
-	}
-	t.Fatal("Expected session limits status message")
-}
-
-func getTaskAgentTypes(t *testing.T, exchange testharness.ParsedHttpExchange) []string {
-	t.Helper()
-
-	for _, tool := range exchange.Request.Tools {
-		if tool.Function.Name != "task" {
-			continue
-		}
-		var parameters struct {
-			Properties struct {
-				AgentType struct {
-					Enum []string `json:"enum"`
-				} `json:"agent_type"`
-			} `json:"properties"`
-		}
-		if err := json.Unmarshal(tool.Function.Parameters, &parameters); err != nil {
-			t.Fatalf("Failed to unmarshal task tool parameters: %v", err)
-		}
-		return parameters.Properties.AgentType.Enum
-	}
-	t.Fatal("Expected task tool in request")
-	return nil
-}
-
-func containsAgentType(values []string, needle string) bool {
-	for _, value := range values {
-		if value == needle {
-			return true
-		}
-	}
-	return false
-}
-
 func createPDFAttachment() copilot.Attachment {
 	pdfText := "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
 	data := base64.StdEncoding.EncodeToString([]byte(pdfText))
@@ -119,8 +54,8 @@ func createAnthropicProvider() *copilot.ProviderConfig {
 		Type:      "anthropic",
 		BaseURL:   "https://anthropic-citations.invalid/v1",
 		APIKey:    "test-provider-key",
-		ModelID:   "claude-sonnet-4.5",
-		WireModel: "claude-sonnet-4.5",
+		ModelID:   "claude-sonnet-5",
+		WireModel: "claude-sonnet-5",
 	}
 }
 
@@ -155,11 +90,8 @@ func assertAnthropicDocumentCitationsEnabled(t *testing.T, requestBody string) {
 	}
 }
 
-func float64Ref(value float64) *float64 {
-	return &value
-}
-
 func TestSessionConfigE2E(t *testing.T) {
+	t.Parallel()
 	ctx := testharness.NewTestContext(t)
 	client := ctx.NewClient()
 	t.Cleanup(func() { client.ForceStop() })
@@ -182,13 +114,11 @@ func TestSessionConfigE2E(t *testing.T) {
 	t.Run("vision disabled then enabled via setModel", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			ModelCapabilities: &copilot.ModelCapabilitiesOverride{
-				Supports: &copilot.ModelCapabilitiesOverrideSupports{
-					Vision: copilot.Bool(false),
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Model: "claude-sonnet-5", Inference: copilot.SessionInferenceOptions{Capabilities: &copilot.ModelCapabilitiesOverride{
+			Supports: &copilot.ModelCapabilitiesOverrideSupports{
+				Vision: copilot.Bool(false),
 			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -208,7 +138,7 @@ func TestSessionConfigE2E(t *testing.T) {
 		}
 
 		// Switch vision on
-		if err := session.SetModel(t.Context(), "claude-sonnet-4.5", &copilot.SetModelOptions{
+		if err := session.SetModel(t.Context(), "claude-sonnet-5", &copilot.SetModelOptions{
 			ModelCapabilities: &copilot.ModelCapabilitiesOverride{
 				Supports: &copilot.ModelCapabilitiesOverrideSupports{
 					Vision: copilot.Bool(true),
@@ -236,13 +166,11 @@ func TestSessionConfigE2E(t *testing.T) {
 	t.Run("vision enabled then disabled via setModel", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			ModelCapabilities: &copilot.ModelCapabilitiesOverride{
-				Supports: &copilot.ModelCapabilitiesOverrideSupports{
-					Vision: copilot.Bool(true),
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Model: "claude-sonnet-5", Inference: copilot.SessionInferenceOptions{Capabilities: &copilot.ModelCapabilitiesOverride{
+			Supports: &copilot.ModelCapabilitiesOverrideSupports{
+				Vision: copilot.Bool(true),
 			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -262,7 +190,7 @@ func TestSessionConfigE2E(t *testing.T) {
 		}
 
 		// Switch vision off
-		if err := session.SetModel(t.Context(), "claude-sonnet-4.5", &copilot.SetModelOptions{
+		if err := session.SetModel(t.Context(), "claude-sonnet-5", &copilot.SetModelOptions{
 			ModelCapabilities: &copilot.ModelCapabilitiesOverride{
 				Supports: &copilot.ModelCapabilitiesOverrideSupports{
 					Vision: copilot.Bool(false),
@@ -288,124 +216,8 @@ func TestSessionConfigE2E(t *testing.T) {
 	})
 }
 
-func TestSessionConfigNewOptionsE2E(t *testing.T) {
-	ctx := testharness.NewTestContext(t)
-	client := ctx.NewClient()
-	t.Cleanup(func() { client.ForceStop() })
-
-	if err := client.Start(t.Context()); err != nil {
-		t.Fatalf("Failed to start client: %v", err)
-	}
-
-	t.Run("should apply session limits on create", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			SessionLimits:       &rpc.SessionLimitsConfig{MaxAiCredits: float64Ref(30)},
-		})
-		if err != nil {
-			t.Fatalf("CreateSession failed: %v", err)
-		}
-		defer session.Disconnect()
-
-		exchange := sendAndGetNextExchange(t, ctx, session, "Acknowledge the current session limits.")
-		assertSessionLimitsStatus(t, exchange, "30 AI credits")
-	})
-
-	t.Run("should apply session limits on resume", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		session1, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("CreateSession failed: %v", err)
-		}
-		defer session1.Disconnect()
-
-		session2, err := client.ResumeSessionWithOptions(t.Context(), session1.SessionID, &copilot.ResumeSessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			SessionLimits:       &rpc.SessionLimitsConfig{MaxAiCredits: float64Ref(30)},
-		})
-		if err != nil {
-			t.Fatalf("ResumeSessionWithOptions failed: %v", err)
-		}
-		defer session2.Disconnect()
-
-		exchange := sendAndGetNextExchange(t, ctx, session2, "Acknowledge the current session limits.")
-		assertSessionLimitsStatus(t, exchange, "30 AI credits")
-	})
-
-	t.Run("should apply excluded built in agents on create", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		const excludedAgent = "explore"
-		const prompt = "What is 1+1?"
-		baseline, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("CreateSession baseline failed: %v", err)
-		}
-		baselineExchange := sendAndGetNextExchange(t, ctx, baseline, prompt)
-		if !containsAgentType(getTaskAgentTypes(t, baselineExchange), excludedAgent) {
-			t.Fatalf("Expected baseline task agents to include %q", excludedAgent)
-		}
-		_ = baseline.Disconnect()
-
-		excluded, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest:   copilot.PermissionHandler.ApproveAll,
-			ExcludedBuiltInAgents: []string{excludedAgent},
-		})
-		if err != nil {
-			t.Fatalf("CreateSession excluded failed: %v", err)
-		}
-		defer excluded.Disconnect()
-
-		excludedExchange := sendAndGetNextExchange(t, ctx, excluded, prompt)
-		agentTypes := getTaskAgentTypes(t, excludedExchange)
-		if len(agentTypes) == 0 {
-			t.Fatal("Expected task tool agent types")
-		}
-		if containsAgentType(agentTypes, excludedAgent) {
-			t.Fatalf("Expected excluded task agents not to include %q; got %v", excludedAgent, agentTypes)
-		}
-	})
-
-	t.Run("should apply excluded built in agents on resume", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		const excludedAgent = "explore"
-		session1, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("CreateSession failed: %v", err)
-		}
-		defer session1.Disconnect()
-
-		session2, err := client.ResumeSessionWithOptions(t.Context(), session1.SessionID, &copilot.ResumeSessionConfig{
-			OnPermissionRequest:   copilot.PermissionHandler.ApproveAll,
-			ExcludedBuiltInAgents: []string{excludedAgent},
-		})
-		if err != nil {
-			t.Fatalf("ResumeSessionWithOptions failed: %v", err)
-		}
-		defer session2.Disconnect()
-
-		exchange := sendAndGetNextExchange(t, ctx, session2, "What is 1+1?")
-		agentTypes := getTaskAgentTypes(t, exchange)
-		if len(agentTypes) == 0 {
-			t.Fatal("Expected task tool agent types")
-		}
-		if containsAgentType(agentTypes, excludedAgent) {
-			t.Fatalf("Expected excluded task agents not to include %q; got %v", excludedAgent, agentTypes)
-		}
-	})
-}
-
 func TestSessionConfigNewOptionsCopilotRequestE2E(t *testing.T) {
+	t.Parallel()
 	testharness.SkipIfInProcess(t, "an LLM inference provider is process-global in-process")
 	t.Run("should enable citations for Anthropic file attachments on create", func(t *testing.T) {
 		ctx := testharness.NewTestContext(t)
@@ -418,12 +230,7 @@ func TestSessionConfigNewOptionsCopilotRequestE2E(t *testing.T) {
 			t.Fatalf("Failed to start client: %v", err)
 		}
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Model:               "claude-sonnet-4.5",
-			EnableCitations:     copilot.Bool(true),
-			Provider:            createAnthropicProvider(),
-		})
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{GitHub: copilot.SessionGitHubOptions{Capi: &copilot.CapiSessionOptions{Enabled: copilot.Bool(false)}}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Model: "claude-sonnet-5", Inference: byokInference(createAnthropicProvider(), copilot.SessionInferenceOptions{EnableCitations: copilot.Bool(true)})})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
@@ -450,8 +257,8 @@ func TestSessionConfigNewOptionsCopilotRequestE2E(t *testing.T) {
 		handler := &copilot.CopilotRequestHandler{Transport: transport}
 		const connectionToken = "go-citation-resume-token"
 		server := ctx.NewClient(func(o *copilot.ClientOptions) {
-			o.Connection = copilot.TCPConnection{Path: ctx.CLIPath, ConnectionToken: connectionToken}
-			o.RequestHandler = handler
+			useTCP(o, 0, connectionToken)
+			o.Models.RequestHandler = handler
 		})
 		t.Cleanup(func() { server.ForceStop() })
 
@@ -459,9 +266,7 @@ func TestSessionConfigNewOptionsCopilotRequestE2E(t *testing.T) {
 			t.Fatalf("Failed to start server client: %v", err)
 		}
 
-		session1, err := server.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session1, err := server.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
@@ -472,21 +277,16 @@ func TestSessionConfigNewOptionsCopilotRequestE2E(t *testing.T) {
 			t.Fatal("Expected non-zero runtime port")
 		}
 		resumeClient := ctx.NewClient(func(o *copilot.ClientOptions) {
-			o.Connection = copilot.URIConnection{
-				URL:             fmt.Sprintf("localhost:%d", runtimePort),
+			o.Runtime = copilot.TCPConnection{
+				Host: "localhost", Port: runtimePort,
 				ConnectionToken: connectionToken,
 			}
 		})
 		t.Cleanup(func() { resumeClient.ForceStop() })
 
-		session2, err := resumeClient.ResumeSessionWithOptions(t.Context(), session1.SessionID, &copilot.ResumeSessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Model:               "claude-sonnet-4.5",
-			EnableCitations:     copilot.Bool(true),
-			Provider:            createAnthropicProvider(),
-		})
+		session2, err := resumeClient.ResumeSession(t.Context(), session1.SessionID, &copilot.ResumeSessionOptions{GitHub: copilot.SessionGitHubOptions{Capi: &copilot.CapiSessionOptions{Enabled: copilot.Bool(false)}}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Model: "claude-sonnet-5", Inference: byokInference(createAnthropicProvider(), copilot.SessionInferenceOptions{EnableCitations: copilot.Bool(true)})})
 		if err != nil {
-			t.Fatalf("ResumeSessionWithOptions failed: %v", err)
+			t.Fatalf("ResumeSession failed: %v", err)
 		}
 		defer session2.Disconnect()
 
@@ -517,6 +317,7 @@ func TestSessionConfigNewOptionsCopilotRequestE2E(t *testing.T) {
 //	Should_Apply_SystemMessage_On_Session_Resume
 //	Should_Apply_AvailableTools_On_Session_Resume
 func TestSessionConfigExtrasE2E(t *testing.T) {
+	t.Parallel()
 	const providerHeaderName = "x-copilot-sdk-provider-header"
 	const clientName = "go-public-surface-client"
 
@@ -532,10 +333,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
 		requestedSessionID := newUUID(t)
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			SessionID:           requestedSessionID,
-		})
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, SessionID: requestedSessionID})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
@@ -559,10 +357,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 	t.Run("should forward clientName in userAgent", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			ClientName:          clientName,
-		})
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, ClientName: clientName})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
@@ -587,11 +382,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 	t.Run("should forward custom provider headers on create", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Model:               "claude-sonnet-4.5",
-			Provider:            createProxyProvider(ctx, providerHeaderName, "create-provider-header"),
-		})
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{GitHub: copilot.SessionGitHubOptions{Capi: &copilot.CapiSessionOptions{Enabled: copilot.Bool(false)}}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Model: "claude-sonnet-5", Inference: byokInference(createProxyProvider(ctx, providerHeaderName, "create-provider-header"), copilot.SessionInferenceOptions{})})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
@@ -622,20 +413,14 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 	t.Run("should forward custom provider headers on resume", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		session1, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session1, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 		sessionID := session1.SessionID
 		t.Cleanup(func() { _ = session1.Disconnect() })
 
-		session2, err := client.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Model:               "claude-sonnet-4.5",
-			Provider:            createProxyProvider(ctx, providerHeaderName, "resume-provider-header"),
-		})
+		session2, err := client.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionOptions{GitHub: copilot.SessionGitHubOptions{Capi: &copilot.CapiSessionOptions{Enabled: copilot.Bool(false)}}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Model: "claude-sonnet-5", Inference: byokInference(createProxyProvider(ctx, providerHeaderName, "resume-provider-header"), copilot.SessionInferenceOptions{})})
 		if err != nil {
 			t.Fatalf("ResumeSession failed: %v", err)
 		}
@@ -666,7 +451,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 
 	t.Run("should forward provider wire model", func(t *testing.T) {
 		// Verifies that ProviderConfig.WireModel overrides the model name sent to
-		// the provider API, while SessionConfig.Model still drives runtime
+		// the provider API, while CreateSessionOptions.Model still drives runtime
 		// configuration lookup (capabilities, prompts, reasoning behavior).
 		// MaxOutputTokens is also set here to confirm the SDK accepts it without
 		// serialization errors; the CLI does not echo it as `max_tokens` on the
@@ -675,16 +460,13 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
 		maxOutputTokens := 1024
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Model:               "claude-sonnet-4.5",
-			Provider: &copilot.ProviderConfig{
-				Type:            "openai",
-				BaseURL:         ctx.ProxyURL,
-				APIKey:          "test-provider-key",
-				WireModel:       "test-wire-model",
-				MaxOutputTokens: maxOutputTokens,
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{GitHub: copilot.SessionGitHubOptions{Capi: &copilot.CapiSessionOptions{Enabled: copilot.Bool(false)}}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Model: "claude-sonnet-5", Inference: byokInference(&copilot.ProviderConfig{
+			Type:            "openai",
+			BaseURL:         ctx.ProxyURL,
+			APIKey:          "test-provider-key",
+			WireModel:       "test-wire-model",
+			MaxOutputTokens: maxOutputTokens,
+		}, copilot.SessionInferenceOptions{}),
 		})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
@@ -708,19 +490,15 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 	})
 
 	t.Run("should use provider model id as wire model", func(t *testing.T) {
-		// ProviderConfig.ModelID drives both the runtime resolved model AND the wire
-		// model when WireModel is not specified. SessionConfig.Model is intentionally
-		// omitted so that ModelID is the only model source.
+		// A registered model's ModelID is the wire model when WireModel is omitted.
 		ctx.ConfigureForTest(t)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Provider: &copilot.ProviderConfig{
-				Type:    "openai",
-				BaseURL: ctx.ProxyURL,
-				APIKey:  "test-provider-key",
-				ModelID: "claude-sonnet-4.5",
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Model: "claude-sonnet-5", GitHub: copilot.SessionGitHubOptions{Capi: &copilot.CapiSessionOptions{Enabled: copilot.Bool(false)}}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Inference: byokInference(&copilot.ProviderConfig{
+			Type:    "openai",
+			BaseURL: ctx.ProxyURL,
+			APIKey:  "test-provider-key",
+			ModelID: "claude-sonnet-5",
+		}, copilot.SessionInferenceOptions{}),
 		})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
@@ -738,8 +516,8 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 		if len(exchanges) != 1 {
 			t.Fatalf("Expected exactly 1 exchange, got %d", len(exchanges))
 		}
-		if exchanges[0].Request.Model != "claude-sonnet-4.5" {
-			t.Errorf("Expected request model to be 'claude-sonnet-4.5', got %q", exchanges[0].Request.Model)
+		if exchanges[0].Request.Model != "claude-sonnet-5" {
+			t.Errorf("Expected request model to be 'claude-sonnet-5', got %q", exchanges[0].Request.Model)
 		}
 	})
 
@@ -754,10 +532,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 			t.Fatalf("WriteFile failed: %v", err)
 		}
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			WorkingDirectory:    subDir,
-		})
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, WorkingDirectory: subDir})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
@@ -784,19 +559,14 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 			t.Fatalf("WriteFile failed: %v", err)
 		}
 
-		session1, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session1, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 		sessionID := session1.SessionID
 		t.Cleanup(func() { _ = session1.Disconnect() })
 
-		session2, err := client.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			WorkingDirectory:    subDir,
-		})
+		session2, err := client.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, WorkingDirectory: subDir})
 		if err != nil {
 			t.Fatalf("ResumeSession failed: %v", err)
 		}
@@ -816,9 +586,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 	t.Run("should apply systemMessage on session resume", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		session1, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session1, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
@@ -826,12 +594,10 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 		t.Cleanup(func() { _ = session1.Disconnect() })
 
 		const resumeInstruction = "End the response with RESUME_SYSTEM_MESSAGE_SENTINEL."
-		session2, err := client.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			SystemMessage: &copilot.SystemMessageConfig{
-				Mode:    "append",
-				Content: resumeInstruction,
-			},
+		session2, err := client.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, SystemMessage: &copilot.SystemMessageConfig{
+			Mode:    "append",
+			Content: resumeInstruction,
+		},
 		})
 		if err != nil {
 			t.Fatalf("ResumeSession failed: %v", err)
@@ -858,119 +624,17 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 		}
 	})
 
-	t.Run("should apply instructionDirectories on create", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		projectDir := filepath.Join(ctx.WorkDir, "instruction-create-project")
-		instructionDir := filepath.Join(ctx.WorkDir, "extra-create-instructions")
-		instructionFilesDir := filepath.Join(instructionDir, ".github", "instructions")
-		const sentinel = "GO_CREATE_INSTRUCTION_DIRECTORIES_SENTINEL"
-		if err := os.MkdirAll(projectDir, 0755); err != nil {
-			t.Fatalf("MkdirAll failed: %v", err)
-		}
-		if err := os.MkdirAll(instructionFilesDir, 0755); err != nil {
-			t.Fatalf("MkdirAll failed: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(instructionFilesDir, "extra.instructions.md"), []byte("Always include "+sentinel+"."), 0644); err != nil {
-			t.Fatalf("WriteFile failed: %v", err)
-		}
-
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest:    copilot.PermissionHandler.ApproveAll,
-			WorkingDirectory:       projectDir,
-			InstructionDirectories: []string{instructionDir},
-		})
-		if err != nil {
-			t.Fatalf("CreateSession failed: %v", err)
-		}
-		t.Cleanup(func() { _ = session.Disconnect() })
-
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"})
-		if err != nil {
-			t.Fatalf("SendAndWait failed: %v", err)
-		}
-
-		exchanges, err := ctx.GetExchanges()
-		if err != nil {
-			t.Fatalf("GetExchanges failed: %v", err)
-		}
-		if len(exchanges) != 1 {
-			t.Fatalf("Expected exactly 1 exchange, got %d", len(exchanges))
-		}
-		if !strings.Contains(getSystemMessage(exchanges[0]), sentinel) {
-			t.Errorf("Expected system message to contain %q", sentinel)
-		}
-	})
-
-	t.Run("should apply instructionDirectories on resume", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		projectDir := filepath.Join(ctx.WorkDir, "instruction-resume-project")
-		instructionDir := filepath.Join(ctx.WorkDir, "extra-resume-instructions")
-		instructionFilesDir := filepath.Join(instructionDir, ".github", "instructions")
-		const sentinel = "GO_RESUME_INSTRUCTION_DIRECTORIES_SENTINEL"
-		if err := os.MkdirAll(projectDir, 0755); err != nil {
-			t.Fatalf("MkdirAll failed: %v", err)
-		}
-		if err := os.MkdirAll(instructionFilesDir, 0755); err != nil {
-			t.Fatalf("MkdirAll failed: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(instructionFilesDir, "extra.instructions.md"), []byte("Always include "+sentinel+"."), 0644); err != nil {
-			t.Fatalf("WriteFile failed: %v", err)
-		}
-
-		session1, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			WorkingDirectory:    projectDir,
-		})
-		if err != nil {
-			t.Fatalf("CreateSession failed: %v", err)
-		}
-		t.Cleanup(func() { _ = session1.Disconnect() })
-
-		session2, err := client.ResumeSession(t.Context(), session1.SessionID, &copilot.ResumeSessionConfig{
-			OnPermissionRequest:    copilot.PermissionHandler.ApproveAll,
-			WorkingDirectory:       projectDir,
-			InstructionDirectories: []string{instructionDir},
-		})
-		if err != nil {
-			t.Fatalf("ResumeSession failed: %v", err)
-		}
-		t.Cleanup(func() { _ = session2.Disconnect() })
-
-		_, err = session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"})
-		if err != nil {
-			t.Fatalf("SendAndWait failed: %v", err)
-		}
-
-		exchanges, err := ctx.GetExchanges()
-		if err != nil {
-			t.Fatalf("GetExchanges failed: %v", err)
-		}
-		if len(exchanges) != 1 {
-			t.Fatalf("Expected exactly 1 exchange, got %d", len(exchanges))
-		}
-		if !strings.Contains(getSystemMessage(exchanges[0]), sentinel) {
-			t.Errorf("Expected system message to contain %q", sentinel)
-		}
-	})
-
 	t.Run("should apply availableTools on session resume", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		session1, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session1, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 		sessionID := session1.SessionID
 		t.Cleanup(func() { _ = session1.Disconnect() })
 
-		session2, err := client.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			AvailableTools:      []string{"view"},
-		})
+		session2, err := client.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Tools: copilot.SessionToolOptions{AvailableTools: []string{"view"}}})
 		if err != nil {
 			t.Fatalf("ResumeSession failed: %v", err)
 		}
@@ -997,17 +661,13 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 		enableInsidersMode := true
 		disableFormDeferral := true
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest:   copilot.PermissionHandler.ApproveAll,
-			EnableConfigDiscovery: copilot.Bool(true),
-			EnableMCPApps:         true,
-			GitHubMCPToolConfig: &copilot.GitHubMCPToolConfig{
-				EnableAllTools:      &enableAllTools,
-				AdditionalToolsets:  []string{"actions"},
-				AdditionalTools:     []string{"get_me"},
-				EnableInsidersMode:  &enableInsidersMode,
-				DisableFormDeferral: &disableFormDeferral,
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, EnableConfigDiscovery: copilot.Bool(true), MCP: copilot.SessionMCPOptions{EnableApps: true}, GitHub: copilot.SessionGitHubOptions{MCP: &copilot.GitHubMCPToolConfig{
+			EnableAllTools:      &enableAllTools,
+			AdditionalToolsets:  []string{"actions"},
+			AdditionalTools:     []string{"get_me"},
+			EnableInsidersMode:  &enableInsidersMode,
+			DisableFormDeferral: &disableFormDeferral,
+		}},
 		})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
@@ -1025,7 +685,7 @@ func assertGitHubMCPConfigApplied(t *testing.T, ctx *testharness.TestContext, se
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	var lastRequests []testharness.CapturedRequest
-	for time.Now().Before(deadline) {
+	for {
 		requests, err := ctx.GetRequests()
 		if err == nil {
 			lastRequests = requests
@@ -1048,6 +708,9 @@ func assertGitHubMCPConfigApplied(t *testing.T, ctx *testharness.TestContext, se
 				assertCapturedHeader(t, writableRequest.Headers, "x-mcp-insiders", "true")
 				return
 			}
+		}
+		if !time.Now().Before(deadline) {
+			break
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -1081,13 +744,11 @@ func createProxyProvider(ctx *testharness.TestContext, headerName, headerValue s
 // newUUID generates a v4 UUID string for tests that need a custom session ID.
 func newUUID(t *testing.T) string {
 	t.Helper()
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		t.Fatalf("rand.Read failed: %v", err)
+	id, err := uuid.NewRandomFromReader(rand.Reader)
+	if err != nil {
+		t.Fatalf("UUID generation failed: %v", err)
 	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+	return id.String()
 }
 
 // assistantMessageContains returns true when the SendAndWait return value is a

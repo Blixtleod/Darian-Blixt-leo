@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"strings"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
 )
 
 // Shared synthetic-upstream helpers for the CopilotRequestHandler e2e tests.
@@ -45,10 +45,10 @@ func sseFrame(eventType string, data map[string]any) string {
 	return "event: " + eventType + "\ndata: " + string(raw) + "\n\n"
 }
 
-func modelCatalogJSON(supportedEndpoints []string) string {
+func modelCatalog(supportedEndpoints []string) map[string]any {
 	model := map[string]any{
-		"id":                   "claude-sonnet-4.5",
-		"name":                 "Claude Sonnet 4.5",
+		"id":                   "claude-sonnet-5",
+		"name":                 "Claude Sonnet 5",
 		"object":               "model",
 		"vendor":               "Anthropic",
 		"version":              "1",
@@ -56,7 +56,7 @@ func modelCatalogJSON(supportedEndpoints []string) string {
 		"model_picker_enabled": true,
 		"capabilities": map[string]any{
 			"type":      "chat",
-			"family":    "claude-sonnet-4.5",
+			"family":    "claude-sonnet-5",
 			"tokenizer": "o200k_base",
 			"limits": map[string]any{
 				"max_context_window_tokens": 200000,
@@ -73,7 +73,43 @@ func modelCatalogJSON(supportedEndpoints []string) string {
 	if supportedEndpoints != nil {
 		model["supported_endpoints"] = supportedEndpoints
 	}
-	raw, _ := json.Marshal(map[string]any{"data": []any{model}})
+	return map[string]any{"data": []any{model}}
+}
+
+func modelCatalogJSON(supportedEndpoints []string) string {
+	raw, _ := json.Marshal(modelCatalog(supportedEndpoints))
+	return string(raw)
+}
+
+// autoMetadata is the Auto tier metadata CAPI returns alongside the catalog
+// from GET /meta.
+func autoMetadata() map[string]any {
+	tier := func(id, displayName, description string) map[string]any {
+		return map[string]any{
+			"id":           id,
+			"display_name": displayName,
+			"description":  description,
+			"type":         "auto",
+			"status":       map[string]any{"enabled": true},
+		}
+	}
+	return map[string]any{
+		"default_tier": "balance",
+		"tiers": []any{
+			tier("efficiency", "Efficiency", "Faster, lower-cost models"),
+			tier("balance", "Balance", "A balance of speed and capability"),
+			tier("intelligence", "Intelligence", "The most capable models"),
+		},
+	}
+}
+
+// metaCatalogJSON is the synthetic CAPI GET /meta payload: the /models
+// catalog plus Auto tier metadata.
+func metaCatalogJSON(supportedEndpoints []string) string {
+	raw, _ := json.Marshal(map[string]any{
+		"models": modelCatalog(supportedEndpoints),
+		"auto":   autoMetadata(),
+	})
 	return string(raw)
 }
 
@@ -141,7 +177,7 @@ func buildAnthropicMessageSSEBody(text string) string {
 			"type": "message_start",
 			"message": map[string]any{
 				"id": "msg_stub_1", "type": "message", "role": "assistant",
-				"model": "claude-sonnet-4.5", "content": []any{},
+				"model": "claude-sonnet-5", "content": []any{},
 				"stop_reason": nil, "stop_sequence": nil,
 				"usage": map[string]any{"input_tokens": 5, "output_tokens": 1},
 			},
@@ -188,7 +224,7 @@ func buildInferenceResponse(url string, bodyText string) *http.Response {
 		base := func() map[string]any {
 			return map[string]any{
 				"id": "chatcmpl-stub-1", "object": "chat.completion.chunk",
-				"created": 1, "model": "claude-sonnet-4.5",
+				"created": 1, "model": "claude-sonnet-5",
 			}
 		}
 		c1 := base()
@@ -215,7 +251,7 @@ func buildInferenceResponse(url string, bodyText string) *http.Response {
 			"id":            "msg_stub_1",
 			"type":          "message",
 			"role":          "assistant",
-			"model":         "claude-sonnet-4.5",
+			"model":         "claude-sonnet-5",
 			"content":       []any{map[string]any{"type": "text", "text": syntheticResponseText}},
 			"stop_reason":   "end_turn",
 			"stop_sequence": nil,
@@ -225,7 +261,7 @@ func buildInferenceResponse(url string, bodyText string) *http.Response {
 	}
 
 	raw, _ := json.Marshal(map[string]any{
-		"id": "chatcmpl-stub-1", "object": "chat.completion", "created": 1, "model": "claude-sonnet-4.5",
+		"id": "chatcmpl-stub-1", "object": "chat.completion", "created": 1, "model": "claude-sonnet-5",
 		"choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": syntheticResponseText}, "finish_reason": "stop"}},
 		"usage":   map[string]any{"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12},
 	})
@@ -236,6 +272,8 @@ func buildInferenceResponse(url string, bodyText string) *http.Response {
 func buildNonInferenceResponse(url string) *http.Response {
 	u := strings.ToLower(url)
 	switch {
+	case strings.HasSuffix(u, "/meta"):
+		return buildJSONResponse(200, metaCatalogJSON(nil))
 	case strings.HasSuffix(u, "/models"):
 		return buildJSONResponse(200, modelCatalogJSON(nil))
 	case strings.Contains(u, "/models/session"):
@@ -276,13 +314,9 @@ func assistantText(msg *copilot.SessionEvent) string {
 
 // newCopilotRequestClient builds a client wired to handler via RequestHandler.
 // Each test that needs inference interception owns an isolated client carrying
-// its own handler. extraEnv is appended to the spawned runtime's environment
-// (e.g. to flip an ExP flag for the WS transport).
-func newCopilotRequestClient(ctx *testharness.TestContext, handler *copilot.CopilotRequestHandler, extraEnv ...string) *copilot.Client {
+// its own handler.
+func newCopilotRequestClient(ctx *testharness.TestContext, handler *copilot.CopilotRequestHandler) *testharness.Client {
 	return ctx.NewClient(func(o *copilot.ClientOptions) {
-		o.RequestHandler = handler
-		if len(extraEnv) > 0 {
-			o.Env = append(o.Env, extraEnv...)
-		}
+		o.Models.RequestHandler = handler
 	})
 }

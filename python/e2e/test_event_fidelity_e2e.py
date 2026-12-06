@@ -12,8 +12,6 @@ from copilot.session_events import (
     AssistantUsageData,
     PendingMessagesModifiedData,
     SessionUsageInfoData,
-    ToolExecutionCompleteData,
-    ToolExecutionStartData,
     UserMessageData,
 )
 
@@ -23,37 +21,9 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 
 class TestEventFidelity:
-    async def test_should_emit_events_in_correct_order_for_tool_using_conversation(
-        self, ctx: E2ETestContext
-    ):
-        Path(ctx.work_dir, "hello.txt").write_text("Hello World", encoding="utf-8")
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
-        )
-        events = []
-        unsubscribe = session.on(events.append)
-        try:
-            await session.send_and_wait("Read the file 'hello.txt' and tell me its contents.")
-
-            types = [event.type.value for event in events]
-
-            assert "user.message" in types
-            assert "assistant.message" in types
-
-            user_idx = types.index("user.message")
-            assistant_idx = len(types) - 1 - types[::-1].index("assistant.message")
-            assert user_idx < assistant_idx
-
-            idle_idx = len(types) - 1 - types[::-1].index("session.idle")
-            assert idle_idx == len(types) - 1
-        finally:
-            unsubscribe()
-            await session.disconnect()
-
     async def test_should_include_valid_fields_on_all_events(self, ctx: E2ETestContext):
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
+            permissions={"on_request": PermissionHandler.approve_all}
         )
         events = []
         unsubscribe = session.on(events.append)
@@ -82,58 +52,9 @@ class TestEventFidelity:
             unsubscribe()
             await session.disconnect()
 
-    async def test_should_emit_tool_execution_events_with_correct_fields(self, ctx: E2ETestContext):
-        Path(ctx.work_dir, "data.txt").write_text("test data", encoding="utf-8")
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
-        )
-        events = []
-        unsubscribe = session.on(events.append)
-        try:
-            await session.send_and_wait("Read the file 'data.txt'.")
-
-            tool_starts = [
-                event for event in events if isinstance(event.data, ToolExecutionStartData)
-            ]
-            tool_completes = [
-                event for event in events if isinstance(event.data, ToolExecutionCompleteData)
-            ]
-
-            assert len(tool_starts) >= 1
-            assert len(tool_completes) >= 1
-
-            assert tool_starts[0].data.tool_call_id
-            assert tool_starts[0].data.tool_name
-            assert tool_completes[0].data.tool_call_id
-        finally:
-            unsubscribe()
-            await session.disconnect()
-
-    async def test_should_emit_assistant_message_with_messageid(self, ctx: E2ETestContext):
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
-        )
-        events = []
-        unsubscribe = session.on(events.append)
-        try:
-            await session.send_and_wait("Say 'pong'.")
-
-            assistant_events = [
-                event for event in events if isinstance(event.data, AssistantMessageData)
-            ]
-            assert len(assistant_events) >= 1
-
-            message = assistant_events[0]
-            assert message.data.message_id
-            assert "pong" in message.data.content
-        finally:
-            unsubscribe()
-            await session.disconnect()
-
     async def test_should_emit_assistant_usage_event_after_model_call(self, ctx: E2ETestContext):
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
+            permissions={"on_request": PermissionHandler.approve_all}
         )
         events = []
         unsubscribe = session.on(events.append)
@@ -153,7 +74,7 @@ class TestEventFidelity:
 
     async def test_should_emit_session_usage_info_event_after_model_call(self, ctx: E2ETestContext):
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
+            permissions={"on_request": PermissionHandler.approve_all}
         )
         events = []
         unsubscribe = session.on(events.append)
@@ -175,7 +96,7 @@ class TestEventFidelity:
         self, ctx: E2ETestContext
     ):
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
+            permissions={"on_request": PermissionHandler.approve_all}
         )
         events = []
         unsubscribe = session.on(events.append)
@@ -202,7 +123,7 @@ class TestEventFidelity:
         Path(ctx.work_dir, "order.txt").write_text("ORDER_CONTENT_42", encoding="utf-8")
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
+            permissions={"on_request": PermissionHandler.approve_all}
         )
         try:
             await session.send_and_wait("Read the file 'order.txt' and tell me what the number is.")

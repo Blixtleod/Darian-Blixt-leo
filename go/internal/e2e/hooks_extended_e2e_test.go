@@ -7,20 +7,90 @@ import (
 	"testing"
 	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
 )
+
+func TestSessionLifecycleModeE2E(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range []struct {
+		name       string
+		coldResume bool
+	}{
+		{name: "create"},
+		{name: "cold resume", coldResume: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			ctx := testharness.NewTestContext(t)
+			ctx.ConfigureSnapshot(t, "hooks_extended/should_invoke_sessionend_hook")
+			client := ctx.NewClient()
+			t.Cleanup(client.ForceStop)
+
+			ended := make(chan struct{})
+			var endOnce sync.Once
+			hooks := copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{
+				OnSessionEnd: func(copilot.SessionEndHookInput, copilot.HookInvocation) (*copilot.SessionEndHookOutput, error) {
+					endOnce.Do(func() { close(ended) })
+					return nil, nil
+				},
+			}}
+			permissions := copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}
+			var session *copilot.Session
+			var err error
+			if testCase.coldResume {
+				session, err = client.CreateSession(t.Context(), &copilot.CreateSessionOptions{
+					Name:        "lifecycle-mode-resume",
+					Permissions: permissions,
+				})
+				if err != nil {
+					t.Fatalf("Failed to create the persisted session: %v", err)
+				}
+				sessionID := session.SessionID
+				if err := client.Stop(); err != nil {
+					t.Fatalf("Failed to stop the original host: %v", err)
+				}
+				client = ctx.NewClient()
+				t.Cleanup(client.ForceStop)
+				session, err = client.ResumeSessionWithLifecycleMode(t.Context(), sessionID, &copilot.ResumeSessionOptions{
+					Permissions: permissions,
+					Hooks:       hooks,
+				}, copilot.SessionLifecycleModePerTurn)
+			} else {
+				session, err = client.CreateSessionWithLifecycleMode(t.Context(), &copilot.CreateSessionOptions{
+					Permissions: permissions,
+					Hooks:       hooks,
+				}, copilot.SessionLifecycleModePerTurn)
+			}
+			if err != nil {
+				t.Fatalf("Failed to open the per-turn session: %v", err)
+			}
+			if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say bye"}); err != nil {
+				t.Fatalf("Failed to complete the turn: %v", err)
+			}
+			select {
+			case <-ended:
+			case <-time.After(10 * time.Second):
+				t.Fatal("The per-turn session end hook did not run before disconnect")
+			}
+			if err := session.Disconnect(); err != nil {
+				t.Fatalf("Failed to disconnect the session: %v", err)
+			}
+		})
+	}
+}
 
 // Mirrors dotnet/test/HookLifecycleAndOutputTests.cs (snapshot category "hooks_extended").
 //
-// Covers each handler exposed on copilot.SessionHooks: OnPreToolUse,
+// Covers the general-purpose handlers on copilot.SessionHooks: OnPreToolUse,
 // OnPostToolUse, OnPostToolUseFailure, OnUserPromptSubmitted,
-// OnUserPromptTransformed, OnSessionStart, OnSessionEnd, OnErrorOccurred,
-// OnAgentStop. Output-shape behavior (modifiedPrompt / modifiedTransformedPrompt /
-// additionalContext / errorHandling / modifiedArgs / modifiedResult /
-// sessionSummary) is asserted alongside hook invocation. If a new handler is
-// added to SessionHooks, add a corresponding test here.
+// OnUserPromptTransformed, OnSessionStart, OnSessionEnd, OnAgentStop.
+// OnErrorOccurred is covered by session_test.go dispatch tests because a healthy
+// replayed turn cannot trigger it. Subagent hooks are exercised in subagent_hooks_e2e_test.go.
+// Output-shape behavior (modifiedPrompt / modifiedTransformedPrompt /
+// additionalContext / modifiedArgs / modifiedResult /
+// sessionSummary) is asserted alongside hook invocation.
 func TestHooksExtendedE2E(t *testing.T) {
+	t.Parallel()
 	ctx := testharness.NewTestContext(t)
 	client := ctx.NewClient()
 	t.Cleanup(func() { client.ForceStop() })
@@ -33,21 +103,19 @@ func TestHooksExtendedE2E(t *testing.T) {
 			inputs []copilot.UserPromptSubmittedHookInput
 		)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Hooks: &copilot.SessionHooks{
-				OnUserPromptSubmitted: func(input copilot.UserPromptSubmittedHookInput, invocation copilot.HookInvocation) (*copilot.UserPromptSubmittedHookOutput, error) {
-					mu.Lock()
-					inputs = append(inputs, input)
-					mu.Unlock()
-					if invocation.SessionID == "" {
-						t.Error("Expected non-empty session ID in invocation")
-					}
-					return &copilot.UserPromptSubmittedHookOutput{
-						ModifiedPrompt: "Reply with exactly: HOOKED_PROMPT",
-					}, nil
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{
+			OnUserPromptSubmitted: func(input copilot.UserPromptSubmittedHookInput, invocation copilot.HookInvocation) (*copilot.UserPromptSubmittedHookOutput, error) {
+				mu.Lock()
+				inputs = append(inputs, input)
+				mu.Unlock()
+				if invocation.SessionID == "" {
+					t.Error("Expected non-empty session ID in invocation")
+				}
+				return &copilot.UserPromptSubmittedHookOutput{
+					ModifiedPrompt: "Reply with exactly: HOOKED_PROMPT",
+				}, nil
 			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -80,21 +148,19 @@ func TestHooksExtendedE2E(t *testing.T) {
 			mu     sync.Mutex
 			inputs []copilot.UserPromptTransformedHookInput
 		)
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Hooks: &copilot.SessionHooks{
-				OnUserPromptTransformed: func(input copilot.UserPromptTransformedHookInput, invocation copilot.HookInvocation) (*copilot.UserPromptTransformedHookOutput, error) {
-					mu.Lock()
-					inputs = append(inputs, input)
-					mu.Unlock()
-					if invocation.SessionID == "" {
-						t.Error("Expected non-empty session ID in invocation")
-					}
-					return &copilot.UserPromptTransformedHookOutput{
-						ModifiedTransformedPrompt: copilot.String("Reply with exactly: HOOKED_TRANSFORMED_PROMPT"),
-					}, nil
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{
+			OnUserPromptTransformed: func(input copilot.UserPromptTransformedHookInput, invocation copilot.HookInvocation) (*copilot.UserPromptTransformedHookOutput, error) {
+				mu.Lock()
+				inputs = append(inputs, input)
+				mu.Unlock()
+				if invocation.SessionID == "" {
+					t.Error("Expected non-empty session ID in invocation")
+				}
+				return &copilot.UserPromptTransformedHookOutput{
+					ModifiedTransformedPrompt: copilot.String("Reply with exactly: HOOKED_TRANSFORMED_PROMPT"),
+				}, nil
 			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -134,21 +200,19 @@ func TestHooksExtendedE2E(t *testing.T) {
 			inputs []copilot.SessionStartHookInput
 		)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Hooks: &copilot.SessionHooks{
-				OnSessionStart: func(input copilot.SessionStartHookInput, invocation copilot.HookInvocation) (*copilot.SessionStartHookOutput, error) {
-					mu.Lock()
-					inputs = append(inputs, input)
-					mu.Unlock()
-					if invocation.SessionID == "" {
-						t.Error("Expected non-empty session ID in invocation")
-					}
-					return &copilot.SessionStartHookOutput{
-						AdditionalContext: "Session start hook context.",
-					}, nil
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{
+			OnSessionStart: func(input copilot.SessionStartHookInput, invocation copilot.HookInvocation) (*copilot.SessionStartHookOutput, error) {
+				mu.Lock()
+				inputs = append(inputs, input)
+				mu.Unlock()
+				if invocation.SessionID == "" {
+					t.Error("Expected non-empty session ID in invocation")
+				}
+				return &copilot.SessionStartHookOutput{
+					AdditionalContext: "Session start hook context.",
+				}, nil
 			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -180,25 +244,23 @@ func TestHooksExtendedE2E(t *testing.T) {
 			invocations = make(chan copilot.SessionEndHookInput, 4)
 		)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Hooks: &copilot.SessionHooks{
-				OnSessionEnd: func(input copilot.SessionEndHookInput, invocation copilot.HookInvocation) (*copilot.SessionEndHookOutput, error) {
-					mu.Lock()
-					inputs = append(inputs, input)
-					mu.Unlock()
-					if invocation.SessionID == "" {
-						t.Error("Expected non-empty session ID in invocation")
-					}
-					select {
-					case invocations <- input:
-					default:
-					}
-					return &copilot.SessionEndHookOutput{
-						SessionSummary: "session ended",
-					}, nil
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{
+			OnSessionEnd: func(input copilot.SessionEndHookInput, invocation copilot.HookInvocation) (*copilot.SessionEndHookOutput, error) {
+				mu.Lock()
+				inputs = append(inputs, input)
+				mu.Unlock()
+				if invocation.SessionID == "" {
+					t.Error("Expected non-empty session ID in invocation")
+				}
+				select {
+				case invocations <- input:
+				default:
+				}
+				return &copilot.SessionEndHookOutput{
+					SessionSummary: "session ended",
+				}, nil
 			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -224,51 +286,6 @@ func TestHooksExtendedE2E(t *testing.T) {
 		}
 	})
 
-	t.Run("should register errorOccurred hook", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		var (
-			mu     sync.Mutex
-			inputs []copilot.ErrorOccurredHookInput
-		)
-
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Hooks: &copilot.SessionHooks{
-				OnErrorOccurred: func(input copilot.ErrorOccurredHookInput, invocation copilot.HookInvocation) (*copilot.ErrorOccurredHookOutput, error) {
-					mu.Lock()
-					inputs = append(inputs, input)
-					mu.Unlock()
-					if invocation.SessionID == "" {
-						t.Error("Expected non-empty session ID in invocation")
-					}
-					return &copilot.ErrorOccurredHookOutput{ErrorHandling: "skip"}, nil
-				},
-			},
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say hi"}); err != nil {
-			t.Fatalf("Failed to send message: %v", err)
-		}
-
-		// OnErrorOccurred is dispatched only by genuine runtime errors (e.g. provider
-		// failures, internal exceptions). A normal turn cannot deterministically trigger
-		// one, so this is a registration-only test: the SDK must accept the hook and not
-		// invoke it inappropriately during a healthy turn.
-		mu.Lock()
-		got := len(inputs)
-		mu.Unlock()
-		if got != 0 {
-			t.Errorf("Expected errorOccurred hook to not fire on a healthy turn, got %d invocations", got)
-		}
-		if session.SessionID == "" {
-			t.Error("Expected session id to be set")
-		}
-	})
-
 	t.Run("should invoke agentStop hook and apply block response", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
@@ -277,26 +294,24 @@ func TestHooksExtendedE2E(t *testing.T) {
 			inputs []copilot.AgentStopHookInput
 		)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Hooks: &copilot.SessionHooks{
-				OnAgentStop: func(input copilot.AgentStopHookInput, invocation copilot.HookInvocation) (*copilot.AgentStopHookOutput, error) {
-					mu.Lock()
-					inputs = append(inputs, input)
-					callCount := len(inputs)
-					mu.Unlock()
-					if invocation.SessionID == "" {
-						t.Error("Expected non-empty session ID in invocation")
-					}
-					if callCount == 1 {
-						return &copilot.AgentStopHookOutput{
-							Decision: "block",
-							Reason:   "Reply with exactly: AGENT_STOP_CONTINUED",
-						}, nil
-					}
-					return nil, nil
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{
+			OnAgentStop: func(input copilot.AgentStopHookInput, invocation copilot.HookInvocation) (*copilot.AgentStopHookOutput, error) {
+				mu.Lock()
+				inputs = append(inputs, input)
+				callCount := len(inputs)
+				mu.Unlock()
+				if invocation.SessionID == "" {
+					t.Error("Expected non-empty session ID in invocation")
+				}
+				if callCount == 1 {
+					return &copilot.AgentStopHookOutput{
+						Decision: "block",
+						Reason:   "Reply with exactly: AGENT_STOP_CONTINUED",
+					}, nil
+				}
+				return nil, nil
 			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -345,24 +360,21 @@ func TestHooksExtendedE2E(t *testing.T) {
 			inputs []copilot.PreToolUseHookInput
 		)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Tools:               []copilot.Tool{echoTool},
-			Hooks: &copilot.SessionHooks{
-				OnPreToolUse: func(input copilot.PreToolUseHookInput, invocation copilot.HookInvocation) (*copilot.PreToolUseHookOutput, error) {
-					mu.Lock()
-					inputs = append(inputs, input)
-					mu.Unlock()
-					if input.ToolName != "echo_value" {
-						return &copilot.PreToolUseHookOutput{PermissionDecision: "allow"}, nil
-					}
-					return &copilot.PreToolUseHookOutput{
-						PermissionDecision: "allow",
-						ModifiedArgs:       map[string]any{"value": "modified by hook"},
-						SuppressOutput:     false,
-					}, nil
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{echoTool}}, Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{
+			OnPreToolUse: func(input copilot.PreToolUseHookInput, invocation copilot.HookInvocation) (*copilot.PreToolUseHookOutput, error) {
+				mu.Lock()
+				inputs = append(inputs, input)
+				mu.Unlock()
+				if input.ToolName != "echo_value" {
+					return &copilot.PreToolUseHookOutput{PermissionDecision: "allow"}, nil
+				}
+				return &copilot.PreToolUseHookOutput{
+					PermissionDecision: "allow",
+					ModifiedArgs:       map[string]any{"value": "modified by hook"},
+					SuppressOutput:     false,
+				}, nil
 			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -405,26 +417,24 @@ func TestHooksExtendedE2E(t *testing.T) {
 			inputs []copilot.PostToolUseHookInput
 		)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Hooks: &copilot.SessionHooks{
-				OnPostToolUse: func(input copilot.PostToolUseHookInput, invocation copilot.HookInvocation) (*copilot.PostToolUseHookOutput, error) {
-					mu.Lock()
-					inputs = append(inputs, input)
-					mu.Unlock()
-					if input.ToolName != "view" {
-						return nil, nil
-					}
-					return &copilot.PostToolUseHookOutput{
-						ModifiedResult: copilot.ToolResult{
-							TextResultForLLM: "modified by post hook",
-							ResultType:       "success",
-							ToolTelemetry:    map[string]any{},
-						},
-						SuppressOutput: false,
-					}, nil
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{
+			OnPostToolUse: func(input copilot.PostToolUseHookInput, invocation copilot.HookInvocation) (*copilot.PostToolUseHookOutput, error) {
+				mu.Lock()
+				inputs = append(inputs, input)
+				mu.Unlock()
+				if input.ToolName != "view" {
+					return nil, nil
+				}
+				return &copilot.PostToolUseHookOutput{
+					ModifiedResult: copilot.ToolResult{
+						TextResultForLLM: "modified by post hook",
+						ResultType:       "success",
+						ToolTelemetry:    map[string]any{},
+					},
+					SuppressOutput: false,
+				}, nil
 			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -468,28 +478,25 @@ func TestHooksExtendedE2E(t *testing.T) {
 			postToolUseInputs []copilot.PostToolUseHookInput
 		)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			AvailableTools:      []string{"report_intent"},
-			Hooks: &copilot.SessionHooks{
-				OnPostToolUse: func(input copilot.PostToolUseHookInput, invocation copilot.HookInvocation) (*copilot.PostToolUseHookOutput, error) {
-					mu.Lock()
-					postToolUseInputs = append(postToolUseInputs, input)
-					mu.Unlock()
-					return nil, nil
-				},
-				OnPostToolUseFailure: func(input copilot.PostToolUseFailureHookInput, invocation copilot.HookInvocation) (*copilot.PostToolUseFailureHookOutput, error) {
-					mu.Lock()
-					failureInputs = append(failureInputs, input)
-					mu.Unlock()
-					if invocation.SessionID == "" {
-						t.Error("Expected non-empty session ID in invocation")
-					}
-					return &copilot.PostToolUseFailureHookOutput{
-						AdditionalContext: "HOOK_FAILURE_GUIDANCE_APPLIED",
-					}, nil
-				},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Tools: copilot.SessionToolOptions{AvailableTools: []string{"report_intent"}}, Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{
+			OnPostToolUse: func(input copilot.PostToolUseHookInput, invocation copilot.HookInvocation) (*copilot.PostToolUseHookOutput, error) {
+				mu.Lock()
+				postToolUseInputs = append(postToolUseInputs, input)
+				mu.Unlock()
+				return nil, nil
 			},
+			OnPostToolUseFailure: func(input copilot.PostToolUseFailureHookInput, invocation copilot.HookInvocation) (*copilot.PostToolUseFailureHookOutput, error) {
+				mu.Lock()
+				failureInputs = append(failureInputs, input)
+				mu.Unlock()
+				if invocation.SessionID == "" {
+					t.Error("Expected non-empty session ID in invocation")
+				}
+				return &copilot.PostToolUseFailureHookOutput{
+					AdditionalContext: "HOOK_FAILURE_GUIDANCE_APPLIED",
+				}, nil
+			},
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)

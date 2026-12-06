@@ -5,55 +5,175 @@
 //! and serializes the schema response with `FsError` mapped onto the wire's
 //! `SessionFsError` variant.
 
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
+use base64::Engine as _;
+use futures_util::FutureExt;
 use serde::Serialize;
 use serde_json::Value;
 use tracing::warn;
 
 use crate::generated::api_types::{
     SessionFsAppendFileRequest, SessionFsError, SessionFsErrorCode, SessionFsExistsRequest,
-    SessionFsExistsResult, SessionFsMkdirRequest, SessionFsReadFileRequest,
-    SessionFsReadFileResult, SessionFsReaddirRequest, SessionFsReaddirResult,
-    SessionFsReaddirWithTypesRequest, SessionFsReaddirWithTypesResult, SessionFsRenameRequest,
-    SessionFsRmRequest, SessionFsSqliteExistsParams, SessionFsSqliteExistsResult,
-    SessionFsSqliteQueryRequest, SessionFsSqliteQueryResult as GeneratedSqliteQueryResult,
+    SessionFsExistsResult, SessionFsMkdirRequest, SessionFsReadFileBytesRequest,
+    SessionFsReadFileBytesResult, SessionFsReadFileRangeRequest, SessionFsReadFileRangeResult,
+    SessionFsReadFileRequest, SessionFsReadFileResult, SessionFsReaddirRequest,
+    SessionFsReaddirResult, SessionFsReaddirWithTypesRequest, SessionFsReaddirWithTypesResult,
+    SessionFsRenameRequest, SessionFsRmRequest, SessionFsSqliteExistsParams,
+    SessionFsSqliteExistsResult, SessionFsSqliteQueryRequest,
+    SessionFsSqliteQueryResult as GeneratedSqliteQueryResult,
     SessionFsSqliteTransactionError as GeneratedSqliteTransactionError,
     SessionFsSqliteTransactionErrorClass, SessionFsSqliteTransactionRequest,
     SessionFsSqliteTransactionResult as GeneratedSqliteTransactionResult, SessionFsStatRequest,
-    SessionFsStatResult, SessionFsWriteFileRequest,
+    SessionFsStatResult, SessionFsWriteFileBytesRequest, SessionFsWriteFileRequest,
 };
-use crate::session_fs::SessionFsProvider;
-use crate::{Client, JsonRpcRequest, JsonRpcResponse, error_codes};
+use crate::jsonrpc::ResponseWriter;
+use crate::session_fs::{FsError, FsErrorKind, SessionFsProvider, SessionFsProviderResolver};
+use crate::{Client, ClientInner, Error, ErrorKind, JsonRpcRequest, JsonRpcResponse, error_codes};
+
+const MAX_BINARY_BYTES: usize = (64 * 1024 * 1024 - 1024) / 4 * 3;
+
+pub(crate) fn validate_provider(
+    client: &ClientInner,
+    provider: &dyn SessionFsProvider,
+) -> crate::Result<()> {
+    if client.session_fs_sqlite_declared && provider.sqlite().is_none() {
+        return Err(Error::with_message(
+            ErrorKind::InvalidConfig,
+            "SessionFs capabilities declare SQLite support but the provider \
+             does not implement SessionFsSqliteProvider",
+        ));
+    }
+    if client.session_fs_binary_declared && provider.binary().is_none() {
+        return Err(Error::with_message(
+            ErrorKind::InvalidConfig,
+            "SessionFs capabilities declare binary support but the provider does not implement SessionFsBinaryProvider",
+        ));
+    }
+    if client.session_fs_read_file_range_declared && provider.byte_ranges().is_none() {
+        return Err(Error::with_message(
+            ErrorKind::InvalidConfig,
+            "SessionFs capabilities declare byte-range reads but the provider does not implement SessionFsReadFileRangeProvider",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) async fn dispatch_unregistered(
+    client: Client,
+    resolver: Arc<dyn SessionFsProviderResolver>,
+    session_id: String,
+    request: JsonRpcRequest,
+) {
+    let closed = client.inner.rpc.connection_closed_token();
+    let owner = Arc::downgrade(&client.inner);
+    let responses = client.inner.rpc.response_writer();
+    drop(client);
+    let request_id = request.id;
+    let operation = async {
+        let provider = resolver.resolve(&session_id)?;
+        {
+            let owner = owner.upgrade().ok_or_else(|| {
+                Error::with_message(
+                    ErrorKind::Protocol(crate::ProtocolErrorKind::RequestCancelled),
+                    "Filesystem provider connection is closed",
+                )
+            })?;
+            validate_provider(&owner, provider.as_ref())?;
+        }
+        dispatch(&responses, Some(&provider), request).await;
+        Ok::<(), Error>(())
+    };
+    tokio::select! {
+        biased;
+        _ = closed.cancelled() => {}
+        result = AssertUnwindSafe(operation).catch_unwind() => {
+            match result {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => send_error(&responses, request_id, &error.to_string()).await,
+                Err(_) => {
+                    warn!(session_id, "session filesystem resolver callback panicked");
+                    send_error(&responses, request_id, "session filesystem resolver callback panicked").await;
+                }
+            }
+        }
+    }
+}
+
+/// The success response [`respond`] encodes: [`JsonRpcResponse`]'s fields and
+/// their names, with the typed result in place of a `serde_json::Value`.
+#[derive(Serialize)]
+struct TypedResponse<'a, T: Serialize> {
+    jsonrpc: &'static str,
+    id: u64,
+    result: &'a T,
+}
 
 /// Helper: serialize a typed result, send the response.
-async fn respond<T: Serialize>(client: &Client, request_id: u64, result: T) {
-    let value = match serde_json::to_value(&result) {
-        Ok(v) => v,
+///
+/// The result is encoded straight into its frame, with no `serde_json::Value`
+/// copy of it, and dropped before the frame is written. A large reply, such as
+/// a `readFile` of a long session's `events.jsonl` on resume, is then held
+/// once, escaped, while the frame is written.
+///
+/// The frame skips [`ResponseWriter::send_response`]'s depth check: each typed result
+/// has a fixed, shallow shape. A result holding values the app supplies goes
+/// through [`respond_sorted`].
+async fn respond<T: Serialize>(client: &ResponseWriter, request_id: u64, result: T) {
+    let frame = match crate::jsonrpc::encode_frame(&TypedResponse {
+        jsonrpc: "2.0",
+        id: request_id,
+        result: &result,
+    }) {
+        Ok(frame) => frame,
         Err(e) => {
             warn!(error = %e, "failed to serialize sessionFs response");
             send_error(client, request_id, "serialization failure").await;
             return;
         }
     };
-    let _ = client
-        .send_response(&JsonRpcResponse {
-            jsonrpc: "2.0".to_string(),
-            id: request_id,
-            result: Some(value),
-            error: None,
-        })
-        .await;
+    drop(result);
+    let _ = client.send_frame(frame).await;
 }
 
-async fn send_error(client: &Client, request_id: u64, message: &str) {
+/// [`respond`] for a result holding `HashMap` rows (the sqlite replies). It
+/// goes through a `serde_json::Value` first, so each row's keys keep the
+/// sorted order a `Value` writes; typed, they would go out in hash order.
+///
+/// A row's cells are values the app's provider returns, so a reply can nest
+/// deeper than the CLI reads; [`ResponseWriter::send_response`] answers that request
+/// with an error instead.
+async fn respond_sorted<T: Serialize>(client: &ResponseWriter, request_id: u64, result: T) {
+    match serde_json::to_value(&result) {
+        Ok(value)
+            if crate::jsonrpc::nests_deeper_than(&value, crate::jsonrpc::PEER_MAX_NESTING - 1) =>
+        {
+            let _ = client
+                .send_response(&JsonRpcResponse {
+                    jsonrpc: "2.0".to_string(),
+                    id: request_id,
+                    result: Some(value),
+                    error: None,
+                })
+                .await;
+        }
+        Ok(value) => respond(client, request_id, value).await,
+        Err(e) => {
+            warn!(error = %e, "failed to serialize sessionFs response");
+            send_error(client, request_id, "serialization failure").await;
+        }
+    }
+}
+
+async fn send_error(client: &ResponseWriter, request_id: u64, message: &str) {
     let _ = client
         .send_response(&JsonRpcResponse {
             jsonrpc: "2.0".to_string(),
             id: request_id,
             result: None,
             error: Some(crate::JsonRpcError {
-                code: error_codes::INTERNAL_ERROR,
+                code: error_codes::INTERNAL_ERROR.into(),
                 message: message.to_string(),
                 data: None,
             }),
@@ -61,19 +181,19 @@ async fn send_error(client: &Client, request_id: u64, message: &str) {
         .await;
 }
 
-fn parse_params<T: serde::de::DeserializeOwned>(request: &JsonRpcRequest) -> Option<T> {
+fn parse_params<T: serde::de::DeserializeOwned>(request: &mut JsonRpcRequest) -> Option<T> {
     request
         .params
-        .as_ref()
-        .and_then(|p| serde_json::from_value(p.clone()).ok())
+        .take()
+        .and_then(|p| serde_json::from_value(p).ok())
 }
 
 pub(crate) async fn read_file(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsReadFileRequest = match parse_params(&request) {
+    let params: SessionFsReadFileRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.readFile params").await;
@@ -94,12 +214,133 @@ pub(crate) async fn read_file(
     respond(client, id, result).await;
 }
 
-pub(crate) async fn write_file(
-    client: &Client,
+pub(crate) async fn read_file_bytes(
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsWriteFileRequest = match parse_params(&request) {
+    let params: SessionFsReadFileBytesRequest = match parse_params(&mut request) {
+        Some(params) => params,
+        None => {
+            send_error(client, request.id, "invalid sessionFs.readFileBytes params").await;
+            return;
+        }
+    };
+    let result = match provider.binary() {
+        Some(binary) => binary.read_file_bytes(&params.path).await,
+        None => Err(crate::session_fs::FsError::with_message(
+            crate::session_fs::FsErrorKind::Other,
+            "binary reads are not supported",
+        )),
+    };
+    respond(client, request.id, binary_read_response(result)).await;
+}
+
+fn binary_read_response(
+    result: Result<Vec<u8>, crate::session_fs::FsError>,
+) -> SessionFsReadFileBytesResult {
+    match result {
+        Ok(bytes) if bytes.len() > MAX_BINARY_BYTES => SessionFsReadFileBytesResult {
+            content: String::new(),
+            error: Some(
+                crate::session_fs::FsError::with_message(
+                    crate::session_fs::FsErrorKind::Other,
+                    "sessionFs.readFileBytes content exceeds the binary read limit",
+                )
+                .into_wire(),
+            ),
+        },
+        Ok(bytes) => SessionFsReadFileBytesResult {
+            content: base64::engine::general_purpose::STANDARD.encode(bytes),
+            error: None,
+        },
+        Err(error) => SessionFsReadFileBytesResult {
+            content: String::new(),
+            error: Some(error.into_wire()),
+        },
+    }
+}
+
+pub(crate) async fn read_file_range(
+    client: &ResponseWriter,
+    provider: &Arc<dyn SessionFsProvider>,
+    mut request: JsonRpcRequest,
+) {
+    let Some(params) = parse_params::<SessionFsReadFileRangeRequest>(&mut request) else {
+        send_error(client, request.id, "invalid sessionFs.readFileRange params").await;
+        return;
+    };
+    respond(
+        client,
+        request.id,
+        read_file_range_response(provider.as_ref(), &params).await,
+    )
+    .await;
+}
+
+async fn read_file_range_response(
+    provider: &dyn SessionFsProvider,
+    params: &SessionFsReadFileRangeRequest,
+) -> SessionFsReadFileRangeResult {
+    let result = if !(0..=9_007_199_254_740_991).contains(&params.offset)
+        || params
+            .length
+            .is_some_and(|length| !(0..=9_007_199_254_740_991).contains(&length))
+    {
+        Err(FsError::with_message(
+            FsErrorKind::Other,
+            "SessionFs byte offset and length must be non-negative safe integers",
+        ))
+    } else {
+        match provider.byte_ranges() {
+            Some(ranges) => {
+                ranges
+                    .read_file_range(&params.path, params.offset, params.length)
+                    .await
+            }
+            None => Err(FsError::with_message(
+                FsErrorKind::Other,
+                "read_file_range not supported",
+            )),
+        }
+    };
+    let result = result.and_then(|range| {
+        if !(0..=9_007_199_254_740_991).contains(&range.byte_length) {
+            return Err(FsError::with_message(
+                FsErrorKind::Other,
+                "SessionFs byte length must be a non-negative safe integer",
+            ));
+        }
+        let available = range.byte_length.saturating_sub(params.offset).max(0);
+        let expected = available.min(params.length.unwrap_or(available));
+        if i64::try_from(range.content.len()).ok() != Some(expected) {
+            return Err(FsError::with_message(
+                FsErrorKind::Other,
+                "SessionFs returned an incorrect byte range length",
+            ));
+        }
+        Ok(SessionFsReadFileRangeResult {
+            content: base64::engine::general_purpose::STANDARD.encode(range.content),
+            byte_length: range.byte_length,
+            error: None,
+        })
+    });
+    match result {
+        Ok(result) => result,
+        Err(error) => SessionFsReadFileRangeResult {
+            content: String::new(),
+            byte_length: 0,
+            error: Some(error.into_wire()),
+        },
+    }
+}
+
+pub(crate) async fn write_file(
+    client: &ResponseWriter,
+    provider: &Arc<dyn SessionFsProvider>,
+    mut request: JsonRpcRequest,
+) {
+    let params: SessionFsWriteFileRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.writeFile params").await;
@@ -112,16 +353,63 @@ pub(crate) async fn write_file(
         .await
     {
         Ok(()) => respond(client, id, Value::Null).await,
-        Err(e) => respond(client, id, e.into_wire()).await,
+        Err(e) => respond(client, id, e.into_write_wire()).await,
+    }
+}
+
+pub(crate) async fn write_file_bytes(
+    client: &ResponseWriter,
+    provider: &Arc<dyn SessionFsProvider>,
+    mut request: JsonRpcRequest,
+) {
+    let params: SessionFsWriteFileBytesRequest = match parse_params(&mut request) {
+        Some(params) => params,
+        None => {
+            send_error(
+                client,
+                request.id,
+                "invalid sessionFs.writeFileBytes params",
+            )
+            .await;
+            return;
+        }
+    };
+    let result = if params.content.len() > MAX_BINARY_BYTES.div_ceil(3) * 4 {
+        Err(crate::session_fs::FsError::with_message(
+            crate::session_fs::FsErrorKind::Other,
+            "sessionFs.writeFileBytes content exceeds the binary write limit",
+        ))
+    } else {
+        match base64::engine::general_purpose::STANDARD.decode(&params.content) {
+            Ok(content) => match provider.binary() {
+                Some(binary) => {
+                    binary
+                        .write_file_bytes(&params.path, &content, params.mode)
+                        .await
+                }
+                None => Err(crate::session_fs::FsError::with_message(
+                    crate::session_fs::FsErrorKind::Other,
+                    "binary writes are not supported",
+                )),
+            },
+            Err(error) => Err(crate::session_fs::FsError::with_message(
+                crate::session_fs::FsErrorKind::Other,
+                format!("invalid sessionFs.writeFileBytes base64 content: {error}"),
+            )),
+        }
+    };
+    match result {
+        Ok(()) => respond(client, request.id, Value::Null).await,
+        Err(error) => respond(client, request.id, error.into_wire()).await,
     }
 }
 
 pub(crate) async fn append_file(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsAppendFileRequest = match parse_params(&request) {
+    let params: SessionFsAppendFileRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.appendFile params").await;
@@ -139,11 +427,11 @@ pub(crate) async fn append_file(
 }
 
 pub(crate) async fn exists(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsExistsRequest = match parse_params(&request) {
+    let params: SessionFsExistsRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.exists params").await;
@@ -163,11 +451,11 @@ pub(crate) async fn exists(
 }
 
 pub(crate) async fn stat(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsStatRequest = match parse_params(&request) {
+    let params: SessionFsStatRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.stat params").await;
@@ -190,11 +478,11 @@ pub(crate) async fn stat(
 }
 
 pub(crate) async fn mkdir(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsMkdirRequest = match parse_params(&request) {
+    let params: SessionFsMkdirRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.mkdir params").await;
@@ -210,11 +498,11 @@ pub(crate) async fn mkdir(
 }
 
 pub(crate) async fn readdir(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsReaddirRequest = match parse_params(&request) {
+    let params: SessionFsReaddirRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.readdir params").await;
@@ -236,11 +524,11 @@ pub(crate) async fn readdir(
 }
 
 pub(crate) async fn readdir_with_types(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsReaddirWithTypesRequest = match parse_params(&request) {
+    let params: SessionFsReaddirWithTypesRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(
@@ -267,11 +555,11 @@ pub(crate) async fn readdir_with_types(
 }
 
 pub(crate) async fn rm(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsRmRequest = match parse_params(&request) {
+    let params: SessionFsRmRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.rm params").await;
@@ -288,11 +576,11 @@ pub(crate) async fn rm(
 }
 
 pub(crate) async fn rename(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsRenameRequest = match parse_params(&request) {
+    let params: SessionFsRenameRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.rename params").await;
@@ -307,11 +595,11 @@ pub(crate) async fn rename(
 }
 
 pub(crate) async fn sqlite_query(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsSqliteQueryRequest = match parse_params(&request) {
+    let params: SessionFsSqliteQueryRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.sqliteQuery params").await;
@@ -334,6 +622,7 @@ pub(crate) async fn sqlite_query(
                         message: Some(
                             "SQLite is not supported by this SessionFs provider".to_string(),
                         ),
+                        write_changed: None,
                     }),
                     last_insert_rowid: None,
                     rows: Vec::new(),
@@ -371,15 +660,15 @@ pub(crate) async fn sqlite_query(
             rows_affected: 0,
         },
     };
-    respond(client, id, result).await;
+    respond_sorted(client, id, result).await;
 }
 
 pub(crate) async fn sqlite_transaction(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let params: SessionFsSqliteTransactionRequest = match parse_params(&request) {
+    let params: SessionFsSqliteTransactionRequest = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(
@@ -434,15 +723,15 @@ pub(crate) async fn sqlite_transaction(
             }),
         },
     };
-    respond(client, id, result).await;
+    respond_sorted(client, id, result).await;
 }
 
 pub(crate) async fn sqlite_exists(
-    client: &Client,
+    client: &ResponseWriter,
     provider: &Arc<dyn SessionFsProvider>,
-    request: JsonRpcRequest,
+    mut request: JsonRpcRequest,
 ) {
-    let _params: SessionFsSqliteExistsParams = match parse_params(&request) {
+    let _params: SessionFsSqliteExistsParams = match parse_params(&mut request) {
         Some(p) => p,
         None => {
             send_error(client, request.id, "invalid sessionFs.sqliteExists params").await;
@@ -453,7 +742,10 @@ pub(crate) async fn sqlite_exists(
     let result = match provider.sqlite() {
         Some(sqlite) => match sqlite.sqlite_exists().await {
             Ok(exists) => SessionFsSqliteExistsResult { exists },
-            Err(_) => SessionFsSqliteExistsResult { exists: false },
+            Err(error) => {
+                send_error(client, id, &error.to_string()).await;
+                return;
+            }
         },
         None => SessionFsSqliteExistsResult { exists: false },
     };
@@ -464,7 +756,7 @@ pub(crate) async fn sqlite_exists(
 /// `true` if the request was a session-fs method (whether or not a provider
 /// was registered), `false` otherwise (caller should continue matching).
 pub(crate) async fn dispatch(
-    client: &Client,
+    client: &ResponseWriter,
     provider: Option<&Arc<dyn SessionFsProvider>>,
     request: JsonRpcRequest,
 ) -> bool {
@@ -487,6 +779,9 @@ pub(crate) async fn dispatch(
     };
     match method {
         "sessionFs.readFile" => read_file(client, &provider, request).await,
+        "sessionFs.readFileBytes" => read_file_bytes(client, &provider, request).await,
+        "sessionFs.readFileRange" => read_file_range(client, &provider, request).await,
+        "sessionFs.writeFileBytes" => write_file_bytes(client, &provider, request).await,
         "sessionFs.writeFile" => write_file(client, &provider, request).await,
         "sessionFs.appendFile" => append_file(client, &provider, request).await,
         "sessionFs.exists" => exists(client, &provider, request).await,
@@ -506,3 +801,6 @@ pub(crate) async fn dispatch(
     }
     true
 }
+
+#[cfg(test)]
+mod tests;

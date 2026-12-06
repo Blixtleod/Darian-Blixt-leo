@@ -3,8 +3,8 @@
 package copilot
 
 // SDKProtocolVersion is the SDK protocol version.
-// This must match the version expected by the copilot-agent-runtime server.
-const SDKProtocolVersion = 3
+// This must match the version expected by the Copilot runtime server.
+const SDKProtocolVersion = 4
 
 // GetSDKProtocolVersion returns the SDK protocol version.
 func GetSDKProtocolVersion() int {

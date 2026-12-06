@@ -1,19 +1,29 @@
 package jsonrpc2
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net"
 	"os"
 	"reflect"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
 )
 
 const version = "2.0"
+
+// processExitGracePeriod bounds the gap between process exit and transport
+// closure when one arrives before the other.
+const processExitGracePeriod = time.Second
 
 // Standard JSON-RPC 2.0 error codes.
 var (
@@ -61,22 +71,34 @@ type NotificationHandler func(method string, params json.RawMessage)
 // RequestHandler handles incoming server requests and returns a result or error
 type RequestHandler func(params json.RawMessage) (json.RawMessage, *Error)
 
+// RequestContextHandler handles incoming server requests with a per-request
+// context that is cancelled by JSON-RPC $/cancelRequest for numeric IDs.
+type RequestContextHandler func(ctx context.Context, params json.RawMessage) (json.RawMessage, *Error)
+
 // Client is a minimal JSON-RPC 2.0 client for stdio transport.
 type Client struct {
 	reader                 *headerReader // reads frames from the remote side
 	stdout                 io.ReadCloser
+	stdin                  io.WriteCloser
 	writer                 chan *headerWriter // 1-buffered; holds the writer when not in use
 	mu                     sync.Mutex
 	pendingRequests        map[string]chan *Response
 	pendingInlineCallbacks map[string]func(json.RawMessage) error
-	requestHandlers        map[string]RequestHandler
+	requestHandlers        map[string]RequestContextHandler
+	requestPreparations    map[string]func(json.RawMessage) *Error
+	requestScope           func(json.RawMessage) func()
+	incomingRequestCancels map[string]*incomingRequestCancel
 	running                atomic.Bool
 	stopChan               chan struct{}
+	connectionClosed       chan struct{}
+	connectionClosedOnce   sync.Once
 	wg                     sync.WaitGroup
-	processDone            chan struct{} // closed when the underlying process exits
-	processErrorPtr        *error        // points to the process error
-	processErrorMu         sync.RWMutex  // protects processErrorPtr
-	onClose                func()        // called when the read loop exits unexpectedly
+	processDone            chan struct{}  // closed when the underlying process exits
+	processErrorPtr        *error         // points to the process error
+	processErrorMu         sync.RWMutex   // protects processErrorPtr
+	processOutputDrain     time.Duration  // maximum stderr drain after the process exits
+	onClose                func()         // called when the read loop exits unexpectedly
+	onCloseRunning         sync.WaitGroup // held while onClose runs; Add only under mu while running
 }
 
 // NewClient creates a new JSON-RPC client.
@@ -84,22 +106,26 @@ func NewClient(stdin io.WriteCloser, stdout io.ReadCloser) *Client {
 	c := &Client{
 		reader:                 newHeaderReader(stdout),
 		stdout:                 stdout,
+		stdin:                  stdin,
 		writer:                 make(chan *headerWriter, 1),
 		pendingRequests:        make(map[string]chan *Response),
 		pendingInlineCallbacks: make(map[string]func(json.RawMessage) error),
-		requestHandlers:        make(map[string]RequestHandler),
+		requestHandlers:        make(map[string]RequestContextHandler),
+		requestPreparations:    make(map[string]func(json.RawMessage) *Error),
+		incomingRequestCancels: make(map[string]*incomingRequestCancel),
 		stopChan:               make(chan struct{}),
+		connectionClosed:       make(chan struct{}),
 	}
 	c.writer <- newHeaderWriter(stdin)
 	return c
 }
 
-// SetProcessDone sets a channel that will be closed when the process exits,
-// and stores the error pointer that should be returned to pending/future requests.
-// The error is read directly from the pointer after the channel closes, avoiding
-// a race between an async goroutine and callers checking the error.
-func (c *Client) SetProcessDone(done chan struct{}, errPtr *error) {
+// SetProcessDone configures process exit reporting before Start. The error
+// pointer is read only after done closes. outputDrain is any additional time
+// the process monitor may spend draining stderr before publishing the error.
+func (c *Client) SetProcessDone(done chan struct{}, errPtr *error, outputDrain time.Duration) {
 	c.processDone = done
+	c.processOutputDrain = outputDrain
 	c.processErrorMu.Lock()
 	c.processErrorPtr = errPtr
 	c.processErrorMu.Unlock()
@@ -124,20 +150,51 @@ func (c *Client) Start() {
 	go c.readLoop()
 }
 
-// Stop stops the client and cleans up
+// Stop stops the client and cleans up, waiting for the read loop to finish.
+// A handler running on the read loop must not call it; use Close instead.
 func (c *Client) Stop() {
-	if !c.running.Load() {
+	if c.close() {
+		c.wg.Wait()
+	}
+}
+
+// Close stops the client like Stop without waiting for the read loop, which
+// exits once the handler it is running returns. It cancels in-flight request
+// handlers and closes ConnectionClosed now. The close callback does not run
+// afterwards; if the read loop had already started it, Close waits for it, so
+// the callback's cleanup cannot reach whatever the caller sets up next.
+func (c *Client) Close() {
+	if !c.close() {
 		return
+	}
+	c.onCloseRunning.Wait()
+	// The read loop does the same when it exits, but it may be running a
+	// handler that does not return soon, and nothing reaches the peer now.
+	// Stop leaves this to the read loop: a handler that calls the client while
+	// Stop waits for it must still see the connection open.
+	c.cancelIncomingRequests()
+	c.connectionClosedOnce.Do(func() { close(c.connectionClosed) })
+}
+
+// close stops the client and reports whether this call stopped it.
+func (c *Client) close() bool {
+	c.mu.Lock()
+	if !c.running.Load() {
+		c.mu.Unlock()
+		return false
 	}
 	c.running.Store(false)
 	close(c.stopChan)
+	c.mu.Unlock()
 
+	if err := c.stdin.Close(); err != nil && !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, os.ErrClosed) && !errors.Is(err, net.ErrClosed) {
+		log.Printf("Failed to close JSON-RPC writer: %v", err)
+	}
 	// Close stdout to unblock the readLoop
 	if c.stdout != nil {
 		c.stdout.Close()
 	}
-
-	c.wg.Wait()
+	return true
 }
 
 func NotificationHandlerFor[In any](handler func(params In)) RequestHandler {
@@ -193,13 +250,50 @@ func RequestHandlerFor[In, Out any](handler func(params In) (Out, *Error)) Reque
 
 // SetRequestHandler registers a handler for incoming requests from the server
 func (c *Client) SetRequestHandler(method string, handler RequestHandler) {
+	if handler == nil {
+		c.SetRequestContextHandler(method, nil)
+		return
+	}
+	c.SetRequestContextHandler(method, func(_ context.Context, params json.RawMessage) (json.RawMessage, *Error) {
+		return handler(params)
+	})
+}
+
+// SetRequestContextHandler registers a handler for incoming requests from the
+// server. The supplied context is cancelled when a numeric $/cancelRequest for
+// this request ID is received.
+func (c *Client) SetRequestContextHandler(method string, handler RequestContextHandler) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	delete(c.requestPreparations, method)
 	if handler == nil {
 		delete(c.requestHandlers, method)
 		return
 	}
 	c.requestHandlers[method] = handler
+}
+
+// SetRequestScope brackets server-to-client calls with connection-owned admission state.
+// The returned function runs when the handler returns, including during panic unwinding.
+func (c *Client) SetRequestScope(scope func(json.RawMessage) func()) {
+	c.mu.Lock()
+	c.requestScope = scope
+	c.mu.Unlock()
+}
+
+// SetRequestHandlerWithPreparation registers request state in read order before
+// later notifications can run. Preparation must not block or invoke user code.
+func (c *Client) SetRequestHandlerWithPreparation(method string, handler RequestHandler, prepare func(json.RawMessage) *Error) {
+	c.SetRequestHandler(method, handler)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.requestPreparations[method] = prepare
+}
+
+// ConnectionClosed returns a channel that closes when the JSON-RPC read loop
+// exits or the client is stopped.
+func (c *Client) ConnectionClosed() <-chan struct{} {
+	return c.connectionClosed
 }
 
 // Request sends a JSON-RPC request and waits for the response
@@ -222,7 +316,11 @@ func (c *Client) RequestWithInlineResponse(ctx context.Context, method string, p
 	default:
 	}
 
-	requestID := generateUUID()
+	requestUUID, err := uuid.NewRandomFromReader(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate request ID: %w", err)
+	}
+	requestID := requestUUID.String()
 
 	// Create response channel
 	responseChan := make(chan *Response, 1)
@@ -241,7 +339,7 @@ func (c *Client) RequestWithInlineResponse(ctx context.Context, method string, p
 		c.mu.Unlock()
 	}()
 
-	// Check if process already exited before sending
+	// Check if the process exited or the connection closed before sending
 	if c.processDone != nil {
 		select {
 		case <-ctx.Done():
@@ -251,8 +349,16 @@ func (c *Client) RequestWithInlineResponse(ctx context.Context, method string, p
 				return nil, err
 			}
 			return nil, fmt.Errorf("process exited unexpectedly")
+		case <-c.connectionClosed:
+			return c.responseAfterConnectionClosed(ctx, responseChan)
 		default:
 			// Process still running, continue
+		}
+	} else {
+		select {
+		case <-c.connectionClosed:
+			return nil, fmt.Errorf("connection closed")
+		default:
 		}
 	}
 
@@ -281,36 +387,191 @@ func (c *Client) RequestWithInlineResponse(ctx context.Context, method string, p
 		}
 		return nil, fmt.Errorf("failed to send request: %w", err)
 	}
+	if method == "host.transports.start" {
+		return c.waitForTransportStart(ctx, requestID, responseChan)
+	}
+	if method == "session.sendAndWait" || method == "session.featureFlags.read" || method == "localModels.watch" || method == "feedback.upload.read" || method == "taskAnalytics.classifyTrajectory" || method == "session.resume" || method == "host.transports.wait" {
+		defer func() {
+			if ctx.Err() != nil {
+				c.mu.Lock()
+				if c.running.Load() {
+					c.wg.Add(1)
+					go func() {
+						defer c.wg.Done()
+						if err := c.sendMessage(context.WithoutCancel(ctx), map[string]any{
+							"jsonrpc": version, "method": "$/cancelRequest",
+							"params": map[string]string{"id": requestID},
+						}); err != nil && c.running.Load() {
+							log.Printf("Failed to cancel completion request: %v", err)
+						}
+					}()
+				}
+				c.mu.Unlock()
+			}
+		}()
+	}
 
 	// Wait for response, also checking for process exit
 	if c.processDone != nil {
+		processDone := c.processDone
+		if _, hasDeadline := ctx.Deadline(); method == "runtime.shutdown" && hasDeadline {
+			// Keep the caller's shutdown budget for the final reply.
+			processDone = nil
+		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return responseAfterShutdown(responseChan, ctx.Err())
 		case response := <-responseChan:
 			if response.Error != nil {
 				return nil, response.Error
 			}
 			return response.Result, nil
-		case <-c.processDone:
-			if err := c.getProcessError(); err != nil {
-				return nil, err
+		case <-processDone:
+			if method == "runtime.shutdown" {
+				timer := time.NewTimer(processExitGracePeriod)
+				defer timer.Stop()
+				select {
+				case response := <-responseChan:
+					if response.Error != nil {
+						return nil, response.Error
+					}
+					return response.Result, nil
+				case <-ctx.Done():
+					return responseAfterShutdown(responseChan, ctx.Err())
+				case <-c.connectionClosed:
+				case <-c.stopChan:
+					return responseAfterShutdown(responseChan, fmt.Errorf("client stopped"))
+				case <-timer.C:
+				}
 			}
-			return nil, fmt.Errorf("process exited unexpectedly")
+			if err := c.getProcessError(); err != nil {
+				return responseAfterShutdown(responseChan, err)
+			}
+			return responseAfterShutdown(responseChan, fmt.Errorf("process exited unexpectedly"))
+		case <-c.connectionClosed:
+			return c.responseAfterConnectionClosed(ctx, responseChan)
 		case <-c.stopChan:
-			return nil, fmt.Errorf("client stopped")
+			return responseAfterShutdown(responseChan, fmt.Errorf("client stopped"))
 		}
 	}
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return responseAfterShutdown(responseChan, ctx.Err())
 	case response := <-responseChan:
 		if response.Error != nil {
 			return nil, response.Error
 		}
 		return response.Result, nil
+	case <-c.connectionClosed:
+		return responseAfterShutdown(responseChan, fmt.Errorf("connection closed"))
+	case <-c.stopChan:
+		return responseAfterShutdown(responseChan, fmt.Errorf("client stopped"))
+	}
+}
+
+// A canceled start still owns its response until any returned listener stops.
+func (c *Client) waitForTransportStart(ctx context.Context, requestID string, responses <-chan *Response) (json.RawMessage, error) {
+	cancelled := ctx.Done()
+	var cancellationError error
+	settle := func(resultData json.RawMessage, responseError error) (json.RawMessage, error) {
+		if responseError != nil {
+			var rpcError *Error
+			if ctx.Err() != nil && cancellationError == nil && errors.As(responseError, &rpcError) &&
+				rpcError.Code == -32800 && rpcError.Message == "Request cancelled" && len(rpcError.Data) == 0 {
+				return nil, ctx.Err()
+			}
+			return nil, errors.Join(responseError, cancellationError)
+		}
+		if ctx.Err() == nil {
+			return resultData, nil
+		}
+		var result struct {
+			TransportID string `json:"transportId"`
+		}
+		if err := json.Unmarshal(resultData, &result); err != nil {
+			return nil, errors.Join(err, cancellationError)
+		}
+		_, cleanup := c.Request(context.WithoutCancel(ctx), "host.transports.stop", map[string]string{
+			"transportId": result.TransportID,
+		})
+		if cleanup != nil || cancellationError != nil {
+			return nil, errors.Join(cleanup, cancellationError)
+		}
+		return nil, ctx.Err()
+	}
+	for {
+		select {
+		case <-cancelled:
+			cancelled = nil
+			cancellationError = c.sendMessage(context.WithoutCancel(ctx), map[string]any{
+				"jsonrpc": version, "method": "$/cancelRequest",
+				"params": map[string]string{"id": requestID},
+			})
+		case response := <-responses:
+			if response.Error != nil {
+				return settle(nil, response.Error)
+			}
+			return settle(response.Result, nil)
+		case <-c.connectionClosed:
+			if c.processDone != nil {
+				return settle(c.responseAfterConnectionClosed(context.WithoutCancel(ctx), responses))
+			}
+			return settle(responseAfterShutdown(responses, fmt.Errorf("connection closed")))
+		case <-c.processDone:
+			err := c.getProcessError()
+			if err == nil {
+				err = fmt.Errorf("process exited unexpectedly")
+			}
+			return settle(responseAfterShutdown(responses, err))
+		case <-c.stopChan:
+			return settle(responseAfterShutdown(responses, fmt.Errorf("client stopped")))
+		}
+	}
+}
+
+// responseAfterConnectionClosed settles a request whose connection closed while
+// the CLI process is watched. The connection usually closes because the process
+// exited, but the process error may not be ready until stderr has drained.
+// Allow that drain in addition to the usual grace period for process exit.
+// A process still running after that has lost its connection.
+func (c *Client) responseAfterConnectionClosed(ctx context.Context, responseChan <-chan *Response) (json.RawMessage, error) {
+	select {
+	case response := <-responseChan:
+		// The read loop admitted this reply before it ended.
+		if response.Error != nil {
+			return nil, response.Error
+		}
+		return response.Result, nil
+	default:
+	}
+
+	timer := time.NewTimer(processExitGracePeriod + c.processOutputDrain)
+	defer timer.Stop()
+	select {
+	case <-c.processDone:
+		if err := c.getProcessError(); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("process exited unexpectedly")
 	case <-c.stopChan:
 		return nil, fmt.Errorf("client stopped")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-timer.C:
+		return nil, fmt.Errorf("connection closed")
+	}
+}
+
+func responseAfterShutdown(responseChan <-chan *Response, shutdownErr error) (json.RawMessage, error) {
+	// Shutdown can win the outer select after the read loop has already admitted a reply.
+	select {
+	case response := <-responseChan:
+		if response.Error != nil {
+			return nil, response.Error
+		}
+		return response.Result, nil
+	default:
+		return nil, shutdownErr
 	}
 }
 
@@ -351,18 +612,32 @@ func (c *Client) SetOnClose(fn func()) {
 func (c *Client) readLoop() {
 	defer c.wg.Done()
 	defer func() {
+		// No response can reach the peer once the connection is gone, so stop
+		// in-flight handlers. readLoop dispatches every request, so none can
+		// register after this.
+		c.cancelIncomingRequests()
 		// If still running, the read loop exited unexpectedly (process died or
 		// connection dropped). Notify the caller so it can update its state.
-		if c.onClose != nil && c.running.Load() {
-			c.onClose()
+		// Decide under mu, which close holds while it stops the client, so
+		// Close either prevents the callback or waits for it.
+		c.mu.Lock()
+		notify := c.onClose != nil && c.running.Load()
+		if notify {
+			c.onCloseRunning.Add(1)
 		}
+		c.mu.Unlock()
+		if notify {
+			c.onClose()
+			c.onCloseRunning.Done()
+		}
+		c.connectionClosedOnce.Do(func() { close(c.connectionClosed) })
 	}()
 
 	for c.running.Load() {
 		// Read the next frame.
 		data, err := c.reader.Read()
 		if err != nil {
-			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, os.ErrClosed) && c.running.Load() {
+			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, os.ErrClosed) && !errors.Is(err, net.ErrClosed) && c.running.Load() {
 				fmt.Printf("Error reading message: %v\n", err)
 			}
 			return
@@ -431,45 +706,139 @@ func (c *Client) handleResponse(response *Response) {
 }
 
 func (c *Client) handleRequest(request *Request) {
-	ctx := context.Background()
+	if request.Method == "$/cancelRequest" {
+		c.handleCancelRequest(request.Params)
+		return
+	}
 
 	c.mu.Lock()
 	handler := c.requestHandlers[request.Method]
+	prepare := c.requestPreparations[request.Method]
+	scope := c.requestScope
 	c.mu.Unlock()
 
 	if handler == nil {
 		if request.IsCall() {
-			c.sendErrorResponse(ctx, request.ID, &Error{
+			c.sendErrorResponse(context.Background(), request.ID, &Error{
 				Code:    ErrMethodNotFound.Code,
 				Message: fmt.Sprintf("Method not found: %s", request.Method),
 			})
 		}
 		return
 	}
+	if prepare != nil {
+		if err := prepare(request.Params); err != nil {
+			if request.IsCall() {
+				c.sendErrorResponse(context.Background(), request.ID, err)
+			}
+			return
+		}
+	}
+
+	handlerCtx := context.Background()
+	var entry *incomingRequestCancel
+	var cancelKey string
+	if request.IsCall() {
+		if key, ok := numericRequestIDKey(request.ID); ok {
+			var cancel context.CancelFunc
+			handlerCtx, cancel = context.WithCancel(handlerCtx)
+			entry = &incomingRequestCancel{cancel: cancel}
+			cancelKey = key
+			c.mu.Lock()
+			c.incomingRequestCancels[cancelKey] = entry
+			c.mu.Unlock()
+		}
+	}
 
 	// Notifications run synchronously, calls run in a goroutine to avoid blocking
 	if !request.IsCall() {
-		handler(request.Params)
+		handler(handlerCtx, request.Params)
 		return
 	}
 
 	go func() {
 		defer func() {
+			if entry != nil {
+				c.mu.Lock()
+				if c.incomingRequestCancels[cancelKey] == entry {
+					delete(c.incomingRequestCancels, cancelKey)
+				}
+				c.mu.Unlock()
+				entry.cancel()
+			}
+		}()
+		defer func() {
 			if r := recover(); r != nil {
-				c.sendErrorResponse(ctx, request.ID, &Error{
+				c.sendErrorResponse(context.Background(), request.ID, &Error{
 					Code:    ErrInternal.Code,
 					Message: fmt.Sprintf("request handler panic: %v", r),
 				})
 			}
 		}()
 
-		result, err := handler(request.Params)
+		result, err := func() (json.RawMessage, *Error) {
+			if scope != nil {
+				defer scope(request.Params)()
+			}
+			return handler(handlerCtx, request.Params)
+		}()
 		if err != nil {
-			c.sendErrorResponse(ctx, request.ID, err)
+			c.sendErrorResponse(context.Background(), request.ID, err)
 			return
 		}
-		c.sendResponse(ctx, request.ID, result)
+		c.sendResponse(context.Background(), request.ID, result)
 	}()
+}
+
+func (c *Client) handleCancelRequest(params json.RawMessage) {
+	var request struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if err := json.Unmarshal(params, &request); err != nil {
+		return
+	}
+	key, ok := numericRequestIDKey(request.ID)
+	if !ok {
+		return
+	}
+	c.mu.Lock()
+	entry := c.incomingRequestCancels[key]
+	c.mu.Unlock()
+	if entry != nil {
+		entry.cancel()
+	}
+}
+
+func (c *Client) cancelIncomingRequests() {
+	c.mu.Lock()
+	entries := make([]*incomingRequestCancel, 0, len(c.incomingRequestCancels))
+	for _, entry := range c.incomingRequestCancels {
+		entries = append(entries, entry)
+	}
+	c.mu.Unlock()
+	for _, entry := range entries {
+		entry.cancel()
+	}
+}
+
+// incomingRequestCancel is stored by pointer so a completed handler only
+// removes its own entry when a peer reuses the same request ID.
+type incomingRequestCancel struct {
+	cancel context.CancelFunc
+}
+
+func numericRequestIDKey(id json.RawMessage) (string, bool) {
+	decoder := json.NewDecoder(bytes.NewReader(id))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return "", false
+	}
+	number, ok := value.(json.Number)
+	if !ok {
+		return "", false
+	}
+	return number.String(), true
 }
 
 func (c *Client) sendResponse(ctx context.Context, id json.RawMessage, result json.RawMessage) {
@@ -494,15 +863,6 @@ func (c *Client) sendErrorResponse(ctx context.Context, id json.RawMessage, rpcE
 	}
 }
 
-// generateUUID generates a simple UUID v4 without external dependencies
-func generateUUID() string {
-	b := make([]byte, 16)
-	rand.Read(b)
-	b[6] = (b[6] & 0x0f) | 0x40 // Version 4
-	b[8] = (b[8] & 0x3f) | 0x80 // Variant is 10
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
-}
-
 // decodeMessage decodes a JSON-RPC message from raw bytes, returning either
 // a *Request or a *Response.
 func decodeMessage(data []byte) (any, error) {
@@ -513,7 +873,7 @@ func decodeMessage(data []byte) (any, error) {
 		Method  string          `json:"method,omitempty"`
 		Params  json.RawMessage `json:"params,omitempty"`
 		Result  json.RawMessage `json:"result,omitempty"`
-		Error   *Error          `json:"error,omitempty"`
+		Error   json.RawMessage `json:"error,omitempty"`
 	}
 	if err := json.Unmarshal(data, &msg); err != nil {
 		return nil, fmt.Errorf("unmarshaling jsonrpc message: %w", err)
@@ -530,17 +890,30 @@ func decodeMessage(data []byte) (any, error) {
 		}, nil
 	}
 	if len(msg.ID) > 0 {
-		if msg.Error != nil && len(msg.Result) > 0 {
+		var responseError *Error
+		if len(msg.Error) > 0 {
+			err := json.Unmarshal(msg.Error, &responseError)
+			if err == nil && responseError == nil {
+				err = errors.New("error must be an object")
+			}
+			if err != nil {
+				responseError = &Error{
+					Code:    ErrInternal.Code,
+					Message: fmt.Sprintf("invalid JSON-RPC error response: %v", err),
+				}
+			}
+		}
+		if responseError != nil && len(msg.Result) > 0 {
 			return nil, fmt.Errorf("response must not contain both result and error: %w", ErrInvalidRequest)
 		}
-		if msg.Error == nil && len(msg.Result) == 0 {
+		if responseError == nil && len(msg.Result) == 0 {
 			return nil, fmt.Errorf("response must contain either result or error: %w", ErrInvalidRequest)
 		}
 		return &Response{
 			JSONRPC: msg.JSONRPC,
 			ID:      msg.ID,
 			Result:  msg.Result,
-			Error:   msg.Error,
+			Error:   responseError,
 		}, nil
 	}
 	return nil, fmt.Errorf("message is neither a request nor a response: %w", ErrInvalidRequest)

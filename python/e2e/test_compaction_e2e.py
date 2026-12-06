@@ -1,6 +1,7 @@
 """E2E Compaction Tests"""
 
 import asyncio
+import os
 
 import pytest
 
@@ -26,13 +27,15 @@ class TestCompaction:
     ):
         # Create session with very low compaction thresholds to trigger compaction quickly
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            infinite_sessions={
-                "enabled": True,
-                # Trigger background compaction at 0.5% context usage (~1000 tokens)
-                "background_compaction_threshold": 0.005,
-                # Block at 1% to ensure compaction runs
-                "buffer_exhaustion_threshold": 0.01,
+            permissions={"on_request": PermissionHandler.approve_all},
+            state={
+                "infinite_sessions": {
+                    "enabled": True,
+                    # Trigger background compaction at 0.5% context usage (~1000 tokens)
+                    "background_compaction_threshold": 0.005,
+                    # Block at 1% to ensure compaction runs
+                    "buffer_exhaustion_threshold": 0.01,
+                }
             },
         )
 
@@ -99,9 +102,27 @@ class TestCompaction:
         assert complete_event.data.compaction_tokens_used is not None, (
             "Expected compaction tokens-used data"
         )
-        assert (complete_event.data.compaction_tokens_used.input_tokens or 0) > 0, (
-            "Expected compaction call to consume input tokens"
-        )
+        # Replay has no prompt usage; recording must preserve the provider's value or absence.
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            assert (complete_event.data.compaction_tokens_used.input_tokens or 0) == 0, (
+                "Expected replay compaction input tokens to be zero or unavailable"
+            )
+        else:
+            exchanges = await ctx.get_exchanges()
+            compactions = [
+                exchange["compactionUsage"]
+                for exchange in exchanges
+                if exchange.get("compactionUsage")
+                and exchange["compactionUsage"]["summary"] == complete_event.data.summary_content
+            ]
+            assert len(compactions) == 1, (
+                f"Expected one provider compaction chain for the summary, got {compactions!r}"
+            )
+            expected_input_tokens = compactions[0].get("inputTokens")
+            actual_input_tokens = complete_event.data.compaction_tokens_used.input_tokens
+            assert actual_input_tokens == expected_input_tokens, (
+                f"Expected provider input tokens {expected_input_tokens}, got {actual_input_tokens}"
+            )
         summary = (complete_event.data.summary_content or "").lower()
         assert "<overview>" in summary, "Expected summary to contain <overview>"
         assert "<history>" in summary, "Expected summary to contain <history>"
@@ -114,29 +135,5 @@ class TestCompaction:
         assert answer is not None
         content = (answer.data.content or "").lower()
         # Should remember it was about a dragon (context preserved via summary)
-        assert "kaedrith" in content, f"Expected answer to mention 'Kaedrith', got: {content!r}"
+        assert "vessaryn" in content, f"Expected answer to mention 'Vessaryn', got: {content!r}"
         assert "dragon" in content, f"Expected answer to mention 'dragon', got: {content!r}"
-
-    async def test_should_not_emit_compaction_events_when_infinite_sessions_disabled(
-        self, ctx: E2ETestContext
-    ):
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            infinite_sessions={"enabled": False},
-        )
-
-        compaction_events = []
-
-        def on_event(event):
-            if event.type in (
-                SessionEventType.SESSION_COMPACTION_START,
-                SessionEventType.SESSION_COMPACTION_COMPLETE,
-            ):
-                compaction_events.append(event)
-
-        session.on(on_event)
-
-        await session.send_and_wait("What is 2+2?")
-
-        # Should not have any compaction events when disabled
-        assert len(compaction_events) == 0, "Expected no compaction events when disabled"

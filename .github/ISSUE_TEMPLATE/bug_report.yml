@@ -1,0 +1,66 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in a GitHub Copilot SDK.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please fill out as much of the information below as you can — especially the SDK/CLI versions and a minimal reproduction — so we can investigate and reproduce the issue quickly.
+  - type: dropdown
+    id: sdk
+    attributes:
+      label: SDK
+      description: Which Copilot SDK language package are you using?
+      options:
+        - Node.js / TypeScript
+        - Python
+        - Go
+        - .NET
+        - Java
+        - Rust
+        - Multiple / Protocol / Other
+    validations:
+      required: true
+  - type: input
+    id: sdk_version
+    attributes:
+      label: SDK version
+      description: The exact version of the Copilot SDK package you are using.
+      placeholder: e.g. 0.1.32, 0.2.0-preview.1
+    validations:
+      required: true
+  - type: input
+    id: cli_version
+    attributes:
+      label: Copilot CLI / runtime version
+      description: Version of the Copilot CLI / runtime you are connecting to (output of `copilot --version`), or "bundled" if using the SDK's bundled CLI.
+      placeholder: e.g. bundled, or 1.0.12
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, architecture, and language runtime version.
+      placeholder: e.g. Ubuntu 24.04 (x64), Node.js 22.14 / macOS 15 (arm64), .NET 9.0
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what happened vs. what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Provide the smallest self-contained code snippet, configuration, or step-by-step instructions needed to reproduce the issue.
+      placeholder: |
+        ```ts
+        // Minimal self-contained snippet that reproduces the issue
+        ```
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages, stack traces, or logs
+      description: Paste any relevant error output, stack traces, or debug logs (redacting any tokens or secrets).
+      render: text

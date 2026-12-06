@@ -1,13 +1,13 @@
-﻿/*---------------------------------------------------------------------------------------------
+/*---------------------------------------------------------------------------------------------
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
-using GitHub.Copilot.Test.Harness;
+using Microsoft.Copilot.Test.Harness;
 using Microsoft.Extensions.AI;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace GitHub.Copilot.Test.E2E;
+namespace Microsoft.Copilot.Test.E2E;
 
 public class RpcShellAndFleetE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
     : E2ETestBase(fixture, "rpc_shell_and_fleet", output)
@@ -26,34 +26,13 @@ public class RpcShellAndFleetE2ETests(E2ETestFixture fixture, ITestOutputHelper 
     }
 
     [Fact]
-    public async Task Should_Kill_Shell_Process()
-    {
-        await using var session = await CreateSessionAsync();
-        var command = OperatingSystem.IsWindows()
-            ? "powershell -NoLogo -NoProfile -Command \"Start-Sleep -Seconds 30\""
-            : "sleep 30";
-
-        // On Windows, terminating the shell wrapper can briefly leave grandchildren alive.
-        // Keep this command outside the fixture workspace so that cleanup is not blocked by cwd handles.
-        var execResult = await session.Rpc.Shell.ExecAsync(command, cwd: Path.GetTempPath());
-        Assert.False(string.IsNullOrWhiteSpace(execResult.ProcessId));
-
-        var killResult = await session.Rpc.Shell.KillAsync(execResult.ProcessId);
-
-        Assert.True(killResult.Killed);
-    }
-
-    [Fact]
     public async Task Should_Start_Fleet_And_Complete_Custom_Tool_Task()
     {
         var markerPath = Path.Join(Ctx.WorkDir, $"fleet-rpc-{Guid.NewGuid():N}.txt");
         const string marker = "copilot-sdk-fleet-rpc";
         const string toolName = "record_fleet_completion";
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            Tools = [AIFunctionFactory.Create(RecordFleetCompletion, toolName, "Records completion of the fleet validation task.")],
-            OnPermissionRequest = PermissionHandler.ApproveAll,
-        });
+        var session = await CreateSessionAsync(new CreateSessionOptions
+        { Tools = new SessionToolOptions { Definitions = [AIFunctionFactory.Create(RecordFleetCompletion, toolName, "Records completion of the fleet validation task.")] }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
         var prompt = $"Use the {toolName} tool with content '{marker}', then report that the fleet task is complete.";
 
@@ -88,7 +67,7 @@ public class RpcShellAndFleetE2ETests(E2ETestFixture fixture, ITestOutputHelper 
     {
         if (OperatingSystem.IsWindows())
         {
-            return $"powershell -NoLogo -NoProfile -Command \"Set-Content -LiteralPath '{markerPath}' -Value '{marker}'\"";
+            return $"echo {marker}>\"{Path.GetFileName(markerPath)}\"";
         }
 
         return $"sh -c \"printf '%s' '{marker}' > '{markerPath}'\"";

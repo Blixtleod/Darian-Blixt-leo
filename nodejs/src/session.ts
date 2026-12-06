@@ -8,20 +8,40 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { MessageConnection } from "vscode-jsonrpc/node.js";
-import { ConnectionError, ErrorCodes, ResponseError } from "vscode-jsonrpc/node.js";
-import { createSessionRpc } from "./generated/rpc.js";
+import type { CancellationToken, MessageConnection } from "vscode-jsonrpc/node";
+import {
+    CancellationTokenSource,
+    ConnectionError,
+    ErrorCodes,
+    ResponseError,
+} from "vscode-jsonrpc/node";
+import { createInternalSessionRpc, createSessionRpc } from "./generated/rpc.js";
+import { assertStrictJson, validateMaxToolTurns } from "./jsonValue.js";
 import type {
+    AgentMetadataModel,
     ClientSessionApiHandlers,
     CanvasActionInvokeResult,
     CurrentToolMetadata,
     McpOauthPendingRequestResponse,
-    FactoryLogLine,
-    FactoryRunResult as WireFactoryRunResult,
+    Model,
+    ProtocolExternalToolDefinition,
+    WorkflowAgentOptions as WireWorkflowAgentOptions,
+    WorkflowLogLine,
+    WorkflowRunResult as WireWorkflowRunResult,
+    ModelSwitchAutoTierResult,
+    PermissionsSetModeResult,
+    SendAndWaitResult,
+    SessionManagementCreateHostRequest,
+    SessionManagementCreateResult,
+    SessionManagementPolicy,
 } from "./generated/rpc.js";
 import { type Canvas, CanvasError } from "./canvas.js";
 import type { OpenCanvasInstance } from "./generated/rpc.js";
 import { getTraceContext } from "./telemetry.js";
+import { rawHistoryResponse } from "./taskAnalyticsJson.js";
+import type { TrajectoryJsonValue } from "./generated/rpc.js";
+import { isResponseSchema, toJsonSchema } from "./schema.js";
+import { isAttributedPermissionResult } from "./types.js";
 import type {
     CommandHandler,
     AutoModeSwitchHandler,
@@ -37,80 +57,241 @@ import type {
     BearerTokenProvider,
     UiInputOptions,
     MessageOptions,
+    ResponseSchema,
     McpAuthHandler,
     McpAuthRequest,
     PermissionHandler,
+    PermissionHandlerInvocation,
     PermissionRequest,
+    PermissionRequestedData,
+    PermissionRequestResult,
     ContextTier,
     ReasoningEffort,
     ReasoningSummary,
+    AutoTier,
+    FusionTier,
     ModelCapabilitiesOverride,
     SectionTransformFn,
     SessionCapabilities,
+    CreateSessionOptions,
     SessionEvent,
     SessionEventHandler,
     SessionEventPayload,
     SessionEventType,
     SessionHooks,
     SessionUiApi,
+    SkillProvider,
+    SkillProviderCallOptions,
+    SkillProviderDescriptor,
+    SessionCreationHandler,
     Tool,
     ToolHandler,
+    ToolInvocation,
     ToolResult,
     ToolResultObject,
     TraceContextProvider,
+    TranscriptRecovery,
     TypedSessionEventHandler,
+    ShellAuthenticationHandler,
+    ShellAuthenticationRequest,
+    ShellAuthenticationResponse,
     UserInputHandler,
     UserInputRequest,
     UserInputResponse,
+    MemoryConfiguration,
+    StoredMemory,
+    HostPolicyPreCheckOptions,
+    HostPolicyPreCheckRequest,
+    HostPolicyPreCheckResult,
 } from "./types.js";
 import {
-    FACTORY_AGENT_OPTION_KEYS,
-    getFactoryDefinition,
-    FactoryResumeError,
-    isFactoryRunTerminal,
-    type FactoryResumeErrorCode,
-    type FactoryRunResult,
-    type FactoryAgentOptions,
-    type RunOptions,
-    type SessionFactoryApi,
-    type FactoryContext,
-    type FactoryHandle,
+    WORKFLOW_AGENT_OPTION_KEYS,
+    getWorkflowDefinition,
+    getWorkflowAgentReference,
+    WorkflowResumeError,
+    isWorkflowRunTerminal,
+    type WorkflowResumeErrorCode,
+    type WorkflowListRunsOptions,
+    type WorkflowRunResult,
+    type WorkflowAgentOptions,
+    type WorkflowRunOptions,
+    type SessionWorkflowApi,
+    type WorkflowContext,
+    type WorkflowHandle,
     type JsonValue,
-    type FactoryStepOptions,
-} from "./factory.js";
+    type WorkflowStepOptions,
+} from "./workflow.js";
 
-function isFactoryResumeErrorCode(value: unknown): value is FactoryResumeErrorCode {
+type PrivateWorkflowAgentTransportOptions = WireWorkflowAgentOptions & {
+    role?: string;
+    timeoutSeconds?: number;
+};
+
+function isWorkflowResumeErrorCode(value: unknown): value is WorkflowResumeErrorCode {
     return (
         value === "not_found" ||
         value === "non_resumable" ||
+        value === "workflow_run_not_resumable" ||
         value === "already_active" ||
-        value === "factory_already_running" ||
-        value === "factory_limits_invalid" ||
-        value === "factory_session_disposed" ||
-        value === "factory_storage_unavailable" ||
-        value === "factory_storage_corrupt"
+        value === "workflow_already_running" ||
+        value === "workflow_limits_invalid" ||
+        value === "workflow_session_disposed" ||
+        value === "workflow_storage_unavailable" ||
+        value === "workflow_storage_corrupt" ||
+        value === "workflow_role_definition_mismatch"
     );
 }
 
-function copyDefinedFactoryAgentOption<TKey extends keyof FactoryAgentOptions>(
-    source: FactoryAgentOptions,
-    target: FactoryAgentOptions,
+function copyDefinedWorkflowAgentOption<TKey extends Exclude<keyof WorkflowAgentOptions, "agent">>(
+    source: WorkflowAgentOptions,
+    target: PrivateWorkflowAgentTransportOptions,
     key: TKey
 ): void {
     const value = source[key];
     if (value !== undefined) {
-        target[key] = value;
+        target[key] = value as PrivateWorkflowAgentTransportOptions[TKey];
     }
 }
 
-const factoryExecutionStore = new AsyncLocalStorage<{ active: boolean }>();
+function toAgentMetadataModel(model: AgentMetadataModel & Partial<Model>): AgentMetadataModel {
+    if (!model.capabilities) {
+        return model;
+    }
+    return {
+        id: model.id,
+        name: model.name,
+        vendor: model.vendor,
+        family: model.family,
+        supportedEndpoints: model.supportedEndpoints,
+        billingMultiplier: model.billingMultiplier ?? model.billing?.multiplier,
+        reasoningEfforts: model.reasoningEfforts ?? model.supportedReasoningEfforts,
+        adaptiveThinking: model.adaptiveThinking ?? model.capabilities.supports?.adaptive_thinking,
+    };
+}
 
-function throwIfFactoryExecutionIsActive(): void {
-    if (factoryExecutionStore.getStore()?.active) {
+/**
+ * The wire definition `session.tools.set` takes for a tool, matching what
+ * session creation and resumption send for the same tool.
+ */
+function toToolDefinition(tool: Tool): ProtocolExternalToolDefinition {
+    return {
+        name: tool.name,
+        title: tool.title,
+        description: tool.description ?? "",
+        parameters: toJsonSchema(tool.parameters) as ProtocolExternalToolDefinition["parameters"],
+        overridesBuiltInTool: tool.overridesBuiltInTool,
+        onlyOverridesBuiltInTool: tool.onlyOverridesBuiltInTool,
+        skipPermission: tool.skipPermission,
+        hasHandler: !!tool.handler,
+        defer: tool.defer,
+        exposure: tool.exposure,
+        metadata: tool.metadata as ProtocolExternalToolDefinition["metadata"],
+        isTerminal: tool.isTerminal,
+        idempotent: tool.idempotent,
+        namespace: tool.namespace,
+    };
+}
+
+type WorkflowExecutionContext = {
+    active: boolean;
+    helperScope?: "parallel" | "pipeline";
+};
+
+const workflowExecutionStore = new AsyncLocalStorage<WorkflowExecutionContext>();
+
+/** @internal */
+export type AutoImproveEvaluatorExit =
+    | { readonly kind: "exited"; readonly code: number }
+    | { readonly kind: "failedToStart"; readonly message: string }
+    | { readonly kind: "timedOut" }
+    | { readonly kind: "cancelled" }
+    | { readonly kind: "outputLimit" };
+
+/** @internal */
+export interface AutoImproveEvaluatorRequest {
+    readonly runRoot: string;
+    readonly executable: string;
+    readonly args: readonly string[];
+    readonly cwd: string;
+    readonly writableRoots: readonly string[];
+    readonly timeoutMs: number;
+    readonly maxStdoutBytes: number;
+    readonly maxStderrBytes: number;
+    readonly signal: AbortSignal;
+}
+
+/** @internal */
+export interface AutoImproveEvaluatorResult {
+    readonly exit: AutoImproveEvaluatorExit;
+    readonly stdout: Uint8Array;
+    readonly stderr: string;
+}
+
+type AutoImproveEvaluatorWireResult = {
+    readonly exit: AutoImproveEvaluatorExit;
+    readonly stdoutBase64: string;
+    readonly stderr: string;
+};
+
+const AUTOIMPROVE_EXECUTION_TOKEN_ENV = "COPILOT_AUTOIMPROVE_EXECUTION_TOKEN";
+
+function decodeAutoImproveEvaluatorStdout(value: unknown): Uint8Array {
+    if (
+        typeof value !== "string" ||
+        value.length % 4 !== 0 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+    ) {
+        throw new Error("The AutoImprove evaluator returned malformed base64 stdout");
+    }
+    const decoded = Buffer.from(value, "base64");
+    if (decoded.toString("base64") !== value) {
+        throw new Error("The AutoImprove evaluator returned non-canonical base64 stdout");
+    }
+    return new Uint8Array(decoded);
+}
+
+function validateAutoImproveEvaluatorExit(value: unknown): AutoImproveEvaluatorExit {
+    if (!value || typeof value !== "object") {
+        throw new Error("The AutoImprove evaluator returned a malformed exit outcome");
+    }
+    const exit = value as {
+        readonly kind?: unknown;
+        readonly code?: unknown;
+        readonly message?: unknown;
+    };
+    switch (exit.kind) {
+        case "exited":
+            if (Number.isSafeInteger(exit.code)) {
+                return { kind: "exited", code: exit.code as number };
+            }
+            break;
+        case "failedToStart":
+            if (typeof exit.message === "string") {
+                return { kind: "failedToStart", message: exit.message };
+            }
+            break;
+        case "timedOut":
+        case "cancelled":
+        case "outputLimit":
+            return { kind: exit.kind };
+    }
+    throw new Error("The AutoImprove evaluator returned a malformed exit outcome");
+}
+
+function throwIfWorkflowExecutionIsActive(): void {
+    if (workflowExecutionStore.getStore()?.active) {
         throw new Error(
-            "factory.run and factory.resume are not allowed while a factory body is running on this call path."
+            "workflow.start, workflow.run, workflow.resume, and workflow.pause are not allowed while a workflow body is running on this call path."
         );
     }
+}
+
+function runInWorkflowHelperScope<TResult>(
+    helperScope: "parallel" | "pipeline",
+    callback: () => Promise<TResult> | TResult
+): Promise<TResult> | TResult {
+    const current = workflowExecutionStore.getStore();
+    return workflowExecutionStore.run({ active: current?.active ?? false, helperScope }, callback);
 }
 
 /**
@@ -140,6 +321,27 @@ function deserializeHookInput(raw: unknown): unknown {
     };
 }
 
+/**
+ * The CLI sends the `error` of an errorOccurred or sessionEnd hook input as an
+ * error object (`{ name, message, stack }` or `{ message }`), where the hook
+ * input types declare a string. The object's message becomes the error, and an
+ * object without a string message becomes its JSON. Other values pass through.
+ */
+function normalizeHookError(hookType: string, input: unknown): unknown {
+    if (hookType !== "errorOccurred" && hookType !== "sessionEnd") {
+        return input;
+    }
+    if (!input || typeof input !== "object" || !("error" in input)) {
+        return input;
+    }
+    const { error } = input as { error: unknown };
+    if (!error || typeof error !== "object" || Array.isArray(error)) {
+        return input;
+    }
+    const { message } = error as { message?: unknown };
+    return { ...input, error: typeof message === "string" ? message : JSON.stringify(error) };
+}
+
 function isOpenCanvasInstance(value: unknown): value is OpenCanvasInstance {
     if (!value || typeof value !== "object") {
         return false;
@@ -155,18 +357,18 @@ function isOpenCanvasInstance(value: unknown): value is OpenCanvasInstance {
     );
 }
 
-const FACTORY_LOG_FLUSH_DELAY_MS = 10;
-const MAX_FACTORY_FANOUT_ITEMS = 4096;
+const WORKFLOW_LOG_FLUSH_DELAY_MS = 10;
+const MAX_WORKFLOW_FANOUT_ITEMS = 4096;
 
-function assertFactoryFanoutSize(kind: "parallel" | "pipeline", size: number): void {
-    if (size > MAX_FACTORY_FANOUT_ITEMS) {
+function assertWorkflowFanoutSize(kind: "parallel" | "pipeline", size: number): void {
+    if (size > MAX_WORKFLOW_FANOUT_ITEMS) {
         throw new Error(
-            `${kind}() accepts at most ${MAX_FACTORY_FANOUT_ITEMS} items; got ${size}.`
+            `${kind}() accepts at most ${MAX_WORKFLOW_FANOUT_ITEMS} items; got ${size}.`
         );
     }
 }
 
-async function runFactoryParallel<TResult>(
+async function runWorkflowParallel<TResult>(
     thunks: Array<() => Promise<TResult> | TResult>
 ): Promise<Array<TResult | null>> {
     if (!Array.isArray(thunks)) {
@@ -174,7 +376,7 @@ async function runFactoryParallel<TResult>(
             "parallel() expects an array of functions, not promises. Wrap each call: () => agent(...)"
         );
     }
-    assertFactoryFanoutSize("parallel", thunks.length);
+    assertWorkflowFanoutSize("parallel", thunks.length);
     if (thunks.some((thunk) => typeof thunk !== "function")) {
         throw new Error(
             "parallel() expects an array of functions, not promises. Wrap each call: () => agent(...)"
@@ -183,15 +385,9 @@ async function runFactoryParallel<TResult>(
     return Promise.all(
         thunks.map((thunk) =>
             Promise.resolve()
-                .then(() => thunk())
+                .then(() => runInWorkflowHelperScope("parallel", thunk))
                 .catch((error) => {
-                    // Cancellation and hard runtime failures must propagate out
-                    // of the combinator rather than be mapped to a successful
-                    // `null`; otherwise an aborted run, or one that hit a
-                    // resource ceiling or durable-state failure, could be
-                    // reported as completed. An ordinary subagent failure never
-                    // rejects — it already resolves `null`.
-                    if (isFactoryFatalError(error)) {
+                    if (isWorkflowFatalError(error)) {
                         throw error;
                     }
                     return null;
@@ -200,7 +396,7 @@ async function runFactoryParallel<TResult>(
     );
 }
 
-async function runFactoryPipeline(
+async function runWorkflowPipeline(
     items: unknown[],
     ...stages: Array<
         (previous: unknown, item: unknown, index: number) => Promise<unknown> | unknown
@@ -209,19 +405,17 @@ async function runFactoryPipeline(
     if (!Array.isArray(items)) {
         throw new Error("pipeline(items, ...stages): items must be an array");
     }
-    assertFactoryFanoutSize("pipeline", items.length);
+    assertWorkflowFanoutSize("pipeline", items.length);
     return Promise.all(
         items.map(async (item, index) => {
             let previous = item;
             for (const stage of stages) {
                 try {
-                    previous = await stage(previous, item, index);
+                    previous = await runInWorkflowHelperScope("pipeline", () =>
+                        stage(previous, item, index)
+                    );
                 } catch (error) {
-                    // Propagate cancellation and hard runtime failures instead
-                    // of mapping them to `null`, so an aborted stage — or one
-                    // that hit a resource ceiling or durable-state failure —
-                    // does not let the run report success.
-                    if (isFactoryFatalError(error)) {
+                    if (isWorkflowFatalError(error)) {
                         throw error;
                     }
                     return null;
@@ -232,22 +426,28 @@ async function runFactoryPipeline(
     );
 }
 
-class FactoryProgressBuffer {
+class WorkflowProgressBuffer {
     private nextSeq = 0;
-    private pending: FactoryLogLine[] = [];
+    private pending: WorkflowLogLine[] = [];
     private flushTimer?: ReturnType<typeof setTimeout>;
     private flushTail: Promise<void> = Promise.resolve();
     private flushError: unknown;
     private flushFailed = false;
     private closed = false;
 
-    constructor(private readonly send: (lines: FactoryLogLine[]) => Promise<void>) {}
+    constructor(private readonly send: (lines: WorkflowLogLine[]) => Promise<void>) {}
 
-    enqueue(kind: FactoryLogLine["kind"], text: string): void {
+    enqueue(kind: WorkflowLogLine["kind"], text: unknown): void {
         if (this.closed) {
-            throw new Error("Cannot log after the factory run has settled");
+            throw new Error("Cannot log after the workflow run has settled");
         }
-
+        // Reject here rather than at flush time: the runtime refuses the whole batch
+        // for one non-string line, and a failed flush fails every later step.
+        if (typeof text !== "string") {
+            throw new TypeError(
+                `${kind}() expects a string; got ${text === null ? "null" : typeof text}.`
+            );
+        }
         this.pending.push({ seq: this.nextSeq++, kind, text });
         this.scheduleFlush();
     }
@@ -280,7 +480,7 @@ class FactoryProgressBuffer {
         await this.flushTail;
         if (this.flushFailed) {
             console.warn(
-                "Ignoring a background factory progress flush failure after the factory body settled",
+                "Ignoring a background workflow progress flush failure after the workflow body settled",
                 this.flushError
             );
         }
@@ -289,7 +489,7 @@ class FactoryProgressBuffer {
                 await this.send(lines);
             } catch (error) {
                 console.warn(
-                    "Failed to flush final factory progress after the factory body settled",
+                    "Failed to flush final workflow progress after the workflow body settled",
                     error
                 );
             }
@@ -303,7 +503,7 @@ class FactoryProgressBuffer {
         this.flushTimer = setTimeout(() => {
             this.flushTimer = undefined;
             void this.flush().catch(() => {});
-        }, FACTORY_LOG_FLUSH_DELAY_MS);
+        }, WORKFLOW_LOG_FLUSH_DELAY_MS);
         this.flushTimer.unref?.();
     }
 
@@ -315,7 +515,7 @@ class FactoryProgressBuffer {
     }
 }
 
-async function awaitFactoryOperation<TResult>(
+async function awaitWorkflowOperation<TResult>(
     operation: () => Promise<TResult>,
     signal: AbortSignal
 ): Promise<TResult> {
@@ -326,31 +526,31 @@ async function awaitFactoryOperation<TResult>(
         rejectAbort = reject;
     });
     const onAbort = () =>
-        rejectAbort?.(signal.reason ?? new DOMException("Factory run was aborted", "AbortError"));
+        rejectAbort?.(signal.reason ?? new DOMException("Workflow run was aborted", "AbortError"));
     // Register before the abort check and before dispatching, so an abort can
     // neither be missed by a not-yet-attached listener nor start work on an
     // already-cancelled run.
     signal.addEventListener("abort", onAbort, { once: true });
     try {
-        throwIfFactoryAborted(signal);
+        throwIfWorkflowAborted(signal);
         return await Promise.race([operation(), abortPromise]);
     } finally {
         signal.removeEventListener("abort", onAbort);
     }
 }
 
-function throwIfFactoryAborted(signal: AbortSignal): void {
+function throwIfWorkflowAborted(signal: AbortSignal): void {
     if (signal.aborted) {
-        throw signal.reason ?? new DOMException("Factory run was aborted", "AbortError");
+        throw signal.reason ?? new DOMException("Workflow run was aborted", "AbortError");
     }
 }
 
 /**
- * Whether an error represents factory run cancellation (an `AbortError`-shaped
- * rejection from {@link awaitFactoryOperation}). Cancellation must bubble out of
+ * Whether an error represents workflow run cancellation (an `AbortError`-shaped
+ * rejection from {@link awaitWorkflowOperation}). Cancellation must bubble out of
  * `parallel`/`pipeline` rather than being flattened into a `null` result.
  */
-function isFactoryAbortError(error: unknown): boolean {
+function isWorkflowAbortError(error: unknown): boolean {
     return (
         typeof error === "object" &&
         error !== null &&
@@ -360,7 +560,7 @@ function isFactoryAbortError(error: unknown): boolean {
 }
 
 /**
- * Errors a factory combinator must never swallow into a `null` item.
+ * Errors a workflow combinator must never swallow into a `null` item.
  *
  * Cooperative cancellation aborts the run, and a rejected RPC is a hard
  * runtime failure — a reached limit, a durable-state failure, or a dropped
@@ -368,12 +568,32 @@ function isFactoryAbortError(error: unknown): boolean {
  * successfully-`null` item. An ordinary subagent failure does not reject; the
  * runtime already resolves it as `null`.
  */
-function isFactoryFatalError(error: unknown): boolean {
+function isWorkflowFatalError(error: unknown): boolean {
     return (
-        isFactoryAbortError(error) ||
+        isWorkflowAbortError(error) ||
         error instanceof ResponseError ||
         error instanceof ConnectionError
     );
+}
+
+/** Node.js fires a timer whose delay exceeds this after 1 ms instead. */
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+
+/**
+ * Like `setTimeout`, but a delay beyond {@link MAX_TIMER_DELAY_MS}, including
+ * `Infinity`, waits its full length instead of firing after 1 ms.
+ * Returns a function that cancels the timer.
+ */
+function setLongTimeout(callback: () => void, delayMs: number): () => void {
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = (remainingMs: number) => {
+        timer =
+            remainingMs > MAX_TIMER_DELAY_MS
+                ? setTimeout(() => arm(remainingMs - MAX_TIMER_DELAY_MS), MAX_TIMER_DELAY_MS)
+                : setTimeout(callback, remainingMs);
+    };
+    arm(delayMs);
+    return () => clearTimeout(timer);
 }
 
 /** Assistant message event - the final response from the assistant. */
@@ -390,13 +610,13 @@ const TOOL_SEARCH_TOOL_NAME = "tool_search_tool";
  *
  * @example
  * ```typescript
- * const session = await client.createSession({ model: "gpt-4" });
+ * const session = await client.createSession({ model: "gpt-5.4" });
  *
  * // Subscribe to events
  * session.on((event) => {
- *   if (event.type === "assistant.message") {
- *     console.log(event.data.content);
- *   }
+ *     if (event.type === "assistant.message") {
+ *         console.log(event.data.content);
+ *     }
  * });
  *
  * // Send a message and wait for completion
@@ -413,71 +633,100 @@ const TOOL_SEARCH_TOOL_NAME = "tool_search_tool";
  */
 
 export class CopilotSession {
+    private _transcriptRecovery?: TranscriptRecovery;
+    private _permissionModeResult?: PermissionsSetModeResult;
     private eventHandlers: Set<SessionEventHandler> = new Set();
     private typedEventHandlers: Map<SessionEventType, Set<(event: SessionEvent) => void>> =
         new Map();
     private toolHandlers: Map<string, ToolHandler> = new Map();
+    /** Settles once every earlier `setTools` call has finished. */
+    private setToolsQueue: Promise<void> = Promise.resolve();
+    private pendingExternalTools: Map<string, AbortController> = new Map();
+    private pendingSessionCreations = new Set<AbortController>();
+    private pendingHostPolicyPreChecks = new Set<AbortController>();
     private canvases: Map<string, Canvas> = new Map();
     private bearerTokenProviders: Map<string, BearerTokenProvider> = new Map();
     private commandHandlers: Map<string, CommandHandler> = new Map();
-    private factories = new Map<string, ReturnType<typeof getFactoryDefinition>>();
-    private factoryAbortControllers = new Map<string, Map<string, AbortController>>();
+    private workflows = new Map<string, ReturnType<typeof getWorkflowDefinition>>();
+    private workflowAbortControllers = new Map<string, Map<string, AbortController>>();
     private permissionHandler?: PermissionHandler;
     private mcpAuthHandler?: McpAuthHandler;
     private userInputHandler?: UserInputHandler;
+    private shellAuthenticationHandler?: ShellAuthenticationHandler;
+    private pendingShellAuthenticationRequests = new Map<string, AbortController>();
     private elicitationHandler?: ElicitationHandler;
     private exitPlanModeHandler?: ExitPlanModeHandler;
     private autoModeSwitchHandler?: AutoModeSwitchHandler;
+    private skillProvider?: SkillProvider;
+    private sessionCreationHandler?: SessionCreationHandler;
+    private memoryStoreHandler?: MemoryConfiguration["storeMemory"];
+    private hostPolicyPreCheckHandler?: HostPolicyPreCheckOptions["onRequest"];
     private hooks?: SessionHooks;
     private transformCallbacks?: Map<string, SectionTransformFn>;
     private _rpc: ReturnType<typeof createSessionRpc> | null = null;
+    private _internalRpc: ReturnType<typeof createInternalSessionRpc> | null = null;
     private traceContextProvider?: TraceContextProvider;
     private readonly managedSettingsEnabled: boolean;
     private _capabilities: SessionCapabilities = {};
     private openCanvasInstances: OpenCanvasInstance[] = [];
     private disconnected = false;
+    private readonly pendingResponseWaits = new Set<(error: Error) => void>();
+    private readonly pendingStructuredWaits = new Set<(error: Error) => void>();
+    private completionRpcUnsupported = false;
+    private disconnecting = false;
+    private onDisconnected?: () => void;
+    private releaseFromClient?: () => void;
 
     /** @internal Client session API handlers, populated by CopilotClient during create/resume. */
     clientSessionApis: ClientSessionApiHandlers = {};
 
     /**
-     * Friendly factory API for running registered factories by name or handle.
+     * Friendly workflow API for running registered workflows by name or handle.
      *
-     * @experimental Part of the experimental Agent Factories surface and may
+     * @experimental Part of the experimental Dynamic Workflows surface and may
      * change or be removed in future SDK or CLI releases.
      */
-    readonly factory: SessionFactoryApi = {
-        run: (async (
-            nameOrHandle: string | FactoryHandle,
-            options?: RunOptions
-        ): Promise<unknown> => {
-            throwIfFactoryExecutionIsActive();
+    readonly workflow: SessionWorkflowApi = {
+        start: (async (
+            nameOrHandle: string | WorkflowHandle,
+            options?: WorkflowRunOptions
+        ): Promise<WorkflowRunResult> => {
+            throwIfWorkflowExecutionIsActive();
             const name =
                 typeof nameOrHandle === "string"
                     ? nameOrHandle
-                    : getFactoryDefinition(nameOrHandle).meta.name;
-            if (options?.resumeFromRunId !== undefined) {
-                return this.factory.resume(options.resumeFromRunId, {
-                    limits: options.limits,
-                });
-            }
-            const envelope = await this.rpc.factory.run({
+                    : getWorkflowDefinition(nameOrHandle).meta.name;
+            return this.rpc.workflow.run({
                 name,
                 args: options?.args === undefined ? {} : options.args,
                 options: {
                     limits: options?.limits,
+                    notifyOnComplete: options?.notifyOnComplete,
+                    logPhaseNames: options?.logPhaseNames,
                 },
             });
-
-            return this.settleFactoryRun(envelope);
-        }) as SessionFactoryApi["run"],
-        resume: (async (runId: string, options?: Parameters<SessionFactoryApi["resume"]>[1]) => {
-            throwIfFactoryExecutionIsActive();
+        }) as SessionWorkflowApi["start"],
+        run: (async (
+            nameOrHandle: string | WorkflowHandle,
+            options?: WorkflowRunOptions
+        ): Promise<WorkflowRunResult> => {
+            throwIfWorkflowExecutionIsActive();
+            const name =
+                typeof nameOrHandle === "string"
+                    ? nameOrHandle
+                    : getWorkflowDefinition(nameOrHandle).meta.name;
+            const envelope = await this.workflow.start(name, options);
+            return this.settleWorkflowRun(envelope);
+        }) as SessionWorkflowApi["run"],
+        resume: (async (runId: string, options?: Parameters<SessionWorkflowApi["resume"]>[1]) => {
+            throwIfWorkflowExecutionIsActive();
             let response;
             try {
-                response = await this.rpc.factory.resume({
+                response = await this.rpc.workflow.resume({
                     runId,
                     limits: options?.limits,
+                    notifyOnComplete: options?.notifyOnComplete,
+                    logPhaseNames: options?.logPhaseNames,
                 });
             } catch (error) {
                 if (
@@ -486,39 +735,39 @@ export class CopilotSession {
                     error.data !== null
                 ) {
                     const code = (error.data as { code?: unknown }).code;
-                    if (isFactoryResumeErrorCode(code)) {
-                        throw new FactoryResumeError(code, error.message);
+                    if (isWorkflowResumeErrorCode(code)) {
+                        throw new WorkflowResumeError(code, error.message);
                     }
                 }
                 throw error;
             }
-            return this.settleFactoryRun(response.run);
-        }) as SessionFactoryApi["resume"],
-        getRun: async (runId) => this.rpc.factory.getRun({ runId }),
-        waitForRun: (runId, options) => this.waitForFactoryRun(runId, options?.signal),
-        listRuns: async () => (await this.rpc.factory.listRuns({})).runs,
-        getRunDetail: (runId) => this.rpc.factory.getRunDetail({ runId }),
+            return this.settleWorkflowRun(response.run);
+        }) as SessionWorkflowApi["resume"],
+        getRun: async (runId) => this.rpc.workflow.getRun({ runId }),
+        waitForRun: (runId, options) => this.waitForWorkflowRun(runId, options?.signal),
+        listRuns: (async (options?: WorkflowListRunsOptions) => {
+            const page = await this.rpc.workflow.listRuns(options ?? {});
+            return options === undefined ? page.runs : page;
+        }) as SessionWorkflowApi["listRuns"],
+        getRunDetail: (runId) => this.rpc.workflow.getRunDetail({ runId }),
         getRunProgress: (runId, options = {}) =>
-            this.rpc.factory.getRunProgress({ runId, ...options }),
-        cancel: async (runId) => this.rpc.factory.cancel({ runId }),
+            this.rpc.workflow.getRunProgress({ runId, ...options }),
+        pause: async (runId) => {
+            throwIfWorkflowExecutionIsActive();
+            return this.rpc.workflow.pause({ runId });
+        },
+        cancel: async (runId) => this.rpc.workflow.cancel({ runId }),
     };
 
-    /**
-     * Resolve a start/resume envelope into the terminal envelope callers expect.
-     *
-     * The CLI may answer `session.factory.run` and `session.factory.resume`
-     * before the run settles, so a non-terminal envelope is followed by a wait
-     * on the run's terminal state.
-     */
-    private settleFactoryRun(envelope: WireFactoryRunResult): Promise<FactoryRunResult> {
-        if (isFactoryRunTerminal(envelope.status)) {
+    private settleWorkflowRun(envelope: WireWorkflowRunResult): Promise<WorkflowRunResult> {
+        if (isWorkflowRunTerminal(envelope.status)) {
             return Promise.resolve(envelope);
         }
-        return this.waitForFactoryRun(envelope.runId);
+        return this.waitForWorkflowRun(envelope.runId);
     }
 
     /**
-     * Resolve when a factory run reaches a terminal status.
+     * Resolve when a workflow run reaches a terminal status.
      *
      * The subscription is installed *before* the first read so a transition
      * landing between the two cannot be missed, and re-reads are serialized so
@@ -527,14 +776,14 @@ export class CopilotSession {
      * collapse into a single in-flight read. A bounded periodic re-read keeps a
      * dropped invalidation from leaving the wait pending forever.
      */
-    private waitForFactoryRun(runId: string, signal?: AbortSignal): Promise<FactoryRunResult> {
+    private waitForWorkflowRun(runId: string, signal?: AbortSignal): Promise<WorkflowRunResult> {
         const abortError = (): unknown =>
-            signal?.reason ?? new DOMException("Factory run wait was aborted", "AbortError");
+            signal?.reason ?? new DOMException("Workflow run wait was aborted", "AbortError");
         if (signal?.aborted === true) {
             return Promise.reject(abortError());
         }
 
-        return new Promise<FactoryRunResult>((resolve, reject) => {
+        return new Promise<WorkflowRunResult>((resolve, reject) => {
             let settled = false;
             let reading = false;
             let rereadRequested = false;
@@ -569,8 +818,8 @@ export class CopilotSession {
                 try {
                     do {
                         rereadRequested = false;
-                        const envelope = await this.rpc.factory.getRun({ runId });
-                        if (isFactoryRunTerminal(envelope.status)) {
+                        const envelope = await this.rpc.workflow.getRun({ runId });
+                        if (isWorkflowRunTerminal(envelope.status)) {
                             finish(() => resolve(envelope));
                             return;
                         }
@@ -587,7 +836,7 @@ export class CopilotSession {
                 signal.addEventListener("abort", onAbort, { once: true });
             }
 
-            unsubscribe = this.on("factory.run_updated", (event) => {
+            unsubscribe = this.on("workflow.run_updated", (event) => {
                 if (event.data.runId === runId) {
                     void read();
                 }
@@ -611,15 +860,31 @@ export class CopilotSession {
      * @internal This constructor is internal. Use {@link CopilotClient.createSession} to create sessions.
      */
     constructor(
-        public readonly sessionId: string,
+        private _sessionId: string,
         private connection: MessageConnection,
         private _workspacePath?: string,
         traceContextProvider?: TraceContextProvider,
-        options?: { mcpAuthHandler?: McpAuthHandler; managedSettingsEnabled?: boolean }
+        options?: {
+            mcpAuthHandler?: McpAuthHandler;
+            managedSettingsEnabled?: boolean;
+            onDisconnected?: () => void;
+        }
     ) {
         this.traceContextProvider = traceContextProvider;
         this.mcpAuthHandler = options?.mcpAuthHandler;
         this.managedSettingsEnabled = options?.managedSettingsEnabled === true;
+        this.onDisconnected = options?.onDisconnected;
+    }
+
+    get sessionId(): string {
+        return this._sessionId;
+    }
+
+    /** @internal */
+    _setSessionId(sessionId: string): void {
+        this._sessionId = sessionId;
+        this._rpc = null;
+        this._internalRpc = null;
     }
 
     /**
@@ -632,6 +897,84 @@ export class CopilotSession {
         return this._rpc;
     }
 
+    /** @internal */
+    private get internalRpc(): ReturnType<typeof createInternalSessionRpc> {
+        if (!this._internalRpc) {
+            const rpc = createInternalSessionRpc(this.connection, this.sessionId);
+            const startMetadataGeneration = rpc.agent.startMetadataGeneration;
+            rpc.agent.startMetadataGeneration = (params) =>
+                startMetadataGeneration(
+                    Array.isArray(params.availableModels)
+                        ? {
+                              ...params,
+                              availableModels: params.availableModels.map(toAgentMetadataModel),
+                          }
+                        : params
+                );
+            this._internalRpc = rpc;
+        }
+        return this._internalRpc;
+    }
+
+    /**
+     * Runs one AutoImprove evaluator through the runtime-owned private execution route.
+     * @internal
+     */
+    async _executeAutoImproveEvaluator(
+        request: AutoImproveEvaluatorRequest
+    ): Promise<AutoImproveEvaluatorResult> {
+        const hostCapability = process.env[AUTOIMPROVE_EXECUTION_TOKEN_ENV];
+        if (!hostCapability || !/^[0-9a-f]{32}$/.test(hostCapability)) {
+            throw new Error("AutoImprove evaluator execution is not authorized by this host");
+        }
+        if (!(request.signal instanceof AbortSignal)) {
+            throw new TypeError("AutoImprove evaluator execution requires an AbortSignal");
+        }
+
+        const cancellation = new CancellationTokenSource();
+        const onAbort = () => cancellation.cancel();
+        request.signal.addEventListener("abort", onAbort, { once: true });
+        if (request.signal.aborted) {
+            cancellation.cancel();
+        }
+        try {
+            const wire = await this.connection.sendRequest<AutoImproveEvaluatorWireResult>(
+                "session.autoImprove.executeEvaluator",
+                {
+                    sessionId: this.sessionId,
+                    hostCapability,
+                    runRoot: request.runRoot,
+                    executable: request.executable,
+                    args: [...request.args],
+                    cwd: request.cwd,
+                    writableRoots: [...request.writableRoots],
+                    timeoutMs: request.timeoutMs,
+                    maxStdoutBytes: request.maxStdoutBytes,
+                    maxStderrBytes: request.maxStderrBytes,
+                },
+                cancellation.token
+            );
+            const stdout = decodeAutoImproveEvaluatorStdout(wire?.stdoutBase64);
+            if (
+                stdout.byteLength > request.maxStdoutBytes ||
+                typeof wire?.stderr !== "string" ||
+                Buffer.byteLength(wire.stderr) > request.maxStderrBytes
+            ) {
+                throw new Error(
+                    "The AutoImprove evaluator returned output beyond the requested bounds"
+                );
+            }
+            return {
+                exit: validateAutoImproveEvaluatorExit(wire.exit),
+                stdout,
+                stderr: wire.stderr,
+            };
+        } finally {
+            request.signal.removeEventListener("abort", onAbort);
+            cancellation.dispose();
+        }
+    }
+
     /**
      * Path to the session workspace directory when infinite sessions are enabled.
      * Contains checkpoints/, plan.md, and files/ subdirectories.
@@ -639,6 +982,30 @@ export class CopilotSession {
      */
     get workspacePath(): string | undefined {
         return this._workspacePath;
+    }
+
+    /** Recovery observed while loading this session; undefined on a clean resume. */
+    get transcriptRecovery(): TranscriptRecovery | undefined {
+        return this._transcriptRecovery;
+    }
+
+    /** @internal */
+    setTranscriptRecovery(recovery: TranscriptRecovery | undefined): void {
+        this._transcriptRecovery = recovery;
+    }
+
+    /**
+     * Outcome of the `permissions.mode` requested when this session was created
+     * or resumed: whether it was applied, and the authoritative mode the
+     * session started in. Undefined when no mode was requested.
+     */
+    get permissionModeResult(): PermissionsSetModeResult | undefined {
+        return this._permissionModeResult;
+    }
+
+    /** @internal */
+    setPermissionModeResult(result: PermissionsSetModeResult | undefined): void {
+        this._permissionModeResult = result;
     }
 
     /**
@@ -671,13 +1038,14 @@ export class CopilotSession {
     }
 
     /**
-     * Sends a message to this session and waits for the response.
+     * Sends a message to this session and returns once it is admitted.
      *
      * The message is processed asynchronously. Subscribe to events via {@link on}
      * to receive streaming responses and other session events.
      *
      * @param options - The message options including the prompt and optional attachments
-     * @returns A promise that resolves with the message ID of the response
+     * @returns The submitted user message's ID, not an assistant response ID.
+     *          When this send starts a run, root assistant messages carry it as originatingMessageId.
      * @throws Error if the session has been disconnected or the connection fails
      *
      * @example
@@ -693,34 +1061,70 @@ export class CopilotSession {
     async send(optionsOrPrompt: MessageOptions | string): Promise<string> {
         const options: MessageOptions =
             typeof optionsOrPrompt === "string" ? { prompt: optionsOrPrompt } : optionsOrPrompt;
+        return this.sendMessage(options);
+    }
+
+    private async sendMessage(options: MessageOptions, cancelled?: () => boolean): Promise<string> {
+        const message = await this.createSendParams(options);
+        if (cancelled?.()) {
+            throw new Error("Completion wait cancelled");
+        }
         const response = await this.connection.sendRequest("session.send", {
-            ...(await getTraceContext(this.traceContextProvider)),
             sessionId: this.sessionId,
-            prompt: options.prompt,
-            displayPrompt: options.displayPrompt,
-            attachments: options.attachments,
-            mode: options.mode,
-            agentMode: options.agentMode,
-            requestHeaders: options.requestHeaders,
+            ...message,
         });
 
         return (response as { messageId: string }).messageId;
     }
 
+    private async createSendParams(options: MessageOptions) {
+        return {
+            ...(await getTraceContext(this.traceContextProvider)),
+            prompt: options.prompt,
+            source: options.source,
+            displayPrompt: options.displayPrompt,
+            clientTurnId: options.clientTurnId,
+            maxToolTurns: validateMaxToolTurns(options.maxToolTurns),
+            attachments: options.attachments,
+            mode: options.mode,
+            agentMode: options.agentMode,
+            requestHeaders: options.requestHeaders,
+            ...(options.responseSchema
+                ? {
+                      responseFormat: {
+                          type: "json_schema",
+                          jsonSchema: {
+                              name: "response",
+                              strict: true,
+                              schema: toJsonSchema(options.responseSchema),
+                          },
+                      },
+                  }
+                : {}),
+        };
+    }
+
     /**
-     * Sends a message to this session and waits until the session becomes idle.
+     * Sends a message and waits for its response to complete.
      *
-     * This is a convenience method that combines {@link send} with waiting for
-     * the `session.idle` event. Use this when you want to block until the
-     * assistant has finished processing the message.
+     * Supported local runtimes correlate completion and the response with this
+     * message. Unsupported runtimes retain the legacy non-Autopilot `session.idle`
+     * or request-correlated `session.autopilot_stopped` wait. Autopilot completion
+     * does not wait for or stop attached shells.
      *
      * Events are still delivered to handlers registered via {@link on} while waiting.
+     * Sub-agent events with a non-empty `agentId` do not complete the wait or supply its reply.
+     * With a schema as the second argument, returns its parsed, validated result.
+     * Provider schema restrictions apply to that schema; see {@link MessageOptions.responseSchema}.
+     * Structured waits select only root-agent output originating from this send;
+     * other queued work may delay session.idle but cannot replace the result.
      *
      * @param options - The message options including the prompt and optional attachments
      * @param timeout - Timeout in milliseconds (default: 60000). Controls how long to wait; does not abort in-flight agent work.
-     * @returns A promise that resolves with the final assistant message when the session becomes idle,
+     * @returns A promise that resolves with this message's final assistant response,
      *          or undefined if no assistant message was received
-     * @throws Error if the timeout is reached before the session becomes idle
+     * @throws Error if the run is aborted before completion
+     * @throws Error if the timeout is reached before completion
      * @throws Error if the session has been disconnected or the connection fails
      *
      * @example
@@ -731,90 +1135,535 @@ export class CopilotSession {
      * ```
      */
     async sendAndWait(prompt: string, timeout?: number): Promise<AssistantMessageEvent | undefined>;
+    async sendAndWait<TResult>(
+        options: MessageOptions | string,
+        responseSchema: ResponseSchema<TResult>,
+        timeout?: number
+    ): Promise<TResult>;
     async sendAndWait(
         options: MessageOptions,
         timeout?: number
     ): Promise<AssistantMessageEvent | undefined>;
     async sendAndWait(
         optionsOrPrompt: MessageOptions | string,
+        schemaOrTimeout?: ResponseSchema | number,
         timeout?: number
-    ): Promise<AssistantMessageEvent | undefined> {
+    ): Promise<unknown> {
         const options: MessageOptions =
             typeof optionsOrPrompt === "string" ? { prompt: optionsOrPrompt } : optionsOrPrompt;
-        const effectiveTimeout = timeout ?? 60_000;
+        const typedSchema = isResponseSchema(schemaOrTimeout) ? schemaOrTimeout : undefined;
+        if (schemaOrTimeout !== undefined && typeof schemaOrTimeout !== "number" && !typedSchema) {
+            throw new TypeError(
+                "The second argument must be a timeout or a schema with toJSONSchema() and parse(). " +
+                    "Pass raw JSON Schema in options.responseSchema instead."
+            );
+        }
+        const effectiveTimeout =
+            (typeof schemaOrTimeout === "number" ? schemaOrTimeout : timeout) ?? 60_000;
 
-        type SessionOutcome = { kind: "idle" } | { kind: "error"; error: Error };
+        if (typedSchema && options.responseSchema) {
+            throw new Error(
+                "Do not specify responseSchema in options when requesting a typed response."
+            );
+        }
+        if (typedSchema && options.mode === "immediate") {
+            throw new Error(
+                "Structured output cannot be requested on an immediate steering message."
+            );
+        }
+        const startedAt = Date.now();
+        const completion = await this.sendWithCompletion(
+            typedSchema ? { ...options, responseSchema: typedSchema } : options,
+            effectiveTimeout
+        );
+        if (completion !== undefined) {
+            const message = completion.response;
+            if (
+                message !== undefined &&
+                (message.type !== "assistant.message" || message.agentId)
+            ) {
+                throw new Error("The runtime returned a non-assistant response.");
+            }
+            if (typedSchema || options.responseSchema) {
+                if (completion.aborted) {
+                    throw new Error(
+                        "The requested run was aborted before a structured result was completed."
+                    );
+                }
+                if (!message || message.data.toolRequests?.length || !message.data.content.trim()) {
+                    throw new Error(
+                        "The requested run completed without a structured assistant response."
+                    );
+                }
+                return typedSchema ? typedSchema.parse(JSON.parse(message.data.content)) : message;
+            }
+            if (completion.aborted) {
+                throw new Error("The requested run was aborted before completion.");
+            }
+            return message;
+        }
+        const remainingTimeout = Math.max(0, effectiveTimeout - (Date.now() - startedAt));
+        if (typedSchema || options.responseSchema) {
+            const message = await this.sendAndWaitForStructuredMessage(
+                typedSchema ? { ...options, responseSchema: typedSchema } : options,
+                remainingTimeout
+            );
+            if (typedSchema) {
+                if (!message) {
+                    throw new Error(
+                        "The requested run completed without a structured assistant response."
+                    );
+                }
+                return typedSchema.parse(JSON.parse(message.data.content));
+            }
+            return message;
+        }
+
+        type SessionOutcome =
+            | { kind: "idle"; message: AssistantMessageEvent | undefined }
+            | { kind: "error"; error: Error };
         let resolveOutcome: (outcome: SessionOutcome) => void;
         const outcomePromise = new Promise<SessionOutcome>((resolve) => {
             resolveOutcome = resolve;
         });
 
         let lastAssistantMessage: AssistantMessageEvent | undefined;
+        let messageId: string | undefined;
+        let requestStarted = false;
+        let admitted = false;
+        const buffered: (SessionEvent | Error)[] = [];
 
         // Register event handler BEFORE calling send to avoid race condition
-        // where session.idle fires before we start listening
-        const unsubscribe = this.on((event) => {
-            if (event.type === "assistant.message") {
+        // where completion fires before the send response supplies its request ID.
+        const observe = (event: SessionEvent) => {
+            if (event.agentId) return;
+            if (event.type === "user.message" && event.data.messageId === messageId) {
+                requestStarted = true;
+            } else if (
+                event.type === "session.warning" &&
+                event.data.warningType === "policy_blocked" &&
+                event.data.originatingMessageId === messageId
+            ) {
+                requestStarted = true;
+            } else if (
+                event.type === "assistant.message" &&
+                (event.data.originatingMessageId === messageId ||
+                    (!event.data.originatingMessageId && requestStarted))
+            ) {
                 lastAssistantMessage = event;
-            } else if (event.type === "session.idle") {
-                resolveOutcome({ kind: "idle" });
-            } else if (event.type === "session.error") {
-                const error = new Error(event.data.message);
+                if (event.data.originatingMessageId === messageId) requestStarted = true;
+            } else if (
+                event.type === "session.idle" &&
+                requestStarted &&
+                event.data.mode !== "autopilot"
+            ) {
+                resolveOutcome(
+                    event.data.aborted
+                        ? {
+                              kind: "error",
+                              error: new Error("The requested run was aborted before completion."),
+                          }
+                        : { kind: "idle", message: lastAssistantMessage }
+                );
+            } else if (
+                event.type === "session.autopilot_stopped" &&
+                messageId &&
+                event.data.requestId === messageId
+            ) {
+                if (event.data.reason === "error") {
+                    resolveOutcome({
+                        kind: "error",
+                        error: new Error("Autopilot request failed"),
+                    });
+                } else if (event.data.reason === "aborted") {
+                    resolveOutcome({
+                        kind: "error",
+                        error: new Error("The requested run was aborted before completion."),
+                    });
+                } else {
+                    resolveOutcome({ kind: "idle", message: lastAssistantMessage });
+                }
+            } else if (
+                event.type === "session.error" &&
+                (!event.data.originatingMessageId || event.data.originatingMessageId === messageId)
+            ) {
+                const error = Object.assign(new Error(event.data.message), {
+                    data: {
+                        ...event.data,
+                        stack: event.data.stack ?? null,
+                        completionEventId: event.id,
+                    },
+                });
                 error.stack = event.data.stack;
                 resolveOutcome({ kind: "error", error });
             }
+        };
+        const unsubscribe = this.on((event) => {
+            if (
+                event.agentId ||
+                (event.type !== "assistant.message" &&
+                    event.type !== "user.message" &&
+                    event.type !== "session.warning" &&
+                    event.type !== "session.idle" &&
+                    event.type !== "session.autopilot_stopped" &&
+                    event.type !== "session.error")
+            ) {
+                return;
+            }
+            if (!admitted) buffered.push(event);
+            else observe(event);
         });
+        const fail = (error: Error) => {
+            if (!admitted) buffered.push(error);
+            else resolveOutcome({ kind: "error", error });
+        };
+        this.pendingResponseWaits.add(fail);
 
-        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        let cancelTimeout: (() => void) | undefined;
+        let waiting = true;
         try {
-            await this.send(options);
-
             const timeoutPromise = new Promise<never>((_, reject) => {
-                timeoutId = setTimeout(
+                cancelTimeout = setLongTimeout(
                     () =>
                         reject(
                             new Error(
-                                `Timeout after ${effectiveTimeout}ms waiting for session.idle`
+                                `Timeout after ${effectiveTimeout}ms waiting for response completion`
                             )
                         ),
-                    effectiveTimeout
+                    remainingTimeout
                 );
             });
-            const outcome = await Promise.race([outcomePromise, timeoutPromise]);
+            const outcome = await Promise.race([
+                this.sendMessage(options, () => !waiting).then((id) => {
+                    messageId = id;
+                    admitted = true;
+                    for (const event of buffered) {
+                        if (event instanceof Error) fail(event);
+                        else observe(event);
+                    }
+                    buffered.length = 0;
+                    return outcomePromise;
+                }),
+                timeoutPromise,
+            ]);
             if (outcome.kind === "error") {
                 throw outcome.error;
             }
 
-            return lastAssistantMessage;
+            return outcome.message;
         } finally {
-            if (timeoutId !== undefined) {
-                clearTimeout(timeoutId);
-            }
+            waiting = false;
+            cancelTimeout?.();
             unsubscribe();
+            buffered.length = 0;
+            this.pendingResponseWaits.delete(fail);
+        }
+    }
+
+    private async sendWithCompletion(
+        options: MessageOptions,
+        timeout: number
+    ): Promise<SendAndWaitResult | undefined> {
+        if (this.completionRpcUnsupported) return undefined;
+        if (this.disconnected) throw new Error("Session is disconnected");
+
+        const cancellation = new CancellationTokenSource();
+        const dispatched = new Set<string>();
+        let completionEventId: string | undefined;
+        let resolveDispatched!: () => void;
+        const dispatchCompleted = new Promise<void>((resolve) => {
+            resolveDispatched = resolve;
+        });
+        const unsubscribe = this.on((event) => {
+            if (
+                event.agentId ||
+                (event.type !== "session.idle" &&
+                    event.type !== "session.autopilot_stopped" &&
+                    event.type !== "session.error")
+            ) {
+                return;
+            }
+            dispatched.add(event.id);
+            if (event.id === completionEventId) resolveDispatched();
+        });
+        const drain = async (id: string | undefined) => {
+            if (id && !dispatched.has(id)) {
+                completionEventId = id;
+                await dispatchCompleted;
+            }
+        };
+        let fail!: (error: Error) => void;
+        const stopped = new Promise<never>((_, reject) => {
+            fail = reject;
+        });
+        this.pendingResponseWaits.add(fail);
+        const cancelTimeout = setLongTimeout(
+            () => fail(new Error(`Timeout after ${timeout}ms waiting for session.idle`)),
+            timeout
+        );
+        const operation = async () => {
+            try {
+                const message = await this.createSendParams(options);
+                if (cancellation.token.isCancellationRequested) {
+                    throw new Error("Completion wait cancelled");
+                }
+                const result = await this.connection.sendRequest<SendAndWaitResult>(
+                    "session.sendAndWait",
+                    {
+                        sessionId: this.sessionId,
+                        ...message,
+                    },
+                    cancellation.token
+                );
+                await drain(result.completionEventId);
+                return result;
+            } catch (error) {
+                if (error instanceof ResponseError && error.code === ErrorCodes.MethodNotFound) {
+                    this.completionRpcUnsupported = true;
+                    return undefined;
+                }
+                if (
+                    error instanceof ResponseError &&
+                    typeof error.data === "object" &&
+                    error.data !== null
+                ) {
+                    if ("stack" in error.data && typeof error.data.stack === "string") {
+                        error.stack = error.data.stack;
+                    }
+                    if (
+                        "completionEventId" in error.data &&
+                        typeof error.data.completionEventId === "string"
+                    ) {
+                        await drain(error.data.completionEventId);
+                    }
+                }
+                throw error;
+            }
+        };
+        try {
+            return await Promise.race([operation(), stopped]);
+        } finally {
+            cancelTimeout();
+            unsubscribe();
+            this.pendingResponseWaits.delete(fail);
+            resolveDispatched();
+            cancellation.cancel();
+            cancellation.dispose();
+        }
+    }
+
+    private async sendAndWaitForStructuredMessage(
+        options: MessageOptions,
+        timeout: number
+    ): Promise<AssistantMessageEvent | undefined> {
+        if (this.disconnected) {
+            throw new Error("Session is disconnected");
+        }
+        type Outcome =
+            | { kind: "idle"; message: AssistantMessageEvent | undefined }
+            | { kind: "error"; error: Error };
+        let resolveOutcome!: (outcome: Outcome) => void;
+        const outcomePromise = new Promise<Outcome>((resolve) => {
+            resolveOutcome = resolve;
+        });
+        const fail = (error: Error) => resolveOutcome({ kind: "error", error });
+        let messageId: string | undefined;
+        let consumed = false;
+        let lastMessage: AssistantMessageEvent | undefined;
+        const buffered: SessionEvent[] = [];
+        const observe = (event: SessionEvent) => {
+            if (event.agentId) return;
+            if (event.type === "user.message" && event.data.messageId === messageId) {
+                consumed = true;
+            } else if (
+                event.type === "assistant.message" &&
+                event.data.originatingMessageId === messageId
+            ) {
+                consumed = true;
+                lastMessage = event.data.toolRequests?.length ? undefined : event;
+            } else if (
+                (consumed && event.type === "session.idle" && event.data.mode !== "autopilot") ||
+                (event.type === "session.autopilot_stopped" && event.data.requestId === messageId)
+            ) {
+                if (event.type === "session.autopilot_stopped" && event.data.reason === "error") {
+                    fail(new Error("Autopilot request failed"));
+                } else if (
+                    (event.type === "session.idle" && event.data.aborted) ||
+                    (event.type === "session.autopilot_stopped" && event.data.reason === "aborted")
+                ) {
+                    fail(
+                        new Error(
+                            "The requested run was aborted before a structured result was completed."
+                        )
+                    );
+                } else {
+                    resolveOutcome({ kind: "idle", message: lastMessage });
+                }
+            } else if (
+                event.type === "session.error" &&
+                (event.data.originatingMessageId
+                    ? event.data.originatingMessageId === messageId
+                    : consumed)
+            ) {
+                const error = Object.assign(new Error(event.data.message), {
+                    data: {
+                        ...event.data,
+                        stack: event.data.stack ?? null,
+                        completionEventId: event.id,
+                    },
+                });
+                error.stack = event.data.stack;
+                fail(error);
+            }
+        };
+        const unsubscribe = this.on((event) => {
+            if (
+                event.type !== "user.message" &&
+                event.type !== "assistant.message" &&
+                event.type !== "session.idle" &&
+                event.type !== "session.autopilot_stopped" &&
+                event.type !== "session.error"
+            ) {
+                return;
+            }
+            if (messageId === undefined) {
+                buffered.push(event);
+            } else {
+                observe(event);
+            }
+        });
+        this.pendingStructuredWaits.add(fail);
+        let waiting = true;
+        const cancelTimeout = setLongTimeout(
+            () => fail(new Error(`Timeout after ${timeout}ms waiting for the structured response`)),
+            timeout
+        );
+        try {
+            const sendOutcome = this.sendMessage(options, () => !waiting).then(
+                (id) => {
+                    if (!id) {
+                        throw new Error(
+                            "The runtime did not return a message ID for the structured send."
+                        );
+                    }
+                    messageId = id;
+                    for (const event of buffered) observe(event);
+                    buffered.length = 0;
+                    return outcomePromise;
+                },
+                (error: unknown): Outcome => ({
+                    kind: "error",
+                    error: error instanceof Error ? error : new Error(String(error)),
+                })
+            );
+            const outcome = await Promise.race([sendOutcome, outcomePromise]);
+            if (outcome.kind === "error") throw outcome.error;
+            return outcome.message;
+        } finally {
+            waiting = false;
+            cancelTimeout();
+            buffered.length = 0;
+            unsubscribe();
+            this.pendingStructuredWaits.delete(fail);
+        }
+    }
+
+    private assertConnected(): void {
+        if (this.disconnected) {
+            throw new Error("Session is disconnected");
         }
     }
 
     /** @internal */
     _markDisconnected(): void {
+        if (this.disconnected) {
+            return;
+        }
         this.disconnected = true;
+        this.releaseFromClient = undefined;
+        for (const fail of this.pendingResponseWaits) {
+            fail(new Error("Session disconnected while waiting for a response"));
+        }
+        this.pendingResponseWaits.clear();
+        for (const fail of this.pendingStructuredWaits) {
+            fail(new Error("Session disconnected while waiting for a structured response"));
+        }
+        this.pendingStructuredWaits.clear();
+        for (const controller of this.pendingExternalTools.values()) {
+            controller.abort();
+        }
+        this.pendingExternalTools.clear();
+        for (const controller of this.pendingSessionCreations) {
+            controller.abort();
+        }
+        this.pendingSessionCreations.clear();
+        for (const controller of this.pendingHostPolicyPreChecks) {
+            controller.abort();
+        }
+        this.pendingHostPolicyPreChecks.clear();
+        this._clearMemoryStore();
         this.eventHandlers.clear();
         this.typedEventHandlers.clear();
         this.toolHandlers.clear();
         this.permissionHandler = undefined;
+        this.mcpAuthHandler = undefined;
         this.userInputHandler = undefined;
+        this.shellAuthenticationHandler = undefined;
+        for (const controller of this.pendingShellAuthenticationRequests.values()) {
+            controller.abort();
+        }
+        this.pendingShellAuthenticationRequests.clear();
         this.elicitationHandler = undefined;
         this.exitPlanModeHandler = undefined;
         this.autoModeSwitchHandler = undefined;
+        this.skillProvider = undefined;
+        this.sessionCreationHandler = undefined;
+        this.memoryStoreHandler = undefined;
+        this.hostPolicyPreCheckHandler = undefined;
+        this.hooks = undefined;
+        this.traceContextProvider = undefined;
+        this.bearerTokenProviders.clear();
         this.commandHandlers.clear();
         this.canvases.clear();
-        this.factories.clear();
-        for (const controllersForRun of this.factoryAbortControllers.values()) {
+        this.workflows.clear();
+        for (const controllersForRun of this.workflowAbortControllers.values()) {
             for (const controller of controllersForRun.values()) {
                 controller.abort();
             }
         }
-        this.factoryAbortControllers.clear();
-        this.transformCallbacks?.clear();
+        this.workflowAbortControllers.clear();
+        this.transformCallbacks = undefined;
+        delete this.clientSessionApis.providerToken;
+        delete this.clientSessionApis.canvas;
+        delete this.clientSessionApis.workflow;
+        delete this.clientSessionApis.sessionFs;
+        this._runOnDisconnected();
+    }
+
+    /** @internal */
+    _runOnDisconnected(): void {
+        const callback = this.onDisconnected;
+        this.onDisconnected = undefined;
+        callback?.();
+    }
+
+    /** @internal */
+    _setOnDisconnected(callback: () => void): void {
+        this.assertConnected();
+        this.onDisconnected = callback;
+    }
+
+    /**
+     * @internal Lets the owning client stop tracking this session once `disconnect()`
+     * succeeds. Failed create/resume paths unregister the session themselves.
+     */
+    _setReleaseFromClient(callback: () => void): void {
+        this.releaseFromClient = callback;
+    }
+
+    /** @internal */
+    _isDisconnected(): boolean {
+        return this.disconnected;
     }
 
     /**
@@ -869,6 +1718,9 @@ export class CopilotSession {
         eventTypeOrHandler: K | SessionEventHandler,
         handler?: TypedSessionEventHandler<K>
     ): () => void {
+        if (this.disconnected) {
+            throw new Error("Session is disconnected");
+        }
         // Overload 1: on(eventType, handler) - typed event subscription
         if (typeof eventTypeOrHandler === "string" && handler) {
             const eventType = eventTypeOrHandler;
@@ -901,9 +1753,13 @@ export class CopilotSession {
      * @param event - The session event to dispatch
      * @internal This method is for internal use by the SDK.
      */
-    _dispatchEvent(event: SessionEvent): void {
-        // Handle broadcast request events internally (fire-and-forget)
-        this._handleBroadcastEvent(event);
+    _dispatchEvent(event: SessionEvent, settled = false): void {
+        // Handle broadcast request events internally (fire-and-forget). A
+        // settled request was already answered by another client before this
+        // session registered, so only observers see it.
+        if (!settled) {
+            this._handleBroadcastEvent(event);
+        }
 
         // Dispatch to typed handlers for this specific event type
         const typedHandlers = this.typedEventHandlers.get(event.type);
@@ -938,6 +1794,9 @@ export class CopilotSession {
             return;
         }
         if (event.type === "external_tool.requested") {
+            if (event.data.hasHandler === false) {
+                return;
+            }
             const { requestId, toolName } = event.data as {
                 requestId: string;
                 toolName: string;
@@ -958,20 +1817,39 @@ export class CopilotSession {
                     args,
                     handler,
                     traceparent,
-                    tracestate
+                    tracestate,
+                    event.agentId || undefined
                 );
             }
+        } else if (event.type === "external_tool.completed") {
+            const { requestId } = event.data as { requestId?: string };
+            if (requestId) {
+                const controller = this.pendingExternalTools.get(requestId);
+                if (controller) {
+                    this.pendingExternalTools.delete(requestId);
+                    controller.abort();
+                }
+            }
         } else if (event.type === "permission.requested") {
-            const { requestId, permissionRequest, resolvedByHook } = event.data as {
-                requestId: string;
-                permissionRequest: PermissionRequest;
-                resolvedByHook?: boolean;
-            };
+            const {
+                requestId,
+                permissionRequest,
+                promptRequest,
+                assistedApprovalAssessment,
+                resolvedByHook,
+                programToolCallId,
+            } = event.data as PermissionRequestedData;
             if (resolvedByHook) {
                 return; // Already resolved by a permissionRequest hook; no client action needed.
             }
             if (this.permissionHandler) {
-                void this._executePermissionAndRespond(requestId, permissionRequest);
+                void this._executePermissionAndRespond(
+                    requestId,
+                    permissionRequest,
+                    promptRequest,
+                    assistedApprovalAssessment,
+                    programToolCallId
+                );
             }
         } else if (event.type === "mcp.oauth_required") {
             const data = event.data as McpAuthRequest | undefined;
@@ -996,10 +1874,12 @@ export class CopilotSession {
             void this._executeCommandAndRespond(requestId, commandName, command, args);
         } else if (event.type === "elicitation.requested") {
             if (this.elicitationHandler) {
-                const { message, requestedSchema, mode, elicitationSource, url, requestId } =
+                const { message, requestedSchema, mode, elicitationSource, url, requestId, _meta } =
                     event.data;
                 void this._handleElicitationRequest(
                     {
+                        _meta: _meta === undefined ? undefined : structuredClone(_meta),
+                        requestId,
                         sessionId: this.sessionId,
                         message,
                         requestedSchema: requestedSchema as ElicitationContext["requestedSchema"],
@@ -1011,7 +1891,12 @@ export class CopilotSession {
                 );
             }
         } else if (event.type === "capabilities.changed") {
-            this._capabilities = { ...this._capabilities, ...event.data };
+            // The event names only the capabilities that changed, so merge `ui` key by key.
+            const { ui, ...changed } = event.data;
+            this._capabilities = { ...this._capabilities, ...changed };
+            if (ui) {
+                this._capabilities.ui = { ...this._capabilities.ui, ...ui };
+            }
         } else if (event.type === "session.canvas.opened") {
             this.upsertOpenCanvasFromEvent(event.data);
         } else if (event.type === "session.canvas.closed") {
@@ -1068,8 +1953,16 @@ export class CopilotSession {
         args: unknown,
         handler: ToolHandler,
         traceparent?: string,
-        tracestate?: string
+        tracestate?: string,
+        agentId?: string
     ): Promise<void> {
+        const controller = new AbortController();
+        if (this.disconnected || this.pendingExternalTools.has(requestId)) {
+            return;
+        }
+        this.pendingExternalTools.set(requestId, controller);
+
+        let claimed = false;
         try {
             // The built-in tool-search tool receives a snapshot of the session's
             // currently initialized tools so an override can filter the live
@@ -1078,14 +1971,28 @@ export class CopilotSession {
             // leaves the snapshot undefined rather than failing the tool.
             let availableTools: CurrentToolMetadata[] | undefined;
             if (toolName === TOOL_SEARCH_TOOL_NAME) {
+                if (controller.signal.aborted) {
+                    return;
+                }
+                const aborted = new Promise<undefined>((resolve) => {
+                    controller.signal.addEventListener("abort", () => resolve(undefined), {
+                        once: true,
+                    });
+                });
                 try {
-                    const metadata = await this.rpc.tools.getCurrentMetadata();
-                    availableTools = metadata.tools ?? undefined;
+                    const metadata = await Promise.race([
+                        this.rpc.tools.getCurrentMetadata(),
+                        aborted,
+                    ]);
+                    availableTools = metadata?.tools ?? undefined;
                 } catch {
                     availableTools = undefined;
                 }
             }
-            const rawResult = await handler(args, {
+            if (controller.signal.aborted) {
+                return;
+            }
+            const invocation: ToolInvocation = {
                 sessionId: this.sessionId,
                 toolCallId,
                 toolName,
@@ -1093,35 +2000,129 @@ export class CopilotSession {
                 availableTools,
                 traceparent,
                 tracestate,
+                signal: controller.signal,
+                agentId,
+                requestId,
+            };
+            let report: ((message: string) => Promise<void>) | undefined = async (message) => {
+                if (this.disconnected) {
+                    return;
+                }
+                try {
+                    await this.rpc.tools.reportProgress({ requestId, message });
+                } catch {
+                    // Progress is best-effort and must never fail the tool call.
+                }
+            };
+            // Non-enumerable so structuredClone() and worker postMessage() of the
+            // invocation keep working; a clone reports nothing.
+            Object.defineProperty(invocation, "reportProgress", {
+                value: async (message: string) => {
+                    await report?.(message);
+                },
+                enumerable: false,
             });
+            let rawResult: Awaited<ReturnType<typeof handler>>;
+            try {
+                rawResult = await handler(args, invocation);
+            } finally {
+                // A handler can retain its invocation; release the session once it finishes.
+                report = undefined;
+            }
             let result: ToolResult;
             if (rawResult == null) {
                 result = "";
             } else if (typeof rawResult === "string") {
                 result = rawResult;
             } else if (isToolResultObject(rawResult)) {
+                // Telemetry that cannot be encoded as JSON would stop the result from
+                // being sent at all, leaving the call unanswered, so answer it with the error.
+                try {
+                    JSON.stringify(rawResult.toolTelemetry);
+                } catch (error) {
+                    const message = error instanceof Error ? error.message : String(error);
+                    throw new Error(`failed to serialize tool telemetry: ${message}`);
+                }
+                // Handlers can return extra fields that must also be JSON-serializable.
+                JSON.stringify(rawResult);
                 result = rawResult;
             } else {
                 result = JSON.stringify(rawResult);
             }
-            if (this.disconnected) {
+            if (!this._claimExternalTool(requestId, controller)) {
                 return;
             }
+            claimed = true;
             await this.rpc.tools.handlePendingToolCall({ requestId, result });
         } catch (error) {
-            if (this.disconnected) {
+            if (claimed) {
+                // The handler finished but its result never reached the runtime, which
+                // is still waiting on the call. This invocation already owns the
+                // request, so report the failure and answer the call with it.
+                if (this.disconnected) {
+                    return;
+                }
+                console.error("External tool result delivery failed", {
+                    sessionId: this.sessionId,
+                    requestId,
+                    toolName,
+                    error,
+                });
+            } else if (!this._claimExternalTool(requestId, controller)) {
                 return;
             }
-            const message = error instanceof Error ? error.message : String(error);
-            try {
-                await this.rpc.tools.handlePendingToolCall({ requestId, error: message });
-            } catch (rpcError) {
-                if (!(rpcError instanceof ConnectionError || rpcError instanceof ResponseError)) {
-                    throw rpcError;
-                }
-                // Connection lost or RPC error — nothing we can do
+            let message = error instanceof Error ? error.message : String(error);
+            if (!message) {
+                // An empty error reads as no error, so the call would count as a success.
+                message = (error instanceof Error && error.name) || "Error";
             }
+            // Handler errors are initial replies too; retry failed delivery once,
+            // but never recursively retry a fallback error response.
+            for (let attempt = 0; attempt < (claimed ? 1 : 2); attempt++) {
+                try {
+                    await this.rpc.tools.handlePendingToolCall({ requestId, error: message });
+                    return;
+                } catch (rpcError) {
+                    const retryable = !claimed && attempt === 0 && !this.disconnected;
+                    if (!retryable) {
+                        if (
+                            !(
+                                rpcError instanceof ConnectionError ||
+                                rpcError instanceof ResponseError
+                            )
+                        ) {
+                            throw rpcError;
+                        }
+                        return;
+                    }
+                    // A transport can also fail with a plain Error (for example a write
+                    // EPIPE), so retry the initial reply once whatever the failure is.
+                    console.error("External tool error delivery failed", {
+                        sessionId: this.sessionId,
+                        requestId,
+                        toolName,
+                        error: rpcError,
+                    });
+                    message =
+                        (rpcError instanceof Error ? rpcError.message || rpcError.name : "") ||
+                        String(rpcError) ||
+                        "Error";
+                }
+            }
+        } finally {
+            if (this.pendingExternalTools.get(requestId) === controller) {
+                this.pendingExternalTools.delete(requestId);
+            }
+            controller.abort();
         }
+    }
+
+    private _claimExternalTool(requestId: string, controller: AbortController): boolean {
+        if (this.disconnected || this.pendingExternalTools.get(requestId) !== controller) {
+            return false;
+        }
+        this.pendingExternalTools.delete(requestId);
+        return true;
     }
 
     /**
@@ -1130,20 +2131,37 @@ export class CopilotSession {
      */
     private async _executePermissionAndRespond(
         requestId: string,
-        permissionRequest: PermissionRequest
+        permissionRequest: PermissionRequest,
+        promptRequest?: PermissionRequestedData["promptRequest"],
+        assistedApprovalAssessment?: PermissionRequestedData["assistedApprovalAssessment"],
+        programToolCallId?: string
     ): Promise<void> {
         try {
-            const result = await this.permissionHandler!(permissionRequest, {
+            const invocation: PermissionHandlerInvocation = {
                 sessionId: this.sessionId,
+                requestId,
                 managedSettingsEnabled: this.managedSettingsEnabled,
-            });
+                ...(promptRequest === undefined ? {} : { promptRequest }),
+                ...(assistedApprovalAssessment === undefined ? {} : { assistedApprovalAssessment }),
+                ...(programToolCallId === undefined ? {} : { programToolCallId }),
+            };
+            const handlerResult = await this.permissionHandler!(permissionRequest, invocation);
+            const isAttributed = isAttributedPermissionResult(handlerResult);
+            const result: PermissionRequestResult = isAttributed
+                ? handlerResult.result
+                : handlerResult;
+            const decisionContext = isAttributed ? handlerResult.decisionContext : undefined;
             if (result.kind === "no-result") {
                 return;
             }
             if (this.disconnected) {
                 return;
             }
-            await this.rpc.permissions.handlePendingPermissionRequest({ requestId, result });
+            await this.rpc.permissions.handlePendingPermissionRequest(
+                decisionContext === undefined
+                    ? { requestId, result }
+                    : { requestId, result, decisionContext }
+            );
         } catch (error) {
             if (this.disconnected) {
                 return;
@@ -1177,9 +2195,19 @@ export class CopilotSession {
         try {
             const result = await this.mcpAuthHandler!(request, { sessionId: this.sessionId });
             const response: McpOauthPendingRequestResponse =
-                result && "accessToken" in result
-                    ? { kind: "token", ...result }
-                    : { kind: "cancelled" };
+                result && "kind" in result && result.kind === "cancelled"
+                    ? { kind: "cancelled" }
+                    : result &&
+                        "accessToken" in result &&
+                        typeof result.accessToken === "string" &&
+                        result.accessToken.length > 0
+                      ? { ...result, kind: "token" }
+                      : result &&
+                          "kind" in result &&
+                          result.kind === "runtimeRefresh" &&
+                          request.runtimeRefreshSupported === true
+                        ? { kind: "runtimeRefresh" }
+                        : { kind: "cancelled" };
             await this.rpc.mcp.oauth.handlePendingRequest({
                 requestId: request.requestId,
                 result: response,
@@ -1253,7 +2281,8 @@ export class CopilotSession {
      * @param tools - An array of tool definitions with their handlers, or undefined to clear all tools
      * @internal This method is typically called internally when creating a session with tools.
      */
-    registerTools(tools?: Tool[]): void {
+    registerTools(tools?: NonNullable<CreateSessionOptions["tools"]>["definitions"]): void {
+        this.assertConnected();
         this.toolHandlers.clear();
         if (!tools) {
             return;
@@ -1261,7 +2290,29 @@ export class CopilotSession {
 
         for (const tool of tools) {
             if (tool.handler) {
-                this.toolHandlers.set(tool.name, tool.handler);
+                const handler = tool.handler;
+                if (
+                    tool.name === "apply_patch" &&
+                    (tool.overridesBuiltInTool || tool.onlyOverridesBuiltInTool) &&
+                    toJsonSchema(tool.parameters)?.type === "string"
+                ) {
+                    this.toolHandlers.set(tool.name, (args, invocation) => {
+                        if (typeof args === "string") {
+                            return handler(args, invocation);
+                        }
+                        if (
+                            typeof args === "object" &&
+                            args !== null &&
+                            "input" in args &&
+                            typeof args.input === "string"
+                        ) {
+                            return handler(args.input, invocation);
+                        }
+                        throw new TypeError("apply_patch string override requires a string input");
+                    });
+                } else {
+                    this.toolHandlers.set(tool.name, handler);
+                }
             }
         }
     }
@@ -1283,7 +2334,8 @@ export class CopilotSession {
      * @param canvases - Canvases created via `createCanvas`, or undefined to clear all canvases
      * @internal Called by the SDK when creating/resuming a session with `canvases`.
      */
-    registerCanvases(canvases?: Canvas[]): void {
+    registerCanvases(canvases?: readonly Canvas[]): void {
+        this.assertConnected();
         this.canvases.clear();
         if (!canvases || canvases.length === 0) {
             delete this.clientSessionApis.canvas;
@@ -1335,36 +2387,37 @@ export class CopilotSession {
     }
 
     /**
-     * Registers factory closures and reverse-RPC handlers for this session.
+     * Registers workflow closures and reverse-RPC handlers for this session.
      *
-     * @param factories - Factory handles declared by the joining extension.
+     * @param workflows - Workflow handles declared by the joining extension.
      * @internal Called by the SDK when an extension joins a session.
      */
-    registerFactories(factories?: FactoryHandle[]): void {
-        this.factories.clear();
-        if (!factories || factories.length === 0) {
-            delete this.clientSessionApis.factory;
+    registerWorkflows(workflows?: WorkflowHandle[]): void {
+        this.assertConnected();
+        this.workflows.clear();
+        if (!workflows || workflows.length === 0) {
+            delete this.clientSessionApis.workflow;
             return;
         }
 
-        for (const handle of factories) {
-            const definition = getFactoryDefinition(handle);
-            if (this.factories.has(definition.meta.name)) {
+        for (const handle of workflows) {
+            const definition = getWorkflowDefinition(handle);
+            if (this.workflows.has(definition.meta.name)) {
                 throw new Error(
-                    `Duplicate factory name "${definition.meta.name}". Factory names must be unique within a joinSession call.`
+                    `Duplicate workflow name "${definition.meta.name}". Workflow names must be unique within a joinSession call.`
                 );
             }
-            this.factories.set(definition.meta.name, definition);
+            this.workflows.set(definition.meta.name, definition);
         }
 
         const self = this;
-        this.clientSessionApis.factory = {
+        this.clientSessionApis.workflow = {
             async execute(params) {
-                const definition = self.factories.get(params.name);
+                const definition = self.workflows.get(params.name);
                 if (!definition) {
-                    const message = `No factory registered with name "${params.name}"`;
+                    const message = `No workflow registered with name "${params.name}"`;
                     throw new ResponseError(ErrorCodes.InvalidParams, message, {
-                        code: "factory_not_found",
+                        code: "workflow_not_found",
                         name: params.name,
                     });
                 }
@@ -1372,43 +2425,55 @@ export class CopilotSession {
                 const controller = new AbortController();
                 // Keyed by execution token as well as run ID so overlapping
                 // attempts for one run stay individually addressable.
-                let controllersForRun = self.factoryAbortControllers.get(params.runId);
+                let controllersForRun = self.workflowAbortControllers.get(params.runId);
                 if (controllersForRun === undefined) {
                     controllersForRun = new Map();
-                    self.factoryAbortControllers.set(params.runId, controllersForRun);
+                    self.workflowAbortControllers.set(params.runId, controllersForRun);
                 }
                 controllersForRun.set(params.executionToken, controller);
-                const progress = new FactoryProgressBuffer(async (lines) => {
-                    await self.rpc.factory.log({
+                const progress = new WorkflowProgressBuffer(async (lines) => {
+                    await self.rpc.workflow.log({
                         runId: params.runId,
                         executionToken: params.executionToken,
                         lines,
                     });
                 });
                 try {
-                    const context: FactoryContext = {
+                    const context: WorkflowContext = {
                         runId: params.runId,
+                        agents: definition.agents,
                         args: params.args,
                         session: self,
                         signal: controller.signal,
                         phase: (title: string) => {
-                            throwIfFactoryAborted(controller.signal);
+                            throwIfWorkflowAborted(controller.signal);
                             progress.enqueue("phase", title);
                         },
                         log: (message: string) => {
-                            throwIfFactoryAborted(controller.signal);
+                            throwIfWorkflowAborted(controller.signal);
                             progress.enqueue("log", message);
                         },
                         agent: async (prompt, options = {}) => {
                             await progress.flush();
-                            const opts: FactoryAgentOptions = {};
-                            for (const key of FACTORY_AGENT_OPTION_KEYS) {
-                                copyDefinedFactoryAgentOption(options, opts, key);
+                            const opts: PrivateWorkflowAgentTransportOptions = {};
+                            for (const key of WORKFLOW_AGENT_OPTION_KEYS) {
+                                if (key === "agent") {
+                                    if (typeof options.agent === "string") {
+                                        opts.agent = options.agent;
+                                    } else if (options.agent !== undefined) {
+                                        opts.role = getWorkflowAgentReference(
+                                            definition,
+                                            options.agent
+                                        );
+                                    }
+                                } else {
+                                    copyDefinedWorkflowAgentOption(options, opts, key);
+                                }
                             }
-                            const response = await awaitFactoryOperation(
+                            const response = await awaitWorkflowOperation(
                                 () =>
-                                    self.rpc.factory.agent({
-                                        factoryRunId: params.runId,
+                                    self.rpc.workflow.agent({
+                                        workflowRunId: params.runId,
                                         executionToken: params.executionToken,
                                         prompt,
                                         opts,
@@ -1420,21 +2485,21 @@ export class CopilotSession {
                         step: async (
                             key: string,
                             producer: () => Promise<JsonValue> | JsonValue,
-                            options: FactoryStepOptions = {}
+                            options: WorkflowStepOptions = {}
                         ): Promise<JsonValue> => {
                             await progress.flush();
                             if (options.volatile) {
                                 // The flush above is an await point, so an abort can land
                                 // between entering step() and running the producer. The
-                                // journaled branch is covered by awaitFactoryOperation;
+                                // journaled branch is covered by awaitWorkflowOperation;
                                 // this one has to check for itself, or a cancelled run
                                 // would still start new extension work.
-                                throwIfFactoryAborted(controller.signal);
+                                throwIfWorkflowAborted(controller.signal);
                                 return producer();
                             }
-                            const cached = await awaitFactoryOperation(
+                            const cached = await awaitWorkflowOperation(
                                 () =>
-                                    self.rpc.factory.journal.get({
+                                    self.rpc.workflow.journal.get({
                                         runId: params.runId,
                                         executionToken: params.executionToken,
                                         key,
@@ -1447,17 +2512,17 @@ export class CopilotSession {
                                         `step("${key}") journal returned a hit without a result`
                                     );
                                 }
-                                assertFactoryStepResult(cached.resultJson, key);
+                                assertWorkflowStepResult(cached.resultJson, key);
                                 return cached.resultJson;
                             }
 
                             // Producers are best-effort at-least-once across crashes or
                             // concurrent callers, so authors must make side effects idempotent.
                             const result = await producer();
-                            assertFactoryStepResult(result, key);
-                            await awaitFactoryOperation(
+                            assertWorkflowStepResult(result, key);
+                            await awaitWorkflowOperation(
                                 () =>
-                                    self.rpc.factory.journal.put({
+                                    self.rpc.workflow.journal.put({
                                         runId: params.runId,
                                         executionToken: params.executionToken,
                                         key,
@@ -1467,14 +2532,44 @@ export class CopilotSession {
                             );
                             return result;
                         },
-                        parallel: runFactoryParallel,
-                        pipeline: runFactoryPipeline,
-                        factory: async () => {
-                            throw new Error("nested factories are not supported");
+                        pause: async (key: string): Promise<void> => {
+                            if (typeof key !== "string" || key.length === 0) {
+                                throw new Error("Workflow pause checkpoint key must not be empty");
+                            }
+                            const helperScope = workflowExecutionStore.getStore()?.helperScope;
+                            if (helperScope !== undefined) {
+                                throw new Error(
+                                    `Workflow pause checkpoints are not allowed inside ${helperScope}() branches`
+                                );
+                            }
+                            await progress.flush();
+                            const response = await awaitWorkflowOperation(
+                                () =>
+                                    self.internalRpc.workflow.pauseAtCheckpoint({
+                                        runId: params.runId,
+                                        executionToken: params.executionToken,
+                                        key,
+                                    }),
+                                controller.signal
+                            );
+                            switch (response.action) {
+                                case "continue":
+                                    return;
+                                case "pause":
+                                    await awaitWorkflowOperation(
+                                        () => new Promise<never>(() => {}),
+                                        controller.signal
+                                    );
+                            }
+                        },
+                        parallel: runWorkflowParallel,
+                        pipeline: runWorkflowPipeline,
+                        workflow: async () => {
+                            throw new Error("nested workflows are not supported");
                         },
                     };
                     const execution = { active: true };
-                    const result = await factoryExecutionStore.run(execution, async () => {
+                    const result = await workflowExecutionStore.run(execution, async () => {
                         try {
                             return await definition.run(context);
                         } finally {
@@ -1484,29 +2579,33 @@ export class CopilotSession {
                     if (result === undefined) {
                         return {};
                     }
-                    assertFactoryResult(result);
+                    assertWorkflowResult(result);
                     return { result };
                 } finally {
+                    // The attempt is over once its body settles, and the runtime sends
+                    // workflow.abort only while an attempt is still running. Abort here
+                    // so work that outlived the body, such as a parallel() branch left
+                    // running after a sibling's fatal error, stops instead of continuing
+                    // on a finished run.
+                    controller.abort(new DOMException("Workflow run has settled", "AbortError"));
                     try {
                         await progress.close();
                     } finally {
-                        const controllersForRun = self.factoryAbortControllers.get(params.runId);
+                        const controllersForRun = self.workflowAbortControllers.get(params.runId);
                         if (controllersForRun?.get(params.executionToken) === controller) {
                             controllersForRun.delete(params.executionToken);
                             if (controllersForRun.size === 0) {
-                                self.factoryAbortControllers.delete(params.runId);
+                                self.workflowAbortControllers.delete(params.runId);
                             }
                         }
                     }
                 }
             },
             async abort(params) {
-                const controllersForRun = self.factoryAbortControllers.get(params.runId);
-                if (controllersForRun !== undefined) {
-                    const reason = new DOMException("Factory run was aborted", "AbortError");
-                    for (const controller of controllersForRun.values()) {
-                        controller.abort(reason);
-                    }
+                const controllersForRun = self.workflowAbortControllers.get(params.runId);
+                const controller = controllersForRun?.get(params.executionToken);
+                if (controller !== undefined) {
+                    controller.abort(new DOMException("Workflow run was aborted", "AbortError"));
                 }
                 return {};
             },
@@ -1526,6 +2625,7 @@ export class CopilotSession {
      * @internal This method is called internally when creating/resuming a session.
      */
     registerBearerTokenProviders(providers?: Map<string, BearerTokenProvider>): void {
+        this.assertConnected();
         this.bearerTokenProviders.clear();
         if (!providers || providers.size === 0) {
             delete this.clientSessionApis.providerToken;
@@ -1538,6 +2638,7 @@ export class CopilotSession {
         const self = this;
         this.clientSessionApis.providerToken = {
             async getToken(params) {
+                self.assertConnected();
                 const callback = self.bearerTokenProviders.get(params.providerName);
                 if (!callback) {
                     throw new Error(
@@ -1559,7 +2660,8 @@ export class CopilotSession {
      * @param commands - An array of command definitions with handlers, or undefined to clear
      * @internal This method is typically called internally when creating/resuming a session.
      */
-    registerCommands(commands?: { name: string; handler: CommandHandler }[]): void {
+    registerCommands(commands?: readonly { name: string; handler: CommandHandler }[]): void {
+        this.assertConnected();
         this.commandHandlers.clear();
         if (!commands) {
             return;
@@ -1576,6 +2678,7 @@ export class CopilotSession {
      * @internal This method is typically called internally when creating/resuming a session.
      */
     registerElicitationHandler(handler?: ElicitationHandler): void {
+        this.assertConnected();
         this.elicitationHandler = handler;
     }
 
@@ -1586,6 +2689,7 @@ export class CopilotSession {
      * @internal This method is typically called internally when creating/resuming a session.
      */
     registerExitPlanModeHandler(handler?: ExitPlanModeHandler): void {
+        this.assertConnected();
         this.exitPlanModeHandler = handler;
     }
 
@@ -1596,6 +2700,7 @@ export class CopilotSession {
      * @internal This method is typically called internally when creating/resuming a session.
      */
     registerAutoModeSwitchHandler(handler?: AutoModeSwitchHandler): void {
+        this.assertConnected();
         this.autoModeSwitchHandler = handler;
     }
 
@@ -1610,7 +2715,17 @@ export class CopilotSession {
         }
         try {
             const result = await this.elicitationHandler(context);
-            await this.rpc.ui.handlePendingElicitation({ requestId, result });
+            await this.rpc.ui.handlePendingElicitation({
+                requestId,
+                result: {
+                    action: result.action,
+                    ...(result.content ? { content: result.content } : {}),
+                    ...(result._meta !== undefined ? { _meta: result._meta } : {}),
+                },
+                ...(result.decisionContext !== undefined
+                    ? { decisionContext: result.decisionContext }
+                    : {}),
+            });
         } catch {
             // Handler failed — attempt to cancel so the request doesn't hang
             try {
@@ -1632,6 +2747,7 @@ export class CopilotSession {
      * @internal
      */
     async _handleExitPlanModeRequest(request: ExitPlanModeRequest): Promise<ExitPlanModeResult> {
+        this.assertConnected();
         if (!this.exitPlanModeHandler) {
             return { approved: true };
         }
@@ -1646,6 +2762,7 @@ export class CopilotSession {
     async _handleAutoModeSwitchRequest(
         request: AutoModeSwitchRequest
     ): Promise<AutoModeSwitchResponse> {
+        this.assertConnected();
         if (!this.autoModeSwitchHandler) {
             return "no";
         }
@@ -1676,7 +2793,7 @@ export class CopilotSession {
     /**
      * Sets the open-canvas snapshot for this session.
      *
-     * @param instances - The `openCanvases` array from the `session.resume` response.
+     * @param instances - The `canvases.open` array from the `session.resume` response.
      * @internal This method is typically called internally when resuming a session.
      */
     setOpenCanvases(instances: OpenCanvasInstance[]): void {
@@ -1769,6 +2886,7 @@ export class CopilotSession {
      * @internal This method is typically called internally when creating a session.
      */
     registerPermissionHandler(handler?: PermissionHandler): void {
+        this.assertConnected();
         this.permissionHandler = handler;
     }
 
@@ -1782,7 +2900,213 @@ export class CopilotSession {
      * @internal This method is typically called internally when creating a session.
      */
     registerUserInputHandler(handler?: UserInputHandler): void {
+        this.assertConnected();
         this.userInputHandler = handler;
+    }
+
+    /**
+     * Registers the handler for passwords and other answers that shell
+     * commands run by the agent ask for.
+     *
+     * @param handler - The shell authentication handler, or undefined to remove it
+     * @internal This method is typically called internally when creating a session.
+     */
+    registerShellAuthenticationHandler(handler?: ShellAuthenticationHandler): void {
+        this.assertConnected();
+        this.shellAuthenticationHandler = handler;
+    }
+
+    /**
+     * Registers the session's skill provider.
+     *
+     * @param provider - The skill provider, or undefined to remove it
+     * @internal This method is typically called internally when creating a session.
+     */
+    registerSkillProvider(provider?: SkillProvider): void {
+        this.assertConnected();
+        this.skillProvider = provider;
+    }
+
+    /**
+     * Registers the host's creation callback without enabling the tool group.
+     * Enable it separately with `session.rpc.management.configure({ enabled: true })`.
+     */
+    async setSessionCreationHandler(
+        handler?: SessionCreationHandler
+    ): Promise<SessionManagementPolicy> {
+        this.assertConnected();
+        const previous = this.sessionCreationHandler;
+        this.sessionCreationHandler = handler;
+        try {
+            return await this.rpc.management.configure({ hasCreateHandler: handler !== undefined });
+        } catch (error) {
+            if (this.sessionCreationHandler === handler) this.sessionCreationHandler = previous;
+            throw error;
+        }
+    }
+
+    /**
+     * Registers the callback the runtime calls through `memoryStore.store`.
+     * Registered before create or resume declares `hasMemoryStore`.
+     * @internal
+     */
+    _registerMemoryStore(handler: MemoryConfiguration["storeMemory"]): void {
+        this.assertConnected();
+        this.memoryStoreHandler = handler;
+    }
+
+    /** @internal */
+    _registerHostPolicyPreCheck(handler: HostPolicyPreCheckOptions["onRequest"]): void {
+        this.assertConnected();
+        this.hostPolicyPreCheckHandler = handler;
+    }
+
+    /** @internal */
+    async _handleHostPolicyPreCheck(
+        request: HostPolicyPreCheckRequest,
+        signal: AbortSignal
+    ): Promise<HostPolicyPreCheckResult> {
+        this.assertConnected();
+        const handler = this.hostPolicyPreCheckHandler;
+        if (!handler) throw new Error("Host policy pre-check owner is unavailable");
+        // Disconnecting the session also ends the callback.
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
+        this.pendingHostPolicyPreChecks.add(controller);
+        try {
+            return await handler(request, { signal: controller.signal });
+        } finally {
+            signal.removeEventListener("abort", abort);
+            this.pendingHostPolicyPreChecks.delete(controller);
+        }
+    }
+
+    /** @internal */
+    _clearMemoryStore(): void {
+        this.memoryStoreHandler = undefined;
+    }
+
+    /** @internal */
+    async _handleMemoryStore(memory: StoredMemory, signal: AbortSignal): Promise<void> {
+        this.assertConnected();
+        const handler = this.memoryStoreHandler;
+        if (!handler) throw new Error("No memory store is registered");
+        try {
+            await handler(
+                {
+                    sessionId: memory.sessionId,
+                    subject: memory.subject,
+                    fact: memory.fact,
+                    citations: memory.citations,
+                    reason: memory.reason,
+                },
+                { signal }
+            );
+        } catch (error) {
+            if (signal.aborted) {
+                throw new ResponseError(-32800, "Memory store call cancelled");
+            }
+            // The runtime reports a generic failure to the model; keep the cause visible to the app.
+            console.warn("Memory store callback failed", error);
+            throw new Error("Memory store callback failed");
+        }
+    }
+
+    /** @internal */
+    async _handleSessionManagementCreate(
+        request: SessionManagementCreateHostRequest,
+        token: CancellationToken
+    ): Promise<SessionManagementCreateResult> {
+        this.assertConnected();
+        const handler = this.sessionCreationHandler;
+        if (
+            !handler ||
+            request.parentSessionId !== this.sessionId ||
+            request.sessionId !== this.sessionId
+        ) {
+            throw new Error("Session creation handler is unavailable");
+        }
+        const controller = new AbortController();
+        this.pendingSessionCreations.add(controller);
+        const subscription = token.onCancellationRequested(() => controller.abort());
+        if (token.isCancellationRequested) controller.abort();
+        try {
+            return await handler(request, { signal: controller.signal });
+        } catch {
+            throw new Error("Session creation callback failed");
+        } finally {
+            subscription.dispose();
+            this.pendingSessionCreations.delete(controller);
+        }
+    }
+
+    /**
+     * Handles a `skillProvider.list` request from the runtime.
+     *
+     * @internal This method is for internal use by the SDK.
+     */
+    async _handleSkillProviderList(
+        token?: CancellationToken
+    ): Promise<{ skills: SkillProviderDescriptor[] }> {
+        const provider = this.requireSkillProvider();
+        return await this.callSkillProvider("listSkills", token, async (options) => ({
+            skills: (await provider.listSkills(options)) ?? [],
+        }));
+    }
+
+    /**
+     * Handles a `skillProvider.read` request from the runtime.
+     *
+     * @internal This method is for internal use by the SDK.
+     */
+    async _handleSkillProviderRead(
+        name: string,
+        token?: CancellationToken
+    ): Promise<{ markdown: string | null }> {
+        const provider = this.requireSkillProvider();
+        return await this.callSkillProvider("readSkill", token, async (options) => ({
+            markdown: (await provider.readSkill(name, options)) ?? null,
+        }));
+    }
+
+    private requireSkillProvider(): SkillProvider {
+        this.assertConnected();
+        if (!this.skillProvider) {
+            throw new Error(`No skill provider for session: ${this.sessionId}`);
+        }
+        return this.skillProvider;
+    }
+
+    /**
+     * Runs a provider call with an abort signal tied to the runtime's request
+     * cancellation. Failures are logged locally and reported generically.
+     */
+    private async callSkillProvider<T>(
+        operation: string,
+        token: CancellationToken | undefined,
+        call: (options: SkillProviderCallOptions) => Promise<T>
+    ): Promise<T> {
+        const controller = new AbortController();
+        const subscription = token?.onCancellationRequested(() => controller.abort());
+        if (token?.isCancellationRequested) {
+            controller.abort();
+        }
+        try {
+            return await call({ signal: controller.signal });
+        } catch (error) {
+            if (controller.signal.aborted) {
+                throw new ResponseError(-32800, `Skill provider ${operation} cancelled`);
+            }
+            console.error(`Skill provider ${operation} failed`, {
+                sessionId: this.sessionId,
+                error,
+            });
+            throw skillProviderFailure(operation);
+        } finally {
+            subscription?.dispose();
+        }
     }
 
     /**
@@ -1795,6 +3119,7 @@ export class CopilotSession {
      * @internal This method is typically called internally when creating a session.
      */
     registerHooks(hooks?: SessionHooks): void {
+        this.assertConnected();
         this.hooks = hooks;
     }
 
@@ -1805,6 +3130,7 @@ export class CopilotSession {
      * @internal This method is typically called internally when creating a session.
      */
     registerTransformCallbacks(callbacks?: Map<string, SectionTransformFn>): void {
+        this.assertConnected();
         this.transformCallbacks = callbacks;
     }
 
@@ -1819,6 +3145,7 @@ export class CopilotSession {
     async _handleSystemMessageTransform(
         sections: Record<string, { content: string }>
     ): Promise<{ sections: Record<string, { content: string }> }> {
+        this.assertConnected();
         const result: Record<string, { content: string }> = {};
 
         for (const [sectionId, { content }] of Object.entries(sections)) {
@@ -1848,6 +3175,7 @@ export class CopilotSession {
      * @internal This method is for internal use by the SDK.
      */
     async _handleUserInputRequest(request: unknown): Promise<UserInputResponse> {
+        this.assertConnected();
         if (!this.userInputHandler) {
             // No handler registered, throw error
             throw new Error("User input requested but no handler registered");
@@ -1865,6 +3193,70 @@ export class CopilotSession {
     }
 
     /**
+     * Asks the registered handler for a secret. Any failure, a malformed answer,
+     * or an abort cancels the prompt, so the program that asked fails instead
+     * of receiving a wrong value. Never logs the answer.
+     *
+     * @param cancelled - Aborted when the runtime no longer needs the answer.
+     * @internal This method is for internal use by the SDK.
+     */
+    async _handleShellAuthenticationRequest(
+        request: ShellAuthenticationRequest,
+        cancelled: AbortSignal
+    ): Promise<ShellAuthenticationResponse> {
+        const handler = this.shellAuthenticationHandler;
+        if (
+            !handler ||
+            cancelled.aborted ||
+            this.pendingShellAuthenticationRequests.has(request.requestId)
+        ) {
+            return { action: "cancel" };
+        }
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        cancelled.addEventListener("abort", abort, { once: true });
+        this.pendingShellAuthenticationRequests.set(request.requestId, controller);
+        try {
+            // A handler that never settles after its prompt is cancelled must not
+            // keep the request open.
+            const cancellation = new Promise<undefined>((resolve) => {
+                controller.signal.addEventListener("abort", () => resolve(undefined), {
+                    once: true,
+                });
+            });
+            const result = await Promise.race([
+                Promise.resolve(
+                    handler(request, {
+                        sessionId: this.sessionId,
+                        signal: controller.signal,
+                    })
+                ),
+                cancellation,
+            ]);
+            if (
+                controller.signal.aborted ||
+                result?.action !== "accept" ||
+                typeof result.value !== "string"
+            ) {
+                return { action: "cancel" };
+            }
+            return { action: "accept", value: result.value };
+        } catch (error) {
+            // Cancelling the prompt settles the race above, so only handler failures land here.
+            // The error's message or name could contain the answer, so only its type is logged.
+            console.error("Shell authentication handler failed", {
+                sessionId: this.sessionId,
+                requestId: request.requestId,
+                errorType: errorTypeName(error),
+            });
+            return { action: "cancel" };
+        } finally {
+            cancelled.removeEventListener("abort", abort);
+            this.pendingShellAuthenticationRequests.delete(request.requestId);
+        }
+    }
+
+    /**
      * Handles a hooks invocation from the Copilot CLI.
      *
      * @param hookType - The type of hook being invoked
@@ -1873,6 +3265,7 @@ export class CopilotSession {
      * @internal This method is for internal use by the SDK.
      */
     async _handleHooksInvoke(hookType: string, input: unknown): Promise<unknown> {
+        this.assertConnected();
         if (!this.hooks) {
             return undefined;
         }
@@ -1883,7 +3276,7 @@ export class CopilotSession {
         // is left alone — the user-facing handler types still cast unknown to the
         // specific HookInput, so a runtime type mismatch surfaces as a normal
         // TypeError in user code rather than being silently masked.
-        const normalized = deserializeHookInput(input);
+        const normalized = normalizeHookError(hookType, deserializeHookInput(input));
 
         type GenericHandler = (
             input: unknown,
@@ -1901,6 +3294,8 @@ export class CopilotSession {
             sessionEnd: this.hooks.onSessionEnd as GenericHandler | undefined,
             errorOccurred: this.hooks.onErrorOccurred as GenericHandler | undefined,
             agentStop: this.hooks.onAgentStop as GenericHandler | undefined,
+            subagentStart: this.hooks.onSubagentStart as GenericHandler | undefined,
+            subagentStop: this.hooks.onSubagentStop as GenericHandler | undefined,
         };
 
         const handler = handlerMap[hookType];
@@ -1922,6 +3317,7 @@ export class CopilotSession {
      *
      * This returns the complete conversation history including user messages,
      * assistant responses, tool executions, and other session events.
+     * Use getRawEvents for archives containing integers outside JavaScript's safe range.
      *
      * @returns A promise that resolves with an array of all session events
      * @throws Error if the session has been disconnected or the connection fails
@@ -1942,6 +3338,20 @@ export class CopilotSession {
         });
 
         return (response as { events: SessionEvent[] }).events;
+    }
+
+    /**
+     * Retrieves history with unsafe integers preserved as bigint values.
+     * Timestamp strings, explicit nulls, and unknown fields are retained.
+     * Pass the result directly to taskAnalytics.classifyTrajectory; JSON.stringify
+     * does not support bigint, but that RPC's encoder does.
+     */
+    async getRawEvents(): Promise<TrajectoryJsonValue[]> {
+        const response = await this.connection.sendRequest<{ events: TrajectoryJsonValue[] }>(
+            "session.getMessages",
+            { sessionId: this.sessionId, [rawHistoryResponse]: true }
+        );
+        return response.events;
     }
 
     /**
@@ -1966,13 +3376,29 @@ export class CopilotSession {
      * ```
      */
     async disconnect(): Promise<void> {
-        if (this.disconnected) {
+        if (this.disconnected || this.disconnecting) {
             return;
         }
-        await this.connection.sendRequest("session.destroy", {
-            sessionId: this.sessionId,
-        });
-        this._markDisconnected();
+        this.disconnecting = true;
+        try {
+            let response: { success: boolean; error?: string } = { success: false };
+            for (let attempt = 0; attempt < 2 && !response.success; attempt++) {
+                response = (await this.connection.sendRequest("session.detach", {
+                    sessionId: this.sessionId,
+                })) as { success: boolean; error?: string };
+            }
+            if (!response.success) {
+                throw new Error(
+                    `Failed to disconnect session ${this.sessionId}: ${response.error || "Unknown error"}`
+                );
+            }
+            const release = this.releaseFromClient;
+            this._markDisconnected();
+            release?.();
+        } catch (error) {
+            this.disconnecting = false;
+            throw error;
+        }
     }
 
     /** Enables `await using session = ...` syntax for automatic cleanup. */
@@ -2017,6 +3443,10 @@ export class CopilotSession {
      * ```typescript
      * await session.setModel("gpt-5.4");
      * await session.setModel("claude-sonnet-4.6", { reasoningEffort: "high" });
+     *
+     * // Select Copilot Fusion and its tier in one call, like
+     * // `copilot --model fusion --fusion-tier high`.
+     * await session.setModel("fusion", { fusionTier: "high" });
      * ```
      */
     async setModel(
@@ -2026,9 +3456,165 @@ export class CopilotSession {
             reasoningSummary?: ReasoningSummary;
             contextTier?: ContextTier;
             modelCapabilities?: ModelCapabilitiesOverride;
+            /**
+             * Routing preference to apply when `model` is `auto`.
+             *
+             * Pass `null` to return to the provider's default Auto routing. The
+             * runtime rejects this option when `model` is anything other than
+             * `auto`; use {@link setAutoTier} to change the preference without
+             * changing the selected model.
+             *
+             * For Copilot Fusion, prefer `fusionTier`. The `balance`,
+             * `hydrafusion` and `hydrafusion-max` identifiers it replaces
+             * remain accepted but are deprecated.
+             *
+             * @experimental Part of an experimental Auto routing surface and may
+             * change or be removed in a future release.
+             */
+            autoTier?: AutoTier | null;
+            /**
+             * Copilot Fusion tier to apply when `model` is `fusion` or `auto`,
+             * matching the CLI's `--fusion-tier`.
+             *
+             * The runtime resolves the tier to the Auto routing preference it
+             * stands for and stages it exactly like `autoTier`. Cannot be
+             * combined with `autoTier`; use {@link setFusionTier} to change the
+             * tier without changing the selected model.
+             *
+             * @experimental Part of an experimental Auto routing surface and may
+             * change or be removed in a future release.
+             */
+            fusionTier?: FusionTier;
         }
     ): Promise<void> {
         await this.rpc.model.switchTo({ modelId: model, ...options });
+    }
+
+    /**
+     * Change the Auto routing preference without changing the selected model.
+     *
+     * The runtime does not apply the preference immediately. It records the
+     * request and commits it only when a later user turn using the `auto` model
+     * successfully obtains a usable model from the provider. A `pending` status
+     * therefore confirms that the request was accepted, not that it took effect.
+     *
+     * Watch for the outcome through the `session.model_change` event on success,
+     * or the ephemeral `session.auto_tier_switch_failed` event on failure. You
+     * can also read the current committed and in-flight state at any time with
+     * `session.rpc.model.getCurrent()`.
+     *
+     * Only the most recent request survives: issuing a new request replaces any
+     * earlier one that has not yet been claimed by a turn.
+     *
+     * For Copilot Fusion, prefer {@link setFusionTier}. The `balance`,
+     * `hydrafusion` and `hydrafusion-max` identifiers it replaces remain
+     * accepted but are deprecated.
+     *
+     * @param autoTier - Routing preference to activate, or `null` to return to
+     *   the provider's default Auto routing
+     * @returns The runtime's immediate acknowledgement and Auto preference snapshot
+     *
+     * @experimental Part of an experimental Auto routing surface and may change
+     * or be removed in a future release.
+     *
+     * @example
+     * ```typescript
+     * const result = await session.setAutoTier("intelligence");
+     * if (result.status === "pending") {
+     *     // Takes effect on a later turn that uses the `auto` model.
+     * }
+     * ```
+     */
+    async setAutoTier(autoTier: AutoTier | null): Promise<ModelSwitchAutoTierResult> {
+        return await this.rpc.model.switchAutoTier({ autoTier });
+    }
+
+    /**
+     * Change the Copilot Fusion tier without changing the selected model,
+     * naming the tier as the CLI's `--fusion-tier` does.
+     *
+     * The runtime resolves the tier to the Auto routing preference it stands
+     * for and then handles the request exactly like {@link setAutoTier}: it
+     * takes effect on a later user turn that uses the `fusion` or `auto`
+     * model. To return to the provider's default routing, call
+     * `setAutoTier(null)`.
+     *
+     * @param fusionTier - Copilot Fusion tier to activate
+     * @returns The runtime's immediate acknowledgement and Auto preference snapshot
+     *
+     * @experimental Part of an experimental Auto routing surface and may change
+     * or be removed in a future release.
+     *
+     * @example
+     * ```typescript
+     * const result = await session.setFusionTier("max");
+     * if (result.status === "pending") {
+     *     // Takes effect on a later turn that uses Copilot Fusion.
+     * }
+     * ```
+     */
+    async setFusionTier(fusionTier: FusionTier): Promise<ModelSwitchAutoTierResult> {
+        return await this.rpc.model.switchFusionTier({ fusionTier });
+    }
+
+    /**
+     * Replace the tools this client supplies to the session.
+     *
+     * `tools` becomes the complete set of tools this client implements,
+     * replacing the ones it supplied when the session was created or resumed,
+     * or in an earlier call. Built-in, MCP, and plugin tools, and tools other
+     * connected clients supply, are unaffected. Pass an empty array to remove
+     * all of this client's tools.
+     *
+     * Tools are defined the same way as for `createSession`: calls to tools
+     * with a `handler` are dispatched to it, and tools without one are
+     * declaration-only. Once the runtime accepts the replacement, every tool
+     * call this session dispatches uses the new handlers; calls already
+     * running finish on their original handlers. If the runtime rejects the
+     * replacement, this rejects and the previous tools and handlers stay in
+     * place. Concurrent calls on the same session are applied one at a time,
+     * in the order they are made.
+     *
+     * The agent sees the new tools from its next model request, which can fall
+     * within a turn in progress. A model request already in flight was made
+     * with the previous tools, so the agent can still call a tool you removed.
+     * If no connected client supplies a tool with that name any more, the call
+     * fails with an error that tells the agent the tool is no longer available,
+     * and the turn continues. If you don't want the agent to see that failure,
+     * replace tools while the session is idle.
+     *
+     * @param tools - The complete set of tools this client supplies
+     * @throws Error if the session disconnects before the replacement is applied
+     *
+     * @experimental Wraps the experimental `session.tools.set` RPC and may change
+     * or be removed in a future release.
+     *
+     * @example
+     * ```typescript
+     * await session.setTools([
+     *     defineTool("search_issues", {
+     *         description: "Search the issues shown on the current page",
+     *         parameters: z.object({ query: z.string() }),
+     *         handler: async ({ query }) => searchIssues(query),
+     *     }),
+     * ]);
+     * ```
+     */
+    async setTools(
+        tools: NonNullable<NonNullable<CreateSessionOptions["tools"]>["definitions"]>
+    ): Promise<void> {
+        this.assertConnected();
+        const definitions = tools.map(toToolDefinition);
+        const replacement = this.setToolsQueue.then(async () => {
+            this.assertConnected();
+            await this.rpc.tools.set({ tools: definitions });
+            this.registerTools(tools);
+        });
+        this.setToolsQueue = replacement.then(
+            () => undefined,
+            () => undefined
+        );
+        await replacement;
     }
 
     /**
@@ -2094,200 +3680,40 @@ function toCanvasRpcError(error: unknown): ResponseError<unknown> {
     return new ResponseError(ErrorCodes.InternalError, message, { code, message });
 }
 
-type FactoryResultValidationCategory =
-    | "unsupported_type"
-    | "non_finite_number"
-    | "negative_zero"
-    | "cyclic_value"
-    | "nested_undefined"
-    | "unsupported_object";
-
-interface StrictJsonValidationContext {
-    code: "factory_result_not_json" | "factory_step_not_json";
-    label: string;
-    allowTopLevelUndefined: boolean;
+// The provider's own error text is deliberately not forwarded to the runtime.
+function skillProviderFailure(operation: string): ResponseError<undefined> {
+    return new ResponseError(ErrorCodes.InternalError, `Skill provider ${operation} failed`);
 }
 
-function strictJsonValidationError(
-    context: StrictJsonValidationContext,
-    category: FactoryResultValidationCategory,
-    message: string,
-    path: string
-): ResponseError<{ code: string; category: FactoryResultValidationCategory; path: string }> {
-    return new ResponseError(ErrorCodes.InternalError, message, {
-        code: context.code,
-        category,
-        path,
-    });
+/**
+ * Names a thrown value's class, as the other SDKs log an exception's type. Reads the class from
+ * the prototype, never the error's own `name` or `message`, which the thrower can set to anything.
+ */
+function errorTypeName(error: unknown): string {
+    if ((typeof error !== "object" && typeof error !== "function") || error === null) {
+        return typeof error;
+    }
+    try {
+        const name: unknown = Object.getPrototypeOf(error)?.constructor?.name;
+        return typeof name === "string" && name !== "" ? name : typeof error;
+    } catch {
+        // A getter or proxy trap can throw, and logging must not.
+        return typeof error;
+    }
 }
 
-function assertStrictJson(
-    value: unknown,
-    context: StrictJsonValidationContext
-): asserts value is JsonValue | undefined {
-    const ancestors = new Set<object>();
-
-    const visit = (current: unknown, path: string, allowUndefined: boolean): void => {
-        if (current === undefined) {
-            if (allowUndefined) {
-                return;
-            }
-            throw strictJsonValidationError(
-                context,
-                "nested_undefined",
-                `${context.label} contains nested undefined at ${path}`,
-                path
-            );
-        }
-        if (current === null || typeof current === "boolean" || typeof current === "string") {
-            return;
-        }
-        if (typeof current === "number") {
-            if (!Number.isFinite(current)) {
-                throw strictJsonValidationError(
-                    context,
-                    "non_finite_number",
-                    `${context.label} contains a non-finite number at ${path}`,
-                    path
-                );
-            }
-            // JSON serializes -0 as "0", so a journaled -0 would come back as 0
-            // after a resume and break the lossless replay guarantee.
-            if (Object.is(current, -0)) {
-                throw strictJsonValidationError(
-                    context,
-                    "negative_zero",
-                    `${context.label} contains negative zero at ${path}; normalize it to 0`,
-                    path
-                );
-            }
-            return;
-        }
-        if (
-            typeof current === "function" ||
-            typeof current === "symbol" ||
-            typeof current === "bigint"
-        ) {
-            throw strictJsonValidationError(
-                context,
-                "unsupported_type",
-                `${context.label} contains a function, symbol, or BigInt at ${path}`,
-                path
-            );
-        }
-        if (typeof current !== "object") {
-            throw strictJsonValidationError(
-                context,
-                "unsupported_type",
-                `${context.label} contains a function, symbol, or BigInt at ${path}`,
-                path
-            );
-        }
-        if (ancestors.has(current)) {
-            throw strictJsonValidationError(
-                context,
-                "cyclic_value",
-                `${context.label} contains a cyclic reference at ${path}`,
-                path
-            );
-        }
-
-        ancestors.add(current);
-        try {
-            if (Array.isArray(current)) {
-                const keys = Reflect.ownKeys(current);
-                if (
-                    keys.length !== current.length + 1 ||
-                    keys.some(
-                        (key) =>
-                            key !== "length" &&
-                            (typeof key !== "string" ||
-                                !/^(0|[1-9]\d*)$/.test(key) ||
-                                Number(key) >= current.length)
-                    )
-                ) {
-                    throw strictJsonValidationError(
-                        context,
-                        "unsupported_object",
-                        `${context.label} contains a non-JSON array property at ${path}`,
-                        path
-                    );
-                }
-                for (let index = 0; index < current.length; index++) {
-                    const descriptor = Object.getOwnPropertyDescriptor(current, String(index));
-                    if (
-                        descriptor === undefined ||
-                        !descriptor.enumerable ||
-                        !("value" in descriptor)
-                    ) {
-                        throw strictJsonValidationError(
-                            context,
-                            "unsupported_object",
-                            `${context.label} contains a non-JSON array property at ${path}[${index}]`,
-                            `${path}[${index}]`
-                        );
-                    }
-                    visit(descriptor.value, `${path}[${index}]`, false);
-                }
-                return;
-            }
-
-            const prototype = Object.getPrototypeOf(current);
-            if (prototype !== Object.prototype && prototype !== null) {
-                throw strictJsonValidationError(
-                    context,
-                    "unsupported_object",
-                    `${context.label} contains a non-JSON object at ${path}`,
-                    path
-                );
-            }
-            for (const key of Reflect.ownKeys(current)) {
-                if (typeof key === "symbol") {
-                    throw strictJsonValidationError(
-                        context,
-                        "unsupported_type",
-                        `${context.label} contains a function, symbol, or BigInt at ${path}`,
-                        path
-                    );
-                }
-                const propertyPath = /^[A-Za-z_$][\w$]*$/.test(key)
-                    ? `${path}.${key}`
-                    : `${path}[${JSON.stringify(key)}]`;
-                const descriptor = Object.getOwnPropertyDescriptor(current, key);
-                if (
-                    descriptor === undefined ||
-                    !descriptor.enumerable ||
-                    !("value" in descriptor)
-                ) {
-                    throw strictJsonValidationError(
-                        context,
-                        "unsupported_object",
-                        `${context.label} contains a non-JSON property at ${propertyPath}`,
-                        propertyPath
-                    );
-                }
-                visit(descriptor.value, propertyPath, false);
-            }
-        } finally {
-            ancestors.delete(current);
-        }
-    };
-
-    visit(value, "$", context.allowTopLevelUndefined);
-}
-
-function assertFactoryResult(value: unknown): asserts value is JsonValue | undefined {
+function assertWorkflowResult(value: unknown): asserts value is JsonValue | undefined {
     assertStrictJson(value, {
-        code: "factory_result_not_json",
-        label: "Factory result",
+        code: "workflow_result_not_json",
+        label: "Workflow result",
         allowTopLevelUndefined: true,
     });
 }
 
-function assertFactoryStepResult(value: unknown, key: string): asserts value is JsonValue {
+function assertWorkflowStepResult(value: unknown, key: string): asserts value is JsonValue {
     assertStrictJson(value, {
-        code: "factory_step_not_json",
-        label: `Factory step "${key}" result`,
+        code: "workflow_step_not_json",
+        label: `Workflow step "${key}" result`,
         allowTopLevelUndefined: false,
     });
 }

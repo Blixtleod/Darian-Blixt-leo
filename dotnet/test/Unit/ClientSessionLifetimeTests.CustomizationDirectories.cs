@@ -1,0 +1,230 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+
+#if NET
+using Microsoft.Copilot.Rpc;
+using Xunit;
+
+namespace Microsoft.Copilot.Test.Unit;
+
+public sealed partial class ClientSessionLifetimeTests
+{
+    [Fact]
+    public async Task SkillsDiscovery_Preserves_Null_Calls_And_Method_Groups()
+    {
+        await using var server = await FakeCopilotServer.StartAsync();
+        server.ResponseFactory = _ => new Dictionary<string, object?> { ["skills"] = Array.Empty<object>() };
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
+        });
+        await client.StartAsync();
+        Func<IList<string>?, IList<string>?, IList<string>?, bool?, CancellationToken, Task<ServerSkillList>> discover =
+            client.Rpc.Skills.DiscoverAsync;
+        await client.Rpc.Skills.DiscoverAsync(null);
+        await discover(null, null, null, null, CancellationToken.None);
+        await client.Rpc.Skills.DiscoverWithOptionsAsync(new SkillsDiscoverRequest { ConfigDir = "preview-config" });
+        var requests = server.Requests.Where(request => request.Method == "skills.discover").ToArray();
+        Assert.Equal(3, requests.Length);
+        Assert.False(requests[0].Params.TryGetProperty("configDir", out _));
+        Assert.False(requests[1].Params.TryGetProperty("configDir", out _));
+        Assert.Equal("preview-config", requests[2].Params.GetProperty("configDir").GetString());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task BuiltInAgentAllowlist_Is_Preserved_On_Create_Resume_And_Clone(int kind)
+    {
+        IList<string>? agents = kind switch
+        {
+            0 => null,
+            1 => [],
+            _ => ["explore"]
+        };
+        var createConfig = new CreateSessionOptions
+        {
+            Agents = new SessionAgentOptions
+            {
+                IncludedBuiltInAgents = agents
+            }
+        };
+        var resumeConfig = new ResumeSessionOptions
+        {
+            Agents = new SessionAgentOptions
+            {
+                IncludedBuiltInAgents = agents
+            }
+        };
+        var createClone = createConfig.Clone();
+        var resumeClone = resumeConfig.Clone();
+        agents?.Add("task");
+        string[]? expected = kind == 0 ? null : kind == 1 ? Array.Empty<string>() : ["explore"];
+
+        await using var server = await FakeCopilotServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
+        });
+        await using var created = await client.CreateSessionAsync(createClone);
+        await using var resumed = await client.ResumeSessionAsync("resumed", resumeClone);
+        foreach (var method in new[] { "session.create", "session.resume" })
+        {
+            var payload = Assert.Single(server.Requests, request => request.Method == method).Params;
+            if (expected is null)
+            {
+                Assert.False(payload.GetProperty("agents").TryGetProperty("includedBuiltinAgents", out _));
+            }
+            else
+            {
+                Assert.Equal(expected, payload.GetProperty("agents").GetProperty("includedBuiltinAgents").EnumerateArray().Select(item => item.GetString()));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CustomizationDirectories_Discovery_Omits_Unspecified_Directories()
+    {
+        await using var server = await FakeCopilotServer.StartAsync();
+        server.ResponseFactory = _ => new Dictionary<string, object?>
+        {
+            ["agents"] = Array.Empty<object>(),
+            ["hooks"] = Array.Empty<object>(),
+            ["sources"] = Array.Empty<object>(),
+            ["paths"] = Array.Empty<object>()
+        };
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
+        });
+        IList<string> projects = ["project-root"];
+        await client.StartAsync();
+        await client.Rpc.Agents.DiscoverAsync(projectPaths: projects, excludeHostAgents: true, cancellationToken: CancellationToken.None);
+        await client.Rpc.Agents.GetDiscoveryPathsAsync(projectPaths: projects, excludeHostAgents: true, cancellationToken: CancellationToken.None);
+        await client.Rpc.Hooks.DiscoverAsync(projectPaths: projects, excludeHostHooks: true, cancellationToken: CancellationToken.None);
+        await client.Rpc.Instructions.DiscoverAsync(projectPaths: projects, excludeHostInstructions: true, cancellationToken: CancellationToken.None);
+        await client.Rpc.Instructions.GetDiscoveryPathsAsync(projectPaths: projects, excludeHostInstructions: true, cancellationToken: CancellationToken.None);
+        await client.Rpc.Skills.GetDiscoveryPathsAsync(projectPaths: projects, ignoredSkillsLocations: ["ignored"], excludeHostSkills: true, cancellationToken: CancellationToken.None);
+        foreach (var method in new[]
+        {
+            "agents.discover", "agents.getDiscoveryPaths", "hooks.discover",
+            "instructions.discover", "instructions.getDiscoveryPaths", "skills.getDiscoveryPaths"
+        })
+        {
+            var payload = Assert.Single(server.Requests, request => request.Method == method).Params;
+            Assert.Equal("project-root", Assert.Single(payload.GetProperty("projectPaths").EnumerateArray()).GetString());
+            foreach (var key in new[] { "agentDirectories", "hookDirectories", "instructionDirectories", "skillDirectories" })
+            {
+                Assert.False(payload.TryGetProperty(key, out _));
+            }
+        }
+        await client.Rpc.Agents.DiscoverAsync(agentDirectories: ["explicit-agent-root"]);
+        var explicitPayload = server.Requests.Last(request => request.Method == "agents.discover").Params;
+        Assert.Equal("explicit-agent-root", Assert.Single(explicitPayload.GetProperty("agentDirectories").EnumerateArray()).GetString());
+        Assert.False(explicitPayload.TryGetProperty("projectPaths", out _));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task CustomizationDirectories_Are_Preserved_On_Create_And_Resume(int kind)
+    {
+        IList<string>? roots = kind switch
+        {
+            0 => null,
+            1 => [],
+            _ => ["relative-root", "other-root"]
+        };
+        var directories = new Dictionary<string, IList<string>?>
+        {
+            ["skillDirectories"] = roots?.Select(root => root + "-skills").ToList(),
+            ["agentDirectories"] = roots?.Select(root => root + "-agents").ToList(),
+            ["instructionDirectories"] = roots?.Select(root => root + "-instructions").ToList(),
+            ["hookDirectories"] = roots?.Select(root => root + "-hooks").ToList()
+        };
+        await using var server = await FakeCopilotServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
+        });
+        await using var created = await client.CreateSessionAsync(new CreateSessionOptions
+        { WorkingDirectory = "request-cwd", ConfigDirectory = "create-config", EnableConfigDiscovery = false, Hooks = new SessionHookOptions { EnableRepositoryHooks = false, EnableHostHooks = false, Directories = directories["hookDirectories"] }, Skills = new SessionSkillOptions { Directories = directories["skillDirectories"] }, Agents = new SessionAgentOptions { Directories = directories["agentDirectories"] }, Instructions = new CreateSessionInstructionOptions { Directories = directories["instructionDirectories"] } });
+        await using var resumed = await client.ResumeSessionAsync("resumed", new ResumeSessionOptions
+        { WorkingDirectory = "resume-cwd", ConfigDirectory = "resume-config", EnableConfigDiscovery = false, Hooks = new SessionHookOptions { EnableRepositoryHooks = false, EnableHostHooks = false, Directories = directories["hookDirectories"] }, Skills = new SessionSkillOptions { Directories = directories["skillDirectories"] }, Agents = new SessionAgentOptions { Directories = directories["agentDirectories"] }, Instructions = new SessionInstructionOptions { Directories = directories["instructionDirectories"] } });
+        foreach (var method in new[] { "session.create", "session.resume" })
+        {
+            var payload = Assert.Single(server.Requests, request => request.Method == method).Params;
+            foreach (var entry in directories)
+            {
+                if (entry.Value is null)
+                {
+                    Assert.False(payload.GetProperty(entry.Key.Replace("Directories", "s")).TryGetProperty("directories", out _));
+                }
+                else
+                {
+                    Assert.Equal(entry.Value, payload.GetProperty(entry.Key.Replace("Directories", "s")).GetProperty("directories").EnumerateArray().Select(item => item.GetString()));
+                }
+            }
+            Assert.Equal(method == "session.create" ? "create-config" : "resume-config", payload.GetProperty("configDirectory").GetString());
+            Assert.False(payload.GetProperty("enableConfigDiscovery").GetBoolean());
+            Assert.False(payload.GetProperty("hooks").GetProperty("enableRepositoryHooks").GetBoolean());
+            Assert.False(payload.GetProperty("hooks").GetProperty("enableHostHooks").GetBoolean());
+            Assert.False(payload.GetProperty("filesystem").TryGetProperty("additionalDirectories", out _));
+            Assert.False(payload.GetProperty("agents").TryGetProperty("definitions", out _));
+            Assert.False(payload.GetProperty("hooks").TryGetProperty("hasHandlers", out _));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CustomizationDirectories_Clone_Owns_Its_Lists(bool resume)
+    {
+        SessionOptionsBase original;
+        SessionOptionsBase clone;
+        if (resume)
+        {
+            var config = new ResumeSessionOptions
+            {
+                Agents = new SessionAgentOptions
+                {
+                    Directories = ["agents"]
+                },
+                Hooks = new SessionHookOptions
+                {
+                    Directories = ["hooks"]
+                }
+            };
+            original = config;
+            clone = config.Clone();
+        }
+        else
+        {
+            var config = new CreateSessionOptions
+            {
+                Agents = new SessionAgentOptions
+                {
+                    Directories = ["agents"]
+                },
+                Hooks = new SessionHookOptions
+                {
+                    Directories = ["hooks"]
+                }
+            };
+            original = config;
+            clone = config.Clone();
+        }
+        clone.Agents.Directories!.Add("clone-agents");
+        clone.Hooks.Directories!.Add("clone-hooks");
+        Assert.Equal("agents", Assert.Single(original.Agents.Directories!));
+        Assert.Equal("hooks", Assert.Single(original.Hooks.Directories!));
+        Assert.Collection(clone.Agents.Directories, item => Assert.Equal("agents", item), item => Assert.Equal("clone-agents", item));
+        Assert.Collection(clone.Hooks.Directories, item => Assert.Equal("hooks", item), item => Assert.Equal("clone-hooks", item));
+    }
+}
+#endif

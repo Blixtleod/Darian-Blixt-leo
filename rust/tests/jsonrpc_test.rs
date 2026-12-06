@@ -1,9 +1,10 @@
 #![cfg(feature = "test-support")]
 #![allow(clippy::unwrap_used)]
 
-use github_copilot_sdk::test_support::{JsonRpcClient, JsonRpcNotification, JsonRpcRequest};
+use copilot_sdk::test_support::{JsonRpcClient, JsonRpcNotification, JsonRpcRequest};
+use copilot_sdk::{ErrorKind, ProtocolErrorKind};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, duplex};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 
 /// Write a Content-Length framed JSON-RPC message to a writer.
 async fn write_framed(writer: &mut (impl AsyncWrite + Unpin), body: &[u8]) {
@@ -41,7 +42,7 @@ async fn request_response_round_trip() {
     let (client_write, mut server_read) = duplex(4096);
     let (mut server_write, client_read) = duplex(4096);
 
-    let (notification_tx, _) = broadcast::channel(16);
+    let (notification_tx, _) = mpsc::unbounded_channel();
     let (_request_tx, _request_rx) = mpsc::unbounded_channel();
     let request_tx = _request_tx;
 
@@ -100,11 +101,67 @@ async fn request_response_round_trip() {
 }
 
 #[tokio::test]
+async fn unreadable_error_fails_request_and_keeps_reading() {
+    for (error_json, extension_json) in [
+        "null",
+        r#""not an object""#,
+        r#"{"code":-32603,"message":42}"#,
+        r#"{"code":9223372036854775808,"message":"overflow"}"#,
+        r#"{"code":true,"message":"\ud83d"}"#,
+        r#"{"code":-32603,"message":"readable","data":{"detail":true}}"#,
+    ]
+    .into_iter()
+    .flat_map(|error| ["", r#","peerExtension":true"#].map(|extension| (error, extension)))
+    {
+        let (client_write, mut server_read) = duplex(4096);
+        let (mut server_write, client_read) = duplex(4096);
+        let (notification_tx, _) = mpsc::unbounded_channel();
+        let (request_tx, _request_rx) = mpsc::unbounded_channel();
+        let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
+
+        let peer = async {
+            for i in 0..2 {
+                let request: JsonRpcRequest =
+                    serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+                let payload = if i == 0 {
+                    format!(r#""error":{error_json}"#)
+                } else {
+                    r#""result":{"recovered":true}"#.to_string()
+                };
+                let body = format!(
+                    r#"{{"jsonrpc":"2.0","id":{}{extension_json},{payload}}}"#,
+                    request.id
+                );
+                write_framed(&mut server_write, body.as_bytes()).await;
+            }
+        };
+        let requests = async {
+            let first = client.send_request("bad", None).await;
+            if error_json.contains("readable") {
+                let error = first.unwrap().error.unwrap();
+                assert_eq!(error.message, "readable");
+                assert_eq!(error.data, Some(serde_json::json!({"detail": true})));
+            } else {
+                let error = first.expect_err("malformed error must fail its request");
+                assert!(matches!(error.kind(), ErrorKind::Json), "{error:?}");
+            }
+            let next = client.send_request("next", None).await.unwrap();
+            assert_eq!(next.result, Some(serde_json::json!({"recovered": true})));
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(peer, requests);
+        })
+        .await
+        .expect("requests did not settle while the peer remained connected");
+    }
+}
+
+#[tokio::test]
 async fn notification_broadcasting() {
     let (_client_write, _discard) = duplex(4096);
     let (mut server_write, client_read) = duplex(4096);
 
-    let (notification_tx, mut notification_rx) = broadcast::channel(16);
+    let (notification_tx, mut notification_rx) = mpsc::unbounded_channel();
     let (request_tx, _request_rx) = mpsc::unbounded_channel();
 
     let _client = JsonRpcClient::new(_client_write, client_read, notification_tx, request_tx);
@@ -128,7 +185,7 @@ async fn notification_broadcasting() {
             .unwrap();
 
     assert_eq!(received.method, "session.event");
-    assert_eq!(received.params.unwrap()["session_id"], "s1");
+    assert_eq!(received.params.as_ref().unwrap()["session_id"], "s1");
 }
 
 #[tokio::test]
@@ -136,7 +193,7 @@ async fn server_request_forwarding() {
     let (_client_write, _discard) = duplex(4096);
     let (mut server_write, client_read) = duplex(4096);
 
-    let (notification_tx, _) = broadcast::channel(16);
+    let (notification_tx, _) = mpsc::unbounded_channel();
     let (request_tx, mut request_rx) = mpsc::unbounded_channel();
 
     let _client = JsonRpcClient::new(_client_write, client_read, notification_tx, request_tx);
@@ -162,86 +219,40 @@ async fn server_request_forwarding() {
 
 #[tokio::test]
 async fn error_response_round_trip() {
-    let (client_write, mut server_read) = duplex(4096);
-    let (mut server_write, client_read) = duplex(4096);
+    for method in ["bad.method", "sessions.import", "memories.import"] {
+        let (client_write, mut server_read) = duplex(4096);
+        let (mut server_write, client_read) = duplex(4096);
+        let (notification_tx, _) = mpsc::unbounded_channel();
+        let (request_tx, _) = mpsc::unbounded_channel();
+        let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
+        let message = "Unsupported session record type 'private-import-content'.";
+        let data = serde_json::json!({"externalId": "private-import-id"});
 
-    let (notification_tx, _) = broadcast::channel(16);
-    let (request_tx, _) = mpsc::unbounded_channel();
-
-    let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
-
-    let server_handle = tokio::spawn(async move {
-        // Read request
-        let mut header = String::new();
-        loop {
-            let mut byte = [0u8; 1];
-            tokio::io::AsyncReadExt::read_exact(&mut server_read, &mut byte)
-                .await
-                .unwrap();
-            header.push(byte[0] as char);
-            if header.ends_with("\r\n\r\n") {
-                break;
-            }
-        }
-        let length: usize = header
-            .trim()
-            .strip_prefix("Content-Length: ")
-            .unwrap()
-            .parse()
-            .unwrap();
-        let mut buf = vec![0u8; length];
-        tokio::io::AsyncReadExt::read_exact(&mut server_read, &mut buf)
-            .await
-            .unwrap();
-        let request: JsonRpcRequest = serde_json::from_slice(&buf).unwrap();
-
-        // Send error response
-        let error_response = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": request.id,
-            "error": { "code": -32600, "message": "Invalid Request" }
-        });
-        write_framed(
-            &mut server_write,
-            &serde_json::to_vec(&error_response).unwrap(),
-        )
-        .await;
-    });
-
-    let response = client.send_request("bad.method", None).await.unwrap();
-    server_handle.await.unwrap();
-
-    assert!(response.is_error());
-    let error = response.error.unwrap();
-    assert_eq!(error.code, -32600);
-    assert_eq!(error.message, "Invalid Request");
-}
-
-#[tokio::test]
-async fn read_loop_terminates_on_eof() {
-    let (client_write, _discard) = duplex(4096);
-    let (server_write, client_read) = duplex(4096);
-
-    let (notification_tx, _) = broadcast::channel(16);
-    let (request_tx, _) = mpsc::unbounded_channel();
-
-    let _client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
-
-    // Drop the server side — the read loop should see EOF and stop.
-    drop(server_write);
-
-    // Give the read loop time to notice EOF.
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let peer = async {
+            let request: JsonRpcRequest =
+                serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+            assert_eq!(request.method, method);
+            let response = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request.id,
+                "error": { "code": -32600, "message": message, "data": data }
+            });
+            write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
+        };
+        let (response, ()) = tokio::join!(client.send_request(method, None), peer);
+        let error = response.unwrap().error.unwrap();
+        assert_eq!(error.code, -32600);
+        assert_eq!(error.message, message);
+        assert_eq!(error.data, Some(data));
+    }
 }
 
 /// Cancel-safety regression: dropping a `write()` future after the actor has
 /// committed to writing must NOT produce a partial frame on the wire.
 ///
-/// Strategy: spawn a reader task that waits before draining the wire, so
-/// the actor's `write_all` blocks waiting for room. Race the caller's
-/// future against a sleep; when the sleep wins, the caller's future is
-/// dropped while suspended on `ack_rx.await`. Release the reader and
-/// verify both frames land on the wire intact.
+/// Strategy: read a prefix to acknowledge that writing has begun, then
+/// cancel the caller while the rest of the frame cannot fit in the wire.
+/// Drain the wire and verify both frames land on it intact.
 ///
 /// Closes RFD-400 finding #1: `JsonRpcClient::write` was holding a Tokio
 /// mutex across `write_all` + `flush`, so caller cancellation mid-frame
@@ -252,21 +263,40 @@ async fn read_loop_terminates_on_eof() {
 async fn write_actor_completes_on_caller_cancel() {
     use std::sync::Arc;
 
-    use tokio::sync::Notify;
-
     let (client_write, mut server_read) = duplex(8);
     let (_server_write, client_read) = duplex(8);
 
-    let (notification_tx, _) = broadcast::channel(16);
+    let (notification_tx, _) = mpsc::unbounded_channel();
     let (request_tx, _) = mpsc::unbounded_channel();
     let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
 
-    // Reader task that waits for `start` before draining; this gives us
-    // a window where the actor's write_all is suspended waiting for room.
-    let start = Arc::new(Notify::new());
-    let start_clone = start.clone();
+    let frame_a = JsonRpcRequest {
+        jsonrpc: "2.0".to_string(),
+        id: 100,
+        method: "first.write".to_string(),
+        params: None,
+    };
+    let frame_b = JsonRpcRequest {
+        jsonrpc: "2.0".to_string(),
+        id: 101,
+        method: "second.write".to_string(),
+        params: None,
+    };
+
+    let mut prefix = [0; 8];
+    {
+        let writing = client.write(&frame_a);
+        tokio::pin!(writing);
+        tokio::select! {
+            _ = &mut writing => panic!("write completed before the wire was drained"),
+            result = server_read.read_exact(&mut prefix) => { result.unwrap(); }
+        }
+        // The entire frame cannot fit in the eight-byte wire even after this
+        // prefix is read, so cancellation is inside a committed, incomplete write.
+    }
+
     let reader_task = tokio::spawn(async move {
-        start_clone.notified().await;
+        let mut server_read = std::io::Cursor::new(prefix).chain(server_read);
         let mut frames = Vec::new();
         for _ in 0..2 {
             let mut header = String::new();
@@ -296,41 +326,13 @@ async fn write_actor_completes_on_caller_cancel() {
         frames
     });
 
-    let frame_a = JsonRpcRequest {
-        jsonrpc: "2.0".to_string(),
-        id: 100,
-        method: "first.write".to_string(),
-        params: None,
-    };
-    let frame_b = JsonRpcRequest {
-        jsonrpc: "2.0".to_string(),
-        id: 101,
-        method: "second.write".to_string(),
-        params: None,
-    };
-
-    // First write: race the future against a sleep. With the reader
-    // gated, the actor's write_all blocks at the 8-byte buffer boundary,
-    // so the future stays suspended on `ack_rx.await`. The sleep wins
-    // after 50ms, dropping the caller's future. The actor still owns the
-    // write and must complete it once the reader drains.
-    tokio::select! {
-        _ = client.write(&frame_a) => panic!("write completed too quickly to test cancellation"),
-        _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
-    }
-
-    // Enqueue the second write before releasing the reader. Both frames
-    // are now in the actor's queue; the actor will drain them in order
-    // once the reader starts pulling bytes.
+    // The actor must finish the cancelled caller's frame before this next one.
     let second_handle = tokio::spawn({
         let frame_b = frame_b.clone();
-        let client_arc = std::sync::Arc::new(client);
+        let client_arc = Arc::new(client);
         let client_clone = client_arc.clone();
         async move { client_clone.write(&frame_b).await }
     });
-
-    // Release the reader so both frames can flow through the actor.
-    start.notify_one();
 
     let frames = reader_task.await.unwrap();
     second_handle.await.unwrap().unwrap();
@@ -340,6 +342,174 @@ async fn write_actor_completes_on_caller_cancel() {
     assert_eq!(frames[0].id, 100);
     assert_eq!(frames[1].method, "second.write");
     assert_eq!(frames[1].id, 101);
+}
+
+#[tokio::test]
+async fn write_failure_stops_writer_and_preserves_pending_response() {
+    use std::error::Error as _;
+    use std::future::Future;
+    use std::io;
+    use std::pin::Pin;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Context, Poll};
+    use tokio::sync::oneshot;
+
+    struct FailingWriter {
+        inner: tokio::io::DuplexStream,
+        first_frame_flushed: bool,
+        partial_written: bool,
+        failed: bool,
+        partial_tx: Option<oneshot::Sender<()>>,
+        release_rx: oneshot::Receiver<()>,
+        dropped_tx: Option<oneshot::Sender<()>>,
+        writes_after_failure: Arc<AtomicUsize>,
+    }
+
+    impl AsyncWrite for FailingWriter {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            if self.failed {
+                self.writes_after_failure.fetch_add(1, Ordering::SeqCst);
+                return Poll::Ready(Err(io::Error::other("write attempted after failure")));
+            }
+            if !self.first_frame_flushed {
+                return Pin::new(&mut self.inner).poll_write(cx, buf);
+            }
+            if !self.partial_written {
+                let result = Pin::new(&mut self.inner).poll_write(cx, &buf[..1]);
+                if matches!(result, Poll::Ready(Ok(1))) {
+                    self.partial_written = true;
+                    self.partial_tx.take().unwrap().send(()).unwrap();
+                }
+                return result;
+            }
+            match Pin::new(&mut self.release_rx).poll(cx) {
+                Poll::Pending => Poll::Pending,
+                Poll::Ready(result) => {
+                    result.unwrap();
+                    self.failed = true;
+                    Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::ConnectionReset,
+                        "injected partial-frame failure",
+                    )))
+                }
+            }
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            let result = Pin::new(&mut self.inner).poll_flush(cx);
+            if matches!(result, Poll::Ready(Ok(()))) {
+                self.first_frame_flushed = true;
+            }
+            result
+        }
+
+        fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.inner).poll_shutdown(cx)
+        }
+    }
+
+    impl Drop for FailingWriter {
+        fn drop(&mut self) {
+            let _ = self.dropped_tx.take().unwrap().send(());
+        }
+    }
+
+    let (client_write, mut server_read) = duplex(4096);
+    let (mut server_write, client_read) = duplex(4096);
+    let (partial_tx, partial_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    let (dropped_tx, dropped_rx) = oneshot::channel();
+    let writes_after_failure = Arc::new(AtomicUsize::new(0));
+    let writer = FailingWriter {
+        inner: client_write,
+        first_frame_flushed: false,
+        partial_written: false,
+        failed: false,
+        partial_tx: Some(partial_tx),
+        release_rx,
+        dropped_tx: Some(dropped_tx),
+        writes_after_failure: writes_after_failure.clone(),
+    };
+    let (notification_tx, _) = mpsc::unbounded_channel();
+    let (request_tx, _request_rx) = mpsc::unbounded_channel();
+    let client = JsonRpcClient::new(writer, client_read, notification_tx, request_tx);
+
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let first = client.send_request("test.first", None);
+        tokio::pin!(first);
+        assert!(futures_util::poll!(&mut first).is_pending());
+        let request: JsonRpcRequest =
+            serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+        assert_eq!(request.method, "test.first");
+
+        let second = client.send_request("test.second", None);
+        tokio::pin!(second);
+        assert!(futures_util::poll!(&mut second).is_pending());
+        partial_rx.await.expect("second frame partially written");
+
+        // Polling enqueues the third frame while the writer is held at the failure.
+        let third = client.send_request("test.third", None);
+        tokio::pin!(third);
+        assert!(futures_util::poll!(&mut third).is_pending());
+        release_tx.send(()).unwrap();
+
+        let error = second.await.expect_err("partial-frame write must fail");
+        assert_eq!(error.kind(), &ErrorKind::Io);
+        let source = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+        assert_eq!(source.kind(), io::ErrorKind::ConnectionReset);
+        assert_eq!(source.to_string(), "injected partial-frame failure");
+
+        let queued = third.await.expect_err("queued frame must not be written");
+        assert_eq!(queued.kind(), &ErrorKind::Io);
+        assert_eq!(
+            queued
+                .source()
+                .unwrap()
+                .downcast_ref::<io::Error>()
+                .unwrap()
+                .kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        dropped_rx.await.expect("failed writer must be dropped");
+        assert_eq!(writes_after_failure.load(Ordering::SeqCst), 0);
+
+        let late = client.send_request("test.late", None).await.unwrap_err();
+        assert_eq!(
+            late.source()
+                .unwrap()
+                .downcast_ref::<io::Error>()
+                .unwrap()
+                .kind(),
+            io::ErrorKind::BrokenPipe
+        );
+
+        // Writer failure must not cancel the reader or discard already-sent replies.
+        let response = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": request.id,
+            "result": { "drained": true }
+        });
+        write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
+        let response = first.await.expect("pending response must still be drained");
+        assert_eq!(
+            response.result,
+            Some(serde_json::json!({ "drained": true }))
+        );
+
+        let mut remaining = Vec::new();
+        server_read.read_to_end(&mut remaining).await.unwrap();
+        assert_eq!(
+            remaining, b"C",
+            "only the second frame's prefix was written"
+        );
+    })
+    .await
+    .expect("writer failure and pending response must settle");
 }
 
 /// Cancel-safety regression: cancelling a `send_request` future before the
@@ -358,7 +528,7 @@ async fn send_request_cancellation_does_not_leak_pending() {
     let (client_write, mut server_read) = duplex(4096);
     let (mut server_write, client_read) = duplex(4096);
 
-    let (notification_tx, _) = broadcast::channel(16);
+    let (notification_tx, _) = mpsc::unbounded_channel();
     let (request_tx, _) = mpsc::unbounded_channel();
     let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
     let client = std::sync::Arc::new(client);
@@ -433,21 +603,11 @@ async fn send_request_cancellation_does_not_leak_pending() {
     server_task.await.unwrap();
 }
 
-#[test]
-fn lone_surrogate_yields_unexpected_end_of_hex_escape() {
-    let error = serde_json::from_slice::<serde_json::Value>(br#""\ud83d""#).unwrap_err();
-
-    assert_eq!(
-        error.to_string(),
-        "unexpected end of hex escape at line 1 column 8"
-    );
-}
-
 #[tokio::test]
 async fn lone_surrogate_frame_is_recovered_without_closing_connection() {
     let (client_write, mut server_read) = duplex(4096);
     let (mut server_write, client_read) = duplex(4096);
-    let (notification_tx, _) = broadcast::channel(16);
+    let (notification_tx, _) = mpsc::unbounded_channel();
     let (request_tx, _) = mpsc::unbounded_channel();
     let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
 
@@ -488,7 +648,7 @@ async fn lone_surrogate_frame_is_recovered_without_closing_connection() {
 async fn unrepairable_frame_remains_fatal() {
     let (client_write, mut server_read) = duplex(4096);
     let (mut server_write, client_read) = duplex(4096);
-    let (notification_tx, _) = broadcast::channel(16);
+    let (notification_tx, _) = mpsc::unbounded_channel();
     let (request_tx, _) = mpsc::unbounded_channel();
     let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
 
@@ -515,11 +675,259 @@ async fn unrepairable_frame_remains_fatal() {
     server_task.await.unwrap();
 }
 
+/// A frame nested deeper than serde_json reads fails only its own operation when
+/// its envelope names a request or response. The connection keeps serving what
+/// follows.
+#[tokio::test]
+async fn deeply_nested_messages_fail_only_their_own_operation() {
+    let (client_write, mut server_read) = duplex(4096);
+    let (mut server_write, client_read) = duplex(4096);
+    let (notification_tx, mut notification_rx) = mpsc::unbounded_channel();
+    let (request_tx, mut request_rx) = mpsc::unbounded_channel();
+    let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
+    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+
+    let peer = async {
+        let first: JsonRpcRequest =
+            serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+        for body in [
+            format!(r#"{{"jsonrpc":"2.0","id":5,"method":"hooks.invoke","params":{deep}}}"#),
+            format!(r#"{{"jsonrpc":"2.0","id":{},"result":{deep}}}"#, first.id),
+            r#"{"jsonrpc":"2.0","method":"session.event","params":{"after":true}}"#.to_string(),
+        ] {
+            write_framed(&mut server_write, body.as_bytes()).await;
+        }
+        // The parse error and the next request can reach the wire in either
+        // order.
+        let (mut parse_error, mut next) = (None, None);
+        for _ in 0..2 {
+            let frame: serde_json::Value =
+                serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+            if frame.get("method").is_some() {
+                next = Some(frame);
+            } else {
+                parse_error = Some(frame);
+            }
+        }
+        let parse_error = parse_error.expect("the deep request is answered");
+        assert_eq!(parse_error["id"], 5);
+        assert_eq!(parse_error["error"]["code"], -32700);
+        let message = parse_error["error"]["message"].as_str().unwrap();
+        assert!(message.contains("recursion limit"), "{message}");
+        let next = next.expect("the next request is sent");
+        let response = format!(
+            r#"{{"jsonrpc":"2.0","id":{},"result":{{"still":"connected"}}}}"#,
+            next["id"]
+        );
+        write_framed(&mut server_write, response.as_bytes()).await;
+    };
+    let caller = async {
+        let error = client
+            .send_request("models.list", None)
+            .await
+            .expect_err("a response nested too deep fails its request");
+        assert!(matches!(error.kind(), ErrorKind::Json), "{error:?}");
+        let notification = notification_rx.recv().await.unwrap();
+        assert_eq!(
+            notification.params,
+            Some(serde_json::json!({"after": true})),
+            "a readable notification after the rejected frames still arrives"
+        );
+        let next = client.send_request("models.list", None).await.unwrap();
+        assert_eq!(next.result, Some(serde_json::json!({"still": "connected"})));
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(peer, caller);
+    })
+    .await
+    .expect("the connection kept serving after the deep frames");
+    assert!(
+        request_rx.try_recv().is_err(),
+        "the deep request reaches no handler"
+    );
+}
+
+/// The CLI answers a frame it could not identify with an error whose `id` is
+/// null, as an older CLI did for a request its parser refused for its nesting
+/// depth (#24583). That request's caller gets the CLI's rejection instead of
+/// waiting forever, and the connection keeps serving the next request.
+#[tokio::test]
+async fn null_id_error_fails_the_pending_request_and_keeps_the_connection() {
+    let (client_write, mut server_read) = duplex(4096);
+    let (mut server_write, client_read) = duplex(4096);
+    let (notification_tx, _) = mpsc::unbounded_channel();
+    let (request_tx, _) = mpsc::unbounded_channel();
+    let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
+
+    let server_task = tokio::spawn(async move {
+        // The CLI reads the request but cannot identify it.
+        read_framed(&mut server_read).await;
+        write_framed(
+            &mut server_write,
+            br#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"recursion limit exceeded at line 1 column 513"}}"#,
+        )
+        .await;
+        let request: JsonRpcRequest =
+            serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+        let response = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": request.id,
+            "result": {"name": "still connected"}
+        });
+        write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
+    });
+
+    let error = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        client.send_request("session.send", None),
+    )
+    .await
+    .expect("the rejected request completes")
+    .unwrap_err();
+    assert_eq!(
+        error.kind(),
+        &ErrorKind::Protocol(ProtocolErrorKind::UncorrelatedRejection {
+            code: -32700,
+            message: "recursion limit exceeded at line 1 column 513".to_string(),
+        })
+    );
+    assert!(!error.is_transport_failure());
+
+    let response = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        client.send_request("models.list", None),
+    )
+    .await
+    .expect("the next request is answered")
+    .unwrap();
+    assert_eq!(
+        response.result.unwrap()["name"],
+        serde_json::json!("still connected")
+    );
+    server_task.await.unwrap();
+}
+
+/// With several requests pending, a null-id error cannot say which one the CLI
+/// rejected, so every pending request fails with the rejection and none
+/// waits. The rejection repeats the CLI's message without its quoted values.
+#[tokio::test]
+async fn null_id_error_fails_every_pending_request() {
+    let (client_write, mut server_read) = duplex(4096);
+    let (mut server_write, client_read) = duplex(4096);
+    let (notification_tx, _) = mpsc::unbounded_channel();
+    let (request_tx, _) = mpsc::unbounded_channel();
+    let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
+
+    let server_task = tokio::spawn(async move {
+        read_framed(&mut server_read).await;
+        read_framed(&mut server_read).await;
+        write_framed(
+            &mut server_write,
+            br#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid type: string \"ghp_secret\", expected u64"}}"#,
+        )
+        .await;
+        let request: JsonRpcRequest =
+            serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+        let response = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": request.id,
+            "result": {"name": "still connected"}
+        });
+        write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
+    });
+
+    let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(
+            client.send_request("session.send", None),
+            client.send_request("models.list", None)
+        )
+    })
+    .await
+    .expect("both pending requests complete");
+    for result in [first, second] {
+        let error = result.unwrap_err();
+        assert_eq!(
+            error.kind(),
+            &ErrorKind::Protocol(ProtocolErrorKind::UncorrelatedRejection {
+                code: -32600,
+                message: "invalid type: string \"…\", expected u64".to_string(),
+            })
+        );
+        assert!(!error.to_string().contains("ghp_secret"), "{error}");
+    }
+
+    let response = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        client.send_request("account.getQuota", None),
+    )
+    .await
+    .expect("the next request is answered")
+    .unwrap();
+    assert_eq!(
+        response.result.unwrap()["name"],
+        serde_json::json!("still connected")
+    );
+    server_task.await.unwrap();
+}
+
+/// A null-id error that arrives with nothing pending fails nothing, and the
+/// connection keeps serving.
+#[tokio::test]
+async fn null_id_error_with_nothing_pending_keeps_the_connection() {
+    let (client_write, mut server_read) = duplex(4096);
+    let (mut server_write, client_read) = duplex(4096);
+    let (notification_tx, mut notifications) = mpsc::unbounded_channel();
+    let (request_tx, _) = mpsc::unbounded_channel();
+    let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
+
+    write_framed(
+        &mut server_write,
+        br#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}"#,
+    )
+    .await;
+    // The read loop handles frames in order: once this notification arrives,
+    // the error before it has been handled.
+    write_framed(
+        &mut server_write,
+        br#"{"jsonrpc":"2.0","method":"session.event","params":{}}"#,
+    )
+    .await;
+    let notification: JsonRpcNotification =
+        tokio::time::timeout(std::time::Duration::from_secs(5), notifications.recv())
+            .await
+            .expect("the notification after the error arrives")
+            .unwrap();
+    assert_eq!(notification.method, "session.event");
+
+    let server_task = tokio::spawn(async move {
+        let request: JsonRpcRequest =
+            serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+        let response = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": request.id,
+            "result": {"name": "still connected"}
+        });
+        write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
+    });
+    let response = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        client.send_request("models.list", None),
+    )
+    .await
+    .expect("the request after the null-id error is answered")
+    .unwrap();
+    assert_eq!(
+        response.result.unwrap()["name"],
+        serde_json::json!("still connected")
+    );
+    server_task.await.unwrap();
+}
+
 #[tokio::test]
 async fn valid_pairs_and_escaped_backslashes_are_untouched() {
     let (client_write, mut server_read) = duplex(4096);
     let (mut server_write, client_read) = duplex(4096);
-    let (notification_tx, _) = broadcast::channel(16);
+    let (notification_tx, _) = mpsc::unbounded_channel();
     let (request_tx, _) = mpsc::unbounded_channel();
     let client = JsonRpcClient::new(client_write, client_read, notification_tx, request_tx);
 
@@ -544,4 +952,124 @@ async fn valid_pairs_and_escaped_backslashes_are_untouched() {
     assert_eq!(result["path"], serde_json::json!(r"C:\ud83d"));
     assert_eq!(result["invalid"], serde_json::json!("\u{FFFD}"));
     server_task.await.unwrap();
+}
+
+/// Once the peer has closed its side, the read loop has ended and failed the
+/// requests waiting for a response. A request sent after that fails at once and
+/// is never written, though the transport may still take writes, as a TCP
+/// socket does after the peer's FIN.
+#[tokio::test]
+async fn request_after_the_peer_closed_fails_at_once() {
+    let (client_write, mut server_read) = duplex(4096);
+    let (server_write, client_read) = duplex(4096);
+    let (notification_tx, _) = mpsc::unbounded_channel();
+    let (request_tx, _request_rx) = mpsc::unbounded_channel();
+    let client = std::sync::Arc::new(JsonRpcClient::new(
+        client_write,
+        client_read,
+        notification_tx,
+        request_tx,
+    ));
+
+    let waiting = tokio::spawn({
+        let client = client.clone();
+        async move { client.send_request("test.wait", None).await }
+    });
+    let request: JsonRpcRequest =
+        serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+    assert_eq!(request.method, "test.wait");
+
+    // The peer closes its side: the read loop ends and fails the waiting request.
+    drop(server_write);
+    let drained = tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+        .await
+        .expect("the waiting request was not failed")
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(drained.to_string(), "request cancelled");
+
+    let late = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        client.send_request("test.late", None),
+    )
+    .await
+    .expect("the request after the close was not refused")
+    .unwrap_err();
+    assert_eq!(late.kind(), &ErrorKind::Io);
+    assert!(late.is_transport_failure());
+
+    // Nothing was written for it: once the client is gone, the pipe holds no frame.
+    drop(client);
+    let mut written = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        server_read.read_to_end(&mut written),
+    )
+    .await
+    .expect("the writer was not released")
+    .unwrap();
+    assert!(written.is_empty(), "frames written: {written:?}");
+}
+
+/// A `session.sendAndWait` refused because the connection is closed is never
+/// written, and dropping its request does not queue a `$/cancelRequest` for the
+/// id that was never sent: the pipe holds no frame at all.
+#[tokio::test]
+async fn send_and_wait_after_the_peer_closed_writes_no_cancel_frame() {
+    let (client_write, mut server_read) = duplex(4096);
+    let (server_write, client_read) = duplex(4096);
+    let (notification_tx, _) = mpsc::unbounded_channel();
+    let (request_tx, _request_rx) = mpsc::unbounded_channel();
+    let client = std::sync::Arc::new(JsonRpcClient::new(
+        client_write,
+        client_read,
+        notification_tx,
+        request_tx,
+    ));
+
+    let waiting = tokio::spawn({
+        let client = client.clone();
+        async move { client.send_request("test.wait", None).await }
+    });
+    let request: JsonRpcRequest =
+        serde_json::from_slice(&read_framed(&mut server_read).await).unwrap();
+    assert_eq!(request.method, "test.wait");
+
+    // The peer closes its side: the read loop ends and fails the waiting request.
+    drop(server_write);
+    tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+        .await
+        .expect("the waiting request was not failed")
+        .unwrap()
+        .unwrap_err();
+
+    let late = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        client.send_request("session.sendAndWait", None),
+    )
+    .await
+    .expect("the request after the close was not refused")
+    .unwrap_err();
+    assert_eq!(late.kind(), &ErrorKind::Io);
+
+    // A frame queued for the writer arrives within moments; none may.
+    if let Ok(frame) = tokio::time::timeout(
+        std::time::Duration::from_millis(300),
+        read_framed(&mut server_read),
+    )
+    .await
+    {
+        panic!("a frame was written: {}", String::from_utf8_lossy(&frame));
+    }
+
+    drop(client);
+    let mut written = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        server_read.read_to_end(&mut written),
+    )
+    .await
+    .expect("the writer was not released")
+    .unwrap();
+    assert!(written.is_empty(), "frames written: {written:?}");
 }

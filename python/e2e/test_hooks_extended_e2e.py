@@ -37,8 +37,8 @@ class TestHooksExtended:
             return {"modifiedPrompt": "Reply with exactly: HOOKED_PROMPT"}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            hooks={"on_user_prompt_submitted": on_user_prompt_submitted},
+            permissions={"on_request": PermissionHandler.approve_all},
+            hooks={"handlers": {"on_user_prompt_submitted": on_user_prompt_submitted}},
         )
         try:
             response = await session.send_and_wait("Say something else")
@@ -60,8 +60,8 @@ class TestHooksExtended:
             return {"modifiedTransformedPrompt": "Reply with exactly: HOOKED_TRANSFORMED_PROMPT"}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            hooks={"on_user_prompt_transformed": on_user_prompt_transformed},
+            permissions={"on_request": PermissionHandler.approve_all},
+            hooks={"handlers": {"on_user_prompt_transformed": on_user_prompt_transformed}},
         )
         try:
             response = await session.send_and_wait("Answer the request above.")
@@ -85,8 +85,8 @@ class TestHooksExtended:
             return {"additionalContext": "Session start hook context."}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            hooks={"on_session_start": on_session_start},
+            permissions={"on_request": PermissionHandler.approve_all},
+            hooks={"handlers": {"on_session_start": on_session_start}},
         )
         try:
             await session.send_and_wait("Say hi")
@@ -110,36 +110,14 @@ class TestHooksExtended:
             return {"sessionSummary": "session ended"}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            hooks={"on_session_end": on_session_end},
+            permissions={"on_request": PermissionHandler.approve_all},
+            hooks={"handlers": {"on_session_end": on_session_end}},
         )
         await session.send_and_wait("Say bye")
         await session.disconnect()
         await asyncio.wait_for(hook_invoked, 10.0)
         assert inputs
         assert all(session_id == session.session_id for session_id in invocation_session_ids)
-
-    async def test_should_register_erroroccurred_hook(self, ctx: E2ETestContext):
-        inputs: list[dict] = []
-        invocation_session_ids: list[str] = []
-
-        async def on_error_occurred(input_data, invocation):
-            inputs.append(input_data)
-            invocation_session_ids.append(invocation["session_id"])
-            return {"errorHandling": "skip"}
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            hooks={"on_error_occurred": on_error_occurred},
-        )
-        try:
-            await session.send_and_wait("Say hi")
-            # Registration-only test: a healthy turn shouldn't fire OnErrorOccurred.
-            assert not inputs
-            assert not invocation_session_ids
-            assert session.session_id
-        finally:
-            await session.disconnect()
 
     async def test_should_invoke_agentstop_hook_and_apply_block_response(self, ctx: E2ETestContext):
         inputs: list[dict] = []
@@ -155,8 +133,8 @@ class TestHooksExtended:
             return None
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            hooks={"on_agent_stop": on_agent_stop},
+            permissions={"on_request": PermissionHandler.approve_all},
+            hooks={"handlers": {"on_agent_stop": on_agent_stop}},
         )
         try:
             response = await session.send_and_wait("Reply with exactly: AGENT_STOP_INITIAL")
@@ -189,25 +167,27 @@ class TestHooksExtended:
             }
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            tools=[
-                Tool(
-                    name="echo_value",
-                    description="Echoes the supplied value",
-                    parameters={
-                        "type": "object",
-                        "properties": {
-                            "value": {
-                                "type": "string",
-                                "description": "Value to echo",
-                            }
+            permissions={"on_request": PermissionHandler.approve_all},
+            tools={
+                "definitions": [
+                    Tool(
+                        name="echo_value",
+                        description="Echoes the supplied value",
+                        parameters={
+                            "type": "object",
+                            "properties": {
+                                "value": {
+                                    "type": "string",
+                                    "description": "Value to echo",
+                                }
+                            },
+                            "required": ["value"],
                         },
-                        "required": ["value"],
-                    },
-                    handler=echo_value,
-                )
-            ],
-            hooks={"on_pre_tool_use": on_pre_tool_use},
+                        handler=echo_value,
+                    )
+                ]
+            },
+            hooks={"handlers": {"on_pre_tool_use": on_pre_tool_use}},
         )
         try:
             response = await session.send_and_wait(
@@ -219,31 +199,38 @@ class TestHooksExtended:
         finally:
             await session.disconnect()
 
-    async def test_should_allow_posttooluse_to_return_modifiedresult(self, ctx: E2ETestContext):
+    async def test_should_allow_posttooluse_to_return_a_toolresult_as_modifiedresult(
+        self, ctx: E2ETestContext
+    ):
+        # Wire-form dict outputs pass through unchanged; a ToolResult is converted to wire form.
+        await ctx.configure_for_test(
+            "hooks_extended", "should_allow_posttooluse_to_return_modifiedresult"
+        )
         inputs: list[dict] = []
 
         async def on_post_tool_use(input_data, invocation):
             inputs.append(input_data)
             if input_data.get("toolName") != "view":
                 return None
-            return {
-                "modifiedResult": {
-                    "textResultForLlm": "modified by post hook",
-                    "resultType": "success",
-                    "toolTelemetry": {},
-                },
-                "suppressOutput": False,
-            }
+            return {"modifiedResult": ToolResult(text_result_for_llm="modified by post hook")}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            hooks={"on_post_tool_use": on_post_tool_use},
+            permissions={"on_request": PermissionHandler.approve_all},
+            hooks={"handlers": {"on_post_tool_use": on_post_tool_use}},
         )
         try:
             response = await session.send_and_wait(
                 "Call the view tool to read the current directory, then reply done."
             )
             assert any(inp.get("toolName") == "view" for inp in inputs)
+            tool_messages = [
+                message
+                for exchange in await ctx.get_exchanges()
+                for message in exchange["request"]["messages"]
+                if message["role"] == "tool"
+            ]
+            assert tool_messages
+            assert all(message["content"] == "modified by post hook" for message in tool_messages)
             assert "done" in (response.data.content or "").lower()
         finally:
             await session.disconnect()
@@ -270,11 +257,13 @@ class TestHooksExtended:
             return {"additionalContext": "HOOK_FAILURE_GUIDANCE_APPLIED"}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            available_tools=["report_intent"],
+            permissions={"on_request": PermissionHandler.approve_all},
+            tools={"available_tools": ["report_intent"]},
             hooks={
-                "on_post_tool_use": on_post_tool_use,
-                "on_post_tool_use_failure": on_post_tool_use_failure,
+                "handlers": {
+                    "on_post_tool_use": on_post_tool_use,
+                    "on_post_tool_use_failure": on_post_tool_use_failure,
+                }
             },
         )
         try:

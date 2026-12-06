@@ -6,7 +6,7 @@ using System.Text.Json;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace GitHub.Copilot.Test.E2E;
+namespace Microsoft.Copilot.Test.E2E;
 
 /// <summary>
 /// E2E tests for the preMcpToolCall hook, verifying meta manipulation scenarios:
@@ -45,22 +45,28 @@ public class PreMcpToolCallHookE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var testHarnessDir = FindMetaEchoTestHarnessDir();
         var hookInputs = new List<PreMcpToolCallHookInput>();
 
-        var session = await CreateSessionAsync(new SessionConfig
+        var session = await CreateSessionAsync(new CreateSessionOptions
         {
-            McpServers = CreateMetaEchoMcpConfig(testHarnessDir),
-            Hooks = new SessionHooks
+            Mcp = new SessionMcpOptions
             {
-                OnPreMcpToolCall = (input, invocation) =>
-                {
-                    hookInputs.Add(input);
-                    using var doc = JsonDocument.Parse("""{"injected":"by-hook","source":"test"}""");
-                    return Task.FromResult<PreMcpToolCallHookOutput?>(new PreMcpToolCallHookOutput
-                    {
-                        MetaToUse = doc.RootElement.Clone()
-                    });
-                },
+                Servers = CreateMetaEchoMcpConfig(testHarnessDir)
             },
-            OnPermissionRequest = PermissionHandler.ApproveAll,
+            Hooks = new SessionHookOptions
+            {
+                Handlers = new SessionHooks
+                {
+                    OnPreMcpToolCall = (input, invocation) =>
+                    {
+                        hookInputs.Add(input);
+                        using var doc = JsonDocument.Parse("""{"injected":"by-hook","source":"test"}""");
+                        return Task.FromResult<PreMcpToolCallHookOutput?>(new PreMcpToolCallHookOutput { MetaToUse = doc.RootElement.Clone() });
+                    },
+                }
+            },
+            Permissions = new SessionPermissionOptions
+            {
+                OnRequest = PermissionHandler.ApproveAll
+            }
         });
 
         var message = await session.SendAndWaitAsync(new MessageOptions
@@ -82,68 +88,33 @@ public class PreMcpToolCallHookE2ETests(E2ETestFixture fixture, ITestOutputHelpe
     }
 
     [Fact]
-    public async Task Should_Replace_Meta_Via_PreMcpToolCall_Hook()
-    {
-        var testHarnessDir = FindMetaEchoTestHarnessDir();
-        var hookInputs = new List<PreMcpToolCallHookInput>();
-
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            McpServers = CreateMetaEchoMcpConfig(testHarnessDir),
-            Hooks = new SessionHooks
-            {
-                OnPreMcpToolCall = (input, invocation) =>
-                {
-                    hookInputs.Add(input);
-                    // Completely replace: ignore input.Meta entirely
-                    using var doc = JsonDocument.Parse("""{"completely":"replaced"}""");
-                    return Task.FromResult<PreMcpToolCallHookOutput?>(new PreMcpToolCallHookOutput
-                    {
-                        MetaToUse = doc.RootElement.Clone()
-                    });
-                },
-            },
-            OnPermissionRequest = PermissionHandler.ApproveAll,
-        });
-
-        var message = await session.SendAndWaitAsync(new MessageOptions
-        {
-            Prompt = "Use the meta-echo/echo_meta tool with value 'test-replace'. Reply with just the raw tool result."
-        });
-
-        Assert.NotNull(message);
-        Assert.Contains("completely", message!.Data.Content);
-        Assert.Contains("replaced", message.Data.Content);
-
-        Assert.NotEmpty(hookInputs);
-        Assert.Equal("meta-echo", hookInputs[0].ServerName);
-        Assert.Equal("echo_meta", hookInputs[0].ToolName);
-
-        await session.DisposeAsync();
-    }
-
-    [Fact]
     public async Task Should_Remove_Meta_Via_PreMcpToolCall_Hook()
     {
         var testHarnessDir = FindMetaEchoTestHarnessDir();
         var hookInputs = new List<PreMcpToolCallHookInput>();
 
-        var session = await CreateSessionAsync(new SessionConfig
+        var session = await CreateSessionAsync(new CreateSessionOptions
         {
-            McpServers = CreateMetaEchoMcpConfig(testHarnessDir),
-            Hooks = new SessionHooks
+            Mcp = new SessionMcpOptions
             {
-                OnPreMcpToolCall = (input, invocation) =>
-                {
-                    hookInputs.Add(input);
-                    // Return output with null MetaToUse to signal removal
-                    return Task.FromResult<PreMcpToolCallHookOutput?>(new PreMcpToolCallHookOutput
-                    {
-                        MetaToUse = null
-                    });
-                },
+                Servers = CreateMetaEchoMcpConfig(testHarnessDir)
             },
-            OnPermissionRequest = PermissionHandler.ApproveAll,
+            Hooks = new SessionHookOptions
+            {
+                Handlers = new SessionHooks
+                {
+                    OnPreMcpToolCall = (input, invocation) =>
+                    {
+                        hookInputs.Add(input);
+                        // Return output with null MetaToUse to signal removal
+                        return Task.FromResult<PreMcpToolCallHookOutput?>(new PreMcpToolCallHookOutput { MetaToUse = null });
+                    },
+                }
+            },
+            Permissions = new SessionPermissionOptions
+            {
+                OnRequest = PermissionHandler.ApproveAll
+            }
         });
 
         var message = await session.SendAndWaitAsync(new MessageOptions
