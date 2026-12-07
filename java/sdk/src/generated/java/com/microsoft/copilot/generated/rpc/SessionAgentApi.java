@@ -60,7 +60,7 @@ public final class SessionAgentApi {
     }
 
     /**
-     * Reads the session's already loaded custom-agent definitions without running discovery, plugin admission, or publishing events. Applies the agents lockdown filter and preserves session order. Returns session-provided agents while the discovery cache is empty.
+     * Reads the session's already loaded custom-agent definitions and its selected custom-agent definition without running discovery, plugin admission, or publishing events. Applies the agents lockdown filter to both and preserves session order. Returns session-provided agents while the discovery cache is empty.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0

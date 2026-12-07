@@ -515,7 +515,7 @@ Ephemeral. Token usage and cost information for an individual API call.
 
 ### `assistant.streaming_delta`
 
-Ephemeral. Low-level network progress indicator—total bytes received from the streaming API response.
+Ephemeral. Low-level network progress indicator—total bytes received from the streaming API response. Updates may be coalesced: the first sized chunk of each model call is reported immediately, later updates may be spaced about 33 ms apart, and the exact total is reported before the call's `model.call_finished`, or when its stream ends, including when it is aborted. Use `assistant.message_delta`, `assistant.reasoning_delta` and `assistant.tool_call_delta` for content; they are not coalesced.
 
 | Data Field | Type | Required | Description |
 |------------|------|----------|-------------|

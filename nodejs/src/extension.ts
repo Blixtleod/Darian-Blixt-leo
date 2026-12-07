@@ -20,10 +20,16 @@ export {
     CanvasError,
     createCanvas,
     type CanvasAction,
+    type CanvasActionContext,
+    type CanvasCallbackSession,
+    type CanvasCloseContext,
     type CanvasDeclaration,
     type CanvasHostContext,
+    type CanvasHostContextCapabilities,
     type CanvasJsonSchema,
+    type CanvasOpenContext,
     type CanvasOptions,
+    type CanvasSessionContext,
 } from "./canvas.js";
 
 export type JoinSessionOptions = Omit<
@@ -32,7 +38,7 @@ export type JoinSessionOptions = Omit<
 > & {
     extensions?: Omit<SessionExtensionOptions, "sdkPath">;
     skills?: Omit<SessionSkillOptions, "provider">;
-    tools?: Omit<SessionToolOptions, "imageGeneration">;
+    tools?: Omit<SessionToolOptions, "imageGeneration" | "programmaticToolCalling">;
     permissions?: Omit<SessionPermissionOptions, "hostPolicyPreCheck">;
     /**
      * Names of sensitive environment variables this extension needs, such as
@@ -160,14 +166,19 @@ export async function joinSession(config: JoinSessionOptions = {}): Promise<Join
         {}) as SessionExtensionOptions;
     const { provider: _strippedSkillProvider, ...skills } = (config.skills ??
         {}) as SessionSkillOptions;
-    const { imageGeneration: _strippedImageGeneration, ...tools } = (config.tools ??
-        {}) as SessionToolOptions;
+    const {
+        imageGeneration: _strippedImageGeneration,
+        programmaticToolCalling: _strippedProgrammaticToolCalling,
+        ...tools
+    } = (config.tools ?? {}) as SessionToolOptions;
     const { hostPolicyPreCheck: _strippedHostPolicyPreCheck, ...permissions } =
         (config.permissions ?? {}) as SessionPermissionOptions;
     void _stripped;
     void _strippedSkillProvider;
     // Image generation consent belongs to the session owner, not joining extensions.
     void _strippedImageGeneration;
+    // Programmatic tool calling is opted into by the session owner, not joining extensions.
+    void _strippedProgrammaticToolCalling;
     // Only the session's owning connection may declare a host-policy pre-check.
     void _strippedHostPolicyPreCheck;
 

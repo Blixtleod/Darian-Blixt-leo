@@ -197,6 +197,22 @@ class RpcWrappersTest {
 
     // ── SessionRpc tests ──────────────────────────────────────────────────────
 
+    @Test
+    @AllowCopilotExperimental
+    void extensionLifecycleCallsKeepSessionScopeWithoutHostOptions() {
+        var stub = new StubCaller();
+        var session = new SessionRpc(stub, "extension-session");
+
+        session.extensions.reconcile().join();
+        session.extensions.reload().join();
+
+        assertEquals(List.of("session.extensions.reconcile", "session.extensions.reload"),
+                stub.calls.stream().map(StubCaller.Call::method).toList());
+        for (var call : stub.calls) {
+            assertEquals(Map.of("sessionId", "extension-session"), call.params());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void permissionHandler_forwards_original_request_fields_for_managed_review(boolean rawJson) throws Exception {

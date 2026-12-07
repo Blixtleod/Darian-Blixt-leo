@@ -21,8 +21,7 @@ use copilot_sdk::handler::{
     ShellAuthenticationResponse, UserInputHandler, UserInputResponse,
 };
 use copilot_sdk::rpc::{
-    CanvasProviderInvokeActionRequest, CanvasProviderOpenRequest, CanvasProviderOpenResult,
-    ModelSetAllowedModelsRequest, OpenCanvasInstance, SendRequest,
+    CanvasProviderOpenResult, ModelSetAllowedModelsRequest, OpenCanvasInstance, SendRequest,
 };
 use copilot_sdk::types::{
     CanvasProviderIdentity, CloudSessionOptions, CloudSessionRepository, CommandContext,
@@ -333,7 +332,7 @@ impl McpAuthHandler for CancelMcpAuthHandler {
 impl CanvasHandler for TestCanvasHandler {
     async fn on_open(
         &self,
-        ctx: CanvasProviderOpenRequest,
+        ctx: copilot_sdk::canvas::CanvasOpenContext,
     ) -> CanvasResult<CanvasProviderOpenResult> {
         Ok(CanvasProviderOpenResult {
             url: Some(format!("https://example.test/{}", ctx.canvas_id)),
@@ -342,7 +341,10 @@ impl CanvasHandler for TestCanvasHandler {
         })
     }
 
-    async fn on_action(&self, ctx: CanvasProviderInvokeActionRequest) -> CanvasResult<Value> {
+    async fn on_action(
+        &self,
+        ctx: copilot_sdk::canvas::CanvasActionContext,
+    ) -> CanvasResult<Value> {
         Ok(serde_json::json!({
             "actionName": ctx.action_name,
             "input": ctx.input,
@@ -3851,12 +3853,12 @@ async fn user_input_requested_notification_does_not_double_dispatch() {
 
 #[tokio::test]
 async fn managed_review_forwards_original_typed_permission_handler_request() {
-    use copilot_sdk::PermissionRequestData;
     use copilot_sdk::rpc::SessionPermissionsManagedReviewRequiredParams;
+    use copilot_sdk::{PermissionRequestData, PermissionRequestKind};
 
     struct ForwardingHandler {
         session: Arc<std::sync::OnceLock<std::sync::Weak<copilot_sdk::session::Session>>>,
-        completed: tokio::sync::mpsc::UnboundedSender<(bool, bool)>,
+        completed: tokio::sync::mpsc::UnboundedSender<(bool, bool, bool)>,
     }
 
     #[async_trait]
@@ -3869,6 +3871,7 @@ async fn managed_review_forwards_original_typed_permission_handler_request() {
         ) -> PermissionResult {
             let session = self.session.get().unwrap().upgrade().unwrap();
             assert_eq!(session.id(), &session_id);
+            let unknown = data.kind == Some(PermissionRequestKind::Unknown);
             let original = serde_json::to_value(&data).unwrap();
             let borrowed = session
                 .rpc()
@@ -3887,7 +3890,7 @@ async fn managed_review_forwards_original_typed_permission_handler_request() {
                 })
                 .await
                 .unwrap();
-            self.completed.send((borrowed, owned)).unwrap();
+            self.completed.send((borrowed, owned, unknown)).unwrap();
             PermissionResult::no_result()
         }
     }
@@ -3909,6 +3912,7 @@ async fn managed_review_forwards_original_typed_permission_handler_request() {
         ("write", true),
         ("future-permission", true),
         ("write", false),
+        ("future-permission", false),
     ] {
         let original = serde_json::json!({
             "kind": kind,
@@ -3943,9 +3947,10 @@ async fn managed_review_forwards_original_typed_permission_handler_request() {
             );
             server.respond(&request, serde_json::json!(required)).await;
         }
+        // An unrecognized kind is `Unknown`; the request forwarded above keeps its wire string.
         assert_eq!(
             timeout(TIMEOUT, results.recv()).await.unwrap(),
-            Some((true, false)),
+            Some((true, false, kind == "future-permission")),
         );
     }
 
@@ -11607,4 +11612,204 @@ async fn tool_invocation_names_the_sub_agent_and_request_behind_the_call() {
     assert_eq!(root_call["requestId"], "req-root");
     assert_eq!(blank_agent_call.get("agentId"), None);
     assert_eq!(blank_agent_call["requestId"], "req-blank-agent");
+}
+
+#[tokio::test]
+async fn canvas_open_can_invoke_session_rpcs_during_rehydration_before_session_exists() {
+    use copilot_sdk::canvas::{CanvasActionContext, CanvasCloseContext, CanvasOpenContext};
+
+    struct RehydrationContextHandler {
+        seen_open_cwd: Arc<parking_lot::Mutex<Option<String>>>,
+        seen_action_session_id: Arc<parking_lot::Mutex<Option<String>>>,
+        seen_close_session_id: Arc<parking_lot::Mutex<Option<String>>>,
+    }
+
+    #[async_trait]
+    impl CanvasHandler for RehydrationContextHandler {
+        async fn on_open(&self, ctx: CanvasOpenContext) -> CanvasResult<CanvasProviderOpenResult> {
+            *self.seen_open_cwd.lock() = ctx.working_directory;
+            assert!(!ctx.session.cancellation_token().is_cancelled());
+            let _sub = ctx.session.subscribe();
+            // Exercise typed session `rpc()` while `resume_session` is still in
+            // flight, before the owned `Session` exists.
+            let list = ctx.session.rpc().canvas().list().await.map_err(|err| {
+                copilot_sdk::canvas::CanvasError::new("rpc_error", err.to_string())
+            })?;
+            Ok(CanvasProviderOpenResult {
+                url: Some(format!("https://example.test/{}", list.canvases.len())),
+                title: Some(ctx.session.id().as_str().to_owned()),
+                status: Some("ready".to_owned()),
+            })
+        }
+
+        async fn on_action(&self, ctx: CanvasActionContext) -> CanvasResult<Value> {
+            *self.seen_action_session_id.lock() = Some(ctx.session.id().as_str().to_owned());
+            Ok(serde_json::json!({
+                "sessionId": ctx.session.id().as_str(),
+                "cwd": ctx.working_directory,
+            }))
+        }
+
+        async fn on_close(&self, ctx: CanvasCloseContext) -> CanvasResult<()> {
+            *self.seen_close_session_id.lock() = Some(ctx.session.id().as_str().to_owned());
+            Ok(())
+        }
+    }
+
+    let seen_open_cwd = Arc::new(parking_lot::Mutex::new(None));
+    let seen_action_session_id = Arc::new(parking_lot::Mutex::new(None));
+    let seen_close_session_id = Arc::new(parking_lot::Mutex::new(None));
+    let handler = Arc::new(RehydrationContextHandler {
+        seen_open_cwd: seen_open_cwd.clone(),
+        seen_action_session_id: seen_action_session_id.clone(),
+        seen_close_session_id: seen_close_session_id.clone(),
+    });
+
+    let (client, mut server_read, mut server_write) = make_client();
+    let resume_task = tokio::spawn({
+        let client = client.clone();
+        let handler = handler.clone();
+        async move {
+            client
+                .resume_session(
+                    copilot_sdk::ResumeSessionOptions::new(SessionId::from("sess-rehydrate"))
+                        .with_canvases(|group| {
+                            group
+                                .with_definitions([test_canvas("timeline")])
+                                .with_handler(handler)
+                        }),
+                )
+                .await
+        }
+    });
+
+    // Receive `session.resume` and deliberately hold its response so `Session`
+    // does not exist yet when `canvas.open` rehydration arrives.
+    let resume_req = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(resume_req["method"], "session.resume");
+    let resume_id = resume_req["id"].clone();
+
+    // Send `canvas.open` during the in-flight resume.
+    let open_frame = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 901,
+        "method": "canvas.open",
+        "params": {
+            "sessionId": "sess-rehydrate",
+            "extensionId": "project:timeline",
+            "canvasId": "timeline",
+            "instanceId": "timeline-1",
+            "session": { "workingDirectory": "/workspace/rust" }
+        }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &open_frame).await;
+
+    // Answer `session.canvas.list` issued by `on_open`.
+    let list_req = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(list_req["method"], "session.canvas.list");
+    assert_eq!(list_req["params"]["sessionId"], "sess-rehydrate");
+    let list_reply = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": list_req["id"],
+        "result": { "canvases": [] }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &list_reply).await;
+
+    // Now read the `canvas.open` response before `session.resume` has even completed.
+    let open_resp = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(open_resp["id"], 901);
+    assert_eq!(open_resp["result"]["url"], "https://example.test/0");
+    assert_eq!(open_resp["result"]["title"], "sess-rehydrate");
+    assert!(!resume_task.is_finished());
+
+    // Finish `session.resume` (and answer any post-resume setup RPCs such as `session.skills.reload`).
+    let resume_reply = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": resume_id,
+        "result": { "sessionId": "sess-rehydrate" }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &resume_reply).await;
+    let session = timeout(TIMEOUT, async {
+        let mut resume_task = resume_task;
+        loop {
+            tokio::select! {
+                res = &mut resume_task => return res.unwrap().unwrap(),
+                req = read_framed(&mut server_read) => {
+                    if let Some(id) = req.get("id") {
+                        let reply = serde_json::to_vec(&serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {}
+                        }))
+                        .unwrap();
+                        write_framed(&mut server_write, &reply).await;
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(session.id().as_str(), "sess-rehydrate");
+
+    // Verify `canvas.action.invoke` and `canvas.close` also receive `session`.
+    let action_frame = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 902,
+        "method": "canvas.action.invoke",
+        "params": {
+            "sessionId": "sess-rehydrate",
+            "extensionId": "project:timeline",
+            "canvasId": "timeline",
+            "instanceId": "timeline-1",
+            "actionName": "refresh",
+            "session": { "workingDirectory": "/workspace/rust" }
+        }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &action_frame).await;
+    let action_resp = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(action_resp["id"], 902);
+    assert_eq!(action_resp["result"]["sessionId"], "sess-rehydrate");
+    assert_eq!(action_resp["result"]["cwd"], "/workspace/rust");
+
+    let close_frame = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 903,
+        "method": "canvas.close",
+        "params": {
+            "sessionId": "sess-rehydrate",
+            "extensionId": "project:timeline",
+            "canvasId": "timeline",
+            "instanceId": "timeline-1",
+            "session": { "workingDirectory": "/workspace/rust" }
+        }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &close_frame).await;
+    let close_resp = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(close_resp["id"], 903);
+
+    assert_eq!(seen_open_cwd.lock().as_deref(), Some("/workspace/rust"));
+    assert_eq!(
+        seen_action_session_id.lock().as_deref(),
+        Some("sess-rehydrate")
+    );
+    assert_eq!(
+        seen_close_session_id.lock().as_deref(),
+        Some("sess-rehydrate")
+    );
 }

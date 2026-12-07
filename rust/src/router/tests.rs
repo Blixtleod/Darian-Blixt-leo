@@ -1271,6 +1271,7 @@ fn a_deleted_lifecycle_supersedes_a_queued_delete_reply() {
                 }
                 DispatcherInput::Detached(id, token) => sink.detached(&id, token),
                 DispatcherInput::Claim(id, token) => sink.claim(&id, token),
+                DispatcherInput::HandoffProgressBarrier(_) => panic!("unexpected handoff barrier"),
             }
         }
         if later.is_none() {
@@ -1388,4 +1389,112 @@ fn restore_owned_leaves_a_newer_registration_alone() {
 
     assert!(!router.restore_owned(&session_id(), attempt.token, replaced));
     assert!(router.is_registered_owner(&session_id(), newer.token));
+}
+
+#[cfg(feature = "local-runtime")]
+#[test]
+fn rejected_terminal_attachment_restores_callback_delivery_to_the_resident() {
+    let router = SessionRouter::new();
+    let mut resident = router.register(&session_id());
+    resident.state.mark_ready();
+    let (attempt, replaced) = router.replace(&session_id());
+    attempt
+        .state
+        .retain_terminal_attachment("rejected".into(), replaced);
+
+    router.complete_terminal_attachment(&session_id(), "rejected", false);
+    router.event_sink().route(session_event(
+        session_id().as_str(),
+        "resident-after-rejection",
+    ));
+
+    assert!(router.is_registered_owner(&session_id(), resident.token));
+    assert_eq!(
+        drain(&mut resident.channels.notifications),
+        ["resident-after-rejection"]
+    );
+}
+
+#[cfg(feature = "local-runtime")]
+#[test]
+fn dropped_terminal_handle_restores_callbacks_before_completion_arrives() {
+    let router = SessionRouter::new();
+    let mut resident = router.register(&session_id());
+    resident.state.mark_ready();
+    let (attempt, replaced) = router.replace(&session_id());
+    attempt
+        .state
+        .retain_terminal_attachment("cancelled".into(), replaced);
+
+    assert!(router.unregister_owned(&session_id(), attempt.token));
+    router.complete_terminal_attachment(&session_id(), "cancelled", false);
+    router.event_sink().route(session_event(
+        session_id().as_str(),
+        "resident-after-cancellation",
+    ));
+
+    assert!(router.is_registered_owner(&session_id(), resident.token));
+    assert_eq!(
+        drain(&mut resident.channels.notifications),
+        ["resident-after-cancellation"]
+    );
+}
+
+#[cfg(feature = "local-runtime")]
+#[test]
+fn accepted_terminal_attachment_cannot_later_restore_its_displaced_registration() {
+    let router = SessionRouter::new();
+    let _resident = router.register(&session_id());
+    let (mut attempt, replaced) = router.replace(&session_id());
+    attempt
+        .state
+        .retain_terminal_attachment("accepted".into(), replaced);
+    attempt
+        .state
+        .resumed_from_persisted
+        .store(true, Ordering::Release);
+
+    assert!(router.complete_terminal_attachment(&session_id(), "accepted", true));
+    assert!(!router.complete_terminal_attachment(&session_id(), "accepted", false));
+    router.event_sink().route(session_event(
+        session_id().as_str(),
+        "accepted-after-stale-rejection",
+    ));
+
+    assert!(router.is_registered_owner(&session_id(), attempt.token));
+    assert_eq!(
+        drain(&mut attempt.channels.notifications),
+        ["accepted-after-stale-rejection"]
+    );
+}
+
+#[cfg(feature = "local-runtime")]
+#[test]
+fn overlapping_rejected_terminal_attachments_do_not_restore_a_rejected_predecessor() {
+    let router = SessionRouter::new();
+    let mut resident = router.register(&session_id());
+    resident.state.mark_ready();
+    let (first, replaced) = router.replace(&session_id());
+    first.state.mark_ready();
+    first
+        .state
+        .retain_terminal_attachment("first".into(), replaced);
+    let (second, replaced) = router.replace(&session_id());
+    second
+        .state
+        .retain_terminal_attachment("second".into(), replaced);
+
+    router.complete_terminal_attachment(&session_id(), "first", false);
+    assert!(router.is_registered_owner(&session_id(), second.token));
+    router.complete_terminal_attachment(&session_id(), "second", false);
+    router.event_sink().route(session_event(
+        session_id().as_str(),
+        "resident-after-both-rejections",
+    ));
+
+    assert!(router.is_registered_owner(&session_id(), resident.token));
+    assert_eq!(
+        drain(&mut resident.channels.notifications),
+        ["resident-after-both-rejections"]
+    );
 }

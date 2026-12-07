@@ -10,6 +10,7 @@ package com.microsoft.copilot.generated.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
@@ -37,7 +38,9 @@ public record SessionGitHubAuthGetStatusResult(
     /** Human-readable authentication status description */
     @JsonProperty("statusMessage") String statusMessage,
     /** Copilot plan tier (e.g., individual_pro, business) */
-    @JsonProperty("copilotPlan") String copilotPlan
+    @JsonProperty("copilotPlan") String copilotPlan,
+    /** Credential-free Copilot user metadata for this authentication, if known. */
+    @JsonProperty("copilotUser") JsonNode copilotUser
 ) {
 
     /**
@@ -66,6 +69,7 @@ public record SessionGitHubAuthGetStatusResult(
         private String login;
         private String statusMessage;
         private String copilotPlan;
+        private JsonNode copilotUser;
 
         /**
          * Sets the {@code isAuthenticated} property.
@@ -145,6 +149,17 @@ public record SessionGitHubAuthGetStatusResult(
         }
 
         /**
+         * Sets the {@code copilotUser} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder copilotUser(JsonNode value) {
+            this.copilotUser = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -152,7 +167,7 @@ public record SessionGitHubAuthGetStatusResult(
          */
         public SessionGitHubAuthGetStatusResult build() {
             if (isAuthenticated == null) throw new IllegalStateException("Missing required property: isAuthenticated");
-            return new SessionGitHubAuthGetStatusResult(isAuthenticated, hasGitHubToken, authType, host, login, statusMessage, copilotPlan);
+            return new SessionGitHubAuthGetStatusResult(isAuthenticated, hasGitHubToken, authType, host, login, statusMessage, copilotPlan, copilotUser);
         }
     }
 }

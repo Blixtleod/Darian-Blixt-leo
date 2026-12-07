@@ -115,9 +115,9 @@ rust_library(
         "@sdk_vendor__futures-core-0.3.34//:futures_core",
         "@sdk_vendor__futures-util-0.3.34//:futures_util",
         "@sdk_vendor__h2-0.4.21//:h2",
-        "@sdk_vendor__http-1.5.0//:http",
+        "@sdk_vendor__http-1.6.0//:http",
         "@sdk_vendor__rustls-pki-types-1.16.0//:rustls_pki_types",
-        "@sdk_vendor__sync_wrapper-1.0.2//:sync_wrapper",
+        "@sdk_vendor__sync_wrapper-1.0.3//:sync_wrapper",
         "@sdk_vendor__tokio-util-0.7.20//:tokio_util",
         "@sdk_vendor__url-2.5.9//:url",
     ] + select({
@@ -130,7 +130,7 @@ rust_library(
             "@sdk_vendor__log-0.4.35//:log",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__percent-encoding-2.3.2//:percent_encoding",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__pin-project-lite-0.2.19//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__rustls-0.23.47//:rustls",  # aarch64-apple-darwin
+            "@sdk_vendor__rustls-0.23.48//:rustls",  # aarch64-apple-darwin
             "@sdk_vendor__rustls-platform-verifier-0.7.1//:rustls_platform_verifier",  # aarch64-apple-darwin
             "@sdk_vendor__tokio-1.54.1//:tokio",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-rustls-0.26.6//:tokio_rustls",  # aarch64-apple-darwin
@@ -179,7 +179,7 @@ rust_library(
             "@sdk_vendor__log-0.4.35//:log",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__percent-encoding-2.3.2//:percent_encoding",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__pin-project-lite-0.2.19//:pin_project_lite",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
-            "@sdk_vendor__rustls-0.23.47//:rustls",  # x86_64-apple-darwin
+            "@sdk_vendor__rustls-0.23.48//:rustls",  # x86_64-apple-darwin
             "@sdk_vendor__rustls-platform-verifier-0.7.1//:rustls_platform_verifier",  # x86_64-apple-darwin
             "@sdk_vendor__tokio-1.54.1//:tokio",  # cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))
             "@sdk_vendor__tokio-rustls-0.26.6//:tokio_rustls",  # x86_64-apple-darwin

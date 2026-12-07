@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1391,4 +1392,137 @@ func exchangeHasHeader(exchange testharness.ParsedHttpExchange, name, expectedVa
 		}
 	}
 	return false
+}
+
+// The snapshot gives gpt-5.4 a 1,000-token prompt limit, so switching to it
+// needs the conversation compacted first.
+func TestSessionModelSwitchConfirmationE2E(t *testing.T) {
+	t.Parallel()
+	ctx := testharness.NewTestContext(t)
+	client := ctx.NewClient()
+	t.Cleanup(func() { client.ForceStop() })
+
+	t.Run("should report a model switch confirmation and apply the decision", func(t *testing.T) {
+		// Replay the hand-written fixture without rewriting it: a re-recording
+		// would drop its modelCatalog limit.
+		ctx.ConfigureSnapshot(t, "session/should_report_a_model_switch_confirmation_and_apply_the_decision")
+
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Model: "claude-sonnet-5", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
+		if err != nil {
+			t.Fatalf("CreateSession failed: %v", err)
+		}
+		t.Cleanup(func() { _ = session.Disconnect() })
+
+		var mu sync.Mutex
+		var compactions []*copilot.SessionCompactionCompleteData
+		session.On(func(event copilot.SessionEvent) {
+			if data, ok := event.Data.(*copilot.SessionCompactionCompleteData); ok {
+				mu.Lock()
+				compactions = append(compactions, data)
+				mu.Unlock()
+			}
+		})
+		compactionCount := func() int {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(compactions)
+		}
+		currentModel := func() string {
+			current, err := session.RPC.Model.GetCurrent(t.Context())
+			if err != nil {
+				t.Fatalf("Model.GetCurrent failed: %v", err)
+			}
+			if current.ModelID == nil {
+				return ""
+			}
+			return *current.ModelID
+		}
+		statusText := func(status *string) string {
+			if status == nil {
+				return "<nil>"
+			}
+			return *status
+		}
+
+		answer, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"})
+		if err != nil {
+			t.Fatalf("SendAndWait failed: %v", err)
+		}
+		if data, ok := answer.Data.(*copilot.AssistantMessageData); !ok || !strings.Contains(data.Content, "2") {
+			t.Fatalf("Expected the seeded answer, got %v", answer.Data)
+		}
+		// The switch preflight reads the target's limit from the session's model
+		// list; refetch it and wait until the session sees this snapshot's limit.
+		skipCache := true
+		if _, err := session.RPC.Model.List(t.Context(), &rpc.SessionModelListRequest{SkipCache: &skipCache}); err != nil {
+			t.Fatalf("Model.List failed: %v", err)
+		}
+		target := "gpt-5.4"
+		var targetLimit int64
+		for deadline := time.Now().Add(30 * time.Second); targetLimit != 1000; time.Sleep(100 * time.Millisecond) {
+			info, err := session.RPC.Metadata.ContextInfo(t.Context(), &rpc.MetadataContextInfoRequest{SelectedModel: &target})
+			if err != nil {
+				t.Fatalf("Metadata.ContextInfo failed: %v", err)
+			}
+			if info.ContextInfo != nil {
+				targetLimit = info.ContextInfo.PromptTokenLimit
+			}
+			if targetLimit != 1000 && time.Now().After(deadline) {
+				t.Fatalf("gpt-5.4 prompt limit = %d, want the snapshot's 1000", targetLimit)
+			}
+		}
+
+		err = session.SetModel(t.Context(), "gpt-5.4", nil)
+		var confirmation *copilot.ModelSwitchConfirmationRequiredError
+		if !errors.As(err, &confirmation) {
+			t.Fatalf("SetModel error = %v, want *ModelSwitchConfirmationRequiredError", err)
+		}
+		if status := confirmation.Result.Status; status == nil || *status != "confirmation_required" {
+			t.Fatalf("status = %q, want confirmation_required", statusText(status))
+		}
+		details := confirmation.Result.Confirmation
+		if details == nil || details.TargetModelDisplayName == "" || details.TargetLimit <= 0 || details.CurrentTokens <= details.TargetLimit {
+			t.Fatalf("confirmation = %+v, want the target model and a conversation over its limit", details)
+		}
+		if model := currentModel(); model != "claude-sonnet-5" {
+			t.Fatalf("model after the typed error = %q, want claude-sonnet-5", model)
+		}
+
+		cancelled, err := session.SwitchModel(t.Context(), "gpt-5.4", nil, new("cancel"))
+		if err != nil {
+			t.Fatalf("SwitchModel(cancel) failed: %v", err)
+		}
+		if cancelled.Status == nil || *cancelled.Status != "cancelled" {
+			t.Fatalf("cancel status = %q, want cancelled", statusText(cancelled.Status))
+		}
+		if model := currentModel(); model != "claude-sonnet-5" {
+			t.Fatalf("model after cancel = %q, want claude-sonnet-5", model)
+		}
+		if count := compactionCount(); count != 0 {
+			t.Fatalf("compactions after cancel = %d, want 0", count)
+		}
+
+		applied, err := session.SwitchModel(t.Context(), "gpt-5.4", nil, new("compact"))
+		if err != nil {
+			t.Fatalf("SwitchModel(compact) failed: %v", err)
+		}
+		if applied.Status == nil || *applied.Status != "applied" {
+			t.Fatalf("compact status = %q, want applied", statusText(applied.Status))
+		}
+		if model := currentModel(); model != "gpt-5.4" {
+			t.Fatalf("model after compact = %q, want gpt-5.4", model)
+		}
+		deadline := time.Now().Add(30 * time.Second)
+		for compactionCount() == 0 && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(compactions) != 1 {
+			t.Fatalf("compactions after compact = %d, want 1", len(compactions))
+		}
+		if !compactions[0].Success || compactions[0].SummaryContent == nil || !strings.Contains(*compactions[0].SummaryContent, "MODEL_SWITCH_SUMMARY") {
+			t.Fatalf("compaction = %+v, want the summarized history", compactions[0])
+		}
+	})
 }

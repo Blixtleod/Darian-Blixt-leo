@@ -147,8 +147,8 @@ impl From<Lagged> for RecvError {
 }
 
 enum ResumeBootstrapState {
-    Unclaimed(VecDeque<SessionEvent>),
-    Claimed(VecDeque<SessionEvent>),
+    Unclaimed(VecDeque<Arc<SessionEvent>>),
+    Claimed(VecDeque<Arc<SessionEvent>>),
     Disabled,
 }
 
@@ -156,7 +156,7 @@ enum ResumeBootstrapState {
 /// the bootstrap owner observes an exact prefix without gaps or duplicates.
 pub(crate) struct ResumeBootstrap {
     state: Mutex<ResumeBootstrapState>,
-    live: WeakSender<SessionEvent>,
+    live: WeakSender<Arc<SessionEvent>>,
 }
 
 /// Releases only unclaimed events when the publishing task exits or unwinds.
@@ -169,7 +169,7 @@ impl Drop for ResumeBootstrapCleanup {
 }
 
 impl ResumeBootstrap {
-    pub(crate) fn new(event_tx: &Sender<SessionEvent>) -> Arc<Self> {
+    pub(crate) fn new(event_tx: &Sender<Arc<SessionEvent>>) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(ResumeBootstrapState::Unclaimed(VecDeque::new())),
             live: event_tx.downgrade(),
@@ -180,7 +180,7 @@ impl ResumeBootstrap {
         ResumeBootstrapCleanup(self.clone())
     }
 
-    pub(crate) fn publish(&self, event_tx: &Sender<SessionEvent>, event: SessionEvent) {
+    pub(crate) fn publish(&self, event_tx: &Sender<Arc<SessionEvent>>, event: Arc<SessionEvent>) {
         let mut state = self.state.lock();
         match &mut *state {
             ResumeBootstrapState::Unclaimed(events) | ResumeBootstrapState::Claimed(events) => {
@@ -194,7 +194,7 @@ impl ResumeBootstrap {
 
     pub(crate) fn subscribe(
         self: &Arc<Self>,
-        event_tx: &Sender<SessionEvent>,
+        event_tx: &Sender<Arc<SessionEvent>>,
     ) -> EventSubscription {
         let mut state = self.state.lock();
         match &mut *state {
@@ -213,7 +213,10 @@ impl ResumeBootstrap {
         }
     }
 
-    fn pop(&self, live: &mut Option<BroadcastStream<SessionEvent>>) -> Option<SessionEvent> {
+    fn pop(
+        &self,
+        live: &mut Option<BroadcastStream<Arc<SessionEvent>>>,
+    ) -> Option<Arc<SessionEvent>> {
         let mut state = self.state.lock();
         let ResumeBootstrapState::Claimed(events) = &mut *state else {
             return None;
@@ -256,7 +259,7 @@ impl ResumeBootstrap {
 /// Dropping its owner discards any unread bootstrap events.
 #[must_use = "dropping the subscription unsubscribes and discards any owned resume bootstrap backlog"]
 pub struct EventSubscription {
-    inner: Option<BroadcastStream<SessionEvent>>,
+    inner: Option<BroadcastStream<Arc<SessionEvent>>>,
     bootstrap: Option<Arc<ResumeBootstrap>>,
     force_stop: Option<Pin<Box<WaitForCancellationFutureOwned>>>,
 }
@@ -270,7 +273,7 @@ impl EventSubscription {
         }
     }
 
-    pub(crate) fn new(rx: Receiver<SessionEvent>) -> Self {
+    pub(crate) fn new(rx: Receiver<Arc<SessionEvent>>) -> Self {
         Self {
             inner: Some(BroadcastStream::new(rx)),
             bootstrap: None,
@@ -283,7 +286,7 @@ impl EventSubscription {
         self
     }
 
-    fn next_bootstrap_event(&mut self) -> Option<SessionEvent> {
+    fn next_bootstrap_event(&mut self) -> Option<Arc<SessionEvent>> {
         let event = self
             .bootstrap
             .as_ref()
@@ -336,13 +339,13 @@ impl Stream for EventSubscription {
             return Poll::Ready(None);
         }
         if let Some(event) = self.next_bootstrap_event() {
-            return Poll::Ready(Some(Ok(event)));
+            return Poll::Ready(Some(Ok(Arc::unwrap_or_clone(event))));
         }
         let Some(inner) = self.inner.as_mut() else {
             return Poll::Ready(None);
         };
         match Pin::new(inner).poll_next(cx) {
-            Poll::Ready(Some(Ok(event))) => Poll::Ready(Some(Ok(event))),
+            Poll::Ready(Some(Ok(event))) => Poll::Ready(Some(Ok(Arc::unwrap_or_clone(event)))),
             Poll::Ready(Some(Err(BroadcastStreamRecvError::Lagged(n)))) => {
                 Poll::Ready(Some(Err(Lagged(n))))
             }

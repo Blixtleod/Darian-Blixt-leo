@@ -319,6 +319,17 @@ public final class ServerUserSettingsApi {
     }
 
     /**
+     * Replaces the entire user settings object only when the file still contains exactly expectedFileText, including whitespace and comments. The comparison and replacement share the settings transaction and file locks. Returns false without writing or recording mutations on a mismatch. A missing file compares as "{}\n"; other read errors and write errors reject. Successful writes record changes to showReasoning and logLevel for startup cleanup. An explicit context requires a trusted host or direct SDK caller; otherwise the configured host profile applies. Settings editors can use this operation to save raw edits without overwriting another writer.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<Boolean> writeAllIfUnchanged(UserSettingsWriteAllIfUnchangedParams params) {
+        return caller.invoke("user.settings.writeAllIfUnchanged", params, Boolean.class);
+    }
+
+    /**
      * Merges a partial object into one top-level user setting under its cross-process transaction and local file lock. Unlike `user.settings.set`, this preserves unnamed sub-fields when the stored and supplied values are objects; otherwise the supplied value replaces the stored value. Optional `ifFieldsMatch` checks shallow fields of the stored object under those same locks, with missing fields equivalent to JSON null. A mismatch leaves the file unchanged and returns `applied: false`. A match returns `applied: true`. Without a precondition, the update remains unconditional and omits `applied`. Returns the current stored value in `value`.
      *
      * @apiNote This method is experimental and may change in a future version.

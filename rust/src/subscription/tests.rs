@@ -27,8 +27,8 @@ fn next_ready(events: &mut EventSubscription) -> Option<Result<SessionEvent, Lag
         .expect("expected stream item or closure on its first poll")
 }
 
-fn make_event(id: &str) -> SessionEvent {
-    SessionEvent {
+fn make_event(id: &str) -> Arc<SessionEvent> {
+    Arc::new(SessionEvent {
         id: id.into(),
         timestamp: "2025-01-01T00:00:00Z".into(),
         parent_id: None,
@@ -38,7 +38,7 @@ fn make_event(id: &str) -> SessionEvent {
         debug_ws_forwarded_at_ms: None,
         event_type: "noop".into(),
         data: serde_json::json!({}),
-    }
+    })
 }
 
 #[tokio::test]

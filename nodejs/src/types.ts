@@ -194,15 +194,23 @@ export type {
     ModelBillingTokenPricesLongContext,
 } from "./generated/rpc.js";
 export type SessionEvent =
-    | Exclude<GeneratedSessionEvent, { type: "permission.requested" }>
-    | PermissionRequestedEvent;
+    Exclude<GeneratedSessionEvent, { type: "permission.requested" }> | PermissionRequestedEvent;
 export type { AutoTier, ReasoningSummary } from "./generated/session-events.js";
 export type {
     CurrentModel,
     FusionTier,
     ModelSwitchAutoTierResult,
     ModelSwitchAutoTierStatus,
+    ModelSwitchConfirmation,
+    ModelSwitchToResult,
 } from "./generated/rpc.js";
+
+/**
+ * Answer to a model-switch compaction confirmation: `"compact"` compacts the
+ * conversation and switches, `"cancel"` keeps the current model and
+ * conversation.
+ */
+export type ModelSwitchCompactionDecision = "compact" | "cancel";
 export type { SessionFsProvider } from "./sessionFsProvider.js";
 export { createSessionFsAdapter } from "./sessionFsProvider.js";
 export type { SessionFsFileInfo } from "./sessionFsProvider.js";
@@ -767,9 +775,7 @@ type McpCallToolResultResourceContent = {
 };
 
 type McpCallToolResultContent =
-    | McpCallToolResultTextContent
-    | McpCallToolResultImageContent
-    | McpCallToolResultResourceContent;
+    McpCallToolResultTextContent | McpCallToolResultImageContent | McpCallToolResultResourceContent;
 
 /**
  * MCP-compatible CallToolResult type. Can be passed to
@@ -1067,6 +1073,20 @@ export interface ImageGenerationConfig {
      * save. Re-supply after cold resume. Does not enable image generation.
      */
     saveToDisk?: boolean;
+}
+
+/**
+ * Opt-in to programmatic tool calling, which exposes the `run_program` tool so
+ * the model can call tools from a short program.
+ */
+export interface ProgrammaticToolCallingConfig {
+    /**
+     * Opt in to programmatic tool calling. False disables it. When omitted, it
+     * stays off unless a runtime feature flag or experiment enables it; set
+     * false to guarantee it is off. Not persisted: re-supply after runtime
+     * restart or cold resume.
+     */
+    enabled?: boolean;
 }
 
 /**
@@ -1430,12 +1450,7 @@ export type SectionTransformFn = (currentContent: string) => string | Promise<st
  * - `function`: Transform callback — receives current section content, returns new content
  */
 export type SectionOverrideAction =
-    | "replace"
-    | "remove"
-    | "append"
-    | "prepend"
-    | "preserve"
-    | SectionTransformFn;
+    "replace" | "remove" | "append" | "prepend" | "preserve" | SectionTransformFn;
 
 /**
  * Override operation for a single system message section.
@@ -1512,9 +1527,7 @@ export interface SystemMessageCustomizeConfig {
  * - Customize mode: Section-level overrides with graceful fallback
  */
 export type SystemMessageConfig =
-    | SystemMessageAppendConfig
-    | SystemMessageReplaceConfig
-    | SystemMessageCustomizeConfig;
+    SystemMessageAppendConfig | SystemMessageReplaceConfig | SystemMessageCustomizeConfig;
 
 import type { PermissionDecisionRequest, PermissionDecisionContext } from "./generated/rpc.js";
 
@@ -1792,8 +1805,7 @@ export interface ShellAuthenticationRequest {
  * `"yes"`, or cancel it to decline.
  */
 export type ShellAuthenticationResponse =
-    | { action: "accept"; value: string }
-    | { action: "cancel" };
+    { action: "accept"; value: string } | { action: "cancel" };
 
 /**
  * Handler for shell authentication requests. `signal` aborts when the answer is no
@@ -2734,9 +2746,7 @@ export interface McpAuthToken {
  * request advertising `runtimeRefreshSupported`; acceptance is not reconnect completion.
  */
 export type McpAuthResult =
-    | ({ kind: "token" } & McpAuthToken)
-    | { kind: "cancelled" }
-    | { kind: "runtimeRefresh" };
+    ({ kind: "token" } & McpAuthToken) | { kind: "cancelled" } | { kind: "runtimeRefresh" };
 
 /** Callback invoked when an MCP server requires OAuth and the SDK host opted in. */
 export type McpAuthHandler = (
@@ -4135,6 +4145,11 @@ export interface SessionToolOptions {
      */
     imageGeneration?: ImageGenerationConfig;
     /**
+     * Programmatic tool calling opt-in, which exposes the `run_program` tool.
+     * Off by default. Re-supply after runtime restart.
+     */
+    programmaticToolCalling?: ProgrammaticToolCallingConfig;
+    /**
      * List of tool names to allow. When specified, only these tools will be available.
      *
      * Supports source-qualified filter patterns (`builtin:*`, `builtin:<name>`,
@@ -4792,8 +4807,10 @@ export interface CreateSessionInstructionOptions extends SessionInstructionOptio
     /**
      * Invalidates the process-wide custom-instruction discovery cache before
      * creating this session. Use when instruction files changed in the same runtime.
-     * Other sessions in this runtime may observe updated instructions on later turns
-     * or discovery. This does not watch files or enable disabled instruction loading.
+     * Sessions already running in this runtime keep the instructions they resolved
+     * from the shared discovery cache until they reload them, even when resumed
+     * while still running; instruction discovery may report the updated files.
+     * This does not watch files or enable disabled instruction loading.
      * @default false
      */
     refreshCustomInstructions?: boolean;

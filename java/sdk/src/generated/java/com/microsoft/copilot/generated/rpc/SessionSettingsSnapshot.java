@@ -38,7 +38,11 @@ record SessionSettingsSnapshot(
     /** Redacted job settings. */
     @JsonProperty("job") SessionSettingsJobSnapshot job,
     /** Online-evaluation settings safe for SDK consumers. */
-    @JsonProperty("onlineEvaluation") SessionSettingsOnlineEvaluationSnapshot onlineEvaluation
+    @JsonProperty("onlineEvaluation") SessionSettingsOnlineEvaluationSnapshot onlineEvaluation,
+    /** Copilot API endpoint URL the session is pinned to, when one is set. Userinfo, query and fragment are removed because they can carry secrets. */
+    @JsonProperty("copilotUrl") String copilotUrl,
+    /** Whether the session's events log also records events from its subagents. */
+    @JsonProperty("eventsLogIncludesSubagents") Boolean eventsLogIncludesSubagents
 ) {
 
     /**
@@ -69,6 +73,8 @@ record SessionSettingsSnapshot(
         private SessionSettingsValidationSnapshot validation;
         private SessionSettingsJobSnapshot job;
         private SessionSettingsOnlineEvaluationSnapshot onlineEvaluation;
+        private String copilotUrl;
+        private Boolean eventsLogIncludesSubagents;
 
         /**
          * Sets the {@code version} property.
@@ -170,6 +176,28 @@ record SessionSettingsSnapshot(
         }
 
         /**
+         * Sets the {@code copilotUrl} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder copilotUrl(String value) {
+            this.copilotUrl = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code eventsLogIncludesSubagents} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder eventsLogIncludesSubagents(Boolean value) {
+            this.eventsLogIncludesSubagents = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -181,7 +209,7 @@ record SessionSettingsSnapshot(
             if (validation == null) throw new IllegalStateException("Missing required property: validation");
             if (job == null) throw new IllegalStateException("Missing required property: job");
             if (onlineEvaluation == null) throw new IllegalStateException("Missing required property: onlineEvaluation");
-            return new SessionSettingsSnapshot(version, clientName, timeoutMs, startTimeMs, repo, model, validation, job, onlineEvaluation);
+            return new SessionSettingsSnapshot(version, clientName, timeoutMs, startTimeMs, repo, model, validation, job, onlineEvaluation, copilotUrl, eventsLogIncludesSubagents);
         }
     }
 }

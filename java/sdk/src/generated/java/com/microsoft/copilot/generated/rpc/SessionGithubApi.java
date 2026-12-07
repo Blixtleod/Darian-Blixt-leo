@@ -31,7 +31,7 @@ final class SessionGithubApi {
     }
 
     /**
-     * Creates a secret GitHub gist with the bound session's renewable credential owner and existing account restrictions. Preserves session, research, and debug export errors without returning credentials.
+     * Creates a secret GitHub gist with the bound session's renewable credential owner and existing account restrictions. Preserves session, research, debug, and prompt-mode export errors without returning credentials.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden
      * by the session-scoped wrapper; any value provided is ignored.

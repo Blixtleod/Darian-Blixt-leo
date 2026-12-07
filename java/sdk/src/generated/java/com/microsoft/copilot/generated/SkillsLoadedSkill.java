@@ -40,7 +40,9 @@ public record SkillsLoadedSkill(
     /** Absolute path to the skill file, if available */
     @JsonProperty("path") String path,
     /** Optional freeform hint describing the skill's expected arguments, from the `argument-hint` frontmatter field */
-    @JsonProperty("argumentHint") String argumentHint
+    @JsonProperty("argumentHint") String argumentHint,
+    /** Whether this skill exceeded the active `SKILL_CHAR_BUDGET` prompt budget and was partially or completely redacted in the prompt catalog */
+    @JsonProperty("truncated") Boolean truncated
 ) {
 
     /**
@@ -72,6 +74,7 @@ public record SkillsLoadedSkill(
         private Boolean enabled;
         private String path;
         private String argumentHint;
+        private Boolean truncated;
 
         /**
          * Sets the {@code name} property.
@@ -184,6 +187,17 @@ public record SkillsLoadedSkill(
         }
 
         /**
+         * Sets the {@code truncated} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder truncated(Boolean value) {
+            this.truncated = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -195,7 +209,7 @@ public record SkillsLoadedSkill(
             if (source == null) throw new IllegalStateException("Missing required property: source");
             if (userInvocable == null) throw new IllegalStateException("Missing required property: userInvocable");
             if (enabled == null) throw new IllegalStateException("Missing required property: enabled");
-            return new SkillsLoadedSkill(name, declaredName, commandName, description, source, mcpOrigin, userInvocable, enabled, path, argumentHint);
+            return new SkillsLoadedSkill(name, declaredName, commandName, description, source, mcpOrigin, userInvocable, enabled, path, argumentHint, truncated);
         }
     }
 }

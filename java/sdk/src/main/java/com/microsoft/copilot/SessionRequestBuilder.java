@@ -291,6 +291,7 @@ final class SessionRequestBuilder {
         request.setTools(request.getTools().setLargeOutput(config.getTools().getLargeOutput()));
         request.setTools(request.getTools().setSearch(config.getTools().getSearch()));
         request.setTools(request.getTools().setImageGeneration(config.getTools().getImageGeneration()));
+        request.setTools(request.getTools().setProgrammaticToolCalling(config.getTools().getProgrammaticToolCalling()));
         request.setState(request.getState().setMemory(config.getState().getMemory()));
         request.setSkills(request.getSkills().setDisabledSkills(config.getSkills().getDisabledSkills()));
         request.setMcp(request.getMcp().setDisabledServers(config.getMcp().getDisabledServers()));
@@ -488,6 +489,7 @@ final class SessionRequestBuilder {
         request.setTools(request.getTools().setLargeOutput(config.getTools().getLargeOutput()));
         request.setTools(request.getTools().setSearch(config.getTools().getSearch()));
         request.setTools(request.getTools().setImageGeneration(config.getTools().getImageGeneration()));
+        request.setTools(request.getTools().setProgrammaticToolCalling(config.getTools().getProgrammaticToolCalling()));
         request.setState(request.getState().setMemory(config.getState().getMemory()));
         request.setSkills(request.getSkills().setDisabledSkills(config.getSkills().getDisabledSkills()));
         request.setMcp(request.getMcp().setDisabledServers(config.getMcp().getDisabledServers()));

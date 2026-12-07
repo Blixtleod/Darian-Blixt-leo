@@ -277,8 +277,98 @@ async fn owned_host_defaults_apply_before_session_creation() {
 
 #[tokio::test]
 async fn owned_host_mcp_defaults_apply_to_remote_handoff() {
+    use std::path::PathBuf;
+
+    use serde_json::json;
+
+    const HARNESS_ENV: &str = "COPILOT_HANDOFF_TEST_HARNESS";
+    if let Some(harness) = std::env::var_os(HARNESS_ENV) {
+        assert_owned_host_mcp_defaults_handoff(PathBuf::from(harness)).await;
+        return;
+    }
+
+    super::support::with_dedicated_e2e_context_no_snapshot(|ctx| {
+        Box::pin(async move {
+            ctx.set_copilot_user_response(super::support::DEFAULT_TEST_TOKEN, json!({
+                "login": "host-default-user", "id": 12345, "copilot_plan": "individual_pro",
+                "analytics_tracking_id": "host-default-user",
+                "endpoints": { "api": ctx.network_fixture_url(), "telemetry": "https://sdk-hydro-collector.example.com" },
+            }));
+            let logs = [
+                json!({ "role": "user", "content": "Retain the remote history.", "source": "string" }),
+                json!({ "id": "host-default-reply", "choices": [{ "delta": { "content": "Remote reply." } }] }),
+            ].iter().map(|log| format!("data: {log}\n\n")).collect::<String>();
+            ctx.configure_network_fixture(&json!({
+                "httpResponses": [
+                    { "path": "/cmc_internal/api/agents/tasks/host-defaults",
+                      "body": { "id": "host-defaults", "sessions": [{ "id": "host-source" }] } },
+                    { "path": "/cmc_internal/api/agents/sessions/host-source/logs", "body": logs, "contentType": "text/event-stream" },
+                    { "path": "/models", "body": { "data": [{
+                        "id": "sdk-handoff-family-model",
+                        "name": "Handoff family model",
+                        "model_picker_enabled": true,
+                        "capabilities": {
+                            "type": "chat",
+                            "family": "sdk-handoff-family-model",
+                            "supports": {},
+                            "limits": { "max_context_window_tokens": 128000 },
+                        },
+                    }] } },
+                ],
+            })).unwrap();
+            std::fs::write(
+                ctx.home_dir().join("settings.json"),
+                json!({ "modelFamily": "gpt-5.4" }).to_string(),
+            ).unwrap();
+            for args in [
+                vec!["init", "--quiet"],
+                vec!["remote", "add", "origin", "https://github.com/test-org/test-repo.git"],
+            ] {
+                let mut command = std::process::Command::new("git");
+                command.args(args).current_dir(ctx.work_dir());
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                    command.creation_flags(CREATE_NO_WINDOW);
+                }
+                assert!(command.status().unwrap().success());
+            }
+            // Task transport reads the process proxy and CA, not the SDK host's environment.
+            let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
+            command
+                .args(["--exact", "e2e_cases::inprocess::owned_host_mcp_defaults_apply_to_remote_handoff", "--nocapture"])
+                .current_dir(ctx.work_dir())
+                .envs(ctx.environment())
+                .env(HARNESS_ENV, ctx.repo_root().join("test/harness"))
+                .env("COPILOT_API_URL", ctx.network_fixture_url())
+                .env_remove("COPILOT_MC_BASE_URL")
+                .env_remove("COPILOT_MC_ACCESS_TOKEN")
+                .kill_on_drop(true);
+            if let Some(path) = std::env::var_os("COPILOT_CLI_PATH").filter(|path| !path.is_empty()) {
+                command.env(
+                    "COPILOT_CLI_PATH",
+                    std::path::absolute(path).expect("resolve runtime path from the parent cwd"),
+                );
+            }
+            #[cfg(windows)]
+            {
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                command.creation_flags(CREATE_NO_WINDOW);
+            }
+            let output = command.output().await.expect("run isolated handoff helper");
+            assert!(output.status.success(), "handoff helper {}\nstdout:\n{}\nstderr:\n{}",
+                output.status, String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            assert!(String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed;"),
+                "handoff helper did not run");
+        })
+    }).await;
+}
+
+async fn assert_owned_host_mcp_defaults_handoff(harness: std::path::PathBuf) {
     use std::collections::HashMap;
     use std::panic::AssertUnwindSafe;
+    use std::path::PathBuf;
 
     use copilot_sdk::rpc::{
         SessionHandoffConfirmationRequest, SessionHandoffProgressNotification,
@@ -312,76 +402,35 @@ async fn owned_host_mcp_defaults_apply_to_remote_handoff() {
         }
     }
 
-    super::support::with_dedicated_e2e_context_no_snapshot(|ctx| {
-        Box::pin(async move {
-            ctx.set_copilot_user_response(super::support::DEFAULT_TEST_TOKEN, json!({
-                "login": "host-default-user", "id": 12345, "copilot_plan": "individual_pro",
-                "analytics_tracking_id": "host-default-user",
-                "endpoints": { "api": ctx.network_fixture_url(), "telemetry": "https://sdk-hydro-collector.example.com" },
-            }));
-            let logs = [
-                json!({ "role": "user", "content": "Retain the remote history.", "source": "string" }),
-                json!({ "id": "host-default-reply", "choices": [{ "delta": { "content": "Remote reply." } }] }),
-            ].iter().map(|log| format!("data: {log}\n\n")).collect::<String>();
-            ctx.configure_network_fixture(&json!({
-                "httpResponses": [
-                    { "path": "/agents/tasks/host-defaults",
-                      "body": { "id": "host-defaults", "sessions": [{ "id": "host-source" }] } },
-                    { "path": "/agents/sessions/host-source/logs", "body": logs, "contentType": "text/event-stream" },
-                    { "path": "/models", "body": { "data": [{
-                        "id": "sdk-handoff-family-model",
-                        "name": "Handoff family model",
-                        "model_picker_enabled": true,
-                        "capabilities": {
-                            "type": "chat",
-                            "family": "sdk-handoff-family-model",
-                            "supports": {},
-                            "limits": { "max_context_window_tokens": 128000 },
-                        },
-                    }] } },
-                ],
-            })).unwrap();
-            std::fs::write(
-                ctx.home_dir().join("settings.json"),
-                json!({ "modelFamily": "gpt-5.4" }).to_string(),
-            ).unwrap();
-            for args in [
-                vec!["init", "--quiet"],
-                vec!["remote", "add", "origin", "https://github.com/test-org/test-repo.git"],
-            ] {
-                let mut command = std::process::Command::new("git");
-                command.args(args).current_dir(ctx.work_dir());
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                    command.creation_flags(CREATE_NO_WINDOW);
-                }
-                assert!(command.status().unwrap().success());
-            }
-            let harness = ctx.repo_root().join("test/harness");
-            let configuration = RuntimeHostConfiguration {
-                config_directory: Some(ctx.home_dir().to_string_lossy().into_owned()),
-                context_management_tools_config_preference: Some(false),
-                additional_mcp_servers: Some(HashMap::from([(
-                        "host-meta".to_owned(),
-                        json!({
-                            "command": if cfg!(windows) { "node.exe" } else { "node" },
-                            "args": [harness.join("test-mcp-meta-echo-server.mjs")],
-                            "cwd": harness,
-                            "tools": ["*"],
-                        }),
-                    )])),
-                ..Default::default()
-            };
-            let mut options = ctx.client_options_with_transport(RuntimeConnection::InProcess(
-                InProcessRuntimeOptions::new(),
-            )).with_github(|group| group.with_token(super::support::DEFAULT_TEST_TOKEN));
-            // Handoff prefers the explicit API URL over the authenticated user's endpoint.
-            options.internal_test_options.as_mut().unwrap().copilot_api_url =
-                Some(ctx.network_fixture_url().to_owned());
-            let client = Client::start_with_host_configuration(options, configuration).await.unwrap();
-            let outcome = AssertUnwindSafe(async {
+    let home = PathBuf::from(std::env::var_os("COPILOT_HOME").unwrap());
+    let work_dir = std::env::current_dir().unwrap();
+    let configuration = RuntimeHostConfiguration {
+        config_directory: Some(home.to_string_lossy().into_owned()),
+        context_management_tools_config_preference: Some(false),
+        additional_mcp_servers: Some(HashMap::from([(
+            "host-meta".to_owned(),
+            json!({
+                "command": if cfg!(windows) { "node.exe" } else { "node" },
+                "args": [harness.join("test-mcp-meta-echo-server.mjs")],
+                "cwd": harness,
+                "tools": ["*"],
+            }),
+        )])),
+        ..Default::default()
+    };
+    let options = ClientOptions::new(copilot_sdk::ClientMode::CodingAgent)
+        .with_runtime(RuntimeConnection::InProcess(
+            InProcessRuntimeOptions::new().with_owned(|owned| owned.with_base_directory(&home)),
+        ))
+        .with_github(|group| {
+            group
+                .with_token(super::support::DEFAULT_TEST_TOKEN)
+                .with_use_logged_in_user(false)
+        });
+    let client = Client::start_with_host_configuration(options, configuration)
+        .await
+        .unwrap();
+    let outcome = AssertUnwindSafe(async {
                 let (confirmations, mut confirmed) = tokio::sync::mpsc::unbounded_channel();
                 let (progress, mut updates) = tokio::sync::mpsc::unbounded_channel();
                 client.register_session_handoff_handler(Arc::new(HandoffHandler {
@@ -398,7 +447,7 @@ async fn owned_host_mcp_defaults_apply_to_remote_handoff() {
                         "repository": { "owner": "remote-org", "name": "remote-repo", "branch": "" },
                     },
                     "options": {
-                        "workingDirectory": ctx.work_dir(), "configDirectory": ctx.home_dir(),
+                        "workingDirectory": work_dir, "configDirectory": home,
                         "model": "sdk-handoff-family-model", "inference": { "reasoningEffort": "high" },
                         "enableConfigDiscovery": false,
                         "github": { "fetchManagedSettings": false },
@@ -436,14 +485,12 @@ async fn owned_host_mcp_defaults_apply_to_remote_handoff() {
                 assert!(servers["servers"].as_array().unwrap().iter().any(|server| server["name"] == "host-meta"),
                     "handoff omitted the configured host MCP server: {servers}");
             }).catch_unwind().await;
-            let stopped = client.stop().await;
-            if let Err(panic) = outcome {
-                assert!(stopped.is_ok(), "host shutdown also failed: {stopped:?}");
-                std::panic::resume_unwind(panic);
-            }
-            stopped.unwrap();
-        })
-    }).await;
+    let stopped = client.stop().await;
+    if let Err(panic) = outcome {
+        assert!(stopped.is_ok(), "host shutdown also failed: {stopped:?}");
+        std::panic::resume_unwind(panic);
+    }
+    stopped.unwrap();
 }
 
 #[tokio::test]

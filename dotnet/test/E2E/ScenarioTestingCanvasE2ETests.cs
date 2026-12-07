@@ -303,7 +303,7 @@ public class ScenarioTestingCanvasE2ETests(E2ETestFixture fixture, ITestOutputHe
         return result!;
     }
 
-    private static void AssertRequest(CanvasProviderOpenRequest request, string sessionId, string instanceId)
+    private static void AssertRequest(CanvasOpenContext request, string sessionId, string instanceId)
     {
         Assert.Equal(sessionId, request.SessionId);
         Assert.Equal("scenario:builtin:e2e-window", request.ExtensionId);
@@ -312,7 +312,7 @@ public class ScenarioTestingCanvasE2ETests(E2ETestFixture fixture, ITestOutputHe
         Assert.Null(request.Host);
     }
 
-    private static void AssertRequest(CanvasProviderInvokeActionRequest request, string sessionId, string instanceId)
+    private static void AssertRequest(CanvasActionContext request, string sessionId, string instanceId)
     {
         Assert.Equal(sessionId, request.SessionId);
         Assert.Equal("scenario:builtin:e2e-window", request.ExtensionId);
@@ -321,7 +321,7 @@ public class ScenarioTestingCanvasE2ETests(E2ETestFixture fixture, ITestOutputHe
         Assert.Null(request.Host);
     }
 
-    private static void AssertRequest(CanvasProviderCloseRequest request, string sessionId, string instanceId)
+    private static void AssertRequest(CanvasCloseContext request, string sessionId, string instanceId)
     {
         Assert.Equal(sessionId, request.SessionId);
         Assert.Equal("scenario:builtin:e2e-window", request.ExtensionId);
@@ -350,14 +350,14 @@ public class ScenarioTestingCanvasE2ETests(E2ETestFixture fixture, ITestOutputHe
         public string? StructuredErrorOperation { get; init; }
         public CanvasException? ThrownError { get; private set; }
         public List<string> Callbacks { get; } = [];
-        public List<CanvasProviderOpenRequest> OpenRequests { get; } = [];
-        public List<CanvasProviderInvokeActionRequest> ActionRequests { get; } = [];
-        public List<CanvasProviderCloseRequest> CloseRequests { get; } = [];
+        public List<CanvasOpenContext> OpenRequests { get; } = [];
+        public List<CanvasActionContext> ActionRequests { get; } = [];
+        public List<CanvasCloseContext> CloseRequests { get; } = [];
         public TaskCompletionSource Opened { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public override Task<CanvasProviderOpenResult> OnOpenAsync(
-            CanvasProviderOpenRequest request,
+            CanvasOpenContext request,
             CancellationToken cancellationToken)
         {
             OpenRequests.Add(request);
@@ -374,7 +374,7 @@ public class ScenarioTestingCanvasE2ETests(E2ETestFixture fixture, ITestOutputHe
         }
 
         public override Task<object?> OnActionAsync(
-            CanvasProviderInvokeActionRequest request,
+            CanvasActionContext request,
             CancellationToken cancellationToken)
         {
             ActionRequests.Add(request);
@@ -385,7 +385,7 @@ public class ScenarioTestingCanvasE2ETests(E2ETestFixture fixture, ITestOutputHe
         }
 
         public override Task OnCloseAsync(
-            CanvasProviderCloseRequest request,
+            CanvasCloseContext request,
             CancellationToken cancellationToken)
         {
             CloseRequests.Add(request);

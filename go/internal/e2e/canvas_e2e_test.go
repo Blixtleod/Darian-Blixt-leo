@@ -2,9 +2,13 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -107,6 +111,198 @@ func TestCanvasE2E(t *testing.T) {
 	}
 }
 
+type liveContextCanvasHandler struct {
+	copilot.CanvasHandlerDefaults
+
+	mu            sync.Mutex
+	openedEventCh chan struct{}
+	openedOnce    sync.Once
+	openSessions  []*copilot.Session
+	openCWDs      []string
+	listedIDs     []string
+	eventCount    int
+	actionSession *copilot.Session
+	closeSession  *copilot.Session
+	unsubscribe   func()
+}
+
+func (h *liveContextCanvasHandler) OnOpen(ctx context.Context, c copilot.CanvasOpenContext) (rpc.CanvasProviderOpenResult, error) {
+	unsub := c.Session.On(func(event copilot.SessionEvent) {
+		h.mu.Lock()
+		h.eventCount++
+		h.mu.Unlock()
+		if event.Type() == copilot.SessionEventTypeSessionCanvasOpened && h.openedEventCh != nil {
+			h.openedOnce.Do(func() { close(h.openedEventCh) })
+		}
+	})
+	listed, err := c.Session.RPC.Canvas.List(ctx)
+	if err != nil {
+		unsub()
+		return rpc.CanvasProviderOpenResult{}, err
+	}
+	h.mu.Lock()
+	h.unsubscribe = unsub
+	h.openSessions = append(h.openSessions, c.Session)
+	if c.WorkingDirectory != "" {
+		h.openCWDs = append(h.openCWDs, c.WorkingDirectory)
+	}
+	for _, item := range listed.Canvases {
+		h.listedIDs = append(h.listedIDs, item.CanvasID)
+	}
+	h.mu.Unlock()
+
+	return rpc.CanvasProviderOpenResult{
+		URL:    copilot.String("https://example.test/counter-resumed/" + c.InstanceID),
+		Title:  copilot.String("Resumed Counter"),
+		Status: copilot.String("ready"),
+	}, nil
+}
+
+func (h *liveContextCanvasHandler) OnAction(ctx context.Context, c copilot.CanvasActionContext) (any, error) {
+	h.mu.Lock()
+	h.actionSession = c.Session
+	h.mu.Unlock()
+	return map[string]any{"sessionId": c.Session.SessionID, "cwd": c.WorkingDirectory}, nil
+}
+
+func (h *liveContextCanvasHandler) OnClose(ctx context.Context, c copilot.CanvasCloseContext) error {
+	h.mu.Lock()
+	h.closeSession = c.Session
+	unsub := h.unsubscribe
+	h.unsubscribe = nil
+	h.mu.Unlock()
+	if unsub != nil {
+		unsub()
+	}
+	return nil
+}
+
+func TestCanvasSessionContextResumeE2E(t *testing.T) {
+	t.Parallel()
+	ctx := testharness.NewTestContext(t)
+	client := ctx.NewClient()
+	t.Cleanup(func() { client.ForceStop() })
+
+	sessionID := uuid.NewString()
+	startID := uuid.NewString()
+	recordID := uuid.NewString()
+	sessionDir := filepath.Join(ctx.HomeDir, "session-state", sessionID)
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll failed: %v", err)
+	}
+	events := []map[string]any{
+		{
+			"id":        startID,
+			"parentId":  nil,
+			"timestamp": "2024-01-01T00:00:00.000Z",
+			"type":      "session.start",
+			"data": map[string]any{
+				"sessionId":      sessionID,
+				"version":        1,
+				"producer":       "copilot-agent",
+				"copilotVersion": "0.0.0",
+				"startTime":      "2024-01-01T00:00:00.000Z",
+			},
+		},
+		{
+			"id":        recordID,
+			"parentId":  startID,
+			"timestamp": "2024-01-01T00:00:01.000Z",
+			"type":      "session.canvas.recorded",
+			"data": map[string]any{
+				"extensionId": "go-sdk:e2e-resume",
+				"canvasId":    "counter",
+				"instanceId":  "retained-go-1",
+				"title":       "Retained",
+				"input":       map[string]any{"start": 1},
+			},
+		},
+	}
+	var raw []byte
+	for _, evt := range events {
+		line, err := json.Marshal(evt)
+		if err != nil {
+			t.Fatalf("json.Marshal failed: %v", err)
+		}
+		raw = append(raw, line...)
+		raw = append(raw, '\n')
+	}
+	if err := os.WriteFile(filepath.Join(sessionDir, "events.jsonl"), raw, 0o644); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+
+	provider := &copilot.CanvasProviderIdentity{
+		ID:   "go-sdk:e2e-resume",
+		Name: copilot.String("Go Resume E2E"),
+	}
+	canvasDecl := copilot.CanvasDeclaration{
+		ID:          "counter",
+		DisplayName: "Counter",
+		Description: "Tracks a counter across resume",
+		Actions:     []rpc.CanvasAction{{Name: "inspect", Description: copilot.String("Inspect session")}},
+	}
+
+	handler := &liveContextCanvasHandler{openedEventCh: make(chan struct{})}
+	resumed, err := client.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionOptions{
+		WorkingDirectory: ctx.WorkDir,
+		Permissions:      copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll},
+		Canvases: copilot.ResumeSessionCanvasOptions{
+			Definitions: []copilot.CanvasDeclaration{canvasDecl},
+			Handler:     handler,
+			Provider:    provider,
+		},
+	})
+	if err != nil {
+		t.Fatalf("ResumeSession failed: %v", err)
+	}
+	defer func() { _ = resumed.Disconnect() }()
+
+	select {
+	case <-handler.openedEventCh:
+	case <-t.Context().Done():
+		t.Fatal("timed out waiting for session.canvas.opened on subscription registered in OnOpenWithContext")
+	}
+
+	actionResp, err := resumed.RPC.Canvas.Action().Invoke(t.Context(), &rpc.CanvasActionInvokeRequest{
+		InstanceID: "retained-go-1",
+		ActionName: "inspect",
+	})
+	if err != nil {
+		t.Fatalf("Canvas.Action.Invoke failed: %v", err)
+	}
+	payload, ok := actionResp.Result.(map[string]any)
+	if !ok || payload["sessionId"] != sessionID || payload["cwd"] != ctx.WorkDir {
+		t.Fatalf("unexpected action result: %#v", actionResp.Result)
+	}
+
+	if _, err := resumed.RPC.Canvas.Close(t.Context(), &rpc.CanvasCloseRequest{
+		InstanceID: "retained-go-1",
+	}); err != nil {
+		t.Fatalf("Canvas.Close failed: %v", err)
+	}
+
+	handler.mu.Lock()
+	defer handler.mu.Unlock()
+	if len(handler.openSessions) != 1 || handler.openSessions[0] != resumed {
+		t.Fatalf("expected OnOpenWithContext to receive resumed session, got %v", handler.openSessions)
+	}
+	if len(handler.openCWDs) != 1 || handler.openCWDs[0] != ctx.WorkDir {
+		t.Fatalf("expected open workingDirectory %q, got %v", ctx.WorkDir, handler.openCWDs)
+	}
+	if len(handler.listedIDs) == 0 || handler.listedIDs[0] != "counter" {
+		t.Fatalf("expected Canvas.List inside OnOpenWithContext to return counter, got %v", handler.listedIDs)
+	}
+	if handler.eventCount == 0 {
+		t.Fatalf("expected live session subscription registered in OnOpenWithContext to observe events")
+	}
+	if handler.actionSession != resumed {
+		t.Fatalf("expected OnActionWithContext to receive resumed session")
+	}
+	if handler.closeSession != resumed {
+		t.Fatalf("expected OnCloseWithContext to receive resumed session")
+	}
+}
+
 type testCanvasHandler struct {
 	copilot.CanvasHandlerDefaults
 
@@ -135,7 +331,7 @@ type canvasActionCall struct {
 	Input      any
 }
 
-func (h *testCanvasHandler) OnOpen(ctx context.Context, req rpc.CanvasProviderOpenRequest) (rpc.CanvasProviderOpenResult, error) {
+func (h *testCanvasHandler) OnOpen(ctx context.Context, req copilot.CanvasOpenContext) (rpc.CanvasProviderOpenResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -156,7 +352,7 @@ func (h *testCanvasHandler) OnOpen(ctx context.Context, req rpc.CanvasProviderOp
 	}, nil
 }
 
-func (h *testCanvasHandler) OnClose(ctx context.Context, req rpc.CanvasProviderCloseRequest) error {
+func (h *testCanvasHandler) OnClose(ctx context.Context, req copilot.CanvasCloseContext) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -168,7 +364,7 @@ func (h *testCanvasHandler) OnClose(ctx context.Context, req rpc.CanvasProviderC
 	return nil
 }
 
-func (h *testCanvasHandler) OnAction(ctx context.Context, req rpc.CanvasProviderInvokeActionRequest) (any, error) {
+func (h *testCanvasHandler) OnAction(ctx context.Context, req copilot.CanvasActionContext) (any, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 

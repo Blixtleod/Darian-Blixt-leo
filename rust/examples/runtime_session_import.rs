@@ -3,7 +3,8 @@
 //! Run with `cargo run --no-default-features --features local-runtime --example runtime_session_import`.
 //! Supply the same-checkout executable through `COPILOT_CLI_PATH`.
 
-use copilot_sdk::rpc::SessionImportRequest;
+use copilot_sdk::rpc::{SessionImportRequest, SessionsCloseRequest, SessionsSaveRequest};
+use copilot_sdk::types::SessionId;
 use copilot_sdk::{Client, ClientOptions, InProcessRuntimeOptions, RuntimeConnection};
 use serde_json::json;
 
@@ -53,11 +54,33 @@ async fn demonstrate(
     if !imported.ok || imported.imported.sessions != 1 {
         return Err(format!("Import failed: {imported:?}").into());
     }
-    imported.session_id.ok_or("Missing imported session ID")?;
+    let session_id = imported.session_id.ok_or("Missing imported session ID")?;
     println!(
         "Imported {} session with {} messages",
         imported.imported.sessions, imported.imported.messages
     );
+    client
+        .rpc()
+        .sessions()
+        .save(SessionsSaveRequest {
+            session_id: session_id.clone(),
+        })
+        .await?;
+    client
+        .rpc()
+        .sessions()
+        .close(SessionsCloseRequest {
+            session_id: session_id.clone(),
+            ..Default::default()
+        })
+        .await?;
+    let session_id = SessionId::new(session_id);
+    if client.get_session_metadata(&session_id).await?.is_none() {
+        return Err("The closed session has no persisted metadata".into());
+    }
+    println!("Saved and closed the session; its persisted metadata remains available");
+    client.delete_session(&session_id).await?;
+    println!("Deleted the persisted session through the same runtime host");
     Ok(())
 }
 

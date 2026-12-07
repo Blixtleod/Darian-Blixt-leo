@@ -656,6 +656,23 @@ impl E2eContext {
             .expect("get captured proxy exchanges")
     }
 
+    /// Reload a snapshot as replay-only, so the proxy never rewrites it from
+    /// the exchanges a run captures. Use it for hand-written fixtures whose
+    /// `modelCatalog` or unused entries a local re-recording would drop.
+    pub fn configure_replay_only_snapshot(&self, category: &str, snapshot_name: &str) {
+        self.proxy()
+            .post_json(
+                "/config",
+                &json!({
+                    "filePath": self.snapshot_path(category, snapshot_name),
+                    "workDir": self.work_dir.path(),
+                    "replayOnly": true,
+                })
+                .to_string(),
+            )
+            .expect("configure replay-only snapshot");
+    }
+
     pub fn configure_scripted_replay(
         &self,
         responses: serde_json::Value,

@@ -17,9 +17,9 @@ pub use session_events::{
     McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource,
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
-    PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
-    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
+    ReasoningSummary, RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode,
+    ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
     UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
@@ -640,6 +640,8 @@ pub(crate) struct ManagedSettingsIngestResult {
     pub(crate) policy_helper_authority: Option<ManagedSettingsPolicyHelperAuthority>,
     /// A policy helper is configured for this host.
     pub policy_helper_configured: bool,
+    /// User-facing warnings the policy helper reported with a successful result in this ingestion. Omitted when it reported none.
+    pub policy_helper_diagnostics: Option<Vec<PolicyHelperDiagnostic>>,
     /// The policy helper's failure must be treated as fail-closed rather than ignored.
     pub policy_helper_fail_closed: bool,
     /// Structured latest Policy Helper failure for this ingestion, when one occurred.
@@ -680,7 +682,7 @@ pub(crate) struct ManagedSettingsIngestResult {
     /// The effective managed settings composed from every resolved layer. Omitted when no layer set anything, so an unmanaged host locks nothing.
     pub settings: Option<serde_json::Value>,
 }
-crate::record_serde::wire_record!(ManagedSettingsIngestResult { device_load_failed: "deviceLoadFailed", device_response: "deviceResponse" if is_none, device_sandbox_floor: "deviceSandboxFloor" if is_none, device_sandbox_undetermined: "deviceSandboxUndetermined", device_source_found: "deviceSourceFound", log_messages: "logMessages", permissions: "permissions" if is_none, policy_helper_authority: "policyHelperAuthority" if is_none, policy_helper_configured: "policyHelperConfigured", policy_helper_fail_closed: "policyHelperFailClosed", policy_helper_failure: "policyHelperFailure" if is_none, policy_helper_load_failed: "policyHelperLoadFailed", policy_helper_response: "policyHelperResponse" if is_none, server_cache_fallback: "serverCacheFallback", server_client_update_requested: "serverClientUpdateRequested" if is_none, server_client_update_required: "serverClientUpdateRequired" if is_none, server_fetch_error: "serverFetchError" if is_none, server_fetch_failed: "serverFetchFailed", server_forced_refresh_failure: "serverForcedRefreshFailure", server_permissions_floor: "serverPermissionsFloor" if is_none, server_resolution: "serverResolution", server_response: "serverResponse" if is_none, server_retryable_failure: "serverRetryableFailure", server_sandbox_floor: "serverSandboxFloor" if is_none, server_sandbox_floor_advisory: "serverSandboxFloorAdvisory" if is_none, server_source_found: "serverSourceFound", server_token_unavailable: "serverTokenUnavailable", settings: "settings" if is_none });
+crate::record_serde::wire_record!(ManagedSettingsIngestResult { device_load_failed: "deviceLoadFailed", device_response: "deviceResponse" if is_none, device_sandbox_floor: "deviceSandboxFloor" if is_none, device_sandbox_undetermined: "deviceSandboxUndetermined", device_source_found: "deviceSourceFound", log_messages: "logMessages", permissions: "permissions" if is_none, policy_helper_authority: "policyHelperAuthority" if is_none, policy_helper_configured: "policyHelperConfigured", policy_helper_diagnostics: "policyHelperDiagnostics" if is_none, policy_helper_fail_closed: "policyHelperFailClosed", policy_helper_failure: "policyHelperFailure" if is_none, policy_helper_load_failed: "policyHelperLoadFailed", policy_helper_response: "policyHelperResponse" if is_none, server_cache_fallback: "serverCacheFallback", server_client_update_requested: "serverClientUpdateRequested" if is_none, server_client_update_required: "serverClientUpdateRequired" if is_none, server_fetch_error: "serverFetchError" if is_none, server_fetch_failed: "serverFetchFailed", server_forced_refresh_failure: "serverForcedRefreshFailure", server_permissions_floor: "serverPermissionsFloor" if is_none, server_resolution: "serverResolution", server_response: "serverResponse" if is_none, server_retryable_failure: "serverRetryableFailure", server_sandbox_floor: "serverSandboxFloor" if is_none, server_sandbox_floor_advisory: "serverSandboxFloorAdvisory" if is_none, server_source_found: "serverSourceFound", server_token_unavailable: "serverTokenUnavailable", settings: "settings" if is_none });
 
 /// The resolved host policy and the separate outcome of retaining it. A read-only host may display the ingestion after a retention failure; mutation hosts must stop.
 ///
@@ -1096,6 +1098,8 @@ pub(crate) struct ManagedSettingsResolveStartupPolicyResult {
     pub managed_policy_present: bool,
     /// The permissions layer specifically could not be confirmed, so permission gates apply their fail-closed posture.
     pub permission_policy_undetermined: bool,
+    /// Warnings the Policy Helper reported with a successful result in this startup resolution. Omitted when it reported none.
+    pub policy_helper_diagnostics: Option<Vec<PolicyHelperDiagnostic>>,
     /// Structured latest Policy Helper failure for this startup resolution, when one occurred.
     pub policy_helper_failure: Option<PolicyHelperFailure>,
     /// The policy helper was configured but could not be run, or its output could not be read.
@@ -1120,7 +1124,7 @@ pub(crate) struct ManagedSettingsResolveStartupPolicyResult {
     /// Warnings raised while resolving, in the order they occurred.
     pub warnings: Vec<String>,
 }
-crate::record_serde::wire_record!(ManagedSettingsResolveStartupPolicyResult { client_update_requested: "clientUpdateRequested" if is_none, client_update_required: "clientUpdateRequired" if is_none, device_load_failed: "deviceLoadFailed", device_response: "deviceResponse" if is_none, device_sandbox_floor: "deviceSandboxFloor" if is_none, force_login_orgs: "forceLoginOrgs", managed_policy_present: "managedPolicyPresent", permission_policy_undetermined: "permissionPolicyUndetermined", policy_helper_failure: "policyHelperFailure" if is_none, policy_helper_load_failed: "policyHelperLoadFailed", policy_helper_response: "policyHelperResponse" if is_none, policy_undetermined: "policyUndetermined", sandbox_enabled_by_undetermined_policy: "sandboxEnabledByUndeterminedPolicy", sandbox_floor: "sandboxFloor" if is_none, server_fetch_failed: "serverFetchFailed", server_resolution: "serverResolution", server_response: "serverResponse" if is_none, telemetry: "telemetry", warnings: "warnings" });
+crate::record_serde::wire_record!(ManagedSettingsResolveStartupPolicyResult { client_update_requested: "clientUpdateRequested" if is_none, client_update_required: "clientUpdateRequired" if is_none, device_load_failed: "deviceLoadFailed", device_response: "deviceResponse" if is_none, device_sandbox_floor: "deviceSandboxFloor" if is_none, force_login_orgs: "forceLoginOrgs", managed_policy_present: "managedPolicyPresent", permission_policy_undetermined: "permissionPolicyUndetermined", policy_helper_diagnostics: "policyHelperDiagnostics" if is_none, policy_helper_failure: "policyHelperFailure" if is_none, policy_helper_load_failed: "policyHelperLoadFailed", policy_helper_response: "policyHelperResponse" if is_none, policy_undetermined: "policyUndetermined", sandbox_enabled_by_undetermined_policy: "sandboxEnabledByUndeterminedPolicy", sandbox_floor: "sandboxFloor" if is_none, server_fetch_failed: "serverFetchFailed", server_resolution: "serverResolution", server_response: "serverResponse" if is_none, telemetry: "telemetry", warnings: "warnings" });
 
 /// The managed layers to retain as this process's startup policy, with the outcome of fetching each one.
 ///
@@ -1815,15 +1819,14 @@ crate::record_serde::wire_record!(UserSettingsMergeManagedAndUserResult {
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct UserSettingsMergeRepoValueParams {
+    /// Root of the repository the layer was read from. When present, the repository's relative `directory` marketplaces are resolved against it before the merge.
+    pub repo_root: Option<String>,
     /// The repository's checked-in settings layer.
     pub repo_settings: serde_json::Value,
     /// The user's settings, already resolved against any managed layer.
     pub user_settings: serde_json::Value,
 }
-crate::record_serde::wire_record!(UserSettingsMergeRepoValueParams {
-    repo_settings: "repoSettings",
-    user_settings: "userSettings"
-});
+crate::record_serde::wire_record!(UserSettingsMergeRepoValueParams { repo_root: "repoRoot" if is_none, repo_settings: "repoSettings", user_settings: "userSettings" });
 
 /// The repository layer folded into the user layer.
 ///
@@ -2386,6 +2389,25 @@ pub struct UserSettingsValidateResult {
 }
 crate::record_serde::wire_record!(UserSettingsValidateResult { issues: "issues" if is_none, ok: "ok" });
 
+/// A whole-file settings replacement guarded by the exact original file text.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct UserSettingsWriteAllIfUnchangedRequest {
+    /// Optional trusted-host context that selects the settings file. Omit it to use the configured host profile.
+    pub context: Option<UserSettingsHostContext>,
+    /// Exact original file text, including whitespace and comments. A missing file compares as "{}\n".
+    pub expected_file_text: String,
+    /// Settings object that replaces the entire file when the precondition matches.
+    pub settings: serde_json::Value,
+}
+crate::record_serde::wire_record!(UserSettingsWriteAllIfUnchangedRequest { context: "context" if is_none, expected_file_text: "expectedFileText", settings: "settings" });
+
 /// The whole content to store in the user settings file.
 ///
 /// <div class="warning">
@@ -2673,6 +2695,16 @@ pub type UserSettingsLoadForConfigDirResult = HashMap<String, serde_json::Value>
 ///
 /// </div>
 pub type UserSettingsBuildRuntimeResult = HashMap<String, serde_json::Value>;
+
+/// True when the replacement committed; false when the original file text no longer matches.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub type UserSettingsWriteAllIfUnchangedResult = bool;
 
 /// The normalized user document with trusted repository settings.
 ///

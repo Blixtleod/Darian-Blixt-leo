@@ -128,14 +128,14 @@ alias(
 )
 
 alias(
-    name = "getrandom-0.4.3",
-    actual = "@sdk_vendor__getrandom-0.4.3//:getrandom",
+    name = "getrandom-0.4.4",
+    actual = "@sdk_vendor__getrandom-0.4.4//:getrandom",
     tags = ["manual"],
 )
 
 alias(
     name = "getrandom",
-    actual = "@sdk_vendor__getrandom-0.4.3//:getrandom",
+    actual = "@sdk_vendor__getrandom-0.4.4//:getrandom",
     tags = ["manual"],
 )
 
@@ -152,14 +152,14 @@ alias(
 )
 
 alias(
-    name = "http-1.5.0",
-    actual = "@sdk_vendor__http-1.5.0//:http",
+    name = "http-1.6.0",
+    actual = "@sdk_vendor__http-1.6.0//:http",
     tags = ["manual"],
 )
 
 alias(
     name = "http",
-    actual = "@sdk_vendor__http-1.5.0//:http",
+    actual = "@sdk_vendor__http-1.6.0//:http",
     tags = ["manual"],
 )
 
@@ -260,18 +260,6 @@ alias(
 )
 
 alias(
-    name = "rand_core-0.6.4",
-    actual = "@sdk_vendor__rand_core-0.6.4//:rand_core",
-    tags = ["manual"],
-)
-
-alias(
-    name = "rand_core",
-    actual = "@sdk_vendor__rand_core-0.6.4//:rand_core",
-    tags = ["manual"],
-)
-
-alias(
     name = "regex-1.13.2",
     actual = "@sdk_vendor__regex-1.13.2//:regex",
     tags = ["manual"],
@@ -308,14 +296,14 @@ alias(
 )
 
 alias(
-    name = "rustls-0.23.47",
-    actual = "@sdk_vendor__rustls-0.23.47//:rustls",
+    name = "rustls-0.23.48",
+    actual = "@sdk_vendor__rustls-0.23.48//:rustls",
     tags = ["manual"],
 )
 
 alias(
     name = "rustls",
-    actual = "@sdk_vendor__rustls-0.23.47//:rustls",
+    actual = "@sdk_vendor__rustls-0.23.48//:rustls",
     tags = ["manual"],
 )
 
@@ -356,14 +344,14 @@ alias(
 )
 
 alias(
-    name = "serde_json-1.0.154",
-    actual = "@sdk_vendor__serde_json-1.0.154//:serde_json",
+    name = "serde_json-1.0.157",
+    actual = "@sdk_vendor__serde_json-1.0.157//:serde_json",
     tags = ["manual"],
 )
 
 alias(
     name = "serde_json",
-    actual = "@sdk_vendor__serde_json-1.0.154//:serde_json",
+    actual = "@sdk_vendor__serde_json-1.0.157//:serde_json",
     tags = ["manual"],
 )
 
@@ -488,14 +476,14 @@ alias(
 )
 
 alias(
-    name = "ureq-3.5.2",
-    actual = "@sdk_vendor__ureq-3.5.2//:ureq",
+    name = "ureq-3.6.0",
+    actual = "@sdk_vendor__ureq-3.6.0//:ureq",
     tags = ["manual"],
 )
 
 alias(
     name = "ureq",
-    actual = "@sdk_vendor__ureq-3.5.2//:ureq",
+    actual = "@sdk_vendor__ureq-3.6.0//:ureq",
     tags = ["manual"],
 )
 

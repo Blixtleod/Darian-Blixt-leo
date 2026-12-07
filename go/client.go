@@ -1527,6 +1527,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 	req.LargeOutput = config.LargeOutput
 	req.ToolSearch = config.ToolSearch
 	req.ImageGeneration = config.ImageGeneration
+	req.ProgrammaticToolCalling = config.ProgrammaticToolCalling
 	req.Memory = config.Memory
 	req.GitHubToken = config.GitHubToken
 	req.GitHubTokenProviderRegistrationID = registrationID
@@ -1894,8 +1895,8 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 		}
 	}
 
-	session.workspacePath = response.WorkspacePath
-	session.permissionModeResult = response.PermissionModeResult
+	session.setWorkspacePath(response.WorkspacePath)
+	session.setPermissionModeResult(response.PermissionModeResult)
 
 	if err := c.updateSessionOptionsForMode(ctx, session, optBackInFields{
 		SkipCustomInstructions: config.SkipCustomInstructions,
@@ -2124,6 +2125,7 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 	req.LargeOutput = config.LargeOutput
 	req.ToolSearch = config.ToolSearch
 	req.ImageGeneration = config.ImageGeneration
+	req.ProgrammaticToolCalling = config.ProgrammaticToolCalling
 	req.Memory = config.Memory
 	req.GitHubToken = config.GitHubToken
 	req.GitHubTokenProviderRegistrationID = registrationID
@@ -2350,9 +2352,9 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 		c.sessionsMux.Unlock()
 	}
 
-	session.workspacePath = response.WorkspacePath
-	session.transcriptRecovery = response.TranscriptRecovery
-	session.permissionModeResult = response.PermissionModeResult
+	session.setWorkspacePath(response.WorkspacePath)
+	session.setTranscriptRecovery(response.TranscriptRecovery)
+	session.setPermissionModeResult(response.PermissionModeResult)
 	session.setOpenCanvases(response.OpenCanvases)
 	session.setCapabilities(response.Capabilities)
 	if recovery {

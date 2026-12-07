@@ -25,7 +25,9 @@ enum GitHubSecretGistUseCase {
     /** The {@code research} variant. */
     RESEARCH("research"),
     /** The {@code debug} variant. */
-    DEBUG("debug");
+    DEBUG("debug"),
+    /** The {@code export} variant. */
+    EXPORT("export");
 
     private final String value;
     GitHubSecretGistUseCase(String value) { this.value = value; }

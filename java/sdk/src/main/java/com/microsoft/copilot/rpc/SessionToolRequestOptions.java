@@ -26,6 +26,9 @@ public class SessionToolRequestOptions {
     @JsonProperty("imageGeneration")
     private ImageGenerationConfig imageGeneration;
 
+    @JsonProperty("programmaticToolCalling")
+    private ProgrammaticToolCallingConfig programmaticToolCalling;
+
     /** Gets the definitions. @return the tool definitions */
     public List<ToolDefinition> getDefinitions() {
         return definitions == null ? null : Collections.unmodifiableList(definitions);
@@ -86,6 +89,23 @@ public class SessionToolRequestOptions {
      */
     public SessionToolRequestOptions setImageGeneration(ImageGenerationConfig imageGeneration) {
         this.imageGeneration = imageGeneration;
+        return this;
+    }
+
+    /**
+     * Gets programmatic tool calling config. @return the programmatic tool calling
+     * config
+     */
+    public ProgrammaticToolCallingConfig getProgrammaticToolCalling() {
+        return programmaticToolCalling;
+    }
+
+    /**
+     * Sets programmatic tool calling config. @param programmaticToolCalling the
+     * programmatic tool calling config
+     */
+    public SessionToolRequestOptions setProgrammaticToolCalling(ProgrammaticToolCallingConfig programmaticToolCalling) {
+        this.programmaticToolCalling = programmaticToolCalling;
         return this;
     }
 

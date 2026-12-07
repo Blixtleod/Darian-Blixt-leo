@@ -3,20 +3,20 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use copilot_sdk::ResumeSessionOptions;
-use copilot_sdk::canvas::{CanvasDeclaration, CanvasError, CanvasHandler, CanvasResult};
-use copilot_sdk::rpc::{
-    CanvasAction, CanvasProviderCloseRequest, CanvasProviderInvokeActionRequest,
-    CanvasProviderOpenRequest, CanvasProviderOpenResult,
+use copilot_sdk::canvas::{
+    CanvasActionContext, CanvasCloseContext, CanvasDeclaration, CanvasError, CanvasHandler,
+    CanvasOpenContext, CanvasResult, CanvasSession,
 };
+use copilot_sdk::rpc::{CanvasAction, CanvasProviderOpenResult};
 use copilot_sdk::types::{CanvasProviderIdentity, ExtensionInfo};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 struct TestCanvasHandler {
-    open_calls: Mutex<Vec<CanvasProviderOpenRequest>>,
-    close_calls: Mutex<Vec<CanvasProviderCloseRequest>>,
-    action_calls: Mutex<Vec<CanvasProviderInvokeActionRequest>>,
+    open_calls: Mutex<Vec<CanvasOpenContext>>,
+    close_calls: Mutex<Vec<CanvasCloseContext>>,
+    action_calls: Mutex<Vec<CanvasActionContext>>,
     callback_order: Mutex<Vec<String>>,
     open_calls_changed: Notify,
     error_operation: Option<&'static str>,
@@ -65,10 +65,7 @@ impl TestCanvasHandler {
 
 #[async_trait]
 impl CanvasHandler for TestCanvasHandler {
-    async fn on_open(
-        &self,
-        ctx: CanvasProviderOpenRequest,
-    ) -> CanvasResult<CanvasProviderOpenResult> {
+    async fn on_open(&self, ctx: CanvasOpenContext) -> CanvasResult<CanvasProviderOpenResult> {
         self.open_calls.lock().push(ctx.clone());
         self.open_calls_changed.notify_one();
         self.callback_order
@@ -88,7 +85,7 @@ impl CanvasHandler for TestCanvasHandler {
         })
     }
 
-    async fn on_action(&self, ctx: CanvasProviderInvokeActionRequest) -> CanvasResult<Value> {
+    async fn on_action(&self, ctx: CanvasActionContext) -> CanvasResult<Value> {
         self.action_calls.lock().push(ctx.clone());
         self.callback_order
             .lock()
@@ -97,7 +94,7 @@ impl CanvasHandler for TestCanvasHandler {
         Ok(ctx.input.unwrap_or(Value::Null))
     }
 
-    async fn on_close(&self, ctx: CanvasProviderCloseRequest) -> CanvasResult<()> {
+    async fn on_close(&self, ctx: CanvasCloseContext) -> CanvasResult<()> {
         self.close_calls.lock().push(ctx.clone());
         self.callback_order
             .lock()
@@ -645,6 +642,251 @@ async fn resumed_canvas_reattaches_and_routes_all_callbacks() {
                     .disconnect()
                     .await
                     .expect("disconnect resumed session");
+                client.stop().await.expect("stop client");
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn resumed_canvas_context_provides_live_session_handle_events_and_shutdown() {
+    struct LiveContextCanvasHandler {
+        session_handle: Mutex<Option<CanvasSession>>,
+        listed_canvas_ids: Mutex<Vec<String>>,
+        action_session_ids: Mutex<Vec<String>>,
+        close_session_ids: Mutex<Vec<String>>,
+        observed_event_types: Arc<Mutex<Vec<String>>>,
+        observed_event_notify: Arc<Notify>,
+        open_notify: Notify,
+    }
+
+    #[async_trait]
+    impl CanvasHandler for LiveContextCanvasHandler {
+        async fn on_open(&self, ctx: CanvasOpenContext) -> CanvasResult<CanvasProviderOpenResult> {
+            let mut sub = ctx.session.subscribe();
+            let observed = self.observed_event_types.clone();
+            let observed_notify = self.observed_event_notify.clone();
+            let cancel = ctx.session.cancellation_token();
+            tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        _ = cancel.cancelled() => break,
+                        item = sub.recv() => {
+                            let Ok(event) = item else { break };
+                            observed.lock().push(event.event_type);
+                            observed_notify.notify_waiters();
+                        }
+                    }
+                }
+            });
+            let listed = ctx
+                .session
+                .rpc()
+                .canvas()
+                .list()
+                .await
+                .map_err(|err| CanvasError::new("rpc_error", err.to_string()))?;
+            self.listed_canvas_ids
+                .lock()
+                .extend(listed.canvases.into_iter().map(|c| c.canvas_id));
+            *self.session_handle.lock() = Some(ctx.session);
+            self.open_notify.notify_one();
+            Ok(CanvasProviderOpenResult {
+                url: Some(format!("https://example.com/context/{}", ctx.instance_id)),
+                title: Some("Context Counter".to_string()),
+                status: Some("ready".to_string()),
+            })
+        }
+
+        async fn on_action(&self, ctx: CanvasActionContext) -> CanvasResult<Value> {
+            self.action_session_ids
+                .lock()
+                .push(ctx.session.id().as_str().to_string());
+            Ok(json!({ "sessionId": ctx.session.id().as_str() }))
+        }
+
+        async fn on_close(&self, ctx: CanvasCloseContext) -> CanvasResult<()> {
+            self.close_session_ids
+                .lock()
+                .push(ctx.session.id().as_str().to_string());
+            Ok(())
+        }
+    }
+
+    super::support::with_dedicated_e2e_context(
+        "scenario_testing_canvas",
+        "should_reattach_scenario_canvas_and_route_all_callbacks_after_resume",
+        |ctx| {
+            Box::pin(async move {
+                ctx.set_default_copilot_user();
+                let client = ctx.start_client().await;
+                let original_handler = Arc::new(TestCanvasHandler::new());
+                let session = client
+                    .create_session(canvas_session_config(ctx, original_handler))
+                    .await
+                    .expect("create session");
+                let session_id = session.id().clone();
+                let canvas = session
+                    .rpc()
+                    .canvas()
+                    .list()
+                    .await
+                    .expect("list canvases")
+                    .canvases
+                    .into_iter()
+                    .next()
+                    .expect("declared canvas");
+                let mut events = session.subscribe();
+                session
+                    .rpc()
+                    .canvas()
+                    .open(copilot_sdk::rpc::CanvasOpenRequest {
+                        canvas_id: "counter".to_string(),
+                        instance_id: "counter-ctx-resume".to_string(),
+                        extension_id: Some(canvas.extension_id),
+                        input: Some(json!({ "value": "persisted" })),
+                    })
+                    .await
+                    .expect("open canvas");
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    while session.open_canvases().is_empty() {
+                        events.recv().await.expect("initial canvas opened event");
+                    }
+                })
+                .await
+                .expect("initial canvas snapshot");
+                let snapshots = session.open_canvases();
+                session.rpc().suspend().await.expect("suspend session");
+                session.stop_event_loop().await;
+                drop(session);
+
+                let resumed_handler = Arc::new(LiveContextCanvasHandler {
+                    session_handle: Mutex::new(None),
+                    listed_canvas_ids: Mutex::new(Vec::new()),
+                    action_session_ids: Mutex::new(Vec::new()),
+                    close_session_ids: Mutex::new(Vec::new()),
+                    observed_event_types: Arc::new(Mutex::new(Vec::new())),
+                    observed_event_notify: Arc::new(Notify::new()),
+                    open_notify: Notify::new(),
+                });
+                let mut declaration =
+                    CanvasDeclaration::new("counter", "Counter", "Tracks a counter value.");
+                declaration.actions = Some(vec![CanvasAction {
+                    name: "increment".to_string(),
+                    description: Some("Increments the counter.".to_string()),
+                    input_schema: None,
+                }]);
+                let resumed = client
+                    .resume_session(
+                        ResumeSessionOptions::new(session_id.clone())
+                            .with_github(|group| {
+                                group.with_token(super::support::DEFAULT_TEST_TOKEN)
+                            })
+                            .with_permissions(|group| group.approve_all_permissions())
+                            .with_canvases(|group| group.with_request_renderer(true))
+                            .with_canvases(|group| {
+                                group.with_provider(
+                                    CanvasProviderIdentity::new("scenario:builtin:rust-canvas")
+                                        .with_name("Rust canvas E2E"),
+                                )
+                            })
+                            .with_canvases(|group| group.with_definitions([declaration]))
+                            .with_canvases(|group| group.with_handler(resumed_handler.clone()))
+                            .with_canvases(|group| group.with_open(snapshots)),
+                    )
+                    .await
+                    .expect("resume session");
+
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        let notified = resumed_handler.open_notify.notified();
+                        if resumed_handler.session_handle.lock().is_some() {
+                            return;
+                        }
+                        notified.await;
+                    }
+                })
+                .await
+                .expect("rehydrated open_with_context callback");
+
+                // Owner subscription remains functional (callback did not steal bootstrap).
+                let _owner_events = resumed.subscribe();
+                let canvas_handle = resumed_handler
+                    .session_handle
+                    .lock()
+                    .clone()
+                    .expect("captured CanvasSession");
+                assert_eq!(canvas_handle.id(), &session_id);
+                assert!(!canvas_handle.cancellation_token().is_cancelled());
+                assert!(
+                    resumed_handler
+                        .listed_canvas_ids
+                        .lock()
+                        .iter()
+                        .any(|id| id == "counter")
+                );
+
+                let action = resumed
+                    .rpc()
+                    .canvas()
+                    .action()
+                    .invoke(copilot_sdk::rpc::CanvasActionInvokeRequest {
+                        instance_id: "counter-ctx-resume".to_string(),
+                        action_name: "increment".to_string(),
+                        input: Some(json!({})),
+                    })
+                    .await
+                    .expect("invoke action");
+                assert_eq!(
+                    action.result,
+                    Some(json!({ "sessionId": session_id.as_str() }))
+                );
+
+                resumed
+                    .rpc()
+                    .canvas()
+                    .close(copilot_sdk::rpc::CanvasCloseRequest {
+                        instance_id: "counter-ctx-resume".to_string(),
+                    })
+                    .await
+                    .expect("close canvas");
+
+                // Await the callback subscription task's own notification directly so
+                // observing `session.canvas.closed` never races the owner stream.
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        let notified = resumed_handler.observed_event_notify.notified();
+                        if resumed_handler
+                            .observed_event_types
+                            .lock()
+                            .iter()
+                            .any(|t| t == "session.canvas.closed")
+                        {
+                            break;
+                        }
+                        notified.await;
+                    }
+                })
+                .await
+                .expect("callback subscription observed session.canvas.closed");
+
+                assert_eq!(
+                    resumed_handler.action_session_ids.lock().as_slice(),
+                    [session_id.as_str()]
+                );
+                assert_eq!(
+                    resumed_handler.close_session_ids.lock().as_slice(),
+                    [session_id.as_str()]
+                );
+
+                // Disconnecting the owning session cancels the CanvasSession's shutdown token.
+                let cancel_token = canvas_handle.cancellation_token();
+                resumed
+                    .disconnect()
+                    .await
+                    .expect("disconnect resumed session");
+                assert!(cancel_token.is_cancelled());
                 client.stop().await.expect("stop client");
             })
         },

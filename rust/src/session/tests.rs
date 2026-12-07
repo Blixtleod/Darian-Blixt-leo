@@ -252,9 +252,9 @@ async fn cli_preparation_preserves_runtime_owned_auth_identity_on_create_and_res
     ] {
         let prepared = prepared.expect("CLI preparation must not decode identity as credentials");
         let (fetch_managed_settings, request) = match &prepared.kind {
-            super::PreparedKind::CliCreate { config, options } => {
-                (config.github.fetch_managed_settings, options)
-            }
+            super::PreparedKind::CliCreate {
+                config, options, ..
+            } => (config.github.fetch_managed_settings, options),
             super::PreparedKind::CliResume { config, options } => {
                 (config.github.fetch_managed_settings, options)
             }

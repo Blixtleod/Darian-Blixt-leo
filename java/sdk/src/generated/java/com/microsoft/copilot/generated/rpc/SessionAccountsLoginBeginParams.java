@@ -32,7 +32,7 @@ public record SessionAccountsLoginBeginParams(
     @JsonProperty("method") AuthLoginMethod method,
     /** Neutral identity-selection intent. Omitted is equivalent to default. */
     @JsonProperty("mode") AuthLoginMode mode,
-    /** Opaque accountId of a saved base identity returned by accounts.list. Valid only with default mode; consumers must not parse it. */
+    /** Opaque accountId of a saved base identity returned by account.list. Valid only with default mode; consumers must not parse it. */
     @JsonProperty("accountId") String accountId
 ) {
 

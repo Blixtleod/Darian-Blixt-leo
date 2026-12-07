@@ -155,6 +155,7 @@ from .session import (
     MemoryConfiguration,
     ModelCapabilitiesOverride,
     NamedProviderConfig,
+    ProgrammaticToolCallingConfig,
     ProviderModelConfig,
     ReasoningEffort,
     ReasoningSummary,
@@ -1830,6 +1831,7 @@ _SESSION_WIRE_GROUPS: dict[str, tuple[str, ...]] = {
     "commands": ("interaction", "commands"),
     "toolSearch": ("tools", "search"),
     "imageGeneration": ("tools", "imageGeneration"),
+    "programmaticToolCalling": ("tools", "programmaticToolCalling"),
     "availableTools": ("tools", "availableTools"),
     "excludedTools": ("tools", "excludedTools"),
     "excludedBuiltinAgents": ("agents", "excludedBuiltinAgents"),
@@ -2056,6 +2058,7 @@ class SessionToolOptions(TypedDict, total=False):
     definitions: list[Tool] | None
     search: ToolSearchConfig | None
     image_generation: ImageGenerationConfig | None
+    programmatic_tool_calling: ProgrammaticToolCallingConfig | None
     available_tools: list[str] | ToolSet | None
     excluded_tools: list[str] | ToolSet | None
     manage_schedule_enabled: bool | None
@@ -3635,9 +3638,11 @@ class CopilotClient:
                 Omitted fields use runtime defaults.
             instructions.refresh_custom_instructions: When True, invalidates the process-wide
                 custom-instruction discovery cache before constructing this new
-                session. Omitted or False retains the cache. Other sessions in this
-                runtime may observe updated instructions on later turns or discovery.
-                This does not watch files or enable disabled instruction loading.
+                session. Omitted or False retains the cache. Sessions already running
+                in this runtime keep the instructions they resolved from the shared
+                discovery cache until they reload them, even when resumed while still
+                running; instruction discovery may report the updated files. This
+                does not watch files or enable disabled instruction loading.
             filesystem.trust_working_directory: Trust the canonical working directory
                 ("session") or persistently for the user ("user"). Omitted leaves
                 existing folder trust unchanged.
@@ -3730,6 +3735,10 @@ class CopilotClient:
                 built-in memory backends; see :class:`MemoryConfiguration`.
             tools.image_generation: **Experimental.** Image generation opt-in; re-supply
                 after runtime restart. See :class:`ImageGenerationConfig`.
+            tools.programmatic_tool_calling: Programmatic tool calling opt-in, which exposes
+                the ``run_program`` tool so the model can call tools from a short program.
+                Off by default; re-supply after runtime restart. See
+                :class:`ProgrammaticToolCallingConfig`.
             cloud: Creates a remote session in the cloud instead of a local
                 session. Optionally associates repository metadata with the
                 cloud session.
@@ -3868,6 +3877,7 @@ class CopilotClient:
         tool_definitions = (tools or {}).get("definitions", None)
         tool_search = (tools or {}).get("search", None)
         image_generation = (tools or {}).get("image_generation", None)
+        programmatic_tool_calling = (tools or {}).get("programmatic_tool_calling", None)
         available_tools = (tools or {}).get("available_tools", None)
         excluded_tools = (tools or {}).get("excluded_tools", None)
         on_user_input_request = (interaction or {}).get("on_user_input_request", None)
@@ -4030,6 +4040,8 @@ class CopilotClient:
             payload["toolSearch"] = _tool_search_to_wire(tool_search)
         if image_generation is not None:
             payload["imageGeneration"] = _image_generation_to_wire(image_generation)
+        if programmatic_tool_calling is not None:
+            payload["programmaticToolCalling"] = dict(programmatic_tool_calling)
 
         if available_tools is not None:
             payload["availableTools"] = available_tools
@@ -4880,6 +4892,10 @@ class CopilotClient:
                 built-in memory backends; see :class:`MemoryConfiguration`.
             tools.image_generation: **Experimental.** Image generation opt-in. Omission preserves a
                 resident session's setting; re-supply after runtime restart.
+            tools.programmatic_tool_calling: Programmatic tool calling opt-in, which exposes
+                the ``run_program`` tool so the model can call tools from a short program.
+                Off by default; re-supply after runtime restart. See
+                :class:`ProgrammaticToolCallingConfig`.
             events.on_event: Callback for session events.
             interaction.auto_mode_recovery: Re-enroll in runtime-owned recovery on resume.
                 Requires ``on_auto_mode_switch_request`` and a positive runtime acknowledgment.
@@ -5025,6 +5041,7 @@ class CopilotClient:
         tool_definitions = (tools or {}).get("definitions", None)
         tool_search = (tools or {}).get("search", None)
         image_generation = (tools or {}).get("image_generation", None)
+        programmatic_tool_calling = (tools or {}).get("programmatic_tool_calling", None)
         available_tools = (tools or {}).get("available_tools", None)
         excluded_tools = (tools or {}).get("excluded_tools", None)
         on_user_input_request = (interaction or {}).get("on_user_input_request", None)
@@ -5178,6 +5195,8 @@ class CopilotClient:
             payload["toolSearch"] = _tool_search_to_wire(tool_search)
         if image_generation is not None:
             payload["imageGeneration"] = _image_generation_to_wire(image_generation)
+        if programmatic_tool_calling is not None:
+            payload["programmaticToolCalling"] = dict(programmatic_tool_calling)
         if available_tools is not None:
             payload["availableTools"] = available_tools
         if excluded_tools is not None:

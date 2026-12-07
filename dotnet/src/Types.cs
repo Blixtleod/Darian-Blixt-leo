@@ -4086,6 +4086,21 @@ public sealed class ImageGenerationConfig
 }
 
 /// <summary>
+/// Opt-in to programmatic tool calling, which exposes the <c>run_program</c> tool so the model can call
+/// tools from a short program.
+/// </summary>
+public sealed class ProgrammaticToolCallingConfig
+{
+    /// <summary>
+    /// Opt in to programmatic tool calling. False disables it. When omitted, it stays off unless a
+    /// runtime feature flag or experiment enables it; set false to guarantee it is off.
+    /// Not persisted: re-supply after runtime restart or cold resume.
+    /// </summary>
+    [JsonPropertyName("enabled")]
+    public bool? Enabled { get; set; }
+}
+
+/// <summary>
 /// Overrides the runtime's built-in tool-search behavior.
 /// Defers tools to keep the model's active tool set small.
 /// To override the tool-search tool's implementation, register a tool
@@ -4216,6 +4231,40 @@ public sealed class CloudSessionOptions
 }
 
 /// <summary>
+/// Thrown by <see cref="CopilotSession.SetModelAsync(string, SetModelOptions, CancellationToken)"/>
+/// when the runtime did not switch models because the conversation needs a compaction decision
+/// first.
+/// </summary>
+/// <remarks>
+/// The selected model is unchanged. Call
+/// <see cref="CopilotSession.SwitchModelAsync(string, SetModelOptions, CancellationToken)"/> with
+/// <see cref="SetModelOptions.CompactionDecision"/> set to <c>"compact"</c> to compact and switch,
+/// or <c>"cancel"</c> to keep the current model.
+/// </remarks>
+public sealed class ModelSwitchConfirmationRequiredException : Exception
+{
+    internal const string ConfirmationRequiredStatus = "confirmation_required";
+
+    /// <summary>Initializes a new <see cref="ModelSwitchConfirmationRequiredException"/>.</summary>
+    /// <param name="result">The runtime's result for the switch.</param>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    public ModelSwitchConfirmationRequiredException(ModelSwitchToResult result)
+        : base("The model switch needs a compaction decision before it can be applied. Call SwitchModelAsync with SetModelOptions.CompactionDecision to answer it.")
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        Result = result;
+    }
+
+    /// <summary>
+    /// The runtime's result: <see cref="ModelSwitchToResult.Status"/> is
+    /// <c>confirmation_required</c> and <see cref="ModelSwitchToResult.Confirmation"/> describes
+    /// the compaction.
+    /// </summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    public ModelSwitchToResult Result { get; }
+}
+
+/// <summary>
 /// Optional settings for <see cref="CopilotSession.SetModelAsync(string, SetModelOptions, CancellationToken)"/>.
 /// </summary>
 public struct SetModelOptions
@@ -4276,6 +4325,22 @@ public struct SetModelOptions
     /// </remarks>
     [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
     public FusionTier? FusionTier { get; set; }
+
+    /// <summary>
+    /// Answer to a compaction confirmation that
+    /// <see cref="CopilotSession.SwitchModelAsync(string, SetModelOptions, CancellationToken)"/> reported.
+    /// </summary>
+    /// <remarks>
+    /// <c>"compact"</c> compacts the conversation and switches; <c>"cancel"</c> keeps the
+    /// current model and conversation. When it is unset, a switch that needs compaction returns
+    /// a <c>confirmation_required</c> result and changes nothing, except in a session created
+    /// without <see cref="SessionGitHubOptions.InteractiveUser"/> set to <see langword="true"/>
+    /// whose conversation holds a native compaction item the new model cannot read: there an
+    /// unset decision counts as <c>"compact"</c>, so the switch rewrites that item as a text
+    /// summary, which takes one extra model request, and is applied. Set <c>"cancel"</c> to
+    /// leave such a session unchanged without that request.
+    /// </remarks>
+    public string? CompactionDecision { get; set; }
 }
 
 /// <summary>
@@ -6090,6 +6155,13 @@ public class SessionToolOptions
     [JsonPropertyName("imageGeneration")]
     public ImageGenerationConfig? ImageGeneration { get; set; }
 
+    /// <summary>
+    /// Programmatic tool calling opt-in, which exposes the <c>run_program</c> tool. Off by default.
+    /// Re-supply after runtime restart.
+    /// </summary>
+    [JsonPropertyName("programmaticToolCalling")]
+    public ProgrammaticToolCallingConfig? ProgrammaticToolCalling { get; set; }
+
     internal SessionToolOptions Clone()
     {
         var copy = (SessionToolOptions)MemberwiseClone();
@@ -6100,6 +6172,7 @@ public class SessionToolOptions
         copy.LargeOutput = this.LargeOutput;
         copy.Search = this.Search;
         copy.ImageGeneration = this.ImageGeneration;
+        copy.ProgrammaticToolCalling = this.ProgrammaticToolCalling;
         return copy;
     }
 }
@@ -6749,8 +6822,10 @@ public class CreateSessionInstructionOptions : SessionInstructionOptions
     /// <summary>
     /// When true, invalidates process-wide custom-instruction discovery caches before
     /// constructing this new session. Omitted or false reuses the caches.
-    /// Other sessions in this runtime may observe updated instructions on later turns
-    /// or discovery. This does not watch files or override instruction enablement.
+    /// Sessions already running in this runtime keep the instructions they resolved
+    /// from the shared discovery cache until they reload them, even when resumed
+    /// while still running; instruction discovery may report the updated files. This
+    /// does not watch files or override instruction enablement.
     /// </summary>
     [JsonPropertyName("refreshCustomInstructions")]
     public bool? RefreshCustomInstructions { get; set; }

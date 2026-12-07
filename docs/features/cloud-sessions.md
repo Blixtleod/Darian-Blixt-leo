@@ -341,7 +341,9 @@ Mission Control routes SDK-created cloud sessions to the `copilot-developer-sand
 
 ## Advanced: `COPILOT_MC_BASE_URL`
 
-Mission Control uses the configured Copilot API URL, or GitHub's API gateway during rollout. Set `COPILOT_MC_BASE_URL` only to override that endpoint; cloud history queries remain on the Copilot API.
+By default, the runtime reaches Mission Control through GitHub's API gateway for the account's GitHub host, such as `https://api.github.com/cmc_internal/api/agents` on GitHub.com. Set `COPILOT_MC_BASE_URL` only to override that endpoint; cloud history queries remain on the Copilot API.
+
+`COPILOT_API_URL` configures the Copilot API, not the default Mission Control route. Task and remote-session listings use the GitHub API gateway and do not honor `COPILOT_MC_BASE_URL`. An existing paginated listing can finish on its original Copilot API route when its continuation belongs to the same account.
 
 This may be required for GitHub Enterprise Server deployments. Confirm the correct value and support status with your GitHub representative before relying on it in production.
 

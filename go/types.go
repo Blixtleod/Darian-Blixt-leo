@@ -1820,6 +1820,17 @@ type ImageGenerationConfig struct {
 	SaveToDisk *bool `json:"saveToDisk,omitempty"`
 }
 
+// ProgrammaticToolCallingConfig opts in to programmatic tool calling, which
+// exposes the `run_program` tool so the model can call tools from a short
+// program.
+type ProgrammaticToolCallingConfig struct {
+	// Enabled opts in when true and disables programmatic tool calling when
+	// false. When omitted, it stays off unless a runtime feature flag or
+	// experiment enables it; set false to guarantee it is off. Not persisted:
+	// re-supply after runtime restart or cold resume.
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
 // ToolSearchConfig allows to configure tool search behavior.
 // Tool search defers tools to keep the model's active tool set small.
 // To override the tool-search tool's implementation, register a
@@ -2205,8 +2216,10 @@ type sessionOptions struct {
 	SkipCustomInstructions *bool
 	// RefreshCustomInstructions, when true, invalidates the process-wide custom-instruction
 	// discovery cache before constructing this new session. Nil or false retains the cache.
-	// Other sessions in this runtime may observe updated instructions on later turns
-	// or discovery. It does not watch files or enable disabled instruction loading.
+	// Sessions already running in this runtime keep the instructions they resolved from
+	// the shared discovery cache until they reload them, even when resumed while still
+	// running; instruction discovery may report the updated files. It does not watch
+	// files or enable disabled instruction loading.
 	RefreshCustomInstructions *bool
 	// CustomAgentsLocalOnly, when non-nil, restricts custom agents to those
 	// defined locally. See also [ClientOptions.Mode] = [ModeEmpty].
@@ -2305,6 +2318,10 @@ type sessionOptions struct {
 	// ImageGeneration is the non-persisted image generation opt-in.
 	// Experimental: this API may change or be removed in a future release.
 	ImageGeneration *ImageGenerationConfig
+	// ProgrammaticToolCalling is the programmatic tool calling opt-in, which
+	// exposes the `run_program` tool so the model can call tools from a short
+	// program. Off by default. Re-supply after runtime restart.
+	ProgrammaticToolCalling *ProgrammaticToolCallingConfig
 	// Memory configures the memory feature for the session. When omitted, the
 	// runtime default applies.
 	Memory *MemoryConfiguration
@@ -3265,6 +3282,10 @@ type resumeOptions struct {
 	// ImageGeneration is the non-persisted image generation opt-in.
 	// Experimental: this API may change or be removed in a future release.
 	ImageGeneration *ImageGenerationConfig
+	// ProgrammaticToolCalling is the programmatic tool calling opt-in, which
+	// exposes the `run_program` tool so the model can call tools from a short
+	// program. Off by default. Re-supply after runtime restart.
+	ProgrammaticToolCalling *ProgrammaticToolCallingConfig
 	// Memory configures the memory feature for the session. When omitted, the
 	// runtime default applies.
 	Memory *MemoryConfiguration
@@ -3982,6 +4003,7 @@ type createSessionRequest struct {
 	LargeOutput                        *LargeToolOutputConfig         `json:"largeOutput,omitempty"`
 	ToolSearch                         *ToolSearchConfig              `json:"toolSearch,omitempty"`
 	ImageGeneration                    *ImageGenerationConfig         `json:"imageGeneration,omitempty"`
+	ProgrammaticToolCalling            *ProgrammaticToolCallingConfig `json:"programmaticToolCalling,omitempty"`
 	Memory                             *MemoryConfiguration           `json:"memory,omitempty"`
 	Commands                           []wireCommand                  `json:"commands,omitzero"`
 	RequestElicitation                 *bool                          `json:"requestElicitation,omitempty"`
@@ -4106,6 +4128,7 @@ type resumeSessionRequest struct {
 	LargeOutput                        *LargeToolOutputConfig         `json:"largeOutput,omitempty"`
 	ToolSearch                         *ToolSearchConfig              `json:"toolSearch,omitempty"`
 	ImageGeneration                    *ImageGenerationConfig         `json:"imageGeneration,omitempty"`
+	ProgrammaticToolCalling            *ProgrammaticToolCallingConfig `json:"programmaticToolCalling,omitempty"`
 	Memory                             *MemoryConfiguration           `json:"memory,omitempty"`
 	Commands                           []wireCommand                  `json:"commands,omitzero"`
 	RequestElicitation                 *bool                          `json:"requestElicitation,omitempty"`

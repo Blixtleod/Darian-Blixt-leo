@@ -17,9 +17,9 @@ pub use session_events::{
     McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource,
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
-    PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
-    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
+    ReasoningSummary, RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode,
+    ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
     UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
@@ -207,7 +207,7 @@ pub struct AcpTelemetryRequest {
 }
 crate::record_serde::wire_record!(AcpTelemetryRequest { action: "action", preparation_id: "preparationId" if is_none, session_id: "sessionId" if is_none });
 
-/// Already loaded custom-agent definitions without discovery, plugin admission, or events.
+/// Already loaded and selected custom-agent definitions without discovery, plugin admission, or events.
 ///
 /// <div class="warning">
 ///
@@ -219,8 +219,10 @@ crate::record_serde::wire_record!(AcpTelemetryRequest { action: "action", prepar
 pub(crate) struct AgentAvailableSnapshotResult {
     /// Available custom-agent definitions in session order, after the agents lockdown filter. Each record keeps the runtime-owned definition fields, including `hasPromptCallback` and `hasBuildSystemPrompt` markers for host-registered callbacks.
     pub agents: Vec<serde_json::Value>,
+    /// Selected custom-agent definition record as the session stores it, with the same callback markers. Omitted when no custom agent is selected, or when the agents lockdown blocks the selected agent.
+    pub selected_agent: Option<serde_json::Value>,
 }
-crate::record_serde::wire_record!(AgentAvailableSnapshotResult { agents: "agents" });
+crate::record_serde::wire_record!(AgentAvailableSnapshotResult { agents: "agents", selected_agent: "selectedAgent" if is_none });
 
 /// Canonical directory where custom agents can be discovered or created, with scope, preference, and optional project path.
 ///
@@ -4927,6 +4929,58 @@ impl CatalogTrustSnapshotUnsupported {
     }
 }
 
+/// Recorded Mission Control logs and the prompt for one remote session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksSessionLogsInput {
+    /// JSON array of Mission Control logs, as returned by cloudTasks.getSessionLogs. Use [] for absent logs.
+    pub logs_json: String,
+    /// Prompt to insert before this session's events. Missing, null, or empty inserts no prompt.
+    pub prompt: Option<String>,
+}
+crate::record_serde::wire_record!(CloudTasksSessionLogsInput { logs_json: "logsJson", prompt: "prompt" if is_none });
+
+/// Recorded remote sessions in the order their events must appear.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksAssembleSessionEventsParams {
+    /// Ordered sessions. Sessions with empty logs contribute no events or prompt.
+    #[doc(hidden)]
+    pub(crate) sessions: Vec<CloudTasksSessionLogsInput>,
+}
+crate::record_serde::wire_record!(CloudTasksAssembleSessionEventsParams {
+    sessions: "sessions"
+});
+
+/// The event timeline assembled from recorded remote sessions.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksAssembleSessionEventsResult {
+    /// JSON event array with one session.start, followed by ordered prompts and converted logs. Empty when no logs produce events.
+    pub events_json: String,
+}
+crate::record_serde::wire_record!(CloudTasksAssembleSessionEventsResult {
+    events_json: "eventsJson"
+});
+
 /// Inputs for reconstructing host metadata from an accepted cloud task.
 ///
 /// <div class="warning">
@@ -5369,6 +5423,98 @@ pub(crate) struct CloudTasksLookupCloudHistoryIdResult {
     pub task_id: Option<String>,
 }
 crate::record_serde::wire_record!(CloudTasksLookupCloudHistoryIdResult { diagnostic: "diagnostic" if is_none, kind: "kind", session_id: "sessionId", task_id: "taskId" if is_none });
+
+/// Selects the recorded sessions a host will read for a remote task.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksPlanSessionLogsParams {
+    /// Remote resource identifier included in the diagnostic result.
+    pub resource_id: String,
+    /// Explicit session order. An empty list falls back to the task's sessions.
+    pub session_ids: Option<Vec<String>>,
+    /// Service-owned task record, or null when the task lookup produced no record.
+    pub task: serde_json::Value,
+}
+crate::record_serde::wire_record!(CloudTasksPlanSessionLogsParams { resource_id: "resourceId", session_ids: "sessionIds" if is_none, task: "task" });
+
+/// One selected session and the prompt to insert before its recorded events.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksSessionLog {
+    /// Task-session prompt, or null when that session has no recorded prompt.
+    pub prompt: Option<String>,
+    /// Session whose logs the host reads.
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(CloudTasksSessionLog { prompt: "prompt" if is_none, session_id: "sessionId" });
+
+/// Ordered session-log requests without fetching logs or opening a session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksPlanSessionLogsResult {
+    /// Diagnostic for the selected sessions, or null when no diagnostic exists.
+    pub debug_message: Option<String>,
+    /// Whether at least one underlying session was selected.
+    pub found: bool,
+    /// Explicit caller order, or task sessions ordered by creation time.
+    pub session_ids: Vec<String>,
+    /// Session identifiers and prompts in the selected order.
+    #[doc(hidden)]
+    pub(crate) session_logs: Vec<CloudTasksSessionLog>,
+    /// Task name, then the first task-session name, or null when neither exists.
+    pub session_name: Option<String>,
+}
+crate::record_serde::wire_record!(CloudTasksPlanSessionLogsResult { debug_message: "debugMessage" if is_none, found: "found", session_ids: "sessionIds", session_logs: "sessionLogs", session_name: "sessionName" if is_none });
+
+/// A cloud task's recorded event timeline to replay.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksReplaySessionEventsParams {
+    /// JSON event array, as cloudTasks.assembleSessionEvents returns in eventsJson or cloudTasks.getSessionReplay returns in replayEventsJson.
+    pub events_json: String,
+}
+crate::record_serde::wire_record!(CloudTasksReplaySessionEventsParams {
+    events_json: "eventsJson"
+});
+
+/// The event log a session resumed from the timeline holds.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksReplaySessionEventsResult {
+    /// Every event, in order, as session.eventLog.read returns it for the resumed session.
+    pub events: Vec<SessionEvent>,
+}
+crate::record_serde::wire_record!(CloudTasksReplaySessionEventsResult { events: "events" });
 
 /// Repository context of the working directory that would host a resumed remote session.
 ///
@@ -9194,8 +9340,9 @@ pub struct HistorySetCompactionConfigRequest {
     /// named provider, another of that provider's model selection IDs. An Azure
     /// provider, a model from a different provider, or a model the session's
     /// catalog or allowed-model policy rejects leaves compaction on the
-    /// session's model. Takes precedence over any runtime experiment that picks
-    /// a compaction model. Blank values are ignored.
+    /// session's model. Takes precedence over the model the runtime picks for
+    /// some session models, such as GPT-6 Luna for GPT-6 Astra. Blank values
+    /// are ignored.
     pub model: Option<String>,
     /// Summarization instruction sent as the final user message of a
     /// compaction request, replacing the built-in prompt entirely; the caller
@@ -9575,6 +9722,23 @@ crate::record_serde::wire_record!(HostAuthenticationResult {
     identity: "identity"
 });
 
+/// Callback file sinks currently stored for the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HostCallbackFileSinksResult {
+    /// Session events log directory override, when one is set.
+    pub events_log_directory: Option<String>,
+    /// Trajectory output file, when one is set.
+    pub trajectory_file: Option<String>,
+}
+crate::record_serde::wire_record!(HostCallbackFileSinksResult { events_log_directory: "eventsLogDirectory" if is_none, trajectory_file: "trajectoryFile" if is_none });
+
 /// Callbacks supplied by the original SDK-owned runtime controller.
 ///
 /// <div class="warning">
@@ -9855,6 +10019,29 @@ pub struct HostExitedNotification {
 }
 crate::record_serde::wire_record!(HostExitedNotification { error: "error" if is_none, exit_code: "exitCode" if is_none, host_id: "hostId", reason: "reason" });
 
+/// Runtime identity of one foreground publication.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HostForegroundSessionPublication {
+    /// Identity of this publication, including repeated selection of the same session.
+    pub selection_id: i64,
+    /// Canonical session incarnation admitted by this publication.
+    pub session_generation: i64,
+    /// Session displayed by this view.
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(HostForegroundSessionPublication {
+    selection_id: "selectionId",
+    session_generation: "sessionGeneration",
+    session_id: "sessionId"
+});
+
 /// A request to select a session in the controller's user interface.
 ///
 /// <div class="warning">
@@ -9891,6 +10078,24 @@ pub struct HostForegroundSessionResult {
     pub success: bool,
 }
 crate::record_serde::wire_record!(HostForegroundSessionResult { error: "error" if is_none, success: "success" });
+
+/// Outcome of an explicit foreground publication or conditional clear.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HostForegroundSessionUpdate {
+    /// False when the expected publication or session incarnation has changed.
+    pub applied: bool,
+    /// New identity when returnPublication is enabled.
+    #[doc(hidden)]
+    pub(crate) publication: Option<HostForegroundSessionPublication>,
+}
+crate::record_serde::wire_record!(HostForegroundSessionUpdate { applied: "applied", publication: "publication" if is_none });
 
 /// Foreground-session inputs for a locally discoverable background host.
 ///
@@ -10625,12 +10830,16 @@ crate::record_serde::wire_record!(HostSessionReleaseRequest {
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HostSetForegroundSessionRequest {
+    /// Clear only this matching publication and session incarnation. Requires a null sessionId.
+    #[doc(hidden)]
+    pub(crate) expected_publication: Option<HostForegroundSessionPublication>,
+    /// Return a new publication identity for conditional cleanup. Requires a non-null sessionId. Defaults to false.
+    #[doc(hidden)]
+    pub(crate) return_publication: Option<bool>,
     /// Existing local session, or null to clear the foreground selection.
     pub session_id: Option<SessionId>,
 }
-crate::record_serde::wire_record!(HostSetForegroundSessionRequest {
-    session_id: "sessionId"
-});
+crate::record_serde::wire_record!(HostSetForegroundSessionRequest { expected_publication: "expectedPublication" if is_none, return_publication: "returnPublication" if is_none, session_id: "sessionId" });
 
 /// Changes remote session creation admission without disconnecting clients.
 ///
@@ -12696,6 +12905,95 @@ crate::record_serde::wire_record!(MemoryImportResult {
     ok: "ok",
     records: "records"
 });
+
+/// Outcome of an emergency compaction attempt that `memoryPressure.respond` started.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureFinishCompactionRequest {
+    /// Attempt that `memoryPressure.respond` returned.
+    pub attempt: i64,
+    /// Why the attempt failed. Allowed only with a `failure` outcome.
+    #[doc(hidden)]
+    pub(crate) failure_kind: Option<MemoryPressureFailureKind>,
+    /// How the attempt ended.
+    #[doc(hidden)]
+    pub(crate) outcome: MemoryPressureCompactionOutcome,
+}
+crate::record_serde::wire_record!(MemoryPressureFinishCompactionRequest { attempt: "attempt", failure_kind: "failureKind" if is_none, outcome: "outcome" });
+
+/// Result of finishing an emergency compaction attempt.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureFinishCompactionResult {
+    /// Outcome the session's governor recorded.
+    #[doc(hidden)]
+    pub(crate) recorded_outcome: MemoryPressureRecordedOutcome,
+}
+crate::record_serde::wire_record!(MemoryPressureFinishCompactionResult {
+    recorded_outcome: "recordedOutcome"
+});
+
+/// A memory-pressure response that the host ended before it asked for a runtime decision.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureReportReliefRequest {
+    /// How the host ended the response.
+    #[doc(hidden)]
+    pub(crate) outcome: MemoryPressureReliefOutcome,
+    /// Number of host cache items released, for a `relieved_by_host` outcome.
+    pub released_count: Option<i64>,
+}
+crate::record_serde::wire_record!(MemoryPressureReportReliefRequest { outcome: "outcome", released_count: "releasedCount" if is_none });
+
+/// Host heap reading for a memory-pressure response that host relief did not clear.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureRespondRequest {
+    /// Whether the host heap is at or above its critical threshold. Critical pressure skips the wait for retired agents to finish tearing down and the session's compaction cooldown.
+    pub critical_pressure: bool,
+}
+crate::record_serde::wire_record!(MemoryPressureRespondRequest {
+    critical_pressure: "criticalPressure"
+});
+
+/// The runtime's decision for a memory-pressure response.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureRespondResult {
+    /// Emergency compaction attempt the host must run and then finish with `memoryPressure.finishCompaction`. Absent when the runtime started no compaction.
+    pub attempt: Option<i64>,
+}
+crate::record_serde::wire_record!(MemoryPressureRespondResult { attempt: "attempt" if is_none });
 
 /// A memory the agent stored after validation, secret filtering and approval.
 ///
@@ -17207,6 +17505,8 @@ pub struct UISnapshot {
     pub is_experimental_mode: Option<bool>,
     /// Whether the session's current telemetry pipeline accepts events.
     pub is_session_telemetry_enabled: Option<bool>,
+    /// Canonical identifying state and retained workspace metadata without a disk read. Older runtimes can omit it.
+    pub metadata: Option<SessionMetadataSnapshotDetails>,
     /// Unanswered elicitation requests, including their source and runtime request IDs.
     pub pending_elicitation_requests: Vec<UIPendingElicitation>,
     /// Unanswered plan-approval requests, including their runtime request IDs.
@@ -17232,7 +17532,7 @@ pub struct UISnapshot {
     /// Canonical working-directory revision for this live session.
     pub working_directory_revision: Option<i64>,
 }
-crate::record_serde::wire_record!(UISnapshot { agent_turn_active: "agentTurnActive", has_active_resume_work: "hasActiveResumeWork" if is_none, has_pending_repo_hooks: "hasPendingRepoHooks" if is_none, initializing_service_count: "initializingServiceCount", is_experimental_mode: "isExperimentalMode" if is_none, is_session_telemetry_enabled: "isSessionTelemetryEnabled" if is_none, pending_elicitation_requests: "pendingElicitationRequests", pending_exit_plan_mode_requests: "pendingExitPlanModeRequests", pending_user_input_requests: "pendingUserInputRequests", plugin_activation_policy: "pluginActivationPolicy" if is_none, plugin_activation_snapshot: "pluginActivationSnapshot" if is_none, primary_event_counts: "primaryEventCounts" if is_none, processing: "processing", service_tasks: "serviceTasks", sidekick_background_tasks: "sidekickBackgroundTasks", startup_prompts: "startupPrompts", supports_mcp_apps: "supportsMcpApps", working_directory_revision: "workingDirectoryRevision" if is_none });
+crate::record_serde::wire_record!(UISnapshot { agent_turn_active: "agentTurnActive", has_active_resume_work: "hasActiveResumeWork" if is_none, has_pending_repo_hooks: "hasPendingRepoHooks" if is_none, initializing_service_count: "initializingServiceCount", is_experimental_mode: "isExperimentalMode" if is_none, is_session_telemetry_enabled: "isSessionTelemetryEnabled" if is_none, metadata: "metadata" if is_none, pending_elicitation_requests: "pendingElicitationRequests", pending_exit_plan_mode_requests: "pendingExitPlanModeRequests", pending_user_input_requests: "pendingUserInputRequests", plugin_activation_policy: "pluginActivationPolicy" if is_none, plugin_activation_snapshot: "pluginActivationSnapshot" if is_none, primary_event_counts: "primaryEventCounts" if is_none, processing: "processing", service_tasks: "serviceTasks", sidekick_background_tasks: "sidekickBackgroundTasks", startup_prompts: "startupPrompts", supports_mcp_apps: "supportsMcpApps", working_directory_revision: "workingDirectoryRevision" if is_none });
 
 /// Identifies one runtime-owned native action for an in-process SDK UI dispatcher.
 ///
@@ -18700,6 +19000,16 @@ pub type ConnectorSessionAccountResult = Option<ConnectorSessionAccount>;
 ///
 /// </div>
 pub type HostAuthenticateResult = Option<HostAuthenticationResult>;
+
+/// Null by default, or the outcome of an explicit publication or conditional clear.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type HostSetForegroundSessionResult = Option<HostForegroundSessionUpdate>;
 
 /// HTTP headers as a map from lowercased header name to a list of values. Multi-valued headers (e.g. Set-Cookie) preserve all values.
 ///

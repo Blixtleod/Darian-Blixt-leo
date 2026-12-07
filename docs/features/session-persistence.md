@@ -191,6 +191,19 @@ repair and backup.
 > The recovery report describes the load that performed recovery, not every subsequent
 > reconnect.
 
+### Releasing event-log memory
+
+Use `await session.rpc.eventLog.evict()` in TypeScript to ask an open session to
+release in-memory copies of events already saved to storage. This experimental
+call waits for one attempt. It succeeds even if nothing can be released and
+reports storage failures as errors. It does not force a save or require journal
+rotation.
+
+Eviction preserves history, cursors, and the model's context. Live subscribers
+still receive the original payloads. When you read an older event from storage,
+its payload can omit details that were available live, just as it can after you
+close and resume the session.
+
 ### Linked event journals
 
 Set `COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES` in the runtime process environment

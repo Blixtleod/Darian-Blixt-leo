@@ -17,9 +17,9 @@ pub use session_events::{
     McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource,
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
-    PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
-    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
+    ReasoningSummary, RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode,
+    ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
     UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
@@ -273,6 +273,26 @@ pub(crate) struct SandboxFilterPickerCandidatesResult {
 }
 crate::record_serde::wire_record!(SandboxFilterPickerCandidatesResult { allowed: "allowed" });
 
+/// The fixed command that makes one manual host change. The runtime builds it only from its own table.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxFixCommand {
+    /// Program and arguments to run without a surrounding shell, in an interactive terminal. Starts with `sudo` unless the runtime runs as root, so any password prompt appears in that terminal.
+    pub argv: Vec<String>,
+    /// True when the change weakens a security setting for every program on the machine, such as allowing unprivileged user namespaces. Ask for consent to it separately, and never run it as part of a package install.
+    pub lowers_security: bool,
+}
+crate::record_serde::wire_record!(SandboxFixCommand {
+    argv: "argv",
+    lowers_security: "lowersSecurity"
+});
+
 /// Remote MCP endpoint and the host's existing proxy secret directory.
 ///
 /// <div class="warning">
@@ -376,6 +396,29 @@ pub struct SandboxHostSupport {
     pub supported: bool,
 }
 crate::record_serde::wire_record!(SandboxHostSupport { capabilities: "capabilities", reason: "reason" if is_none, supported: "supported" });
+
+/// The fixed command that installs every requirement whose fix is `install`. The runtime builds it only from its own package table.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxInstallPlan {
+    /// Program and arguments to run without a surrounding shell, in an interactive terminal. Starts with `sudo` unless the runtime runs as root, so any password prompt appears in that terminal; the package manager itself runs non-interactively.
+    pub argv: Vec<String>,
+    /// The host's package manager: `apt`, `dnf`, `yum`, `zypper` or `pacman`.
+    pub package_manager: String,
+    /// Packages the command installs.
+    pub packages: Vec<String>,
+}
+crate::record_serde::wire_record!(SandboxInstallPlan {
+    argv: "argv",
+    package_manager: "packageManager",
+    packages: "packages"
+});
 
 /// Request for an admitted host to use its original remote sandbox owner.
 ///
@@ -744,6 +787,100 @@ pub struct SandboxProxySecretSaveResult {
 }
 crate::record_serde::wire_record!(SandboxProxySecretSaveResult {
     stored_in_keychain: "storedInKeychain"
+});
+
+/// One host dependency of the command sandbox.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxRequirement {
+    /// What the host has, such as an installed version. Absent when missing or unknown.
+    pub actual: Option<String>,
+    /// What is wrong and, for a manual fix, what to change.
+    pub detail: Option<String>,
+    /// What the sandbox needs, such as `≥ 0.5.0` or `read/write`.
+    pub expected: Option<String>,
+    /// How to fix it when it is not met.
+    pub fix: SandboxRequirementFix,
+    /// Command that makes the manual change `detail` describes, such as loading a kernel module or setting a sysctl. Present only when `fix` is `manual`, the runtime knows the command, and this user can become root on the kernel it changes; never in a container.
+    pub fix_command: Option<SandboxFixCommand>,
+    /// Stable identifier. Known values: `bubblewrap`, `slirp4netns`, `util_linux`, `iproute2`, `iptables`, `iptables_backend`, `nf_conntrack`, `dev_net_tun`, `namespaces` and `shell_tools`. Later runtimes can add identifiers.
+    pub id: String,
+    /// The kind of dependency.
+    pub kind: SandboxRequirementKind,
+    /// Human-readable name.
+    pub label: String,
+    /// Package that provides it on this host's package manager, when known.
+    pub package: Option<String>,
+    /// Whether the requirement is met.
+    pub status: SandboxRequirementStatus,
+}
+crate::record_serde::wire_record!(SandboxRequirement { actual: "actual" if is_none, detail: "detail" if is_none, expected: "expected" if is_none, fix: "fix", fix_command: "fixCommand" if is_none, id: "id", kind: "kind", label: "label", package: "package" if is_none, status: "status" });
+
+/// Every host dependency of the command sandbox and how to install the missing ones. Only Linux has installable dependencies; other platforms report no requirements.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxRequirementsReport {
+    /// Why the sandbox cannot run on this host whatever is installed, such as Alpine Linux, or on other platforms the host's unsupported reason.
+    pub blocked_reason: Option<String>,
+    /// Command that installs the requirements whose fix is `install`. Absent when nothing can be installed.
+    pub install: Option<SandboxInstallPlan>,
+    /// Each requirement, in display order. Empty when `blockedReason` is set and on platforms other than Linux.
+    pub requirements: Vec<SandboxRequirement>,
+}
+crate::record_serde::wire_record!(SandboxRequirementsReport { blocked_reason: "blockedReason" if is_none, install: "install" if is_none, requirements: "requirements" });
+
+/// One step of sandbox verification.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxVerificationCheck {
+    /// Why the check failed. Present only when `passed` is false.
+    pub detail: Option<String>,
+    /// Known values, in order: `bwrap` (a Bubblewrap sandbox starts), `sandboxFilesystem` (a sandbox writes a read/write path and is refused a read-only and a denied one), `sandboxNetwork` (a sandbox with a private network starts and, when the host reaches the probe URL without a proxy, reaches it too) and `network` (the host reaches the probe URL without the sandbox; reported only when curl is installed, and informational). Later runtimes can add identifiers.
+    pub id: String,
+    /// Whether the check succeeded.
+    pub passed: bool,
+}
+crate::record_serde::wire_record!(SandboxVerificationCheck { detail: "detail" if is_none, id: "id", passed: "passed" });
+
+/// Result of running the sandbox for real to check that its host dependencies work.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxRequirementsVerification {
+    /// The checks that ran, in order. Empty on platforms other than Linux, where `passed` reports host support.
+    pub checks: Vec<SandboxVerificationCheck>,
+    /// Whether every check except `network` passed. Whether the host is online says nothing about the sandbox, so `network` never decides readiness.
+    pub passed: bool,
+    /// True when every check passed but this runtime process still reports the sandbox as unsupported, because it probed the host before the fix. Restart the process so sessions can use the sandbox and the unsupported warning stops. A network capability the process refused is re-checked in place and never requires a restart.
+    pub restart_required: bool,
+}
+crate::record_serde::wire_record!(SandboxRequirementsVerification {
+    checks: "checks",
+    passed: "passed",
+    restart_required: "restartRequired"
 });
 
 /// Saved preference to adopt after clearing this session's temporary choices.
@@ -1344,6 +1481,48 @@ pub struct SandboxGetHostSupportResult {
 }
 crate::record_serde::wire_record!(SandboxGetHostSupportResult { capabilities: "capabilities", reason: "reason" if is_none, supported: "supported" });
 
+/// Every host dependency of the command sandbox and how to install the missing ones. Only Linux has installable dependencies; other platforms report no requirements.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxCheckRequirementsResult {
+    /// Why the sandbox cannot run on this host whatever is installed, such as Alpine Linux, or on other platforms the host's unsupported reason.
+    pub blocked_reason: Option<String>,
+    /// Command that installs the requirements whose fix is `install`. Absent when nothing can be installed.
+    pub install: Option<SandboxInstallPlan>,
+    /// Each requirement, in display order. Empty when `blockedReason` is set and on platforms other than Linux.
+    pub requirements: Vec<SandboxRequirement>,
+}
+crate::record_serde::wire_record!(SandboxCheckRequirementsResult { blocked_reason: "blockedReason" if is_none, install: "install" if is_none, requirements: "requirements" });
+
+/// Result of running the sandbox for real to check that its host dependencies work.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxVerifyRequirementsResult {
+    /// The checks that ran, in order. Empty on platforms other than Linux, where `passed` reports host support.
+    pub checks: Vec<SandboxVerificationCheck>,
+    /// Whether every check except `network` passed. Whether the host is online says nothing about the sandbox, so `network` never decides readiness.
+    pub passed: bool,
+    /// True when every check passed but this runtime process still reports the sandbox as unsupported, because it probed the host before the fix. Restart the process so sessions can use the sandbox and the unsupported warning stops. A network capability the process refused is re-checked in place and never requires a restart.
+    pub restart_required: bool,
+}
+crate::record_serde::wire_record!(SandboxVerifyRequirementsResult {
+    checks: "checks",
+    passed: "passed",
+    restart_required: "restartRequired"
+});
+
 /// Extensible identifier of a sandbox policy feature whose availability varies between hosts. A plain string, so an older client decodes a name added by a newer runtime; ignore names you do not recognize. Known values: `network` — sandboxed commands can reach the network (`network.allowOutbound`, on by default); on Linux this needs the tooling for Bubblewrap's private network namespace, such as slirp4netns. `network_filtering` — host rules and the sandbox proxy (`network.allowedHosts`, `network.blockedHosts`, `network.proxy`); on Linux this needs the same tooling as `network`; on Windows it needs Process Security Environment 1.1 host-loopback support or MXC's PSEC 1.0-only proxy-loopback compatibility capability, and a policy that uses it must also set `network.allowLocalNetwork`, because Windows reaches the local proxy only together with private-network access. Compatibility applies only to an explicit identity-less runtime proxy, not general host-loopback access, and other policy restrictions still apply. `denied_paths` — native enforcement of `filesystem.deniedPaths`; on Windows this needs a version whose sandbox contract reports denied-path support. `shell` — shell commands inside the sandbox: bash on macOS and Linux, PowerShell on Windows. `filesystem_enumeration` — enumerate-only filesystem grants, which PowerShell's drive roots and `filesystem.enumeratePaths` use on Windows; this needs a version with Process Security Environment 1.1 filesystem enumeration support. Without it, sandboxed PowerShell still runs, but `Get-Location` may report the drive root, `Set-Location` may fail, and relative paths may resolve against the drive root; the session also receives a `session.warning` with `warningType` `sandbox`. `filesystem.enumeratePaths` entries are ignored. Other platforms always report it.
 ///
 /// <div class="warning">
@@ -1571,6 +1750,141 @@ impl<'de> Deserialize<'de> for SandboxProxyCaState {
             1 => Self::NotInstalled,
             2 => Self::Installed,
             3 => Self::Error,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// How an unmet sandbox requirement can be fixed.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SandboxRequirementFix {
+    /// The report's `install` command installs or upgrades it.
+    #[serde(rename = "install")]
+    Install,
+    /// The user must change the host, such as a kernel module, security policy or device permission. The runtime never makes these changes; `fixCommand`, when present, is the command that does.
+    #[serde(rename = "manual")]
+    Manual,
+    /// Nothing to fix.
+    #[serde(rename = "none")]
+    None,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for SandboxRequirementFix {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SandboxRequirementFix",
+            &["install", "manual", "none", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::Install,
+            1 => Self::Manual,
+            2 => Self::None,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// The kind of host dependency a sandbox requirement describes.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SandboxRequirementKind {
+    /// A program from a package.
+    #[serde(rename = "package")]
+    Package,
+    /// A program that must be at least a minimum version.
+    #[serde(rename = "version")]
+    Version,
+    /// A kernel or security feature.
+    #[serde(rename = "capability")]
+    Capability,
+    /// A device node.
+    #[serde(rename = "device")]
+    Device,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for SandboxRequirementKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SandboxRequirementKind",
+            &["package", "version", "capability", "device", "Unknown"],
+            Some(4),
+        )?;
+        Ok(match index {
+            0 => Self::Package,
+            1 => Self::Version,
+            2 => Self::Capability,
+            3 => Self::Device,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Whether a sandbox requirement is met.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SandboxRequirementStatus {
+    /// The requirement is met.
+    #[serde(rename = "ok")]
+    Ok,
+    /// The program, module or device is not present.
+    #[serde(rename = "missing")]
+    Missing,
+    /// The program is older than `expected`.
+    #[serde(rename = "outdated")]
+    Outdated,
+    /// Present, but host configuration prevents the sandbox from using it.
+    #[serde(rename = "blocked")]
+    Blocked,
+    /// The runtime could not check it.
+    #[serde(rename = "unknown")]
+    UnknownValue,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for SandboxRequirementStatus {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SandboxRequirementStatus",
+            &["ok", "missing", "outdated", "blocked", "unknown", "Unknown"],
+            Some(5),
+        )?;
+        Ok(match index {
+            0 => Self::Ok,
+            1 => Self::Missing,
+            2 => Self::Outdated,
+            3 => Self::Blocked,
+            4 => Self::UnknownValue,
             _ => Self::Unknown,
         })
     }

@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -38,6 +39,22 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 @EnabledIfEnvironmentVariable(named = "COPILOT_SDK_DEFAULT_CONNECTION", matches = "inprocess")
 class NativeRuntimeLoaderIT {
+
+    @TempDir
+    static Path controlHome;
+
+    @BeforeAll
+    static void prepareControlCache() throws Exception {
+        runtimeResource();
+        ClassLoader loader = NativeRuntimeLoader.class.getClassLoader();
+        // Stage packaged extraction outside the short child-probe deadline.
+        Path cachedRuntime = NativeRuntimeLoader.resolve(null, controlHome.resolve(".copilot/runtime-cache"), loader,
+                PlatformDetector.detectClassifier(), NativeRuntimeLoader.readVersion(loader));
+        assertTrue(cachedRuntime.startsWith(controlHome.resolve(".copilot/runtime-cache")), cachedRuntime.toString());
+        assertTrue(Files.size(cachedRuntime) > 0);
+        assertEquals(cachedRuntime, resolvedPath(runResolve(null, controlHome)));
+        assertEquals(cachedRuntime, resolvedPath(runResolve("   ", controlHome)));
+    }
 
     @ParameterizedTest
     @ValueSource(ints = {32, 65537})
@@ -64,12 +81,6 @@ class NativeRuntimeLoaderIT {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void incompatibleExplicitPackageDoesNotFallBack(boolean warmCache, @TempDir Path tempDir) throws Exception {
-        Path controlHome = Files.createDirectory(tempDir.resolve("control-home"));
-        Path cachedRuntime = resolvedPath(runResolve(null, controlHome));
-        assertTrue(cachedRuntime.startsWith(controlHome.resolve(".copilot/runtime-cache")), cachedRuntime.toString());
-        assertTrue(Files.size(cachedRuntime) > 0);
-        assertEquals(cachedRuntime, resolvedPath(runResolve("   ", controlHome)));
-
         Path home = warmCache ? controlHome : Files.createDirectory(tempDir.resolve("cold-home"));
         Path cli = Files.writeString(tempDir.resolve("copilot"), "explicit CLI package");
         assertInvalidOverride(cli, home, "runtime.node");

@@ -68,34 +68,34 @@ rust_library(
         "@sdk_vendor__crc32fast-1.5.6//:crc32fast",
         "@sdk_vendor__flate2-1.1.11//:flate2",
         "@sdk_vendor__indexmap-2.14.2//:indexmap",
-        "@sdk_vendor__memchr-2.8.3//:memchr",
+        "@sdk_vendor__memchr-2.8.4//:memchr",
         "@sdk_vendor__typed-path-0.13.0//:typed_path",
         "@sdk_vendor__zeroize-1.9.2//:zeroize",
     ] + select({
         "@rules_rust//rust/platform:aarch64-apple-darwin": [
-            "@sdk_vendor__getrandom-0.4.3//:getrandom",  # cfg(not(target_arch = "wasm32"))
+            "@sdk_vendor__getrandom-0.4.4//:getrandom",  # cfg(not(target_arch = "wasm32"))
             "@sdk_vendor__libc-0.2.191//:libc",  # cfg(unix)
             "@sdk_vendor__nix-0.32.0//:nix",  # cfg(any(target_os = "macos", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))
         ],
         "@rules_rust//rust/platform:aarch64-pc-windows-msvc": [
-            "@sdk_vendor__getrandom-0.4.3//:getrandom",  # cfg(not(target_arch = "wasm32"))
+            "@sdk_vendor__getrandom-0.4.4//:getrandom",  # cfg(not(target_arch = "wasm32"))
             "@sdk_vendor__windows-sys-0.61.2//:windows_sys",  # cfg(windows)
         ],
         "@rules_rust//rust/platform:aarch64-unknown-linux-gnu": [
-            "@sdk_vendor__getrandom-0.4.3//:getrandom",  # cfg(not(target_arch = "wasm32"))
+            "@sdk_vendor__getrandom-0.4.4//:getrandom",  # cfg(not(target_arch = "wasm32"))
             "@sdk_vendor__libc-0.2.191//:libc",  # cfg(unix)
         ],
         "@rules_rust//rust/platform:x86_64-apple-darwin": [
-            "@sdk_vendor__getrandom-0.4.3//:getrandom",  # cfg(not(target_arch = "wasm32"))
+            "@sdk_vendor__getrandom-0.4.4//:getrandom",  # cfg(not(target_arch = "wasm32"))
             "@sdk_vendor__libc-0.2.191//:libc",  # cfg(unix)
             "@sdk_vendor__nix-0.32.0//:nix",  # cfg(any(target_os = "macos", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))
         ],
         "@rules_rust//rust/platform:x86_64-pc-windows-msvc": [
-            "@sdk_vendor__getrandom-0.4.3//:getrandom",  # cfg(not(target_arch = "wasm32"))
+            "@sdk_vendor__getrandom-0.4.4//:getrandom",  # cfg(not(target_arch = "wasm32"))
             "@sdk_vendor__windows-sys-0.61.2//:windows_sys",  # cfg(windows)
         ],
         "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": [
-            "@sdk_vendor__getrandom-0.4.3//:getrandom",  # cfg(not(target_arch = "wasm32"))
+            "@sdk_vendor__getrandom-0.4.4//:getrandom",  # cfg(not(target_arch = "wasm32"))
             "@sdk_vendor__libc-0.2.191//:libc",  # cfg(unix)
         ],
         "//conditions:default": [],

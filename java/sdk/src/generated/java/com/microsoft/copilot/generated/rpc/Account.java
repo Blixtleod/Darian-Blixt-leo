@@ -14,7 +14,7 @@ import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
- * One known account, including saved identities and accounts that are not currently authenticated or selectable.
+ * Credential-free metadata for a known account, including saved identities and accounts that are not currently available.
  *
  * @apiNote This type is experimental and may change in a future version.
  *
@@ -25,27 +25,23 @@ import javax.annotation.processing.Generated;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record Account(
-    /** Stable opaque account id used for selection, logout, and forest lineage. Credential sources for the same identified account share one account entry. */
+    /** Stable opaque account identifier, shared across credential sources for the same identity. Distinct from a credential selectionId. */
     @JsonProperty("accountId") String accountId,
     /** Authentication host URL. */
     @JsonProperty("host") String host,
-    /** Authenticated login/username. */
+    /** Account login or display identity. */
     @JsonProperty("login") String login,
-    /** Human-readable identity and provider label owned by the runtime. */
+    /** Human-readable identity and provider label. */
     @JsonProperty("label") String label,
     /** The provider kind of this account. */
     @JsonProperty("kind") AccountKind kind,
-    /** Whether this is an inference account, independently of its current health or selectability. False for base sign-in identities. */
+    /** Whether this is an inference account rather than a base sign-in identity. */
     @JsonProperty("supportsInference") Boolean supportsInference,
-    /** Human-readable credential source used to authenticate this account, such as `gh` or `GITHUB_TOKEN`. */
+    /** Human-readable credential source, such as gh or GITHUB_TOKEN, when applicable. */
     @JsonProperty("authSource") String authSource,
-    /** Opaque accountId of the account this one was derived from; absent for a root account. */
+    /** Opaque accountId of the base identity, when applicable. */
     @JsonProperty("derivedFrom") String derivedFrom,
-    /** Whether this is the active account. */
-    @JsonProperty("active") Boolean active,
-    /** Whether the account is currently a valid switch target. */
-    @JsonProperty("switchable") Boolean switchable,
-    /** Canonical availability treatment for this account. */
+    /** Account availability in the context of this read; not a guarantee of session switch eligibility. */
     @JsonProperty("health") AccountHealth health,
     /** Human-readable availability or recovery reason. */
     @JsonProperty("statusMessage") String statusMessage
@@ -80,8 +76,6 @@ public record Account(
         private Boolean supportsInference;
         private String authSource;
         private String derivedFrom;
-        private Boolean active;
-        private Boolean switchable;
         private AccountHealth health;
         private String statusMessage;
 
@@ -182,30 +176,6 @@ public record Account(
         }
 
         /**
-         * Sets the {@code active} property.
-         * @param value the property value
-         * @return this builder
-         * @since 2.0.0
-         */
-        @com.microsoft.copilot.CopilotExperimental
-        public Builder active(Boolean value) {
-            this.active = value;
-            return this;
-        }
-
-        /**
-         * Sets the {@code switchable} property.
-         * @param value the property value
-         * @return this builder
-         * @since 2.0.0
-         */
-        @com.microsoft.copilot.CopilotExperimental
-        public Builder switchable(Boolean value) {
-            this.switchable = value;
-            return this;
-        }
-
-        /**
          * Sets the {@code health} property.
          * @param value the property value
          * @return this builder
@@ -241,8 +211,7 @@ public record Account(
             if (login == null) throw new IllegalStateException("Missing required property: login");
             if (kind == null) throw new IllegalStateException("Missing required property: kind");
             if (supportsInference == null) throw new IllegalStateException("Missing required property: supportsInference");
-            if (active == null) throw new IllegalStateException("Missing required property: active");
-            return new Account(accountId, host, login, label, kind, supportsInference, authSource, derivedFrom, active, switchable, health, statusMessage);
+            return new Account(accountId, host, login, label, kind, supportsInference, authSource, derivedFrom, health, statusMessage);
         }
     }
 }

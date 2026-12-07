@@ -31,7 +31,7 @@ public final class SessionPermissionsLocationsApi {
     }
 
     /**
-     * Resolves the permission location key and type for a working directory.
+     * Resolves the permission location key and type for a working directory. Sessions sharing another session's permission service use that owner's working directory.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden
      * by the session-scoped wrapper; any value provided is ignored.
@@ -47,7 +47,7 @@ public final class SessionPermissionsLocationsApi {
     }
 
     /**
-     * Applies persisted location-scoped tool approvals and allowed directories for a working directory to this session's permission service.
+     * Applies persisted location-scoped tool approvals and allowed directories for a working directory to this session's permission service. Sessions sharing another session's permission service use that owner's working directory.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden
      * by the session-scoped wrapper; any value provided is ignored.

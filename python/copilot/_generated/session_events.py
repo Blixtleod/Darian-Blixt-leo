@@ -3066,6 +3066,7 @@ class SessionManagedSettingsResolvedData:
     policy_helper_managed: bool | None = None
     sandbox_enabled_by_undetermined_policy: bool | None = None
     settings: Any = None
+    policy_helper_diagnostics: list[PolicyHelperDiagnostic] | None = None
 
     @staticmethod
     def from_dict(obj: Any) -> "SessionManagedSettingsResolvedData":
@@ -3084,6 +3085,7 @@ class SessionManagedSettingsResolvedData:
         policy_helper_managed = from_union([from_none, from_bool], obj.get("policyHelperManaged"))
         sandbox_enabled_by_undetermined_policy = from_union([from_none, from_bool], obj.get("sandboxEnabledByUndeterminedPolicy"))
         settings = obj.get("settings")
+        policy_helper_diagnostics = from_union([from_none, lambda x: from_list(PolicyHelperDiagnostic.from_dict, x)], obj.get("policyHelperDiagnostics"))
         return SessionManagedSettingsResolvedData(
             bypass_permissions_disabled=bypass_permissions_disabled,
             device_managed=device_managed,
@@ -3099,6 +3101,7 @@ class SessionManagedSettingsResolvedData:
             policy_helper_managed=policy_helper_managed,
             sandbox_enabled_by_undetermined_policy=sandbox_enabled_by_undetermined_policy,
             settings=settings,
+            policy_helper_diagnostics=policy_helper_diagnostics,
         )
 
     def to_dict(self) -> dict:
@@ -3125,6 +3128,8 @@ class SessionManagedSettingsResolvedData:
             result["sandboxEnabledByUndeterminedPolicy"] = from_union([from_none, from_bool], self.sandbox_enabled_by_undetermined_policy)
         if self.settings is not None:
             result["settings"] = self.settings
+        if self.policy_helper_diagnostics is not None:
+            result["policyHelperDiagnostics"] = from_union([from_none, lambda x: from_list(lambda x: to_class(PolicyHelperDiagnostic, x), x)], self.policy_helper_diagnostics)
         return result
 
 
@@ -5805,6 +5810,10 @@ class _CompactionCompleteAttemptMetrics:
     # Internal: this field is an internal SDK API and is not part of the public surface.
     _capacity_source: str | None = None
     # Internal: this field is an internal SDK API and is not part of the public surface.
+    _context_limit_omitted_tool_outputs: int | None = None
+    # Internal: this field is an internal SDK API and is not part of the public surface.
+    _context_limit_shrink_count: int | None = None
+    # Internal: this field is an internal SDK API and is not part of the public surface.
     _deadline_limit: timedelta | None = None
     # Internal: this field is an internal SDK API and is not part of the public surface.
     _deadline_overshoot: timedelta | None = None
@@ -5848,6 +5857,8 @@ class _CompactionCompleteAttemptMetrics:
         _cancelled_request_count = from_union([from_none, from_int], obj.get("cancelledRequestCount"))
         _capacity_refresh_outcome = from_union([from_none, from_str], obj.get("capacityRefreshOutcome"))
         _capacity_source = from_union([from_none, from_str], obj.get("capacitySource"))
+        _context_limit_omitted_tool_outputs = from_union([from_none, from_int], obj.get("contextLimitOmittedToolOutputs"))
+        _context_limit_shrink_count = from_union([from_none, from_int], obj.get("contextLimitShrinkCount"))
         _deadline_limit = from_union([from_none, from_timedelta], obj.get("deadlineLimitMs"))
         _deadline_overshoot = from_union([from_none, from_timedelta], obj.get("deadlineOvershootMs"))
         _deadline_policy = from_union([from_none, from_str], obj.get("deadlinePolicy"))
@@ -5872,6 +5883,8 @@ class _CompactionCompleteAttemptMetrics:
             _cancelled_request_count=_cancelled_request_count,
             _capacity_refresh_outcome=_capacity_refresh_outcome,
             _capacity_source=_capacity_source,
+            _context_limit_omitted_tool_outputs=_context_limit_omitted_tool_outputs,
+            _context_limit_shrink_count=_context_limit_shrink_count,
             _deadline_limit=_deadline_limit,
             _deadline_overshoot=_deadline_overshoot,
             _deadline_policy=_deadline_policy,
@@ -5904,6 +5917,10 @@ class _CompactionCompleteAttemptMetrics:
             result["capacityRefreshOutcome"] = from_union([from_none, from_str], self._capacity_refresh_outcome)
         if self._capacity_source is not None:
             result["capacitySource"] = from_union([from_none, from_str], self._capacity_source)
+        if self._context_limit_omitted_tool_outputs is not None:
+            result["contextLimitOmittedToolOutputs"] = from_union([from_none, to_int], self._context_limit_omitted_tool_outputs)
+        if self._context_limit_shrink_count is not None:
+            result["contextLimitShrinkCount"] = from_union([from_none, to_int], self._context_limit_shrink_count)
         if self._deadline_limit is not None:
             result["deadlineLimitMs"] = from_union([from_none, to_timedelta_int], self._deadline_limit)
         if self._deadline_overshoot is not None:
@@ -9174,6 +9191,8 @@ class PermissionPromptRequestPath:
     paths: list[str]
     # Experimental: this field is part of an experimental API and may change or be removed.
     assisted_approval: PermissionAssistedApproval | None = None
+    full_command_text: str | None = field(default=None, kw_only=True)
+    intention: str | None = field(default=None, kw_only=True)
     # Experimental: this field is part of an experimental API and may change or be removed.
     read_only_directories: list[str] | None = None
     tool_call_id: str | None = None
@@ -9184,12 +9203,16 @@ class PermissionPromptRequestPath:
         access_kind = parse_enum(PermissionPromptRequestPathAccessKind, obj.get("accessKind"))
         paths = from_list(from_str, obj.get("paths"))
         assisted_approval = from_union([from_none, PermissionAssistedApproval.from_dict], obj.get("assistedApproval"))
+        full_command_text = from_union([from_none, from_str], obj.get("fullCommandText"))
+        intention = from_union([from_none, from_str], obj.get("intention"))
         read_only_directories = from_union([from_none, lambda x: from_list(from_str, x)], obj.get("readOnlyDirectories"))
         tool_call_id = from_union([from_none, from_str], obj.get("toolCallId"))
         return PermissionPromptRequestPath(
             access_kind=access_kind,
             paths=paths,
             assisted_approval=assisted_approval,
+            full_command_text=full_command_text,
+            intention=intention,
             read_only_directories=read_only_directories,
             tool_call_id=tool_call_id,
         )
@@ -9201,6 +9224,10 @@ class PermissionPromptRequestPath:
         result["paths"] = from_list(from_str, self.paths)
         if self.assisted_approval is not None:
             result["assistedApproval"] = from_union([from_none, lambda x: to_class(PermissionAssistedApproval, x)], self.assisted_approval)
+        if self.full_command_text is not None:
+            result["fullCommandText"] = from_union([from_none, from_str], self.full_command_text)
+        if self.intention is not None:
+            result["intention"] = from_union([from_none, from_str], self.intention)
         if self.read_only_directories is not None:
             result["readOnlyDirectories"] = from_union([from_none, lambda x: from_list(from_str, x)], self.read_only_directories)
         if self.tool_call_id is not None:
@@ -10552,21 +10579,64 @@ class PolicyHelperCapabilities:
     "Policy Helper failure and recovery features implemented by this runtime. Capability presence, not absence of an optional failure, determines whether a client may rely on these contracts."
     recheck: bool
     structured_failure: bool
+    diagnostics: bool | None = None
 
     @staticmethod
     def from_dict(obj: Any) -> "PolicyHelperCapabilities":
         assert isinstance(obj, dict)
         recheck = from_bool(obj.get("recheck"))
         structured_failure = from_bool(obj.get("structuredFailure"))
+        diagnostics = from_union([from_none, from_bool], obj.get("diagnostics"))
         return PolicyHelperCapabilities(
             recheck=recheck,
             structured_failure=structured_failure,
+            diagnostics=diagnostics,
         )
 
     def to_dict(self) -> dict:
         result: dict = {}
         result["recheck"] = from_bool(self.recheck)
         result["structuredFailure"] = from_bool(self.structured_failure)
+        if self.diagnostics is not None:
+            result["diagnostics"] = from_union([from_none, from_bool], self.diagnostics)
+        return result
+
+
+@dataclass
+class PolicyHelperDiagnostic:
+    "One user-facing notice a Policy Helper reported with a successful result. Diagnostics never change which managed settings apply. Helper-authored text and links are bounded but untrusted; render text as plain text and keep it and links out of host logs, mirrors, and telemetry. Never execute it or add it to model context."
+    code: str
+    message: str
+    help_link: PolicyHelperHelpLink | None = None
+    remediation: str | None = None
+    severity: str | None = None
+
+    @staticmethod
+    def from_dict(obj: Any) -> "PolicyHelperDiagnostic":
+        assert isinstance(obj, dict)
+        code = from_str(obj.get("code"))
+        message = from_str(obj.get("message"))
+        help_link = from_union([from_none, PolicyHelperHelpLink.from_dict], obj.get("helpLink"))
+        remediation = from_union([from_none, from_str], obj.get("remediation"))
+        severity = from_union([from_none, from_str], obj.get("severity"))
+        return PolicyHelperDiagnostic(
+            code=code,
+            message=message,
+            help_link=help_link,
+            remediation=remediation,
+            severity=severity,
+        )
+
+    def to_dict(self) -> dict:
+        result: dict = {}
+        result["code"] = from_str(self.code)
+        result["message"] = from_str(self.message)
+        if self.help_link is not None:
+            result["helpLink"] = from_union([from_none, lambda x: to_class(PolicyHelperHelpLink, x)], self.help_link)
+        if self.remediation is not None:
+            result["remediation"] = from_union([from_none, from_str], self.remediation)
+        if self.severity is not None:
+            result["severity"] = from_union([from_none, from_str], self.severity)
         return result
 
 
@@ -13222,6 +13292,7 @@ class SessionSkillsLoadedData:
     skills: list[SkillsLoadedSkill]
     errors: list[str] | None = None
     warnings: list[str] | None = None
+    truncation: SkillsTruncation | None = None
 
     @staticmethod
     def from_dict(obj: Any) -> "SessionSkillsLoadedData":
@@ -13229,10 +13300,12 @@ class SessionSkillsLoadedData:
         skills = from_list(SkillsLoadedSkill.from_dict, obj.get("skills"))
         errors = from_union([from_none, lambda x: from_list(from_str, x)], obj.get("errors"))
         warnings = from_union([from_none, lambda x: from_list(from_str, x)], obj.get("warnings"))
+        truncation = from_union([from_none, SkillsTruncation.from_dict], obj.get("truncation"))
         return SessionSkillsLoadedData(
             skills=skills,
             errors=errors,
             warnings=warnings,
+            truncation=truncation,
         )
 
     def to_dict(self) -> dict:
@@ -13242,6 +13315,8 @@ class SessionSkillsLoadedData:
             result["errors"] = from_union([from_none, lambda x: from_list(from_str, x)], self.errors)
         if self.warnings is not None:
             result["warnings"] = from_union([from_none, lambda x: from_list(from_str, x)], self.warnings)
+        if self.truncation is not None:
+            result["truncation"] = from_union([from_none, lambda x: to_class(SkillsTruncation, x)], self.truncation)
         return result
 
 
@@ -14189,6 +14264,7 @@ class SkillsLoadedSkill:
     declared_name: str | None = None
     mcp_origin: McpSkillOrigin | None = None
     path: str | None = None
+    truncated: bool | None = None
 
     @staticmethod
     def from_dict(obj: Any) -> "SkillsLoadedSkill":
@@ -14203,6 +14279,7 @@ class SkillsLoadedSkill:
         declared_name = from_union([from_none, from_str], obj.get("declaredName"))
         mcp_origin = from_union([from_none, McpSkillOrigin.from_dict], obj.get("mcpOrigin"))
         path = from_union([from_none, from_str], obj.get("path"))
+        truncated = from_union([from_none, from_bool], obj.get("truncated"))
         return SkillsLoadedSkill(
             description=description,
             enabled=enabled,
@@ -14214,6 +14291,7 @@ class SkillsLoadedSkill:
             declared_name=declared_name,
             mcp_origin=mcp_origin,
             path=path,
+            truncated=truncated,
         )
 
     def to_dict(self) -> dict:
@@ -14233,6 +14311,35 @@ class SkillsLoadedSkill:
             result["mcpOrigin"] = from_union([from_none, lambda x: to_class(McpSkillOrigin, x)], self.mcp_origin)
         if self.path is not None:
             result["path"] = from_union([from_none, from_str], self.path)
+        if self.truncated is not None:
+            result["truncated"] = from_union([from_none, from_bool], self.truncated)
+        return result
+
+
+@dataclass
+class SkillsTruncation:
+    "Prompt-budget truncation summary when active model-invocable skills exceed `SKILL_CHAR_BUDGET`."
+    char_budget: int
+    total_chars: int
+    truncated_count: int
+
+    @staticmethod
+    def from_dict(obj: Any) -> "SkillsTruncation":
+        assert isinstance(obj, dict)
+        char_budget = from_int(obj.get("charBudget"))
+        total_chars = from_int(obj.get("totalChars"))
+        truncated_count = from_int(obj.get("truncatedCount"))
+        return SkillsTruncation(
+            char_budget=char_budget,
+            total_chars=total_chars,
+            truncated_count=truncated_count,
+        )
+
+    def to_dict(self) -> dict:
+        result: dict = {}
+        result["charBudget"] = to_int(self.char_budget)
+        result["totalChars"] = to_int(self.total_chars)
+        result["truncatedCount"] = to_int(self.truncated_count)
         return result
 
 
@@ -19680,6 +19787,7 @@ __all__ = [
     "PersistedBinaryResult",
     "PlanChangedOperation",
     "PolicyHelperCapabilities",
+    "PolicyHelperDiagnostic",
     "PolicyHelperFailure",
     "PolicyHelperFailureDetail",
     "PolicyHelperHelpLink",
@@ -19820,6 +19928,7 @@ __all__ = [
     "SkillInvokedTrigger",
     "SkillSource",
     "SkillsLoadedSkill",
+    "SkillsTruncation",
     "SubagentCompletedData",
     "SubagentConfiguredData",
     "SubagentDeselectedData",

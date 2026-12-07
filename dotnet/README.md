@@ -349,7 +349,7 @@ Create a new conversation session.
 - `Inference.ReasoningEffort` - Reasoning effort level for models that support it ("low", "medium", "high", "xhigh", "max"). Use `ListModelsAsync()` to check which models support this option.
 - `Tools.Definitions` - Custom tool declarations exposed to the CLI. Declarations without an invocable `AIFunction` are left pending for manual resolution.
 - `SystemMessage` - System message customization
-- `Instructions.RefreshCustomInstructions` - `true` invalidates process-wide custom-instruction discovery caches before constructing the new session. Omitted or `false` reuses the caches. Other sessions in this runtime may observe updated instructions on later turns or discovery. This does not watch files or override instruction enablement. Available on `CreateSessionOptions`, not `ResumeSessionOptions`.
+- `Instructions.RefreshCustomInstructions` - `true` invalidates process-wide custom-instruction discovery caches before constructing the new session. Omitted or `false` reuses the caches. Sessions already running in this runtime keep the instructions they resolved from the shared discovery cache until they reload them, even when resumed while still running; instruction discovery may report the updated files. This does not watch files or override instruction enablement. Available on `CreateSessionOptions`, not `ResumeSessionOptions`.
 - `Tools.AvailableTools` - List of tool names to allow
 - `Tools.ExcludedTools` - List of tool names to disable
 - `Inference.Providers` - Named BYOK connections; model rows belong in `Inference.Models`

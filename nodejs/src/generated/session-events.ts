@@ -6222,6 +6222,18 @@ export interface CompactionCompleteAttemptMetrics {
    */
   capacitySource?: string;
   /**
+   * Older tool outputs replaced with a placeholder in a summarizer retry after a context-limit rejection. Absent unless any were.
+   *
+   * @internal
+   */
+  contextLimitOmittedToolOutputs?: number;
+  /**
+   * Times a summarizer request rejected for exceeding the context limit was retried with a smaller history. Absent when none was.
+   *
+   * @internal
+   */
+  contextLimitShrinkCount?: number;
+  /**
    * The deadline limit that ended the compaction, in milliseconds. Absent unless a deadline fired.
    *
    * @internal
@@ -6234,7 +6246,7 @@ export interface CompactionCompleteAttemptMetrics {
    */
   deadlineOvershootMs?: number;
   /**
-   * Deadline policy bounding the summarizer, such as "fixed" or "progress_aware"
+   * Deadline policy bounding the summarizer: "progress_aware". Events from older runtimes may report "fixed"
    *
    * @internal
    */
@@ -13837,7 +13849,8 @@ export interface PermissionApprovalEvaluation {
   /**
    * Stage that produced this attribution.
    */
-  evaluationStage: /** The attribution stage is unknown. */
+  evaluationStage:
+    /** The attribution stage is unknown. */
     | "unknown"
     /** The request resolved before assisted-approval evaluation. */
     | "not_reached"
@@ -13854,7 +13867,8 @@ export interface PermissionApprovalEvaluation {
   /**
    * Status of the local judge interface, not proof of a model network call.
    */
-  judgeStatus: /** No authoritative attribution is available. */
+  judgeStatus:
+    /** No authoritative attribution is available. */
     | "unknown"
     /** This evaluation did not invoke the judge interface. */
     | "not_called"
@@ -13869,7 +13883,8 @@ export interface PermissionApprovalEvaluation {
   /**
    * Machine-readable runtime gate reason, never a command, path or human rationale.
    */
-  reasonCode: /** Attribution is missing or outside the supported vocabulary. */
+  reasonCode:
+    /** Attribution is missing or outside the supported vocabulary. */
     | "unknown"
     /** The request resolved before assisted-approval evaluation. */
     | "not-reached"
@@ -14114,7 +14129,7 @@ export interface WorkflowPermissionPhase {
  */
 export interface PermissionRequestExtensionLaunch {
   /**
-   * Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.
+   * Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.
    */
   capabilities?: string[];
   /**
@@ -14495,6 +14510,14 @@ export interface PermissionPromptRequestPath {
    */
   assistedApproval?: PermissionAssistedApproval;
   /**
+   * Complete shell command text that triggered this path prompt. Present only for shell path prompts.
+   */
+  fullCommandText?: string;
+  /**
+   * Human-readable description of what the triggering shell command intends to do. Present only for shell path prompts.
+   */
+  intention?: string;
+  /**
    * Prompt kind discriminator
    */
   kind: "path";
@@ -14665,7 +14688,7 @@ export interface PermissionPromptRequestExtensionLaunch {
    */
   assistedApproval?: PermissionAssistedApproval;
   /**
-   * Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.
+   * Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.
    */
   capabilities?: string[];
   /**
@@ -17494,6 +17517,10 @@ export interface ManagedSettingsResolvedData {
    */
   policyHelperCapabilities?: PolicyHelperCapabilities;
   /**
+   * User-facing warnings the Policy Helper reported with the helper-derived policy in this snapshot. Read only when policyHelperCapabilities.diagnostics is true. Diagnostics never change which managed settings apply.
+   */
+  policyHelperDiagnostics?: PolicyHelperDiagnostic[];
+  /**
    * The latest unresolved Policy Helper failure for this exact policy context. It remains present across retained-policy refresh failures and clears only after fresh success or authoritative removal.
    */
   policyHelperFailure?: PolicyHelperFailure;
@@ -17536,6 +17563,10 @@ export interface ManagedPermissionsContext {
  */
 export interface PolicyHelperCapabilities {
   /**
+   * The runtime reports policyHelperDiagnostics on managed-settings events and snapshots. When true, a missing list means the helper reported no diagnostics.
+   */
+  diagnostics?: boolean;
+  /**
    * The runtime supports session.managedSettings.recheckPolicyHelper for a fresh scoped helper evaluation.
    */
   recheck: boolean;
@@ -17543,6 +17574,44 @@ export interface PolicyHelperCapabilities {
    * The runtime emits PolicyHelperFailure on shared managed-settings snapshots and applicable structured operation errors.
    */
   structuredFailure: boolean;
+}
+/**
+ * One user-facing notice a Policy Helper reported with a successful result. Diagnostics never change which managed settings apply. Helper-authored text and links are bounded but untrusted; render text as plain text and keep it and links out of host logs, mirrors, and telemetry. Never execute it or add it to model context.
+ */
+export interface PolicyHelperDiagnostic {
+  /**
+   * Stable bounded helper-defined identifier. Not globally unique.
+   */
+  code: string;
+  /**
+   * Optional explicit validated additional-information link. URLs embedded in other text are not links.
+   */
+  helpLink?: PolicyHelperHelpLink;
+  /**
+   * Bounded helper-authored plain-text explanation.
+   */
+  message: string;
+  /**
+   * Optional bounded helper-authored plain-text recovery guidance. It is explanatory and must not be executed automatically.
+   */
+  remediation?: string;
+  /**
+   * Helper-requested presentation severity. Known values are warning and info; treat an absent or unknown value as warning.
+   */
+  severity?: string;
+}
+/**
+ * An explicit bounded absolute HTTP(S) destination supplied by a Policy Helper. The runtime validates but never fetches, previews, resolves redirects for, or opens it; clients must sanitize it again before navigation.
+ */
+export interface PolicyHelperHelpLink {
+  /**
+   * Optional bounded helper-authored plain-text label. Clients may use localized fallback text when absent.
+   */
+  label?: string;
+  /**
+   * Validated absolute HTTP(S) URL.
+   */
+  url: string;
 }
 /**
  * The latest unresolved Policy Helper failure for this policy context. Helper-authored text is bounded display-intended content but remains untrusted; render it as plain text, keep diagnostics secondary, and do not automatically log, persist, export, execute, or inject it into model context.
@@ -17609,19 +17678,6 @@ export interface PolicyHelperFailureDetail {
    * Optional helper-defined logical configuration path.
    */
   path?: string;
-}
-/**
- * An explicit bounded absolute HTTP(S) destination supplied by a Policy Helper. The runtime validates but never fetches, previews, resolves redirects for, or opens it; clients must sanitize it again before navigation.
- */
-export interface PolicyHelperHelpLink {
-  /**
-   * Optional bounded helper-authored plain-text label. Clients may use localized fallback text when absent.
-   */
-  label?: string;
-  /**
-   * Validated absolute HTTP(S) URL.
-   */
-  url: string;
 }
 /**
  * Session event "session.managed_settings_enforced". Runtime enforcement of enterprise managed settings: fires when the session blocks or caps a runtime action because enterprise policy governs it, so SDK clients can explain *why* an action was governed. Unlike `session.managed_settings_resolved` (which reports *what* is managed), this reports a concrete governed action — e.g. a user or host tried to turn on bypass permissions or Assisted Permissions while the corresponding policy disables it. Emitted live (not persisted to the session event log) on user/host-initiated attempts only, never for silent policy application. Marked experimental while the managed-settings surface stabilizes.
@@ -18360,6 +18416,10 @@ export interface SkillsLoadedData {
    */
   skills: SkillsLoadedSkill[];
   /**
+   * Prompt-budget truncation summary when active model-invocable skills exceeded `SKILL_CHAR_BUDGET`. Omitted when no skills were truncated.
+   */
+  truncation?: SkillsTruncation;
+  /**
    * Warnings from the published skill catalog. Older hosts can omit this snapshot.
    */
   warnings?: string[];
@@ -18405,6 +18465,10 @@ export interface SkillsLoadedSkill {
    */
   source: SkillSource;
   /**
+   * Whether this skill exceeded the active `SKILL_CHAR_BUDGET` prompt budget and was partially or completely redacted in the prompt catalog
+   */
+  truncated?: boolean;
+  /**
    * Whether the skill can be invoked by the user as a slash command
    */
   userInvocable: boolean;
@@ -18421,6 +18485,23 @@ export interface McpSkillOrigin {
    * Exact URI of the skill's SKILL.md resource, matching uri in session.mcp.resources.read.
    */
   uri: string;
+}
+/**
+ * Prompt-budget truncation summary when active model-invocable skills exceed `SKILL_CHAR_BUDGET`.
+ */
+export interface SkillsTruncation {
+  /**
+   * Active skill prompt character budget (`SKILL_CHAR_BUDGET`, default 15,000)
+   */
+  charBudget: number;
+  /**
+   * Total UTF-16 character length of all active model-invocable skill entries before truncation
+   */
+  totalChars: number;
+  /**
+   * Number of active model-invocable skills whose descriptions or entries were redacted to fit the budget
+   */
+  truncatedCount: number;
 }
 /**
  * Session event "session.custom_agents_updated". Payload of `session.custom_agents_updated` with loaded custom agents plus non-fatal warnings and fatal errors.

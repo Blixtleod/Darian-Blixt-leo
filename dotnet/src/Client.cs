@@ -1503,7 +1503,8 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                     ExcludedTools = toolFilter.ExcludedTools,
                     LargeOutput = config.Tools.LargeOutput,
                     Search = config.Tools.Search,
-                    ImageGeneration = config.Tools.ImageGeneration
+                    ImageGeneration = config.Tools.ImageGeneration,
+                    ProgrammaticToolCalling = config.Tools.ProgrammaticToolCalling
                 },
                 Hooks = new SessionHookRequest
                 {
@@ -1587,7 +1588,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             session.SetOpenCanvases(response.OpenCanvases);
 
             var appliedOptions = await UpdateSessionOptionsForModeAsync(session, config, cancellationToken).ConfigureAwait(false);
-            CaptureAhpSession(session, request, ClientJsonContext.Default.CreateSessionRequest, appliedOptions);
+            CaptureAhpSession(session, request, appliedOptions);
             if (registrationId is not null)
             {
                 session.SetGitHubTokenProviderRegistration(registrationId);
@@ -1885,7 +1886,8 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                     ExcludedTools = toolFilter.ExcludedTools,
                     LargeOutput = config.Tools.LargeOutput,
                     Search = config.Tools.Search,
-                    ImageGeneration = config.Tools.ImageGeneration
+                    ImageGeneration = config.Tools.ImageGeneration,
+                    ProgrammaticToolCalling = config.Tools.ProgrammaticToolCalling
                 },
                 Hooks = new SessionHookRequest
                 {
@@ -1963,7 +1965,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             }
 
             var appliedOptions = await UpdateSessionOptionsForModeAsync(session, config, cancellationToken).ConfigureAwait(false);
-            CaptureAhpSession(session, request, ClientJsonContext.Default.ResumeSessionRequest, appliedOptions);
+            CaptureAhpSession(session, request, appliedOptions);
             if (registrationId is not null)
             {
                 session.SetGitHubTokenProviderRegistration(registrationId);
@@ -2548,6 +2550,11 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
 
     internal static async Task<T> InvokeRpcAsync<T>(JsonRpc rpc, string method, object?[]? args, StringBuilder? stderrBuffer, CancellationToken cancellationToken, Action<JsonElement>? onResponseInline = null)
     {
+        if (args is { Length: 1 } && args[0] is UserSettingsWriteAllIfUnchangedRequest request)
+        {
+            ValidateSettingsIntegers(request.Settings);
+        }
+
         try
         {
             return await rpc.InvokeAsync<T>(method, args, cancellationToken, onResponseInline);
@@ -2569,6 +2576,32 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             }
 
             throw new IOException($"Communication error with Copilot CLI: {ex.Message}", ex);
+        }
+    }
+
+    // The runtime rounds an integer outside the signed and unsigned 64-bit ranges when it saves settings.
+    private static void ValidateSettingsIntegers(JsonElement settings)
+    {
+        switch (settings.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in settings.EnumerateObject())
+                {
+                    ValidateSettingsIntegers(property.Value);
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in settings.EnumerateArray())
+                {
+                    ValidateSettingsIntegers(item);
+                }
+                break;
+            case JsonValueKind.Number:
+                if (settings.GetRawText().IndexOfAny(['.', 'e', 'E']) < 0 && !settings.TryGetInt64(out _) && !settings.TryGetUInt64(out _))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(settings), "Settings integer is outside the signed 64-bit and unsigned 64-bit range.");
+                }
+                break;
         }
     }
 
@@ -4731,6 +4764,9 @@ internal sealed class SessionToolRequest
 
     [JsonPropertyName("imageGeneration")]
     public ImageGenerationConfig? ImageGeneration { get; init; }
+
+    [JsonPropertyName("programmaticToolCalling")]
+    public ProgrammaticToolCallingConfig? ProgrammaticToolCalling { get; init; }
 }
 internal sealed class SessionFilesystemRequest
 {

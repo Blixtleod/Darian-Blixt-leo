@@ -3,18 +3,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use copilot_sdk::handler::{ApproveAllHandler, PermissionHandler, PermissionResult};
+use copilot_sdk::rpc::{MetadataContextInfoRequest, ModelListRequest};
 use copilot_sdk::session::Session;
 use copilot_sdk::session_events::{
-    SessionErrorData, SessionEventType, SessionInfoData, SessionModelChangeData, SessionResumeData,
-    SessionStartData, SessionWarningData, UserMessageData,
+    SessionCompactionCompleteData, SessionErrorData, SessionEventType, SessionInfoData,
+    SessionModelChangeData, SessionResumeData, SessionStartData, SessionWarningData,
+    UserMessageData,
 };
 use copilot_sdk::tool::ToolHandler;
 use copilot_sdk::types::LogLevel as SessionLogLevel;
 use copilot_sdk::{
     Attachment, AttachmentLineRange, AttachmentSelectionPosition, AttachmentSelectionRange,
-    CreateSessionOptions, DefaultAgentConfig, Error, GitHubReferenceType, LogOptions,
+    CreateSessionOptions, DefaultAgentConfig, Error, ErrorKind, GitHubReferenceType, LogOptions,
     MessageOptions, PermissionRequestData, RequestId, ResumeSessionOptions, SectionOverride,
-    SessionId, SetModelOptions, SystemMessageConfig, Tool, ToolInvocation, ToolResult,
+    SessionErrorKind, SessionId, SetModelOptions, SystemMessageConfig, Tool, ToolInvocation,
+    ToolResult,
 };
 use futures_util::FutureExt;
 use serde_json::{Value, json};
@@ -794,6 +797,145 @@ async fn should_set_model_with_reasoningeffort() {
                     .expect("session.model_change data");
                 assert_eq!(data.new_model, "gpt-5.4");
                 assert_eq!(data.reasoning_effort.as_deref(), Some("high"));
+
+                session.disconnect().await.expect("disconnect session");
+                client.stop().await.expect("stop client");
+            })
+        },
+    )
+    .await;
+}
+
+async fn current_model(session: &Session) -> Option<String> {
+    session
+        .rpc()
+        .model()
+        .get_current()
+        .await
+        .expect("get current model")
+        .model_id
+}
+
+async fn compactions(session: &Session) -> Vec<SessionCompactionCompleteData> {
+    session
+        .get_events()
+        .await
+        .expect("get events")
+        .iter()
+        .filter(|event| event.parsed_type() == SessionEventType::SessionCompactionComplete)
+        .map(|event| {
+            event
+                .typed_data::<SessionCompactionCompleteData>()
+                .expect("session.compaction_complete data")
+        })
+        .collect()
+}
+
+// The snapshot gives gpt-5.4 a 1,000-token prompt limit, so switching to it
+// needs the conversation compacted first.
+#[tokio::test]
+async fn should_report_a_model_switch_confirmation_and_apply_the_decision() {
+    super::support::with_dedicated_group_e2e_context(
+        &E2E,
+        "session",
+        "should_report_a_model_switch_confirmation_and_apply_the_decision",
+        |ctx| {
+            Box::pin(async move {
+                ctx.configure_replay_only_snapshot(
+                    "session",
+                    "should_report_a_model_switch_confirmation_and_apply_the_decision",
+                );
+                ctx.set_default_copilot_user();
+                let client = ctx.start_client().await;
+                let session = client
+                    .create_session(
+                        ctx.approve_all_session_config()
+                            .with_model("claude-sonnet-5"),
+                    )
+                    .await
+                    .expect("create session");
+                let answer = session
+                    .send_and_wait("What is 1+1?")
+                    .await
+                    .expect("send")
+                    .expect("assistant message");
+                assert!(assistant_message_content(&answer).contains('2'));
+                // The switch preflight reads the target's limit from the session's model
+                // list; refetch it and wait until the session sees this snapshot's limit.
+                session
+                    .rpc()
+                    .model()
+                    .list_with_params(ModelListRequest {
+                        skip_cache: Some(true),
+                    })
+                    .await
+                    .expect("list models");
+                wait_for_condition("the snapshot's gpt-5.4 prompt limit", || async {
+                    session
+                        .rpc()
+                        .metadata()
+                        .context_info(MetadataContextInfoRequest {
+                            selected_model: Some("gpt-5.4".to_owned()),
+                            ..Default::default()
+                        })
+                        .await
+                        .expect("context info")
+                        .context_info
+                        .is_some_and(|info| info.prompt_token_limit == 1000)
+                })
+                .await;
+
+                let error = session
+                    .set_model("gpt-5.4", None)
+                    .await
+                    .expect_err("a switch that needs compaction must not report success");
+                assert_eq!(
+                    error.kind(),
+                    &ErrorKind::Session(SessionErrorKind::ModelSwitchConfirmationRequired)
+                );
+                let result = error
+                    .model_switch_result()
+                    .expect("the error carries the runtime result");
+                assert_eq!(result.status.as_deref(), Some("confirmation_required"));
+                let confirmation = result.confirmation.as_ref().expect("confirmation");
+                assert!(!confirmation.target_model_display_name.is_empty());
+                assert!(confirmation.target_limit > 0.0);
+                assert!(confirmation.current_tokens > confirmation.target_limit);
+                assert_eq!(
+                    current_model(&session).await.as_deref(),
+                    Some("claude-sonnet-5")
+                );
+
+                let cancelled = session
+                    .switch_model("gpt-5.4", None, Some("cancel"))
+                    .await
+                    .expect("cancel the switch");
+                assert_eq!(cancelled.status.as_deref(), Some("cancelled"));
+                assert_eq!(
+                    current_model(&session).await.as_deref(),
+                    Some("claude-sonnet-5")
+                );
+                assert!(compactions(&session).await.is_empty());
+
+                let applied = session
+                    .switch_model("gpt-5.4", None, Some("compact"))
+                    .await
+                    .expect("compact and switch");
+                assert_eq!(applied.status.as_deref(), Some("applied"));
+                assert_eq!(current_model(&session).await.as_deref(), Some("gpt-5.4"));
+                wait_for_condition("the switch compaction in history", || async {
+                    !compactions(&session).await.is_empty()
+                })
+                .await;
+                let compactions = compactions(&session).await;
+                assert_eq!(compactions.len(), 1);
+                assert!(compactions[0].success);
+                assert!(
+                    compactions[0]
+                        .summary_content
+                        .as_deref()
+                        .is_some_and(|summary| summary.contains("MODEL_SWITCH_SUMMARY"))
+                );
 
                 session.disconnect().await.expect("disconnect session");
                 client.stop().await.expect("stop client");

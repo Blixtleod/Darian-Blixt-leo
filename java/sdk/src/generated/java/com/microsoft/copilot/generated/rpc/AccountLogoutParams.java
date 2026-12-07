@@ -14,7 +14,7 @@ import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
- * User to log out
+ * User to log out. Do not combine accountId with selectionId or authInfo. When both legacy fields are present, selectionId takes precedence.
  *
  * @apiNote This method is experimental and may change in a future version.
  * @since 1.0.0
@@ -24,7 +24,9 @@ import javax.annotation.processing.Generated;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AccountLogoutParams(
-    /** Opaque account identifier returned by `account.getAllUsers` */
+    /** Opaque account identifier from account.list. Removes saved accounts even when their credentials are unavailable. */
+    @JsonProperty("accountId") String accountId,
+    /** Opaque credential selector returned by `account.getAllUsers` */
     @JsonProperty("selectionId") String selectionId,
     /** Authentication information for the user to log out */
     @JsonProperty("authInfo") Object authInfo
@@ -49,8 +51,20 @@ public record AccountLogoutParams(
      */
     public static final class Builder {
         private Builder() {}
+        private String accountId;
         private String selectionId;
         private Object authInfo;
+
+        /**
+         * Sets the {@code accountId} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder accountId(String value) {
+            this.accountId = value;
+            return this;
+        }
 
         /**
          * Sets the {@code selectionId} property.
@@ -81,7 +95,7 @@ public record AccountLogoutParams(
          * @since 2.0.0
          */
         public AccountLogoutParams build() {
-            return new AccountLogoutParams(selectionId, authInfo);
+            return new AccountLogoutParams(accountId, selectionId, authInfo);
         }
     }
 }

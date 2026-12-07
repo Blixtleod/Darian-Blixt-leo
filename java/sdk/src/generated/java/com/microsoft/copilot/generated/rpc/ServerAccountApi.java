@@ -22,12 +22,15 @@ public final class ServerAccountApi {
 
     private final RpcCaller caller;
 
+    /** API methods for the {@code account.authProvider} sub-namespace. */
+    public final ServerAccountAuthProviderApi authProvider;
     /** API methods for the {@code account.deviceCodeLogin} sub-namespace. */
     final ServerAccountDeviceCodeLoginApi deviceCodeLogin;
 
     /** @param caller the RPC transport function */
     ServerAccountApi(RpcCaller caller) {
         this.caller = caller;
+        this.authProvider = new ServerAccountAuthProviderApi(caller);
         this.deviceCodeLogin = new ServerAccountDeviceCodeLoginApi(caller);
     }
 
@@ -78,6 +81,21 @@ public final class ServerAccountApi {
     }
 
     /**
+     * Resolves the connection's current credential and returns its exact credential-source selection identity and credential-free metadata together, or null when no account is available. Only the CLI host connection may call it; it passes the selection identity to session creation and resume so the session uses the credential that it validated.
+     *
+     * @return a future that completes with the {@code SessionAuthState} value,
+     *     or {@code null} when the result is absent. Callers must handle the
+     *     {@code null} completion value.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<SessionAuthState> resolveCurrentState() {
+        return caller.invoke("account.resolveCurrentState", java.util.Map.of(), SessionAuthState.class);
+    }
+
+    /**
      * Gets all authenticated users available for account switching.
      *
      * @apiNote This method is experimental and may change in a future version.
@@ -86,6 +104,17 @@ public final class ServerAccountApi {
     @CopilotExperimental
     public CompletableFuture<List<AccountAllUsers>> getAllUsers() {
         return caller.invoke("account.getAllUsers", java.util.Map.of(), RpcMapper.INSTANCE.getTypeFactory().constructCollectionType(List.class, AccountAllUsers.class));
+    }
+
+    /**
+     * Lists the calling connection's shared accounts, including saved identities with unavailable credentials. Returns one credential-free row per account, without session-specific state.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    public CompletableFuture<List<Account>> list() {
+        return caller.invoke("account.list", java.util.Map.of(), RpcMapper.INSTANCE.getTypeFactory().constructCollectionType(List.class, Account.class));
     }
 
     /**

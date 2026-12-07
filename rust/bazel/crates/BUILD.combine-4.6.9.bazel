@@ -60,6 +60,6 @@ rust_library(
     }),
     version = "4.6.9",
     deps = [
-        "@sdk_vendor__memchr-2.8.3//:memchr",
+        "@sdk_vendor__memchr-2.8.4//:memchr",
     ],
 )

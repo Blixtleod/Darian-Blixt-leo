@@ -18,6 +18,7 @@ public class SessionToolOptions {
     private LargeToolOutputConfig largeOutput;
     private ToolSearchConfig search;
     private ImageGenerationConfig imageGeneration;
+    private ProgrammaticToolCallingConfig programmaticToolCalling;
 
     /**
      * Gets the custom definitions for this session.
@@ -174,6 +175,29 @@ public class SessionToolOptions {
     }
 
     /**
+     * Gets the non-persisted programmatic tool calling opt-in.
+     *
+     * @return the programmatic tool calling config, or null when unset
+     */
+    public ProgrammaticToolCallingConfig getProgrammaticToolCalling() {
+        return programmaticToolCalling;
+    }
+
+    /**
+     * Sets the programmatic tool calling opt-in, which exposes the
+     * {@code run_program} tool so the model can call tools from a short program.
+     * Off by default. Re-supply after runtime restart.
+     *
+     * @param programmaticToolCalling
+     *            the programmatic tool calling config
+     * @return this config for method chaining
+     */
+    public SessionToolOptions setProgrammaticToolCalling(ProgrammaticToolCallingConfig programmaticToolCalling) {
+        this.programmaticToolCalling = programmaticToolCalling;
+        return this;
+    }
+
+    /**
      * Sets the tool-search configuration.
      *
      * @param search
@@ -199,6 +223,7 @@ public class SessionToolOptions {
         copy.largeOutput = this.largeOutput;
         copy.search = this.search;
         copy.imageGeneration = this.imageGeneration;
+        copy.programmaticToolCalling = this.programmaticToolCalling;
         copy.manageScheduleEnabled = this.manageScheduleEnabled;
         return copy;
     }

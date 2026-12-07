@@ -17,9 +17,9 @@ pub use session_events::{
     McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource,
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
-    PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
-    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
+    ReasoningSummary, RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode,
+    ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
     UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
@@ -133,6 +133,36 @@ pub struct ImageToolModel {
 }
 crate::record_serde::wire_record!(ImageToolModel { availability: "availability", id: "id", is_default: "isDefault", name: "name", pricing: "pricing" if is_none, supported_operations: "supportedOperations" });
 
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelApplyRequestedSessionLimitsRequest {
+    /// AI-credit limit the host requested for this resume.
+    pub max_ai_credits: f64,
+}
+crate::record_serde::wire_record!(ModelApplyRequestedSessionLimitsRequest {
+    max_ai_credits: "maxAiCredits"
+});
+
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelApplyRequestedSessionLimitsResult {
+    /// Why the session keeps its recorded limit. Absent when the requested limit is the session's limit.
+    pub rejection: Option<String>,
+}
+crate::record_serde::wire_record!(ModelApplyRequestedSessionLimitsResult { rejection: "rejection" if is_none });
+
 /// Managed, repository, and CLI model overrides to overlay onto the session at startup.
 ///
 /// <div class="warning">
@@ -171,6 +201,23 @@ pub struct ModelApplyStartupOverlayRequest {
     pub server_managed_model: Option<String>,
 }
 crate::record_serde::wire_record!(ModelApplyStartupOverlayRequest { auto_tier: "autoTier" if is_none, cli_model: "cliModel" if is_none, deferred_resume: "deferredResume" if is_none, device_managed_model: "deviceManagedModel" if is_none, managed_context_tier: "managedContextTier" if is_none, managed_reasoning_effort: "managedReasoningEffort" if is_none, policy_helper_model: "policyHelperModel" if is_none, repo_auto_tier: "repoAutoTier" if is_none, repo_context_tier: "repoContextTier" if is_none, repo_model: "repoModel" if is_none, repo_model_provider_id: "repoModelProviderId" if is_none, repo_reasoning_effort: "repoReasoningEffort" if is_none, server_managed_model: "serverManagedModel" if is_none });
+
+/// Client-version deprecation warnings for the session's selected model, returned at most once for each session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelClaimStartupDeprecationWarningsResult {
+    /// Warning messages to show, in catalog order. Empty until the session has a model catalog and a selected model, and empty after an earlier call returned them.
+    pub warnings: Vec<String>,
+}
+crate::record_serde::wire_record!(ModelClaimStartupDeprecationWarningsResult {
+    warnings: "warnings"
+});
 
 ///
 /// <div class="warning">
@@ -278,6 +325,23 @@ pub(crate) struct ModelGenerateBranchSlugResult {
     pub slug: String,
 }
 crate::record_serde::wire_record!(ModelGenerateBranchSlugResult { slug: "slug" });
+
+/// The complementary-family critic model for the session's selected model.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelGetComplementaryCriticResult {
+    /// The critic model ID. Omitted when the session has no cached model catalog, when the
+    /// catalog has no supported price category for the selected model, or when the
+    /// complementary critic is not in the catalog.
+    pub model_id: Option<String>,
+}
+crate::record_serde::wire_record!(ModelGetComplementaryCriticResult { model_id: "modelId" if is_none });
 
 /// Optional caller inputs for the current model snapshot.
 ///
@@ -411,6 +475,43 @@ pub(crate) struct ModelHostAutoAvailabilityRequest {
 }
 crate::record_serde::wire_record!(ModelHostAutoAvailabilityRequest {
     session_id: "sessionId"
+});
+
+/// Host settings for the one-time cleanup of a redundant reasoning-summaries setting.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelInitializeReasoningSummariesRequest {
+    /// The host's persisted `showReasoning` user setting, omitted when unset.
+    pub persisted_show_reasoning: Option<bool>,
+    /// Settings paths and host environment that select the settings and global state documents.
+    pub settings_context: ModelPickerSettingsContext,
+}
+crate::record_serde::wire_record!(ModelInitializeReasoningSummariesRequest { persisted_show_reasoning: "persistedShowReasoning" if is_none, settings_context: "settingsContext" });
+
+/// Outcome of the one-time reasoning-summaries settings cleanup.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModelInitializeReasoningSummariesResult {
+    /// Whether this call deleted the redundant `showReasoning` setting from the settings document.
+    pub config_cleared: bool,
+    /// False until the session has a model catalog and a selected model. While false, the runtime changes no file.
+    pub ready: bool,
+}
+crate::record_serde::wire_record!(ModelInitializeReasoningSummariesResult {
+    config_cleared: "configCleared",
+    ready: "ready"
 });
 
 /// List of Copilot models available to the resolved user, including capabilities and billing metadata.
@@ -1220,7 +1321,7 @@ crate::record_serde::wire_record!(ModelSwitchFusionTierRequest { fusion_tier: "f
 pub struct ModelSwitchToRequest {
     /// Optional Auto routing preference to stage atomically with selecting `auto`. Pass null to return to provider-default Auto routing. This field is rejected when `modelId` is not `auto`. For Copilot Fusion, prefer `fusionTier`: the `balance`, `hydrafusion` and `hydrafusion-max` identifiers it replaces remain accepted but are deprecated.
     pub auto_tier: Option<AutoTier>,
-    /// Explicit response to a model-switch compaction preflight. Omit to request a confirmation projection when compaction is necessary.
+    /// Explicit response to a model-switch compaction preflight: `compact` compacts the conversation and then switches; `cancel` keeps the current model and conversation and reports status `cancelled`. Omit it to have a switch that needs compaction report status `confirmation_required` with a `confirmation` projection and change nothing; resubmit with a decision to proceed. One exception: when the conversation holds a native compaction item the target model cannot read and the session was not created with `interactiveUser: true`, omission counts as `compact`, so the model that produced the item rewrites it as a text summary, which takes one extra model request, and the switch is applied. Sessions created with `interactiveUser: true` get the `confirmation_required` result instead, with `historyConversionModelDisplayName` set. Send `cancel` to leave such a session unchanged without that request.
     pub compaction_decision: Option<String>,
     /// Explicit context tier for the selected model. `"default"` / `"long_context"` apply the requested tier; omit this field to use normal model behavior with no explicit tier.
     pub context_tier: Option<ContextTier>,

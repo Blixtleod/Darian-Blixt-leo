@@ -1725,6 +1725,69 @@ fn session_idle_timeout_args_emit_only_positive_values() {
 }
 
 #[test]
+fn in_process_cli_auth_args_carry_the_native_entra_descriptor_only_for_cli_hosts() {
+    let entra = types::EntraAuthOptions {
+        mats_app_name: Some("copilot-cli".to_owned()),
+        one_auth_application_id: Some("native-application".to_owned()),
+        ..types::EntraAuthOptions::new("cli-client")
+    };
+    let sdk = StartupOptions {
+        entra: Some(entra.clone()),
+        ..StartupOptions::default()
+    };
+    assert!(Client::in_process_cli_auth_args(&sdk).is_empty());
+    let cli = StartupOptions {
+        in_process_cli_host: true,
+        ..sdk
+    };
+    assert_eq!(
+        Client::in_process_cli_auth_args(&cli),
+        [
+            "--cli-sdk-server",
+            "--entra-client-id=cli-client",
+            "--entra-mats-app-name=copilot-cli",
+            "--entra-one-auth-application-id=native-application",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn cli_startup_auth_rejects_another_credential_or_transport() {
+    let token_env = || StartupOptions {
+        transport: Transport::InProcess,
+        in_process_auth_token_env_var: Some("SELECTED_TOKEN".to_owned()),
+        ..Default::default()
+    };
+    let with_token = StartupOptions {
+        github_token: Some("ghs_fixture".to_owned()),
+        ..token_env()
+    };
+    let with_owner = StartupOptions {
+        in_process_auth_owner: Some(Arc::new(|_: u32, _: u32| Ok(()))),
+        ..token_env()
+    };
+    let spawned_cli_host = StartupOptions {
+        transport: Transport::SpawnedStdio(SpawnedProcessOptions::default()),
+        in_process_cli_host: true,
+        ..Default::default()
+    };
+    for (options, message) in [
+        (with_token, "cannot be combined with another credential"),
+        (with_owner, "cannot be combined with another credential"),
+        (spawned_cli_host, "requires SDK-owned in-process startup"),
+    ] {
+        let error = Client::start_with_options(options, None, None)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error.kind(), ErrorKind::InvalidConfig),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains(message), "{error:?}");
+    }
+}
+
+#[test]
 fn log_level_args_emit_only_configured_levels() {
     for (level, expected) in [
         (None, vec![]),

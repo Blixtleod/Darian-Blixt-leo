@@ -80,6 +80,7 @@ class ExtensionPathsIT {
 
     private static void assertSelectedPath(CopilotSession session, String entry) throws Exception {
         session.getRpc().tools.initializeAndValidate().get(60, TimeUnit.SECONDS);
+        session.getRpc().extensions.reload().get(60, TimeUnit.SECONDS);
         var extensions = session.getRpc().extensions.reconcile().get(60, TimeUnit.SECONDS).extensions();
         assertEquals(1, extensions.size());
         var extension = extensions.get(0);

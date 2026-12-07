@@ -821,6 +821,12 @@ New RPCs land in the namespace immediately as the schema regenerates;
 helpers are added on top only when an ergonomic story is worth the
 maintenance.
 
+**Breaking change:** `SessionUpdateToolOptions`, the `tools` patch passed to
+`session.rpc().options().update(...)`, adds `programmatic_tool_calling`
+(`Option<ProtocolProgrammaticToolCallingOptions>`). Exhaustive struct literals must add the
+field (`None` leaves the current setting unchanged) or use `..Default::default()`, and
+exhaustive patterns must add it or `..`.
+
 #### Typed MCP installation and removal payloads (breaking change)
 
 Three payloads in the experimental MCP installation and removal workflow are now typed

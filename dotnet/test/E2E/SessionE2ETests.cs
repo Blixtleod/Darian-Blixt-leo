@@ -524,18 +524,14 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
     {
         var session = await CreateSessionAsync();
 
-        var sessionIdleTask = TestHelper.GetNextEventOfTypeAsync<SessionIdleEvent>(session);
-
         // Use a slow command to ensure timeout triggers before completion
         var ex = await Assert.ThrowsAsync<TimeoutException>(() =>
             session.SendAndWaitAsync(new MessageOptions { Prompt = "Run 'sleep 2 && echo done'" }, TimeSpan.FromMilliseconds(100)));
 
         Assert.Contains("timed out", ex.Message);
 
-        // The timeout only cancels the client-side wait; abort the agent and wait for idle
-        // so leftover requests don't leak into subsequent tests.
-        await session.AbortAsync();
-        await sessionIdleTask;
+        // The deadline can expire before send admission. Per-test disposal shuts down
+        // admitted work without requiring an idle transition.
     }
 
     [Fact]
@@ -584,6 +580,58 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         var modelChanged = await modelChangedTask;
         Assert.Equal("gpt-5.4", modelChanged.Data.NewModel);
         Assert.Equal("high", modelChanged.Data.ReasoningEffort);
+    }
+
+    // The snapshot gives gpt-5.4 a 1,000-token prompt limit, so switching to it
+    // needs the conversation compacted first.
+    [Fact]
+    public async Task Should_Report_A_Model_Switch_Confirmation_And_Apply_The_Decision()
+    {
+        // Replay the hand-written fixture without rewriting it: a re-recording
+        // would drop its modelCatalog limit.
+        await Ctx.ConfigureForTestAsync("session", replayOnly: true);
+        await using var session = await CreateSessionAsync(new CreateSessionOptions { Model = "claude-sonnet-5" });
+        var compactions = new ConcurrentQueue<SessionCompactionCompleteEvent>();
+        using var subscription = session.On<SessionCompactionCompleteEvent>(compactions.Enqueue);
+        using var compacted = TestHelper.ObserveEvent<SessionCompactionCompleteEvent>(session);
+
+        var answer = await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        Assert.Contains("2", answer!.Data.Content);
+        // The switch preflight reads the target's limit from the session's model
+        // list; refetch it and wait until the session sees this snapshot's limit.
+        await session.Rpc.Model.ListAsync(new SessionModelListRequest { SkipCache = true });
+        await TestHelper.WaitForConditionAsync(
+            async () => (await session.Rpc.Metadata.ContextInfoAsync(0, 0, selectedModel: "gpt-5.4")).ContextInfo?.PromptTokenLimit == 1000,
+            timeoutMessage: "The session never saw the snapshot's gpt-5.4 prompt limit.");
+
+        foreach (var setModel in new Func<Task>[]
+        {
+            () => session.SetModelAsync("gpt-5.4"),
+            () => session.SetModelAsync("gpt-5.4", reasoningEffort: null),
+            () => session.SetModelAsync("gpt-5.4", new SetModelOptions()),
+        })
+        {
+            var error = await Assert.ThrowsAsync<ModelSwitchConfirmationRequiredException>(setModel);
+            Assert.Equal("confirmation_required", error.Result.Status);
+            var confirmation = Assert.IsType<ModelSwitchConfirmation>(error.Result.Confirmation);
+            Assert.False(string.IsNullOrEmpty(confirmation.TargetModelDisplayName));
+            Assert.True(confirmation.TargetLimit > 0);
+            Assert.True(confirmation.CurrentTokens > confirmation.TargetLimit);
+            Assert.Equal("claude-sonnet-5", (await session.Rpc.Model.GetCurrentAsync()).ModelId);
+        }
+
+        var cancelled = await session.SwitchModelAsync("gpt-5.4", new SetModelOptions { CompactionDecision = "cancel" });
+        Assert.Equal("cancelled", cancelled.Status);
+        Assert.Equal("claude-sonnet-5", (await session.Rpc.Model.GetCurrentAsync()).ModelId);
+        Assert.Empty(compactions);
+
+        var applied = await session.SwitchModelAsync("gpt-5.4", new SetModelOptions { CompactionDecision = "compact" });
+        Assert.Equal("applied", applied.Status);
+        Assert.Equal("gpt-5.4", (await session.Rpc.Model.GetCurrentAsync()).ModelId);
+        var compaction = await compacted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(compaction.Data.Success);
+        Assert.Contains("MODEL_SWITCH_SUMMARY", compaction.Data.SummaryContent);
+        Assert.Single(compactions);
     }
 
     [Fact]

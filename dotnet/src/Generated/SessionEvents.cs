@@ -8760,6 +8760,11 @@ public sealed partial class SessionManagedSettingsResolvedData
     [JsonPropertyName("policyHelperCapabilities")]
     public PolicyHelperCapabilities? PolicyHelperCapabilities { get; set; }
 
+    /// <summary>User-facing warnings the Policy Helper reported with the helper-derived policy in this snapshot. Read only when policyHelperCapabilities.diagnostics is true. Diagnostics never change which managed settings apply.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("policyHelperDiagnostics")]
+    public PolicyHelperDiagnostic[]? PolicyHelperDiagnostics { get; set; }
+
     /// <summary>The latest unresolved Policy Helper failure for this exact policy context. It remains present across retained-policy refresh failures and clears only after fresh success or authoritative removal.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("policyHelperFailure")]
@@ -8994,6 +8999,11 @@ public sealed partial class SessionSkillsLoadedData
     /// <summary>Array of resolved skill metadata.</summary>
     [JsonPropertyName("skills")]
     public required SkillsLoadedSkill[] Skills { get; set; }
+
+    /// <summary>Prompt-budget truncation summary when active model-invocable skills exceeded `SKILL_CHAR_BUDGET`. Omitted when no skills were truncated.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("truncation")]
+    public SkillsTruncation? Truncation { get; set; }
 
     /// <summary>Warnings from the published skill catalog. Older hosts can omit this snapshot.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -10324,6 +10334,18 @@ internal sealed partial class CompactionCompleteAttemptMetrics
     [JsonPropertyName("capacitySource")]
     internal string? CapacitySource { get; set; }
 
+    /// <summary>Older tool outputs replaced with a placeholder in a summarizer retry after a context-limit rejection. Absent unless any were.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("contextLimitOmittedToolOutputs")]
+    internal long? ContextLimitOmittedToolOutputs { get; set; }
+
+    /// <summary>Times a summarizer request rejected for exceeding the context limit was retried with a smaller history. Absent when none was.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("contextLimitShrinkCount")]
+    internal long? ContextLimitShrinkCount { get; set; }
+
     /// <summary>The deadline limit that ended the compaction, in milliseconds. Absent unless a deadline fired.</summary>
     [JsonConverter(typeof(MillisecondsTimeSpanConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -10338,7 +10360,7 @@ internal sealed partial class CompactionCompleteAttemptMetrics
     [JsonPropertyName("deadlineOvershootMs")]
     internal TimeSpan? DeadlineOvershoot { get; set; }
 
-    /// <summary>Deadline policy bounding the summarizer, such as "fixed" or "progress_aware".</summary>
+    /// <summary>Deadline policy bounding the summarizer: "progress_aware". Events from older runtimes may report "fixed".</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
     [JsonPropertyName("deadlinePolicy")]
@@ -14768,7 +14790,7 @@ public sealed partial class PermissionRequestExtensionLaunch : PermissionRequest
     [JsonIgnore]
     public override string Kind => "extension-launch";
 
-    /// <summary>Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.</summary>
+    /// <summary>Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("capabilities")]
     public string[]? Capabilities { get; set; }
@@ -15209,6 +15231,16 @@ public sealed partial class PermissionPromptRequestPath : PermissionPromptReques
     [JsonPropertyName("assistedApproval")]
     public PermissionAssistedApproval? AssistedApproval { get; set; }
 
+    /// <summary>Complete shell command text that triggered this path prompt. Present only for shell path prompts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("fullCommandText")]
+    public string? FullCommandText { get; set; }
+
+    /// <summary>Human-readable description of what the triggering shell command intends to do. Present only for shell path prompts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("intention")]
+    public string? Intention { get; set; }
+
     /// <summary>File paths that require explicit approval.</summary>
     [JsonPropertyName("paths")]
     public required string[] Paths { get; set; }
@@ -15396,7 +15428,7 @@ public sealed partial class PermissionPromptRequestExtensionLaunch : PermissionP
     [JsonPropertyName("assistedApproval")]
     public PermissionAssistedApproval? AssistedApproval { get; set; }
 
-    /// <summary>Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.</summary>
+    /// <summary>Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("capabilities")]
     public string[]? Capabilities { get; set; }
@@ -16003,6 +16035,11 @@ public sealed partial class ManagedPermissionsContext
 /// <remarks>Nested data type for <c>PolicyHelperCapabilities</c>.</remarks>
 public sealed partial class PolicyHelperCapabilities
 {
+    /// <summary>The runtime reports policyHelperDiagnostics on managed-settings events and snapshots. When true, a missing list means the helper reported no diagnostics.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("diagnostics")]
+    public bool? Diagnostics { get; set; }
+
     /// <summary>The runtime supports session.managedSettings.recheckPolicyHelper for a fresh scoped helper evaluation.</summary>
     [JsonPropertyName("recheck")]
     public required bool Recheck { get; set; }
@@ -16010,20 +16047,6 @@ public sealed partial class PolicyHelperCapabilities
     /// <summary>The runtime emits PolicyHelperFailure on shared managed-settings snapshots and applicable structured operation errors.</summary>
     [JsonPropertyName("structuredFailure")]
     public required bool StructuredFailure { get; set; }
-}
-
-/// <summary>One bounded field-specific finding reported by a Policy Helper. The path is a helper-defined logical configuration path, not necessarily a filesystem path.</summary>
-/// <remarks>Nested data type for <c>PolicyHelperFailureDetail</c>.</remarks>
-public sealed partial class PolicyHelperFailureDetail
-{
-    /// <summary>Bounded helper-authored plain-text explanation for this finding.</summary>
-    [JsonPropertyName("message")]
-    public required string Message { get; set; }
-
-    /// <summary>Optional helper-defined logical configuration path.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("path")]
-    public string? Path { get; set; }
 }
 
 /// <summary>An explicit bounded absolute HTTP(S) destination supplied by a Policy Helper. The runtime validates but never fetches, previews, resolves redirects for, or opens it; clients must sanitize it again before navigation.</summary>
@@ -16038,6 +16061,48 @@ public sealed partial class PolicyHelperHelpLink
     /// <summary>Validated absolute HTTP(S) URL.</summary>
     [JsonPropertyName("url")]
     public required string Url { get; set; }
+}
+
+/// <summary>One user-facing notice a Policy Helper reported with a successful result. Diagnostics never change which managed settings apply. Helper-authored text and links are bounded but untrusted; render text as plain text and keep it and links out of host logs, mirrors, and telemetry. Never execute it or add it to model context.</summary>
+/// <remarks>Nested data type for <c>PolicyHelperDiagnostic</c>.</remarks>
+public sealed partial class PolicyHelperDiagnostic
+{
+    /// <summary>Stable bounded helper-defined identifier. Not globally unique.</summary>
+    [JsonPropertyName("code")]
+    public required string Code { get; set; }
+
+    /// <summary>Optional explicit validated additional-information link. URLs embedded in other text are not links.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("helpLink")]
+    public PolicyHelperHelpLink? HelpLink { get; set; }
+
+    /// <summary>Bounded helper-authored plain-text explanation.</summary>
+    [JsonPropertyName("message")]
+    public required string Message { get; set; }
+
+    /// <summary>Optional bounded helper-authored plain-text recovery guidance. It is explanatory and must not be executed automatically.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("remediation")]
+    public string? Remediation { get; set; }
+
+    /// <summary>Helper-requested presentation severity. Known values are warning and info; treat an absent or unknown value as warning.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("severity")]
+    public string? Severity { get; set; }
+}
+
+/// <summary>One bounded field-specific finding reported by a Policy Helper. The path is a helper-defined logical configuration path, not necessarily a filesystem path.</summary>
+/// <remarks>Nested data type for <c>PolicyHelperFailureDetail</c>.</remarks>
+public sealed partial class PolicyHelperFailureDetail
+{
+    /// <summary>Bounded helper-authored plain-text explanation for this finding.</summary>
+    [JsonPropertyName("message")]
+    public required string Message { get; set; }
+
+    /// <summary>Optional helper-defined logical configuration path.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("path")]
+    public string? Path { get; set; }
 }
 
 /// <summary>The latest unresolved Policy Helper failure for this policy context. Helper-authored text is bounded display-intended content but remains untrusted; render it as plain text, keep diagnostics secondary, and do not automatically log, persist, export, execute, or inject it into model context.</summary>
@@ -16315,9 +16380,31 @@ public sealed partial class SkillsLoadedSkill
     [JsonPropertyName("source")]
     public required SkillSource Source { get; set; }
 
+    /// <summary>Whether this skill exceeded the active `SKILL_CHAR_BUDGET` prompt budget and was partially or completely redacted in the prompt catalog.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("truncated")]
+    public bool? Truncated { get; set; }
+
     /// <summary>Whether the skill can be invoked by the user as a slash command.</summary>
     [JsonPropertyName("userInvocable")]
     public required bool UserInvocable { get; set; }
+}
+
+/// <summary>Prompt-budget truncation summary when active model-invocable skills exceed `SKILL_CHAR_BUDGET`.</summary>
+/// <remarks>Nested data type for <c>SkillsTruncation</c>.</remarks>
+public sealed partial class SkillsTruncation
+{
+    /// <summary>Active skill prompt character budget (`SKILL_CHAR_BUDGET`, default 15,000).</summary>
+    [JsonPropertyName("charBudget")]
+    public required long CharBudget { get; set; }
+
+    /// <summary>Total UTF-16 character length of all active model-invocable skill entries before truncation.</summary>
+    [JsonPropertyName("totalChars")]
+    public required long TotalChars { get; set; }
+
+    /// <summary>Number of active model-invocable skills whose descriptions or entries were redacted to fit the budget.</summary>
+    [JsonPropertyName("truncatedCount")]
+    public required long TruncatedCount { get; set; }
 }
 
 /// <summary>A single loaded custom agent in `session.custom_agents_updated`, with identity, source, tools, invocability, and authored model configuration.</summary>
@@ -27128,6 +27215,7 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(PersistedBinaryImage))]
 [JsonSerializable(typeof(PersistedBinaryResult))]
 [JsonSerializable(typeof(PolicyHelperCapabilities))]
+[JsonSerializable(typeof(PolicyHelperDiagnostic))]
 [JsonSerializable(typeof(PolicyHelperFailure))]
 [JsonSerializable(typeof(PolicyHelperFailureDetail))]
 [JsonSerializable(typeof(PolicyHelperHelpLink))]
@@ -27325,6 +27413,7 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(SkillInvokedRefData))]
 [JsonSerializable(typeof(SkillInvokedRefEvent))]
 [JsonSerializable(typeof(SkillsLoadedSkill))]
+[JsonSerializable(typeof(SkillsTruncation))]
 [JsonSerializable(typeof(SubagentCompletedData))]
 [JsonSerializable(typeof(SubagentCompletedEvent))]
 [JsonSerializable(typeof(SubagentConfiguredData))]

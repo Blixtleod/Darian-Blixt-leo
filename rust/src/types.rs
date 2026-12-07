@@ -1178,6 +1178,33 @@ impl ImageGenerationConfig {
     }
 }
 
+/// Opt in to programmatic tool calling, which exposes the `run_program` tool so the model can
+/// call tools from a short program.
+///
+/// Off by default for SDK sessions. Not persisted: re-supply after runtime restart or cold
+/// resume.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ProgrammaticToolCallingConfig {
+    /// True opts in; false disables programmatic tool calling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+impl ProgrammaticToolCallingConfig {
+    /// Construct an unset programmatic tool calling configuration.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Enable or disable programmatic tool calling.
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = Some(enabled);
+        self
+    }
+}
+
 /// Overrides the runtime's built-in tool-search behavior.
 ///
 /// Tool search defers tools to keep the model's active tool set small.
@@ -3014,6 +3041,9 @@ pub struct SessionToolOptions {
     pub search: Option<ToolSearchConfig>,
     /// **Experimental.** Non-persisted image generation opt-in. Re-supply after runtime restart.
     pub image_generation: Option<ImageGenerationConfig>,
+    /// Opt in to programmatic tool calling, which exposes the `run_program` tool so the model
+    /// can call tools from a short program. Off by default. Re-supply after runtime restart.
+    pub programmatic_tool_calling: Option<ProgrammaticToolCallingConfig>,
     /// Enable or disable the scheduling tool.
     pub manage_schedule_enabled: Option<bool>,
 }
@@ -3032,6 +3062,7 @@ impl SessionToolOptions {
             large_output: self.large_output,
             search: self.search,
             image_generation: self.image_generation,
+            programmatic_tool_calling: self.programmatic_tool_calling,
         };
         Ok((wire, tool_handlers))
     }
@@ -3083,6 +3114,12 @@ impl SessionToolOptions {
     /// **Experimental.** Set the image generation opt-in on resume, including after runtime restart.
     pub fn with_image_generation(mut self, config: ImageGenerationConfig) -> Self {
         self.image_generation = Some(config);
+        self
+    }
+
+    /// Set the programmatic tool calling opt-in. Re-supply after runtime restart.
+    pub fn with_programmatic_tool_calling(mut self, config: ProgrammaticToolCallingConfig) -> Self {
+        self.programmatic_tool_calling = Some(config);
         self
     }
 
@@ -3608,9 +3645,11 @@ pub struct CreateSessionInstructionOptions {
     /// Invalidate the runtime process-wide instruction discovery cache before
     /// constructing this new session. `None` or `Some(false)` retains cache reuse.
     ///
-    /// Available only on creation configs, not resume configs. Other sessions in
-    /// this runtime may observe updated instructions on later turns or discovery.
-    /// This does not watch files or override instruction-loading policy.
+    /// Available only on creation configs, not resume configs. Sessions already
+    /// running in this runtime keep the instructions they resolved from the
+    /// shared discovery cache until they reload them, even when resumed while
+    /// still running; instruction discovery may report the updated files. This
+    /// does not watch files or override instruction-loading policy.
     pub refresh_custom_instructions: Option<bool>,
     /// When true, enables on-demand instruction discovery for this session.
     pub on_demand_discovery: Option<bool>,
@@ -7497,8 +7536,9 @@ pub enum PermissionRequestKind {
     Hook,
     /// Approve an extension before its code starts.
     ExtensionLaunch,
-    /// Unrecognized kind. The original wire string is available in
-    /// [`PermissionRequestData::extra`] under the `kind` key.
+    /// Unrecognized kind. The original wire string is the `kind` field of
+    /// the original request, which converting the [`PermissionRequestData`]
+    /// into a [`Value`] returns: `Value::from(&data)["kind"]`.
     #[serde(other)]
     Unknown,
 }

@@ -14,7 +14,7 @@ import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
- * Log out a signed-in account.
+ * Identifies the target session.
  *
  * @apiNote This method is experimental and may change in a future version.
  * @since 1.0.0
@@ -25,9 +25,7 @@ import javax.annotation.processing.Generated;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SessionAccountsLogoutParams(
     /** Target session identifier */
-    @JsonProperty("sessionId") String sessionId,
-    /** Account id returned by accounts.list, including accounts that are not switchable. When omitted, logs out the active account. Removes runtime-owned credentials; externally owned credentials are not deleted. */
-    @JsonProperty("accountId") String accountId
+    @JsonProperty("sessionId") String sessionId
 ) {
 
     /**
@@ -41,18 +39,15 @@ public record SessionAccountsLogoutParams(
      * @return a new builder
      * @since 2.0.0
      */
-    @com.microsoft.copilot.CopilotExperimental
     public static Builder builder() { return new Builder(); }
 
     /**
      * Named construction for this record.
      * @since 2.0.0
      */
-    @com.microsoft.copilot.CopilotExperimental
     public static final class Builder {
         private Builder() {}
         private String sessionId;
-        private String accountId;
 
         /**
          * Sets the {@code sessionId} property.
@@ -60,21 +55,8 @@ public record SessionAccountsLogoutParams(
          * @return this builder
          * @since 2.0.0
          */
-        @com.microsoft.copilot.CopilotExperimental
         public Builder sessionId(String value) {
             this.sessionId = value;
-            return this;
-        }
-
-        /**
-         * Sets the {@code accountId} property.
-         * @param value the property value
-         * @return this builder
-         * @since 2.0.0
-         */
-        @com.microsoft.copilot.CopilotExperimental
-        public Builder accountId(String value) {
-            this.accountId = value;
             return this;
         }
 
@@ -85,7 +67,7 @@ public record SessionAccountsLogoutParams(
          * @since 2.0.0
          */
         public SessionAccountsLogoutParams build() {
-            return new SessionAccountsLogoutParams(sessionId, accountId);
+            return new SessionAccountsLogoutParams(sessionId);
         }
     }
 }

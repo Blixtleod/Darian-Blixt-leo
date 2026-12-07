@@ -229,6 +229,21 @@ class JsonRpcClientTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"-9223372036854775809", "18446744073709551617"})
+    void settingsWriteAllIfUnchangedRejectsNestedOversizedCustomValuesBeforeSending(String integer) throws Exception {
+        try (var pair = createSocketPair()) {
+            var value = new SettingsIntegerValue(integer);
+            var result = pair.client.invoke("user.settings.writeAllIfUnchanged",
+                    Map.of("settings", Map.of("nested", List.of(Map.of("value", value))), "expectedFileText", "{}\n"),
+                    Boolean.class);
+            var error = assertThrows(ExecutionException.class, () -> result.get(5, TimeUnit.SECONDS));
+            assertInstanceOf(IOException.class, error.getCause());
+            assertEquals(1, value.calls);
+            assertReaderResponsive(pair);
+        }
+    }
+
     @Test
     void settingsSetPreservesSupportedNumbersAndSerializesCustomValuesOnce() throws Exception {
         try (var pair = createSocketPair()) {
@@ -796,7 +811,7 @@ class JsonRpcClientTest {
     }
 
     @Test
-    void testSecretProcessingRequestsAreRedactedWithoutChangingWireParams() throws Exception {
+    void testSensitiveRequestsAreRedactedWithoutChangingWireParams() throws Exception {
         var requests = new LinkedHashMap<String, Object>();
         requests.put("secrets.filter", Map.of("text", "opaque-sensitive-filter"));
         requests.put("secrets.removeFilterValues", Map.of("values", List.of("opaque-sensitive-remove")));
@@ -806,6 +821,10 @@ class JsonRpcClientTest {
         requests.put("mcp.secrets.save", Map.of("secretId", "server/key", "value", "opaque-sensitive-mcp"));
         requests.put("sessions.import", Map.of("jsonl", "{\"token\":\"opaque-sensitive-session-import\"}\n"));
         requests.put("memories.import", Map.of("jsonl", "{\"token\":\"opaque-sensitive-memory-import\"}\n"));
+        String conditionalWrite = "user.settings.writeAllIfUnchanged";
+        requests.put(conditionalWrite,
+                Map.of("expectedFileText", "{\n  \"proxy\": {\"password\": \"opaque-sensitive-proxy-password\"}\n}\n",
+                        "settings", Map.of("theme", "dark", "customEndpoint", "opaque-sensitive-user-setting")));
         var sent = new LinkedHashMap<String, CompletableFuture<String>>();
         requests.keySet().forEach(method -> sent.put(method, new CompletableFuture<>()));
         Thread sender = Thread.currentThread();

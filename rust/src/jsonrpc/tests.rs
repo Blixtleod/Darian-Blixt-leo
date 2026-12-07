@@ -656,9 +656,10 @@ async fn buffered_and_fragmented_frames_preserve_boundaries_after_repair() {
         let mut reader = BufReader::with_capacity(capacity, frames.as_bytes());
         let pending = RwLock::new(HashMap::new());
         let raw_requests = AtomicUsize::new(0);
+        let mut header_line = String::new();
         for expected in ["first", "\u{fffd}", "last"] {
             let Some(IncomingMessage::Message(JsonRpcMessage::Notification(notification))) =
-                JsonRpcClient::read_message(&mut reader, &pending, &raw_requests)
+                JsonRpcClient::read_message(&mut reader, &mut header_line, &pending, &raw_requests)
                     .await
                     .unwrap()
             else {
@@ -667,7 +668,7 @@ async fn buffered_and_fragmented_frames_preserve_boundaries_after_repair() {
             assert_eq!(notification.params.unwrap()["text"], expected);
         }
         assert!(
-            JsonRpcClient::read_message(&mut reader, &pending, &raw_requests)
+            JsonRpcClient::read_message(&mut reader, &mut header_line, &pending, &raw_requests)
                 .await
                 .unwrap()
                 .is_none()

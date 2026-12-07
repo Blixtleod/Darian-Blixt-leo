@@ -214,6 +214,22 @@ public final class SessionMcpApi {
     }
 
     /**
+     * Reads the original host's MCP server map, GitHub MCP preferences, load state, and reload revision without starting servers or publishing events.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<McpConfigState> getConfigState(SessionMcpGetConfigStateParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.mcp.getConfigState", _p, McpConfigState.class);
+    }
+
+    /**
      * Runs an MCP sampling inference on behalf of an MCP server.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

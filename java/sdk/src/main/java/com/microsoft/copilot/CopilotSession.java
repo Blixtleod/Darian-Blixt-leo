@@ -53,6 +53,7 @@ import com.microsoft.copilot.generated.rpc.SessionModelSwitchAutoTierParams;
 import com.microsoft.copilot.generated.rpc.SessionModelSwitchFusionTierParams;
 import com.microsoft.copilot.generated.rpc.SessionModelSwitchAutoTierResult;
 import com.microsoft.copilot.generated.rpc.SessionModelSwitchToParams;
+import com.microsoft.copilot.generated.rpc.SessionModelSwitchToResult;
 import com.microsoft.copilot.generated.rpc.SessionPermissionsHandlePendingPermissionRequestParams;
 import com.microsoft.copilot.generated.rpc.SessionPermissionsSetModeResult;
 import com.microsoft.copilot.generated.rpc.SessionRpc;
@@ -3324,6 +3325,12 @@ public final class CopilotSession implements AutoCloseable {
      * session.setModel("gpt-5.4").get();
      * session.setModel("claude-sonnet-4.6", "high").get();
      * }</pre>
+     * <p>
+     * Like {@link #setModel(com.microsoft.copilot.rpc.SetModelOptions)}, the
+     * returned future completes exceptionally with a
+     * {@link ModelSwitchConfirmationRequiredException} when the runtime needs a
+     * compaction decision before it switches models; use
+     * {@link #switchModel(com.microsoft.copilot.rpc.SetModelOptions)} to answer it.
      *
      * @param model
      *            the model ID to switch to (e.g., {@code "gpt-5.4"})
@@ -3356,6 +3363,12 @@ public final class CopilotSession implements AutoCloseable {
      * 				.setSupports(new com.microsoft.copilot.rpc.ModelCapabilitiesOverride.Supports().setVision(false)))
      * 		.get();
      * }</pre>
+     * <p>
+     * Like {@link #setModel(com.microsoft.copilot.rpc.SetModelOptions)}, the
+     * returned future completes exceptionally with a
+     * {@link ModelSwitchConfirmationRequiredException} when the runtime needs a
+     * compaction decision before it switches models; use
+     * {@link #switchModel(com.microsoft.copilot.rpc.SetModelOptions)} to answer it.
      *
      * @param model
      *            the model ID to switch to (e.g., {@code "gpt-5.4"})
@@ -3385,6 +3398,12 @@ public final class CopilotSession implements AutoCloseable {
      * <p>
      * The new model takes effect for the next message. Conversation history is
      * preserved.
+     * <p>
+     * Like {@link #setModel(com.microsoft.copilot.rpc.SetModelOptions)}, the
+     * returned future completes exceptionally with a
+     * {@link ModelSwitchConfirmationRequiredException} when the runtime needs a
+     * compaction decision before it switches models; use
+     * {@link #switchModel(com.microsoft.copilot.rpc.SetModelOptions)} to answer it.
      *
      * @param model
      *            the model ID to switch to (e.g., {@code "gpt-5.4"})
@@ -3417,7 +3436,17 @@ public final class CopilotSession implements AutoCloseable {
         var params = new SessionModelSwitchToParams(sessionId, model, null, null, null, reasoningEffort,
                 generatedReasoningSummary, null, generatedCapabilities, null, null, null, null, null, null, null, null,
                 null, Set.of());
-        return getRpc().model.switchTo(params).thenApply(r -> null);
+        return getRpc().model.switchTo(params).thenApply(CopilotSession::requireModelSwitchApplied);
+    }
+
+    // The legacy setModel overloads complete only for a switch the runtime
+    // accepted; a switch that waits for a compaction decision changed nothing.
+    private static Void requireModelSwitchApplied(SessionModelSwitchToResult result) {
+        if (result != null
+                && ModelSwitchConfirmationRequiredException.CONFIRMATION_REQUIRED_STATUS.equals(result.status())) {
+            throw new ModelSwitchConfirmationRequiredException(result);
+        }
+        return null;
     }
 
     private static ModelCapabilitiesOverride toGeneratedCapabilities(
@@ -3457,10 +3486,22 @@ public final class CopilotSession implements AutoCloseable {
      * // Like `copilot --model fusion --fusion-tier high`.
      * session.setModel(new SetModelOptions().setModel("fusion").setFusionTier(FusionTier.HIGH)).get();
      * }</pre>
+     * <p>
+     * When the runtime does not switch because the conversation needs a compaction
+     * decision first, the model is unchanged and the returned future completes
+     * exceptionally with a {@link ModelSwitchConfirmationRequiredException}
+     * carrying the runtime's result. Use
+     * {@link #switchModel(com.microsoft.copilot.rpc.SetModelOptions)} with
+     * {@link com.microsoft.copilot.rpc.SetModelOptions#setCompactionDecision(String)}
+     * to answer it. Any other outcome, including a switch deferred until the active
+     * turn ends, completes normally.
      *
      * @param options
      *            the switch settings; the model ID is required
-     * @return a future that completes when the model switch is acknowledged
+     * @return a future that completes when the model switch is acknowledged, or
+     *         completes exceptionally with a
+     *         {@link ModelSwitchConfirmationRequiredException} when the runtime
+     *         needs a compaction decision first
      * @throws IllegalArgumentException
      *             if {@code options} is {@code null}, if it carries no model ID, if
      *             it requests both an explicit Auto tier and a return to
@@ -3471,6 +3512,53 @@ public final class CopilotSession implements AutoCloseable {
      * @since 1.6.0
      */
     public CompletableFuture<Void> setModel(com.microsoft.copilot.rpc.SetModelOptions options) {
+        return switchModel(options).thenApply(CopilotSession::requireModelSwitchApplied);
+    }
+
+    /**
+     * Changes the model for this session like
+     * {@link #setModel(com.microsoft.copilot.rpc.SetModelOptions)} and returns the
+     * runtime's outcome.
+     * <p>
+     * The result's {@code status} is {@code applied}, {@code unchanged},
+     * {@code confirmation_required} or {@code cancelled}, and {@code deferred} is
+     * {@code true} when the switch waits for the active turn to end.
+     * <p>
+     * A switch can need the conversation compacted first, for example when it no
+     * longer fits the new model's context window. The switch is then not applied:
+     * the status is {@code confirmation_required} and {@code confirmation}
+     * describes the compaction. Call this method again with
+     * {@link com.microsoft.copilot.rpc.SetModelOptions#setCompactionDecision(String)}
+     * set to {@code "compact"} to compact and switch, or {@code "cancel"} to keep
+     * the current model. A session created without {@code interactiveUser} set to
+     * {@code true} whose earlier conversation is stored as a native compaction item
+     * the new model cannot read does not get a confirmation: the switch rewrites
+     * that item as a text summary, which takes one extra model request, and is
+     * applied.
+     *
+     * <pre>{@code
+     * var result = session.switchModel(new SetModelOptions().setModel("gpt-5.4-mini")).get();
+     * if ("confirmation_required".equals(result.status())) {
+     * 	result = session.switchModel(new SetModelOptions().setModel("gpt-5.4-mini").setCompactionDecision("compact"))
+     * 			.get();
+     * }
+     * }</pre>
+     *
+     * @param options
+     *            the switch settings; the model ID is required
+     * @return a future completing with the runtime's outcome for the switch
+     * @throws IllegalArgumentException
+     *             if {@code options} is {@code null}, if it carries no model ID, if
+     *             it requests both an explicit Auto tier and a return to
+     *             provider-default Auto routing, or if it combines a Fusion tier
+     *             with either
+     * @throws IllegalStateException
+     *             if this session has been terminated
+     * @since 2.0.0
+     */
+    @CopilotExperimental
+    public CompletableFuture<SessionModelSwitchToResult> switchModel(
+            com.microsoft.copilot.rpc.SetModelOptions options) {
         ensureNotTerminated();
         if (options == null) {
             throw new IllegalArgumentException("options must not be null");
@@ -3498,17 +3586,23 @@ public final class CopilotSession implements AutoCloseable {
         if (options.hasReasoningEffort()) {
             builder.reasoningEffort(options.getReasoningEffort());
         }
+        if (options.getContextTier() != null) {
+            builder.contextTier(com.microsoft.copilot.generated.rpc.ContextTier.fromValue(options.getContextTier()));
+        }
         if (options.getFusionTier() != null) {
             builder.fusionTier(options.getFusionTier());
         }
+        if (options.getCompactionDecision() != null) {
+            builder.compactionDecision(options.getCompactionDecision());
+        }
         var params = builder.build();
         if (!options.isResetAutoTier()) {
-            return getRpc().model.switchTo(params).thenApply(r -> null);
+            return getRpc().model.switchTo(params);
         }
         // Returning to provider-default Auto routing requires an explicit null tier.
         ObjectNode payload = MAPPER.valueToTree(params);
         payload.putNull("autoTier");
-        return rpc.invoke("session.model.switchTo", payload, Void.class);
+        return rpc.invoke("session.model.switchTo", payload, SessionModelSwitchToResult.class);
     }
 
     /**
@@ -3606,6 +3700,12 @@ public final class CopilotSession implements AutoCloseable {
      * <pre>{@code
      * session.setModel("gpt-5.4").get();
      * }</pre>
+     * <p>
+     * Like {@link #setModel(com.microsoft.copilot.rpc.SetModelOptions)}, the
+     * returned future completes exceptionally with a
+     * {@link ModelSwitchConfirmationRequiredException} when the runtime needs a
+     * compaction decision before it switches models; use
+     * {@link #switchModel(com.microsoft.copilot.rpc.SetModelOptions)} to answer it.
      *
      * @param model
      *            the model ID to switch to (e.g., {@code "gpt-5.4"})

@@ -2862,13 +2862,19 @@ pub(crate) struct CompactionCompleteAttemptMetrics {
     /// How the summarizer's context capacity was established: "authoritative" or "threshold_inferred".
     #[doc(hidden)]
     pub(crate) capacity_source: Option<String>,
+    /// Older tool outputs replaced with a placeholder in a summarizer retry after a context-limit rejection. Absent unless any were.
+    #[doc(hidden)]
+    pub(crate) context_limit_omitted_tool_outputs: Option<i64>,
+    /// Times a summarizer request rejected for exceeding the context limit was retried with a smaller history. Absent when none was.
+    #[doc(hidden)]
+    pub(crate) context_limit_shrink_count: Option<i64>,
     /// The deadline limit that ended the compaction, in milliseconds. Absent unless a deadline fired.
     #[doc(hidden)]
     pub(crate) deadline_limit_ms: Option<i64>,
     /// How long after its limit the deadline was observed to fire, in milliseconds. Absent unless a deadline fired.
     #[doc(hidden)]
     pub(crate) deadline_overshoot_ms: Option<i64>,
-    /// Deadline policy bounding the summarizer, such as "fixed" or "progress_aware"
+    /// Deadline policy bounding the summarizer: "progress_aware". Events from older runtimes may report "fixed"
     #[doc(hidden)]
     pub(crate) deadline_policy: Option<String>,
     /// Time a background compaction's summarizer was held for the turn's in-flight request to start responding before it was sent, in milliseconds. The compaction's deadline starts when the summarizer is sent. Absent when the summarizer was not held.
@@ -2917,7 +2923,7 @@ pub(crate) struct CompactionCompleteAttemptMetrics {
     #[doc(hidden)]
     pub(crate) trigger_threshold: Option<f64>,
 }
-crate::record_serde::wire_record!(CompactionCompleteAttemptMetrics { apply_delay_ms: "applyDelayMs" if is_none, blocking_wait_ms: "blockingWaitMs" if is_none, cancelled_request_count: "cancelledRequestCount" if is_none, capacity_refresh_outcome: "capacityRefreshOutcome" if is_none, capacity_source: "capacitySource" if is_none, deadline_limit_ms: "deadlineLimitMs" if is_none, deadline_overshoot_ms: "deadlineOvershootMs" if is_none, deadline_policy: "deadlinePolicy" if is_none, dispatch_wait_ms: "dispatchWaitMs" if is_none, duration_ms: "durationMs", failed_request_count: "failedRequestCount" if is_none, failed_request_input_tokens_estimate: "failedRequestInputTokensEstimate" if is_none, failure_operation: "failureOperation" if is_none, inferred_context_limit_tokens: "inferredContextLimitTokens" if is_none, last_retry_after_ms: "lastRetryAfterMs" if is_none, max_output_tokens: "maxOutputTokens" if is_none, requested_reasoning_effort: "requestedReasoningEffort" if is_none, retry_wait_ms: "retryWaitMs" if is_none, shrink_removed_attachments: "shrinkRemovedAttachments" if is_none, shrink_stripped_reasoning: "shrinkStrippedReasoning" if is_none, summarizer_reasoning_effort: "summarizerReasoningEffort" if is_none, suspended_ms: "suspendedMs" if is_none, trigger_threshold: "triggerThreshold" if is_none });
+crate::record_serde::wire_record!(CompactionCompleteAttemptMetrics { apply_delay_ms: "applyDelayMs" if is_none, blocking_wait_ms: "blockingWaitMs" if is_none, cancelled_request_count: "cancelledRequestCount" if is_none, capacity_refresh_outcome: "capacityRefreshOutcome" if is_none, capacity_source: "capacitySource" if is_none, context_limit_omitted_tool_outputs: "contextLimitOmittedToolOutputs" if is_none, context_limit_shrink_count: "contextLimitShrinkCount" if is_none, deadline_limit_ms: "deadlineLimitMs" if is_none, deadline_overshoot_ms: "deadlineOvershootMs" if is_none, deadline_policy: "deadlinePolicy" if is_none, dispatch_wait_ms: "dispatchWaitMs" if is_none, duration_ms: "durationMs", failed_request_count: "failedRequestCount" if is_none, failed_request_input_tokens_estimate: "failedRequestInputTokensEstimate" if is_none, failure_operation: "failureOperation" if is_none, inferred_context_limit_tokens: "inferredContextLimitTokens" if is_none, last_retry_after_ms: "lastRetryAfterMs" if is_none, max_output_tokens: "maxOutputTokens" if is_none, requested_reasoning_effort: "requestedReasoningEffort" if is_none, retry_wait_ms: "retryWaitMs" if is_none, shrink_removed_attachments: "shrinkRemovedAttachments" if is_none, shrink_stripped_reasoning: "shrinkStrippedReasoning" if is_none, summarizer_reasoning_effort: "summarizerReasoningEffort" if is_none, suspended_ms: "suspendedMs" if is_none, trigger_threshold: "triggerThreshold" if is_none });
 
 /// Token usage detail for a single billing category
 #[derive(Debug, Clone, Default)]
@@ -7337,7 +7343,7 @@ crate::record_serde::wire_record!(PermissionRequestWorkflow { approval_key: "app
 /// Request approval before starting an extension process.
 #[derive(Debug, Clone, Default)]
 pub struct PermissionRequestExtensionLaunch {
-    /// Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.
+    /// Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.
     pub capabilities: Option<Vec<String>>,
     /// Source-qualified identity of the extension to launch.
     pub extension_name: String,
@@ -7633,6 +7639,10 @@ pub struct PermissionPromptRequestPath {
     ///
     /// </div>
     pub assisted_approval: Option<PermissionAssistedApproval>,
+    /// Complete shell command text that triggered this path prompt. Present only for shell path prompts.
+    pub full_command_text: Option<String>,
+    /// Human-readable description of what the triggering shell command intends to do. Present only for shell path prompts.
+    pub intention: Option<String>,
     /// Prompt kind discriminator
     pub kind: PermissionPromptRequestPathKind,
     /// File paths that require explicit approval
@@ -7649,7 +7659,7 @@ pub struct PermissionPromptRequestPath {
     /// Tool call ID that triggered this permission request
     pub tool_call_id: Option<String>,
 }
-crate::record_serde::wire_record!(PermissionPromptRequestPath { access_kind: "accessKind", assisted_approval: "assistedApproval" if is_none, kind: "kind", paths: "paths", read_only_directories: "readOnlyDirectories" if is_none, tool_call_id: "toolCallId" if is_none });
+crate::record_serde::wire_record!(PermissionPromptRequestPath { access_kind: "accessKind", assisted_approval: "assistedApproval" if is_none, full_command_text: "fullCommandText" if is_none, intention: "intention" if is_none, kind: "kind", paths: "paths", read_only_directories: "readOnlyDirectories" if is_none, tool_call_id: "toolCallId" if is_none });
 
 /// Hook confirmation permission prompt
 #[derive(Debug, Clone, Default)]
@@ -7762,7 +7772,7 @@ pub struct PermissionPromptRequestExtensionLaunch {
     ///
     /// </div>
     pub assisted_approval: Option<PermissionAssistedApproval>,
-    /// Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.
+    /// Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.
     pub capabilities: Option<Vec<String>>,
     /// Source-qualified identity of the extension to launch.
     pub extension_name: String,
@@ -9051,25 +9061,14 @@ crate::record_serde::wire_record!(ManagedPermissionsContext { fail_closed: "fail
 /// Policy Helper failure and recovery features implemented by this runtime. Capability presence, not absence of an optional failure, determines whether a client may rely on these contracts.
 #[derive(Debug, Clone, Default)]
 pub struct PolicyHelperCapabilities {
+    /// The runtime reports policyHelperDiagnostics on managed-settings events and snapshots. When true, a missing list means the helper reported no diagnostics.
+    pub diagnostics: Option<bool>,
     /// The runtime supports session.managedSettings.recheckPolicyHelper for a fresh scoped helper evaluation.
     pub recheck: bool,
     /// The runtime emits PolicyHelperFailure on shared managed-settings snapshots and applicable structured operation errors.
     pub structured_failure: bool,
 }
-crate::record_serde::wire_record!(PolicyHelperCapabilities {
-    recheck: "recheck",
-    structured_failure: "structuredFailure"
-});
-
-/// One bounded field-specific finding reported by a Policy Helper. The path is a helper-defined logical configuration path, not necessarily a filesystem path.
-#[derive(Debug, Clone, Default)]
-pub struct PolicyHelperFailureDetail {
-    /// Bounded helper-authored plain-text explanation for this finding.
-    pub message: String,
-    /// Optional helper-defined logical configuration path.
-    pub path: Option<String>,
-}
-crate::record_serde::wire_record!(PolicyHelperFailureDetail { message: "message", path: "path" if is_none });
+crate::record_serde::wire_record!(PolicyHelperCapabilities { diagnostics: "diagnostics" if is_none, recheck: "recheck", structured_failure: "structuredFailure" });
 
 /// An explicit bounded absolute HTTP(S) destination supplied by a Policy Helper. The runtime validates but never fetches, previews, resolves redirects for, or opens it; clients must sanitize it again before navigation.
 #[derive(Debug, Clone, Default)]
@@ -9080,6 +9079,32 @@ pub struct PolicyHelperHelpLink {
     pub url: String,
 }
 crate::record_serde::wire_record!(PolicyHelperHelpLink { label: "label" if is_none, url: "url" });
+
+/// One user-facing notice a Policy Helper reported with a successful result. Diagnostics never change which managed settings apply. Helper-authored text and links are bounded but untrusted; render text as plain text and keep it and links out of host logs, mirrors, and telemetry. Never execute it or add it to model context.
+#[derive(Debug, Clone, Default)]
+pub struct PolicyHelperDiagnostic {
+    /// Stable bounded helper-defined identifier. Not globally unique.
+    pub code: String,
+    /// Optional explicit validated additional-information link. URLs embedded in other text are not links.
+    pub help_link: Option<PolicyHelperHelpLink>,
+    /// Bounded helper-authored plain-text explanation.
+    pub message: String,
+    /// Optional bounded helper-authored plain-text recovery guidance. It is explanatory and must not be executed automatically.
+    pub remediation: Option<String>,
+    /// Helper-requested presentation severity. Known values are warning and info; treat an absent or unknown value as warning.
+    pub severity: Option<String>,
+}
+crate::record_serde::wire_record!(PolicyHelperDiagnostic { code: "code", help_link: "helpLink" if is_none, message: "message", remediation: "remediation" if is_none, severity: "severity" if is_none });
+
+/// One bounded field-specific finding reported by a Policy Helper. The path is a helper-defined logical configuration path, not necessarily a filesystem path.
+#[derive(Debug, Clone, Default)]
+pub struct PolicyHelperFailureDetail {
+    /// Bounded helper-authored plain-text explanation for this finding.
+    pub message: String,
+    /// Optional helper-defined logical configuration path.
+    pub path: Option<String>,
+}
+crate::record_serde::wire_record!(PolicyHelperFailureDetail { message: "message", path: "path" if is_none });
 
 /// The latest unresolved Policy Helper failure for this policy context. Helper-authored text is bounded display-intended content but remains untrusted; render it as plain text, keep diagnostics secondary, and do not automatically log, persist, export, execute, or inject it into model context.
 #[derive(Debug, Clone, Default)]
@@ -9137,6 +9162,8 @@ pub struct SessionManagedSettingsResolvedData {
     pub permissions_context: Option<ManagedPermissionsContext>,
     /// Explicit Policy Helper structured-failure and recheck capabilities supported by this runtime.
     pub policy_helper_capabilities: Option<PolicyHelperCapabilities>,
+    /// User-facing warnings the Policy Helper reported with the helper-derived policy in this snapshot. Read only when policyHelperCapabilities.diagnostics is true. Diagnostics never change which managed settings apply.
+    pub policy_helper_diagnostics: Option<Vec<PolicyHelperDiagnostic>>,
     /// The latest unresolved Policy Helper failure for this exact policy context. It remains present across retained-policy refresh failures and clears only after fresh success or authoritative removal.
     pub policy_helper_failure: Option<PolicyHelperFailure>,
     /// Whether the policy-helper managed-settings layer was present. The policy helper is the weakest channel: it fills keys no enterprise source set and can never replace one.
@@ -9150,7 +9177,7 @@ pub struct SessionManagedSettingsResolvedData {
     /// Channel summary: `server`, `device`, `client`, or `policyHelper` when exactly one channel contributed; `mixed` when multiple channels contributed; otherwise `none`. Consult the per-channel booleans for exact provenance.
     pub source: ManagedSettingsResolvedSource,
 }
-crate::record_serde::wire_record!(SessionManagedSettingsResolvedData { bypass_permissions_disabled: "bypassPermissionsDisabled", client_managed: "clientManaged" if is_none, device_managed: "deviceManaged", fail_closed: "failClosed", managed_keys: "managedKeys", permissions_allow_intersected: "permissionsAllowIntersected" if is_none, permissions_context: "permissionsContext" if is_none, policy_helper_capabilities: "policyHelperCapabilities" if is_none, policy_helper_failure: "policyHelperFailure" if is_none, policy_helper_managed: "policyHelperManaged" if is_none, sandbox_enabled_by_undetermined_policy: "sandboxEnabledByUndeterminedPolicy" if is_none, server_managed: "serverManaged", settings: "settings" if is_none, source: "source" });
+crate::record_serde::wire_record!(SessionManagedSettingsResolvedData { bypass_permissions_disabled: "bypassPermissionsDisabled", client_managed: "clientManaged" if is_none, device_managed: "deviceManaged", fail_closed: "failClosed", managed_keys: "managedKeys", permissions_allow_intersected: "permissionsAllowIntersected" if is_none, permissions_context: "permissionsContext" if is_none, policy_helper_capabilities: "policyHelperCapabilities" if is_none, policy_helper_diagnostics: "policyHelperDiagnostics" if is_none, policy_helper_failure: "policyHelperFailure" if is_none, policy_helper_managed: "policyHelperManaged" if is_none, sandbox_enabled_by_undetermined_policy: "sandboxEnabledByUndeterminedPolicy" if is_none, server_managed: "serverManaged", settings: "settings" if is_none, source: "source" });
 
 /// Session event "session.managed_settings_enforced". Runtime enforcement of enterprise managed settings: fires when the session blocks or caps a runtime action because enterprise policy governs it, so SDK clients can explain *why* an action was governed. Unlike `session.managed_settings_resolved` (which reports *what* is managed), this reports a concrete governed action — e.g. a user or host tried to turn on bypass permissions or Assisted Permissions while the corresponding policy disables it. Emitted live (not persisted to the session event log) on user/host-initiated attempts only, never for silent policy application. Marked experimental while the managed-settings surface stabilizes.
 ///
@@ -9438,10 +9465,28 @@ pub struct SkillsLoadedSkill {
     pub path: Option<String>,
     /// Source location type (e.g., project, personal-copilot, plugin, builtin, remote, sdk)
     pub source: SkillSource,
+    /// Whether this skill exceeded the active `SKILL_CHAR_BUDGET` prompt budget and was partially or completely redacted in the prompt catalog
+    pub truncated: Option<bool>,
     /// Whether the skill can be invoked by the user as a slash command
     pub user_invocable: bool,
 }
-crate::record_serde::wire_record!(SkillsLoadedSkill { argument_hint: "argumentHint" if is_none, command_name: "commandName" if is_none, declared_name: "declaredName" if is_none, description: "description", enabled: "enabled", mcp_origin: "mcpOrigin" if is_none, name: "name", path: "path" if is_none, source: "source", user_invocable: "userInvocable" });
+crate::record_serde::wire_record!(SkillsLoadedSkill { argument_hint: "argumentHint" if is_none, command_name: "commandName" if is_none, declared_name: "declaredName" if is_none, description: "description", enabled: "enabled", mcp_origin: "mcpOrigin" if is_none, name: "name", path: "path" if is_none, source: "source", truncated: "truncated" if is_none, user_invocable: "userInvocable" });
+
+/// Prompt-budget truncation summary when active model-invocable skills exceed `SKILL_CHAR_BUDGET`.
+#[derive(Debug, Clone, Default)]
+pub struct SkillsTruncation {
+    /// Active skill prompt character budget (`SKILL_CHAR_BUDGET`, default 15,000)
+    pub char_budget: i64,
+    /// Total UTF-16 character length of all active model-invocable skill entries before truncation
+    pub total_chars: i64,
+    /// Number of active model-invocable skills whose descriptions or entries were redacted to fit the budget
+    pub truncated_count: i64,
+}
+crate::record_serde::wire_record!(SkillsTruncation {
+    char_budget: "charBudget",
+    total_chars: "totalChars",
+    truncated_count: "truncatedCount"
+});
 
 /// Session event "session.skills_loaded". Payload of `session.skills_loaded` listing resolved skill metadata.
 #[derive(Debug, Clone, Default)]
@@ -9450,10 +9495,12 @@ pub struct SessionSkillsLoadedData {
     pub errors: Option<Vec<String>>,
     /// Array of resolved skill metadata
     pub skills: Vec<SkillsLoadedSkill>,
+    /// Prompt-budget truncation summary when active model-invocable skills exceeded `SKILL_CHAR_BUDGET`. Omitted when no skills were truncated.
+    pub truncation: Option<SkillsTruncation>,
     /// Warnings from the published skill catalog. Older hosts can omit this snapshot.
     pub warnings: Option<Vec<String>>,
 }
-crate::record_serde::wire_record!(SessionSkillsLoadedData { errors: "errors" if is_none, skills: "skills", warnings: "warnings" if is_none });
+crate::record_serde::wire_record!(SessionSkillsLoadedData { errors: "errors" if is_none, skills: "skills", truncation: "truncation" if is_none, warnings: "warnings" if is_none });
 
 /// A single loaded custom agent in `session.custom_agents_updated`, with identity, source, tools, invocability, and authored model configuration.
 #[derive(Debug, Clone, Default)]

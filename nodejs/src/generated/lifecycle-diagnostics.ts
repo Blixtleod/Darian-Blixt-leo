@@ -7,18 +7,12 @@
  * Union of experimental lifecycle diagnostic event variants emitted by the Copilot CLI runtime.
  */
 export type LifecycleDiagnosticEvent =
-  | RuntimeLifecycleSystemStateDiagnosticEvent
-  | RuntimeLifecycleProgressStateDiagnosticEvent;
+  RuntimeLifecycleSystemStateDiagnosticEvent | RuntimeLifecycleProgressStateDiagnosticEvent;
 /**
  * How a settled lifecycle operation or progress record ended.
  */
 export type RuntimeLifecycleDisposition =
-  | "succeeded"
-  | "failed"
-  | "cancelled"
-  | "timed_out"
-  | "superseded"
-  | "abandoned";
+  "succeeded" | "failed" | "cancelled" | "timed_out" | "superseded" | "abandoned";
 
 /**
  * Lifecycle diagnostic event "runtime.lifecycle.system_state". Experimental, ephemeral, observational-only state of one runtime system after an operation transition. Observation and delivery never control runtime work. Process death, diagnostic projection loss, transport loss, or serialization failure can prevent external delivery.

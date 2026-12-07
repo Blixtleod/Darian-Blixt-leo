@@ -1511,7 +1511,7 @@ fn headers_from_wire(wire: &HashMap<String, Vec<String>>) -> HeaderMap {
             continue;
         };
         for value in values {
-            let Ok(header_value) = HeaderValue::from_str(value) else {
+            let Ok(header_value) = HeaderValue::from_bytes(value.as_bytes()) else {
                 continue;
             };
             headers.append(header_name.clone(), header_value);

@@ -602,12 +602,12 @@ public class ScenarioTestingCompositionE2ETests(E2ETestFixture fixture, ITestOut
 
     private sealed class ScenarioCanvasHandler : CanvasHandlerBase
     {
-        public TaskCompletionSource<CanvasProviderOpenRequest> Opened { get; } =
+        public TaskCompletionSource<CanvasOpenContext> Opened { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public List<CanvasProviderInvokeActionRequest> ActionRequests { get; } = [];
+        public List<CanvasActionContext> ActionRequests { get; } = [];
 
         public override Task<CanvasProviderOpenResult> OnOpenAsync(
-            CanvasProviderOpenRequest request,
+            CanvasOpenContext request,
             CancellationToken cancellationToken)
         {
             Opened.TrySetResult(request);
@@ -620,7 +620,7 @@ public class ScenarioTestingCompositionE2ETests(E2ETestFixture fixture, ITestOut
         }
 
         public override Task<object?> OnActionAsync(
-            CanvasProviderInvokeActionRequest request,
+            CanvasActionContext request,
             CancellationToken cancellationToken)
         {
 

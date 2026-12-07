@@ -29,13 +29,14 @@ import type {
     WorkflowLogLine,
     WorkflowRunResult as WireWorkflowRunResult,
     ModelSwitchAutoTierResult,
+    ModelSwitchToResult,
     PermissionsSetModeResult,
     SendAndWaitResult,
     SessionManagementCreateHostRequest,
     SessionManagementCreateResult,
     SessionManagementPolicy,
 } from "./generated/rpc.js";
-import { type Canvas, CanvasError } from "./canvas.js";
+import { type Canvas, type CanvasCallbackSession, CanvasError } from "./canvas.js";
 import type { OpenCanvasInstance } from "./generated/rpc.js";
 import { getTraceContext } from "./telemetry.js";
 import { rawHistoryResponse } from "./taskAnalyticsJson.js";
@@ -71,6 +72,7 @@ import type {
     AutoTier,
     FusionTier,
     ModelCapabilitiesOverride,
+    ModelSwitchCompactionDecision,
     SectionTransformFn,
     SessionCapabilities,
     CreateSessionOptions,
@@ -125,6 +127,7 @@ import {
 type PrivateWorkflowAgentTransportOptions = WireWorkflowAgentOptions & {
     role?: string;
     timeoutSeconds?: number;
+    workingDirectory?: string;
 };
 
 function isWorkflowResumeErrorCode(value: unknown): value is WorkflowResumeErrorCode {
@@ -2085,12 +2088,9 @@ export class CopilotSession {
                 } catch (rpcError) {
                     const retryable = !claimed && attempt === 0 && !this.disconnected;
                     if (!retryable) {
-                        if (
-                            !(
-                                rpcError instanceof ConnectionError ||
-                                rpcError instanceof ResponseError
-                            )
-                        ) {
+                        if (!(
+                            rpcError instanceof ConnectionError || rpcError instanceof ResponseError
+                        )) {
                             throw rpcError;
                         }
                         return;
@@ -2328,8 +2328,36 @@ export class CopilotSession {
         return this.toolHandlers.get(name);
     }
 
+    private createCanvasCallbackSession(
+        workingDirectory: string | undefined
+    ): CanvasCallbackSession {
+        const session = this;
+        const toJSON = () => (workingDirectory !== undefined ? { workingDirectory } : {});
+        // Fresh view target per callback carrying only the legacy `workingDirectory`
+        // own property (with CopilotSession's prototype for `instanceof`) so
+        // spread (`{ ...ctx.session }`), `Object.assign`, `Object.keys`, and
+        // `JSON.stringify` never expose or traverse live CopilotSession internals,
+        // and mutations on one callback's view cannot affect later callbacks.
+        const viewTarget = Object.create(Object.getPrototypeOf(session)) as Record<
+            PropertyKey,
+            unknown
+        >;
+        if (workingDirectory !== undefined) {
+            viewTarget.workingDirectory = workingDirectory;
+        }
+        return new Proxy(viewTarget, {
+            get(target, prop) {
+                if (prop === "workingDirectory") return workingDirectory;
+                if (prop === "toJSON") return toJSON;
+                if (Object.hasOwn(target, prop)) return Reflect.get(target, prop, target);
+                const value = Reflect.get(session, prop, session);
+                return typeof value === "function" ? value.bind(session) : value;
+            },
+        }) as unknown as CanvasCallbackSession;
+    }
+
     /**
-     * Registers canvas declarations and handlers for this session.
+     * Registers canvas handlers for this session.
      *
      * @param canvases - Canvases created via `createCanvas`, or undefined to clear all canvases
      * @internal Called by the SDK when creating/resuming a session with `canvases`.
@@ -2346,12 +2374,33 @@ export class CopilotSession {
         }
 
         const self = this;
+        const toCanvasContext = <T extends { session?: { workingDirectory?: string } }>(
+            params: T
+        ): Omit<T, "session"> & {
+            readonly workingDirectory?: string;
+            readonly session: CanvasCallbackSession;
+        } => {
+            const { session: wireSession, ...rest } = params;
+            const workingDirectory = wireSession?.workingDirectory;
+            const ctx =
+                workingDirectory !== undefined ? { ...rest, workingDirectory } : { ...rest };
+            return Object.defineProperty(ctx, "session", {
+                value: self.createCanvasCallbackSession(workingDirectory),
+                enumerable: false,
+                configurable: false,
+                writable: false,
+            }) as Omit<T, "session"> & {
+                readonly workingDirectory?: string;
+                readonly session: CanvasCallbackSession;
+            };
+        };
+
         this.clientSessionApis.canvas = {
             async open(params) {
                 const canvas = self.canvases.get(params.canvasId);
                 if (!canvas) throw new Error(`No canvas registered with id "${params.canvasId}"`);
                 try {
-                    return (await canvas.open(params)) ?? {};
+                    return (await canvas.open(toCanvasContext(params))) ?? {};
                 } catch (error) {
                     throw toCanvasRpcError(error);
                 }
@@ -2361,7 +2410,7 @@ export class CopilotSession {
                 if (!canvas) throw new Error(`No canvas registered with id "${params.canvasId}"`);
                 try {
                     if (canvas.onClose) {
-                        await canvas.onClose(params);
+                        await canvas.onClose(toCanvasContext(params));
                     }
                 } catch (error) {
                     throw toCanvasRpcError(error);
@@ -2378,7 +2427,7 @@ export class CopilotSession {
                     );
                 }
                 try {
-                    return (await handler(params)) as CanvasActionInvokeResult;
+                    return (await handler(toCanvasContext(params))) as CanvasActionInvokeResult;
                 } catch (error) {
                     throw toCanvasRpcError(error);
                 }
@@ -2470,6 +2519,7 @@ export class CopilotSession {
                                     copyDefinedWorkflowAgentOption(options, opts, key);
                                 }
                             }
+                            copyDefinedWorkflowAgentOption(options, opts, "workingDirectory");
                             const response = await awaitWorkflowOperation(
                                 () =>
                                     self.rpc.workflow.agent({
@@ -3433,11 +3483,43 @@ export class CopilotSession {
     }
 
     /**
-     * Change the model for this session.
+     * Change the model for this session without returning the switch outcome.
+     * @throws {ModelSwitchConfirmationRequiredError} The runtime requires a
+     * compaction decision. Use {@link switchModel} to answer it.
+     */
+    async setModel(
+        model: string,
+        options?: Omit<
+            NonNullable<Parameters<CopilotSession["switchModel"]>[1]>,
+            "compactionDecision"
+        >
+    ): Promise<void> {
+        const result = await this.switchModel(model, options);
+        if (result.status === "confirmation_required") {
+            throw new ModelSwitchConfirmationRequiredError(result);
+        }
+    }
+
+    /**
+     * Change the model for this session and return the switch outcome.
      * The new model takes effect for the next message. Conversation history is preserved.
+     *
+     * A switch can need the conversation compacted first, for example when it
+     * no longer fits the new model's context window. The switch is then not
+     * applied: the result reports status `confirmation_required` with a
+     * `confirmation` describing the compaction. Call `switchModel` again with
+     * `compactionDecision: "compact"` to compact and switch, or `"cancel"` to
+     * keep the current model, which reports status `cancelled`. A session
+     * created without `interactiveUser: true` whose earlier conversation is
+     * stored as a native compaction item the new model cannot read does not
+     * get a confirmation: the switch rewrites that item as a text summary,
+     * which takes one extra model request, and is applied.
      *
      * @param model - Model ID to switch to
      * @param options - Optional settings for the new model
+     * @returns The runtime's outcome for the switch: `status` is `applied`,
+     *   `unchanged`, `confirmation_required` or `cancelled`, and `deferred` is
+     *   true when the switch waits for the active turn to end
      *
      * @example
      * ```typescript
@@ -3447,9 +3529,15 @@ export class CopilotSession {
      * // Select Copilot Fusion and its tier in one call, like
      * // `copilot --model fusion --fusion-tier high`.
      * await session.setModel("fusion", { fusionTier: "high" });
+     *
+     * // Answer a compaction confirmation instead of leaving the model unchanged.
+     * const result = await session.switchModel("gpt-5.4-mini");
+     * if (result.status === "confirmation_required") {
+     *     await session.switchModel("gpt-5.4-mini", { compactionDecision: "compact" });
+     * }
      * ```
      */
-    async setModel(
+    async switchModel(
         model: string,
         options?: {
             reasoningEffort?: ReasoningEffort;
@@ -3485,9 +3573,22 @@ export class CopilotSession {
              * change or be removed in a future release.
              */
             fusionTier?: FusionTier;
+            /**
+             * Answer to a compaction confirmation: `"compact"` compacts the
+             * conversation and switches, `"cancel"` keeps the current model and
+             * conversation. When it is omitted, a switch that needs compaction
+             * returns a `confirmation_required` result and changes nothing, except
+             * in a session created without `interactiveUser: true` whose
+             * conversation holds a native compaction item the new model cannot
+             * read: there omission counts as `"compact"`, so the switch rewrites
+             * that item as a text summary, which takes one extra model request,
+             * and is applied. Pass `"cancel"` to leave such a session unchanged
+             * without that request.
+             */
+            compactionDecision?: ModelSwitchCompactionDecision;
         }
-    ): Promise<void> {
-        await this.rpc.model.switchTo({ modelId: model, ...options });
+    ): Promise<ModelSwitchToResult> {
+        return await this.rpc.model.switchTo({ modelId: model, ...options });
     }
 
     /**
@@ -3716,4 +3817,12 @@ function assertWorkflowStepResult(value: unknown, key: string): asserts value is
         label: `Workflow step "${key}" result`,
         allowTopLevelUndefined: false,
     });
+}
+
+/** A model switch did not apply because the runtime needs a compaction decision. */
+export class ModelSwitchConfirmationRequiredError extends Error {
+    constructor(public readonly result: ModelSwitchToResult) {
+        super("Model switch requires a compaction decision");
+        this.name = "ModelSwitchConfirmationRequiredError";
+    }
 }

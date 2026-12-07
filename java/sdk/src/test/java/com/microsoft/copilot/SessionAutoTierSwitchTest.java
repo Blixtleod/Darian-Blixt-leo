@@ -7,6 +7,8 @@ package com.microsoft.copilot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,10 +21,16 @@ import com.microsoft.copilot.rpc.SessionCapabilities;
 import com.microsoft.copilot.rpc.SessionUiCapabilities;
 import com.microsoft.copilot.rpc.SetModelOptions;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -258,6 +266,194 @@ class SessionAutoTierSwitchTest {
         }
     }
 
+    @Test
+    void switchModel_returns_applied_outcome() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-applied", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), false);
+
+            var pending = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            runtime.serveOne();
+            var result = pending.get(5, TimeUnit.SECONDS);
+
+            assertEquals("applied", result.status());
+            assertEquals("gpt-4.1", result.modelId());
+            assertEquals("gpt-4.1", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void switchModel_surfaces_required_confirmation() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-confirm", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+
+            var pending = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            var params = runtime.serveOne();
+            var result = pending.get(5, TimeUnit.SECONDS);
+
+            assertFalse(params.has("compactionDecision"), "an unanswered switch must not send a decision");
+            assertEquals("confirmation_required", result.status());
+            assertEquals("claude-sonnet-4.6", result.modelId());
+            assertEquals(64000.0, result.confirmation().targetLimit());
+            assertEquals("Claude Sonnet 4.6", result.confirmation().historyConversionModelDisplayName());
+            assertEquals("claude-sonnet-4.6", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void switchModel_long_context_applies_without_compaction() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-long-context", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+            var first = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            var firstParams = runtime.serveOne();
+            assertFalse(firstParams.has("contextTier"));
+            assertEquals(256000.0, first.get(5, TimeUnit.SECONDS).confirmation().longContextLimit());
+
+            var pending = session.switchModel(new SetModelOptions().setModel("gpt-4.1").setContextTier("long_context"));
+            var params = runtime.serveOne();
+            assertEquals("long_context", params.path("contextTier").asText());
+            assertFalse(params.has("compactionDecision"));
+            assertEquals("applied", pending.get(5, TimeUnit.SECONDS).status());
+            assertEquals("gpt-4.1", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void switchModel_compact_decision_applies_switch() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-compact", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+            var first = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            runtime.serveOne();
+            assertEquals("confirmation_required", first.get(5, TimeUnit.SECONDS).status());
+
+            var pending = session
+                    .switchModel(new SetModelOptions().setModel("gpt-4.1").setCompactionDecision("compact"));
+            var params = runtime.serveOne();
+            var result = pending.get(5, TimeUnit.SECONDS);
+
+            assertEquals("compact", params.path("compactionDecision").asText());
+            assertEquals("applied", result.status());
+            assertEquals("gpt-4.1", result.modelId());
+            assertEquals("gpt-4.1", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void switchModel_cancel_decision_keeps_model() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-cancel", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+            var first = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            runtime.serveOne();
+            assertEquals("confirmation_required", first.get(5, TimeUnit.SECONDS).status());
+
+            var pending = session
+                    .switchModel(new SetModelOptions().setModel("gpt-4.1").setCompactionDecision("cancel"));
+            var params = runtime.serveOne();
+            var result = pending.get(5, TimeUnit.SECONDS);
+
+            assertEquals("cancel", params.path("compactionDecision").asText());
+            assertEquals("cancelled", result.status());
+            assertEquals("claude-sonnet-4.6", result.modelId());
+            assertEquals("claude-sonnet-4.6", runtime.activeModel);
+        }
+    }
+
+    /**
+     * Mirrors the runtime's switch contract: without a decision a switch that needs
+     * compaction changes nothing and asks for one.
+     */
+    @Test
+    void setModel_reports_required_confirmation_as_typed_exception() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-set-confirm", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+
+            var options = session.setModel(new SetModelOptions().setModel("gpt-4.1"));
+            var params = runtime.serveOne();
+            var error = awaitConfirmationRequired(options);
+
+            assertFalse(params.has("compactionDecision"), "an unanswered switch must not send a decision");
+            assertEquals("confirmation_required", error.getResult().status());
+            assertEquals("claude-sonnet-4.6", error.getResult().modelId());
+            assertEquals("GPT-4.1", error.getResult().confirmation().targetModelDisplayName());
+            assertEquals(120000.0, error.getResult().confirmation().currentTokens());
+            assertEquals(64000.0, error.getResult().confirmation().targetLimit());
+            assertEquals("Claude Sonnet 4.6", error.getResult().confirmation().historyConversionModelDisplayName());
+            assertEquals("claude-sonnet-4.6", runtime.activeModel);
+
+            var plain = session.setModel("gpt-4.1");
+            runtime.serveOne();
+            assertEquals("confirmation_required", awaitConfirmationRequired(plain).getResult().status());
+            var effort = session.setModel("gpt-4.1", "high");
+            runtime.serveOne();
+            assertEquals("confirmation_required", awaitConfirmationRequired(effort).getResult().status());
+            assertEquals("claude-sonnet-4.6", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void setModel_completes_when_switch_applied() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-set-applied", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), false);
+
+            var options = session.setModel(new SetModelOptions().setModel("gpt-4.1"));
+            runtime.serveOne();
+            assertNull(options.get(5, TimeUnit.SECONDS));
+            assertEquals("gpt-4.1", runtime.activeModel);
+
+            var plain = session.setModel("gpt-5.4");
+            runtime.serveOne();
+            assertNull(plain.get(5, TimeUnit.SECONDS));
+            assertEquals("gpt-5.4", runtime.activeModel);
+        }
+    }
+
+    private static ModelSwitchConfirmationRequiredException awaitConfirmationRequired(CompletableFuture<Void> pending) {
+        var failure = assertThrows(ExecutionException.class, () -> pending.get(5, TimeUnit.SECONDS));
+        return assertInstanceOf(ModelSwitchConfirmationRequiredException.class, failure.getCause());
+    }
+
+    private static final class ModelSwitchRuntime {
+
+        private final StubServer stub;
+        private final boolean needsCompaction;
+        private String activeModel = "claude-sonnet-4.6";
+
+        ModelSwitchRuntime(StubServer stub, boolean needsCompaction) {
+            this.stub = stub;
+            this.needsCompaction = needsCompaction;
+        }
+
+        JsonNode serveOne() throws Exception {
+            var request = stub.readOneMessage();
+            assertEquals("session.model.switchTo", request.path("method").asText());
+            var params = request.path("params");
+            var decision = params.path("compactionDecision").asText(null);
+            var result = new LinkedHashMap<String, Object>();
+            if ("cancel".equals(decision)) {
+                result.put("status", "cancelled");
+            } else if (needsCompaction && !"compact".equals(decision)
+                    && !"long_context".equals(params.path("contextTier").asText())) {
+                result.put("status", "confirmation_required");
+                result.put("confirmation",
+                        Map.of("targetModelDisplayName", "GPT-4.1", "currentTokens", 120000, "targetLimit", 64000,
+                                "longContextLimit", 256000, "historyConversionModelDisplayName", "Claude Sonnet 4.6"));
+            } else {
+                activeModel = params.path("modelId").asText();
+                result.put("status", "applied");
+            }
+            result.put("modelId", activeModel);
+            result.put("deferred", false);
+            stub.respond(request, result);
+            return params;
+        }
+    }
+
     private static void assertNullModelWasOmitted(JsonNode params) {
         assertEquals("sess-null-model", params.path("sessionId").asText());
         assertFalse(params.has("modelId"));
@@ -338,13 +534,26 @@ class SessionAutoTierSwitchTest {
         private static final ObjectMapper MAPPER = JsonRpcClient.getObjectMapper();
 
         private final InputStream in;
+        private final OutputStream out;
 
         StubServer(Socket socket) {
             try {
                 this.in = socket.getInputStream();
+                this.out = socket.getOutputStream();
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
+        }
+
+        void respond(JsonNode request, Object result) throws Exception {
+            var response = new LinkedHashMap<String, Object>();
+            response.put("jsonrpc", "2.0");
+            response.put("id", request.get("id"));
+            response.put("result", result);
+            byte[] body = MAPPER.writeValueAsBytes(response);
+            out.write(("Content-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(body);
+            out.flush();
         }
 
         JsonNode readOneMessage() throws Exception {

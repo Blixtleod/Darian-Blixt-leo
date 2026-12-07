@@ -480,7 +480,12 @@ async fn stream_initiation_enqueues_without_polling_completion() {
     let mut reader = BufReader::new(reader);
     let request = tokio::time::timeout(
         Duration::from_secs(5),
-        JsonRpcClient::read_message(&mut reader, &rpc.pending_requests, &rpc.raw_requests),
+        JsonRpcClient::read_message(
+            &mut reader,
+            &mut String::new(),
+            &rpc.pending_requests,
+            &rpc.raw_requests,
+        ),
     )
     .await
     .unwrap()
@@ -515,6 +520,7 @@ async fn unpolled_public_completion_cleans_up_without_retracting_stream_frame() 
         Duration::from_secs(5),
         JsonRpcClient::read_message(
             &mut reader,
+            &mut String::new(),
             &client.inner.rpc.pending_requests,
             &client.inner.rpc.raw_requests,
         ),

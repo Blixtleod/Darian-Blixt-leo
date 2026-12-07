@@ -71,7 +71,7 @@ rust_library(
         "@sdk_vendor__futures-channel-0.3.34//:futures_channel",
         "@sdk_vendor__futures-core-0.3.34//:futures_core",
         "@sdk_vendor__h2-0.4.21//:h2",
-        "@sdk_vendor__http-1.5.0//:http",
+        "@sdk_vendor__http-1.6.0//:http",
         "@sdk_vendor__http-body-1.1.0//:http_body",
         "@sdk_vendor__httparse-1.10.1//:httparse",
         "@sdk_vendor__itoa-1.0.19//:itoa",

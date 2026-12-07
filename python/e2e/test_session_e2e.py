@@ -6,9 +6,10 @@ from datetime import datetime
 
 import pytest
 
-from copilot import CopilotClient, RuntimeConnection
+from copilot import CopilotClient, ModelSwitchConfirmationRequiredError, RuntimeConnection
+from copilot.rpc import MetadataContextInfoRequest, SessionModelListRequest
 from copilot.session import PermissionHandler
-from copilot.session_events import SessionModelChangeData
+from copilot.session_events import SessionCompactionCompleteData, SessionModelChangeData
 from copilot.tools import Tool
 
 from .testharness import (
@@ -721,6 +722,88 @@ class TestSessions:
             send_task.cancel()
             await asyncio.gather(tool_start_task, idle_task, send_task, return_exceptions=True)
             await session.disconnect()
+
+    # The snapshot gives gpt-5.4 a 1,000-token prompt limit, so switching to it
+    # needs the conversation compacted first.
+    async def test_should_report_a_model_switch_confirmation_and_apply_the_decision(
+        self, ctx: E2ETestContext
+    ):
+        # Replay the hand-written fixture without rewriting it: a re-recording
+        # would drop its modelCatalog limit.
+        await ctx.configure_for_test(
+            "session",
+            "should_report_a_model_switch_confirmation_and_apply_the_decision",
+            replay_only=True,
+        )
+        session = await ctx.client.create_session(
+            model="claude-sonnet-5",
+            permissions={"on_request": PermissionHandler.approve_all},
+        )
+
+        async def current_model() -> str | None:
+            return (await session.rpc.model.get_current()).model_id
+
+        async def recorded_compactions() -> list[SessionCompactionCompleteData]:
+            return [
+                event.data
+                for event in await session.get_events()
+                if isinstance(event.data, SessionCompactionCompleteData)
+            ]
+
+        answer = await session.send_and_wait("What is 1+1?")
+        assert answer is not None
+        assert "2" in answer.data.content
+        # The switch preflight reads the target's limit from the session's model
+        # list; refetch it and wait until the session sees this snapshot's limit.
+        await session.rpc.model.list(SessionModelListRequest(skip_cache=True))
+
+        async def sees_target_limit() -> bool:
+            info = await session.rpc.metadata.context_info(
+                MetadataContextInfoRequest(0, 0, selected_model="gpt-5.4")
+            )
+            return info.context_info is not None and info.context_info.prompt_token_limit == 1000
+
+        await wait_for_condition(
+            sees_target_limit,
+            timeout=30,
+            timeout_message="The session never saw the snapshot's gpt-5.4 prompt limit.",
+        )
+
+        with pytest.raises(ModelSwitchConfirmationRequiredError) as error:
+            await session.set_model("gpt-5.4")
+        result = error.value.result
+        assert result.status == "confirmation_required"
+        confirmation = result.confirmation
+        assert confirmation is not None
+        assert confirmation.target_model_display_name
+        assert confirmation.target_limit > 0
+        assert confirmation.current_tokens > confirmation.target_limit
+        assert await current_model() == "claude-sonnet-5"
+
+        cancelled = await session.switch_model("gpt-5.4", compaction_decision="cancel")
+        assert cancelled.status == "cancelled"
+        assert await current_model() == "claude-sonnet-5"
+        assert await recorded_compactions() == []
+
+        applied = await session.switch_model("gpt-5.4", compaction_decision="compact")
+        assert applied.status == "applied"
+        assert await current_model() == "gpt-5.4"
+
+        async def has_compaction() -> bool:
+            return len(await recorded_compactions()) > 0
+
+        await wait_for_condition(
+            has_compaction,
+            timeout=30,
+            timeout_message="The switch compaction never reached the session history.",
+        )
+        compactions = await recorded_compactions()
+        assert len(compactions) == 1
+        assert compactions[0].success
+        assert compactions[0].summary_content is not None
+        assert "MODEL_SWITCH_SUMMARY" in compactions[0].summary_content
+
+        await session.disconnect()
 
     async def test_handler_exception_does_not_halt_event_delivery(self, ctx: E2ETestContext):
         """A throwing handler does not stop subsequent events from being delivered."""

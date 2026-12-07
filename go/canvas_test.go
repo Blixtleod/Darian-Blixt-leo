@@ -69,7 +69,7 @@ func TestCanvasDeclaration_OmitsEmptyActions(t *testing.T) {
 
 func TestCanvasHandlerDefaults_OnAction_ReturnsNoHandler(t *testing.T) {
 	d := CanvasHandlerDefaults{}
-	_, err := d.OnAction(context.Background(), rpc.CanvasProviderInvokeActionRequest{})
+	_, err := d.OnAction(context.Background(), CanvasActionContext{})
 	if err == nil {
 		t.Fatalf("expected error from default OnAction")
 	}
@@ -84,9 +84,9 @@ func TestCanvasHandlerDefaults_OnAction_ReturnsNoHandler(t *testing.T) {
 
 type recordingCanvasHandler struct {
 	CanvasHandlerDefaults
-	openCtx      *rpc.CanvasProviderOpenRequest
-	closeCtx     *rpc.CanvasProviderCloseRequest
-	actionCtx    *rpc.CanvasProviderInvokeActionRequest
+	openCtx      *CanvasOpenContext
+	closeCtx     *CanvasCloseContext
+	actionCtx    *CanvasActionContext
 	openResult   rpc.CanvasProviderOpenResult
 	actionResult any
 	openErr      error
@@ -94,17 +94,17 @@ type recordingCanvasHandler struct {
 	actionErr    error
 }
 
-func (h *recordingCanvasHandler) OnOpen(ctx context.Context, c rpc.CanvasProviderOpenRequest) (rpc.CanvasProviderOpenResult, error) {
+func (h *recordingCanvasHandler) OnOpen(ctx context.Context, c CanvasOpenContext) (rpc.CanvasProviderOpenResult, error) {
 	h.openCtx = &c
 	return h.openResult, h.openErr
 }
 
-func (h *recordingCanvasHandler) OnClose(ctx context.Context, c rpc.CanvasProviderCloseRequest) error {
+func (h *recordingCanvasHandler) OnClose(ctx context.Context, c CanvasCloseContext) error {
 	h.closeCtx = &c
 	return h.closeErr
 }
 
-func (h *recordingCanvasHandler) OnAction(ctx context.Context, c rpc.CanvasProviderInvokeActionRequest) (any, error) {
+func (h *recordingCanvasHandler) OnAction(ctx context.Context, c CanvasActionContext) (any, error) {
 	h.actionCtx = &c
 	return h.actionResult, h.actionErr
 }
@@ -121,6 +121,8 @@ func TestCanvasAdapter_DispatchesToHandler(t *testing.T) {
 
 	session := newTestCanvasSession("s1")
 	session.registerCanvasHandler(handler)
+	cwd := "/workspace/project"
+	wireSession := &rpc.CanvasSessionContext{WorkingDirectory: &cwd}
 
 	openResp, err := session.clientSessionAPIs.Canvas.Open(&rpc.CanvasProviderOpenRequest{
 		SessionID:   "s1",
@@ -128,6 +130,7 @@ func TestCanvasAdapter_DispatchesToHandler(t *testing.T) {
 		CanvasID:    "echo",
 		InstanceID:  "echo-1",
 		Input:       map[string]any{"x": float64(1)},
+		Session:     wireSession,
 	})
 	if err != nil {
 		t.Fatalf("unexpected open error: %v", err)
@@ -137,6 +140,9 @@ func TestCanvasAdapter_DispatchesToHandler(t *testing.T) {
 	}
 	if handler.openCtx.CanvasID != "echo" || handler.openCtx.InstanceID != "echo-1" {
 		t.Fatalf("unexpected open ctx: %+v", handler.openCtx)
+	}
+	if handler.openCtx.Session != session || handler.openCtx.WorkingDirectory != cwd {
+		t.Fatalf("expected openCtx.Session == session and WorkingDirectory == %q, got %+v", cwd, handler.openCtx)
 	}
 	if openResp.URL == nil || *openResp.URL != url {
 		t.Fatalf("response URL not propagated: %+v", openResp)
@@ -149,6 +155,7 @@ func TestCanvasAdapter_DispatchesToHandler(t *testing.T) {
 		InstanceID:  "echo-1",
 		ActionName:  "increment",
 		Input:       map[string]any{"amount": float64(1)},
+		Session:     wireSession,
 	})
 	if err != nil {
 		t.Fatalf("unexpected action error: %v", err)
@@ -156,7 +163,7 @@ func TestCanvasAdapter_DispatchesToHandler(t *testing.T) {
 	if handler.actionCtx == nil {
 		t.Fatalf("handler.OnAction was not called")
 	}
-	if handler.actionCtx.ActionName != "increment" {
+	if handler.actionCtx.ActionName != "increment" || handler.actionCtx.Session != session || handler.actionCtx.WorkingDirectory != cwd {
 		t.Fatalf("unexpected action ctx: %+v", handler.actionCtx)
 	}
 	result, ok := actionResp.(map[string]any)
@@ -169,6 +176,7 @@ func TestCanvasAdapter_DispatchesToHandler(t *testing.T) {
 		ExtensionID: "project:echo",
 		CanvasID:    "echo",
 		InstanceID:  "echo-1",
+		Session:     wireSession,
 	})
 	if err != nil {
 		t.Fatalf("unexpected close error: %v", err)
@@ -176,8 +184,72 @@ func TestCanvasAdapter_DispatchesToHandler(t *testing.T) {
 	if closeResp != nil {
 		t.Fatal("expected nil close response")
 	}
-	if handler.closeCtx == nil || handler.closeCtx.CanvasID != "echo" {
+	if handler.closeCtx == nil || handler.closeCtx.CanvasID != "echo" || handler.closeCtx.Session != session || handler.closeCtx.WorkingDirectory != cwd {
 		t.Fatalf("unexpected close ctx: %+v", handler.closeCtx)
+	}
+}
+
+type workspaceProbeCanvasHandler struct {
+	CanvasHandlerDefaults
+	onOpen func(*Session)
+}
+
+func (h *workspaceProbeCanvasHandler) OnOpen(ctx context.Context, c CanvasOpenContext) (rpc.CanvasProviderOpenResult, error) {
+	h.onOpen(c.Session)
+	url := "https://example.test/ws"
+	return rpc.CanvasProviderOpenResult{URL: &url}, nil
+}
+
+func TestCanvasAdapter_ResumeStateConcurrentWithResumeHydration(t *testing.T) {
+	session := newTestCanvasSession("s-race")
+	start := make(chan struct{})
+	stop := make(chan struct{})
+	session.registerCanvasHandler(&workspaceProbeCanvasHandler{
+		onOpen: func(s *Session) {
+			close(start)
+			for {
+				_ = s.WorkspacePath()
+				_ = s.TranscriptRecovery()
+				_ = s.PermissionModeResult()
+				select {
+				case <-stop:
+					return
+				default:
+				}
+			}
+		},
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := session.clientSessionAPIs.Canvas.Open(&rpc.CanvasProviderOpenRequest{
+			SessionID:   "s-race",
+			ExtensionID: "project:ws",
+			CanvasID:    "ws",
+			InstanceID:  "ws-1",
+		})
+		done <- err
+	}()
+
+	<-start
+	for i := 0; i < 100; i++ {
+		session.setWorkspacePath("/tmp/hydrated-workspace")
+		session.setTranscriptRecovery(&TranscriptRecoveryReport{PlannedBackupPath: "/tmp/backup.jsonl", InvalidLineNumbers: []int{4}})
+		session.setPermissionModeResult(&rpc.PermissionsSetModeResult{Success: true, Mode: "autopilot"})
+	}
+	close(stop)
+
+	if err := <-done; err != nil {
+		t.Fatalf("unexpected open error: %v", err)
+	}
+	if got := session.WorkspacePath(); got != "/tmp/hydrated-workspace" {
+		t.Fatalf("expected hydrated workspace path, got %q", got)
+	}
+	if got := session.TranscriptRecovery(); got == nil || len(got.InvalidLineNumbers) != 1 || got.InvalidLineNumbers[0] != 4 {
+		t.Fatalf("expected hydrated transcript recovery, got %+v", got)
+	}
+	if got := session.PermissionModeResult(); got == nil || !got.Success || got.Mode != "autopilot" {
+		t.Fatalf("expected hydrated permission mode result, got %+v", got)
 	}
 }
 

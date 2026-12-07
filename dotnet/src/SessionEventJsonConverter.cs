@@ -41,23 +41,7 @@ internal sealed partial class SessionEventJsonConverter
                 throw new ArgumentException($"Cannot transcode UTF-16 JSON text to UTF-8 ({status}).", nameof(json));
             }
 #endif
-            ReadOnlySpan<byte> utf8 = buffer.Slice(0, byteCount);
-            var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = JsonRpc.MaxIncomingMessageDepth });
-
-            // Select metadata without entering the converter: reader-based nested deserialization
-            // would scan the entire object again to scope its input before parsing it.
-            JsonTypeInfo typeInfo;
-            try
-            {
-                reader.Read();
-                typeInfo = ReadEventTypeInfo(ref reader);
-            }
-            catch (JsonException ex) when (ex.GetType() != typeof(JsonException))
-            {
-                // Match JsonSerializer's normalization of reader errors.
-                throw new JsonException(ex.Message, ex.Path, ex.LineNumber, ex.BytePositionInLine, ex);
-            }
-            return ToSessionEvent(JsonSerializer.Deserialize(utf8, typeInfo));
+            return Deserialize(buffer.Slice(0, byteCount));
         }
         finally
         {
@@ -67,6 +51,26 @@ internal sealed partial class SessionEventJsonConverter
                 ArrayPool<byte>.Shared.Return(rented);
             }
         }
+    }
+
+    internal static SessionEvent Deserialize(ReadOnlySpan<byte> utf8)
+    {
+        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = JsonRpc.MaxIncomingMessageDepth });
+
+        // Select metadata without entering the converter: reader-based nested deserialization
+        // would scan the entire object again to scope its input before parsing it.
+        JsonTypeInfo typeInfo;
+        try
+        {
+            reader.Read();
+            typeInfo = ReadEventTypeInfo(ref reader);
+        }
+        catch (JsonException ex) when (ex.GetType() != typeof(JsonException))
+        {
+            // Match JsonSerializer's normalization of reader errors.
+            throw new JsonException(ex.Message, ex.Path, ex.LineNumber, ex.BytePositionInLine, ex);
+        }
+        return ToSessionEvent(JsonSerializer.Deserialize(utf8, typeInfo));
     }
 
     private static int GetUtf8ByteCount(string json)

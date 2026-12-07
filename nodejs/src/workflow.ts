@@ -20,12 +20,7 @@ import type { CustomAgentConfig } from "./types.js";
 export type { WorkflowRunResult };
 /** A value that can be represented losslessly on the SDK JSON wire. */
 export type JsonValue =
-    | null
-    | boolean
-    | number
-    | string
-    | JsonValue[]
-    | { [key: string]: JsonValue };
+    null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type {
     WorkflowAgentContextObservation,
     WorkflowAgentModelObservation,
@@ -205,6 +200,20 @@ export interface WorkflowAgentOptions {
     model?: string;
     reasoningEffort?: string;
     contextTier?: ContextTier;
+    /**
+     * Absolute, normalized, existing directory already authorized by the parent.
+     * Selecting it does not grant filesystem access.
+     * Permissions remain parent-owned; selecting another directory does not
+     * load its saved location approvals, and new approvals belong to the parent.
+     * A different directory does not inherit parent MCP connections or server
+     * definitions. Its MCP servers come from the child agent definition and
+     * enabled discovery. The same directory retains normal MCP inheritance.
+     * Configuration discovery remains inherited from the parent session.
+     * Requires AUTOIMPROVE and host-attested developer admission on the parent.
+     * Setting experiments.flags alone does not enable this option.
+     * @internal
+     */
+    workingDirectory?: string;
     /**
      * Ordinary catalog agent name, or an opaque workflow-scoped custom-agent
      * reference from the currently executing workflow's `context.agents`.

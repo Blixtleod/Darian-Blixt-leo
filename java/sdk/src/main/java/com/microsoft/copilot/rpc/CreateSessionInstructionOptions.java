@@ -135,9 +135,11 @@ public class CreateSessionInstructionOptions {
     /**
      * Sets whether to invalidate process-wide instruction discovery caches before
      * constructing the new session. Defaults to {@code false}, reusing cached
-     * discovery. Other sessions in this runtime may observe updated instructions on
-     * later turns or discovery. This does not watch files or override instruction
-     * loading policy.
+     * discovery. Sessions already running in this runtime keep the instructions
+     * they resolved from the shared discovery cache until they reload them, even
+     * when resumed while still running; instruction discovery may report the
+     * updated files. This does not watch files or override instruction loading
+     * policy.
      *
      * @param refreshCustomInstructions
      *            {@code true} to invalidate caches, {@code false} to reuse them

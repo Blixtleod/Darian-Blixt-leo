@@ -132,11 +132,11 @@ public sealed partial class ClientSessionLifetimeTests
     private sealed class CloseCallbackCanvasHandler(Func<CancellationToken, Task> close) : CanvasHandlerBase
     {
         public override Task<CanvasProviderOpenResult> OnOpenAsync(
-            CanvasProviderOpenRequest context, CancellationToken cancellationToken) =>
+            CanvasOpenContext context, CancellationToken cancellationToken) =>
             Task.FromResult(new CanvasProviderOpenResult { Status = "ready" });
 
         public override Task OnCloseAsync(
-            CanvasProviderCloseRequest context, CancellationToken cancellationToken) =>
+            CanvasCloseContext context, CancellationToken cancellationToken) =>
             close(cancellationToken);
     }
 }

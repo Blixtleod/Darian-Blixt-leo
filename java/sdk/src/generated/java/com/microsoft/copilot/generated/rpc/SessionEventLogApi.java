@@ -74,6 +74,17 @@ public final class SessionEventLogApi {
     }
 
     /**
+     * Attempts to release in-memory copies of persisted events without removing history or changing the model context. Subsequent history reads can return the same reduced payloads as a resumed session.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    public CompletableFuture<Void> evict() {
+        return caller.invoke("session.eventLog.evict", java.util.Map.of("sessionId", this.sessionId), Void.class);
+    }
+
+    /**
      * Resolves the binary-asset references in one session event payload to inline data, from the session's asset registry. A user message's blob attachments regain their data, and its file attachments lose internal asset metadata. The result omits the payload when the event carries no reference.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

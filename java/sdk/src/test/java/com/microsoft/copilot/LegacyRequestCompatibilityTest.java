@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.microsoft.copilot.generated.rpc.AccountLogoutParams;
 import com.microsoft.copilot.generated.rpc.CatalogClientContract;
 import com.microsoft.copilot.generated.rpc.AuthLoginStepAwaiting;
 import com.microsoft.copilot.generated.rpc.AutopilotObjectiveState;
@@ -28,6 +29,7 @@ import com.microsoft.copilot.generated.rpc.AutopilotObjectiveCreditLimit;
 import com.microsoft.copilot.generated.rpc.CatalogSearchParams;
 import com.microsoft.copilot.generated.rpc.McpPlanInstallParams;
 import com.microsoft.copilot.generated.rpc.McpPlanScope;
+import com.microsoft.copilot.generated.rpc.ModelSwitchConfirmation;
 import com.microsoft.copilot.generated.rpc.RpcCaller;
 import com.microsoft.copilot.generated.rpc.ServerRpc;
 import com.microsoft.copilot.generated.rpc.SkillsDiscoverParams;
@@ -42,7 +44,6 @@ import com.microsoft.copilot.generated.rpc.SessionFeatureFlagsReadParams;
 import com.microsoft.copilot.generated.rpc.SessionFeatureFlagsReadResult;
 import com.microsoft.copilot.generated.rpc.SessionOpenOptions;
 import com.microsoft.copilot.generated.rpc.SessionUpdateAgentOptions;
-import com.microsoft.copilot.generated.rpc.SessionAccountsLogoutParams;
 import com.microsoft.copilot.generated.rpc.SessionAccountsLoginBeginResult;
 import com.microsoft.copilot.generated.rpc.SessionOptionsUpdateParams;
 import com.microsoft.copilot.generated.rpc.SessionSettingsPatch;
@@ -99,6 +100,23 @@ class LegacyRequestCompatibilityTest {
         ObjectNode currentWire = MAPPER.valueToTree(objective);
         currentWire.put("createdAt", "2026-01-02T03:04:05Z").put("resumeCount", 2L);
         assertEquals(currentWire, MAPPER.valueToTree(current));
+    }
+
+    @Test
+    void modelSwitchConfirmationBuilderPreservesWireValues() throws Exception {
+        var confirmation = ModelSwitchConfirmation.builder().targetModelDisplayName("GPT-4.1").currentTokens(120000.0)
+                .targetLimit(64000.0).longContextLimit(128000.0).build();
+        var expected = MAPPER.createObjectNode().put("targetModelDisplayName", "GPT-4.1").put("currentTokens", 120000.0)
+                .put("targetLimit", 64000.0).put("longContextLimit", 128000.0);
+        assertEquals(expected, MAPPER.valueToTree(confirmation));
+        assertNull(confirmation.historyConversionModelDisplayName());
+
+        var current = ModelSwitchConfirmation.builder().targetModelDisplayName("GPT-4.1").currentTokens(120000.0)
+                .targetLimit(64000.0).longContextLimit(128000.0).historyConversionModelDisplayName("Claude Sonnet 4.6")
+                .build();
+        var currentWire = expected.deepCopy().put("historyConversionModelDisplayName", "Claude Sonnet 4.6");
+        assertEquals(currentWire, MAPPER.valueToTree(current));
+        assertEquals(current, MAPPER.treeToValue(currentWire, ModelSwitchConfirmation.class));
     }
 
     @Test
@@ -313,20 +331,20 @@ class LegacyRequestCompatibilityTest {
     }
 
     @Test
-    void accountLogoutRequestsPreserveConcreteWireValues() throws Exception {
-        var constructor = SessionAccountsLogoutParams.class.getConstructor(String.class, String.class);
-        var wire = Map.of("sessionId", "session", "accountId", "account");
+    void accountLogoutRoutesTargetedRemovalAndSessionSignOutSeparately() {
+        var caller = new RecordingCaller();
+        var server = new ServerRpc(caller);
+        var wire = Map.of("accountId", "account");
         for (Object value : List.<Object>of(wire, MAPPER.valueToTree(wire))) {
-            var params = MAPPER.convertValue(value, SessionAccountsLogoutParams.class);
-            assertEquals("account", params.accountId());
-            assertEquals(MAPPER.valueToTree(wire), MAPPER.valueToTree(params));
-            assertEquals(MAPPER.valueToTree(params), MAPPER.valueToTree(constructor.newInstance("session", "account")));
+            server.account.logout(MAPPER.convertValue(value, AccountLogoutParams.class)).join();
         }
-        var selected = SessionAccountsLogoutParams.builder().sessionId("session").accountId("selected").build();
-        assertEquals(MAPPER.valueToTree(Map.of("sessionId", "session", "accountId", "selected")),
-                MAPPER.valueToTree(selected));
-        assertNull(MAPPER.readValue("{\"sessionId\":\"session\",\"accountId\":null}", SessionAccountsLogoutParams.class)
-                .accountId());
+        server.account.logout(AccountLogoutParams.builder().accountId("account").build()).join();
+        new SessionRpc(caller, "session").accounts.logout().join();
+
+        var remove = new RecordingCaller.Call("account.logout", MAPPER.valueToTree(wire));
+        var signOut = new RecordingCaller.Call("session.accounts.logout",
+                MAPPER.valueToTree(Map.of("sessionId", "session")));
+        assertEquals(List.of(remove, remove, remove, signOut), caller.calls);
     }
 
     @Test

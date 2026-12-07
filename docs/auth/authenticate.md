@@ -120,6 +120,42 @@ const client = new CopilotClient({ mode: "coding-agent" });
 * Development and testing environments
 * Any scenario where a user can sign in interactively
 
+### Managing shared accounts
+
+Use `client.rpc.account.list()` to get one credential-free entry per account,
+including saved accounts whose credentials are unavailable and accounts
+discovered from sources such as `GITHUB_TOKEN` or GitHub CLI. Use
+`client.rpc.account.authProvider.list()` to discover sign-in providers and their
+availability for the client.
+
+An installation token discovered from the environment can appear with an empty
+`login`. Its opaque `accountId` can change when the token rotates. Use that ID
+to select it in a session. The token is owned by the environment and cannot
+be removed through `account.logout()`.
+
+Pass an `accountId` from the shared list to `client.rpc.account.getQuota()` to
+look up quota or to `client.rpc.account.logout()` to remove saved credentials.
+Do not combine `accountId` with another selector or token. A `selectionId` from
+`client.rpc.account.getAllUsers()` still selects a specific credential, even
+when another credential belongs to the same account.
+
+In Go, use `GetQuotaWithOptions` or `LogoutWithOptions` with `AccountID`.
+In Rust, use `get_quota_with_options()` or `logout_with_options()`.
+
+Use `session.rpc.accounts.getActive()` to read the selected `Account` directly,
+or `null` if none is resolved. It does not discover or apply credentials, and
+the selected account can be session-only and absent from the shared list.
+`session.rpc.gitHubAuth.getStatus()` reports authentication status and includes
+`copilotUser` when that metadata is known. Go, .NET, Java, and Rust expose
+it as JSON to preserve provider-specific values, including extra quota
+categories. In Go, use `GetStatusWithDetails()`; in Rust, use `get_status_details()`.
+
+Use `session.rpc.accounts.setActive({ accountId })` to select an eligible
+account from the shared list. Use `session.rpc.accounts.logout()` with no
+arguments to sign out that session without selecting a fallback. Removing a
+saved account through the client re-resolves shared authentication without
+issuing a sign-out to other sessions.
+
 ## GitHub OAuth App
 
 Use an OAuth GitHub App to authenticate users through your application and pass their credentials to the SDK. This enables your application to make Copilot API requests on behalf of users who authorize your app.

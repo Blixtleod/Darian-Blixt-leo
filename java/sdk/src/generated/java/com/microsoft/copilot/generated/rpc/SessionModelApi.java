@@ -229,6 +229,22 @@ public final class SessionModelApi {
     }
 
     /**
+     * Makes an AI-credit limit the host requested for a cold resume the session's limit, replacing the one replay restored, without a limit-change event or telemetry. A limit at or below the AI credits the session has already used is refused, and the session keeps its recorded limit.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelApplyRequestedSessionLimitsResult> applyRequestedSessionLimits(SessionModelApplyRequestedSessionLimitsParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.model.applyRequestedSessionLimits", _p, ModelApplyRequestedSessionLimitsResult.class);
+    }
+
+    /**
      * Replaces or clears the host-supplied model allowlist for a running session.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden
@@ -317,6 +333,44 @@ public final class SessionModelApi {
         com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
         _p.put("sessionId", this.sessionId);
         return caller.invoke("session.model.getReasoningSummaries", _p, SessionModelGetReasoningSummariesResult.class);
+    }
+
+    /**
+     * Runs the one-time cleanup of a persisted `showReasoning` setting that only restates the session model's default. The runtime deletes the setting only when its value and in-process mutation revision are unchanged, then records the `reasoningSummariesCleanupDone` global state marker. It runs at most once for each session and does nothing when the marker exists or the global state document is unreadable. Returns `ready: false` without changes until the session has a model catalog and a selected model.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelInitializeReasoningSummariesResult> initializeReasoningSummaries(SessionModelInitializeReasoningSummariesParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.model.initializeReasoningSummaries", _p, ModelInitializeReasoningSummariesResult.class);
+    }
+
+    /**
+     * Claims the `client_version_deprecated` warnings that the service published for the session's selected model, so the host can show them once at startup. The first call after the session has a model catalog and a selected model returns the warnings and records the claim for the session in this runtime process; later calls return no warnings. Calls before then return no warnings and do not record the claim. Only the session's original host can call this method.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelClaimStartupDeprecationWarningsResult> claimStartupDeprecationWarnings() {
+        return caller.invoke("session.model.claimStartupDeprecationWarnings", java.util.Map.of("sessionId", this.sessionId), ModelClaimStartupDeprecationWarningsResult.class);
+    }
+
+    /**
+     * Gets the complementary-family critic model that the rubber-duck agent's `complementary` strategy selects for the session's selected model. The runtime resolves a model display name or alias against the session's model catalog and uses the catalog's price category for that model. This method reads the session's cached model catalog and does not resolve it, so call `session.model.list` first on a session that has not listed models or run a turn; until then `modelId` is omitted.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ModelGetComplementaryCriticResult> getComplementaryCritic() {
+        return caller.invoke("session.model.getComplementaryCritic", java.util.Map.of("sessionId", this.sessionId), ModelGetComplementaryCriticResult.class);
     }
 
     /**

@@ -240,6 +240,8 @@ async def test_proxy_configuration_request_has_no_competing_http_deadline(monkey
     if method == "configure":
         path = "/config"
         payload = {"filePath": "fixture.yaml", "workDir": "fixture-workdir"}
+        # Each configuration states replayOnly, because the proxy keeps the previous value.
+        expected = {**payload, "replayOnly": False}
 
         async def invoke():
             await proxy.configure(payload["filePath"], payload["workDir"])
@@ -248,6 +250,7 @@ async def test_proxy_configuration_request_has_no_competing_http_deadline(monkey
     else:
         path = "/copilot-user-config"
         payload = {"token": "fixture-token", "response": {"login": "fixture-user"}}
+        expected = payload
 
         async def invoke():
             await proxy.set_copilot_user_by_token(payload["token"], payload["response"])
@@ -270,11 +273,32 @@ async def test_proxy_configuration_request_has_no_competing_http_deadline(monkey
     assert len(requests) == 1
     assert requests[0].method == "POST"
     assert str(requests[0].url) == f"http://proxy{path}"
-    assert json.loads(requests[0].content) == payload
+    assert json.loads(requests[0].content) == expected
     factory.assert_called_once_with(timeout=None)
     assert len(clients) == 1
     assert clients[0].timeout.as_dict() == dict.fromkeys(("connect", "read", "write", "pool"))
     assert clients[0].is_closed
+
+
+async def test_a_configuration_after_a_replay_only_one_turns_replay_only_off(monkeypatch):
+    # The proxy keeps replayOnly from the previous configuration when a request omits it,
+    # so a test that follows a replay-only fixture must turn it off explicitly.
+    proxy = CapiProxy()
+    proxy._proxy_url = "http://proxy"
+    actual_client = httpx.AsyncClient
+    bodies = []
+
+    def create_client(**kwargs):
+        def respond(request):
+            bodies.append(json.loads(request.content))
+            return httpx.Response(200)
+
+        return actual_client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", Mock(side_effect=create_client))
+    await proxy.configure("fixture.yaml", "fixture-workdir", replay_only=True)
+    await proxy.configure("next.yaml", "next-workdir")
+    assert [body["replayOnly"] for body in bodies] == [True, False]
 
 
 async def test_oauth_request_snapshot_has_no_competing_http_deadline(monkeypatch):

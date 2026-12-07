@@ -326,6 +326,7 @@ type (
 	PersistedBinaryResultType                                      = rpc.PersistedBinaryResultType
 	PlanChangedOperation                                           = rpc.PlanChangedOperation
 	PolicyHelperCapabilities                                       = rpc.PolicyHelperCapabilities
+	PolicyHelperDiagnostic                                         = rpc.PolicyHelperDiagnostic
 	PolicyHelperFailure                                            = rpc.PolicyHelperFailure
 	PolicyHelperFailureDetail                                      = rpc.PolicyHelperFailureDetail
 	PolicyHelperHelpLink                                           = rpc.PolicyHelperHelpLink
@@ -460,6 +461,7 @@ type (
 	SkillInvokedTrigger                                            = rpc.SkillInvokedTrigger
 	SkillsLoadedSkill                                              = rpc.SkillsLoadedSkill
 	SkillSource                                                    = rpc.SkillSource
+	SkillsTruncation                                               = rpc.SkillsTruncation
 	SubagentCompletedData                                          = rpc.SubagentCompletedData
 	SubagentConfiguredData                                         = rpc.SubagentConfiguredData
 	SubagentDeselectedData                                         = rpc.SubagentDeselectedData

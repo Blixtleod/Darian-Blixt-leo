@@ -47,6 +47,17 @@ final class SessionHostApi {
     }
 
     /**
+     * Returns the callback file sinks currently stored for the session. The original host reads them to configure its trajectory and events-log writers.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<HostCallbackFileSinksResult> getCallbackFileSinks() {
+        return caller.invoke("session.host.getCallbackFileSinks", java.util.Map.of("sessionId", this.sessionId), HostCallbackFileSinksResult.class);
+    }
+
+    /**
      * Waits until this canonical session generation starts disposal or this original host attachment closes. The original host uses this subscription to release its SDK handles and callback channels.
      *
      * @apiNote This method is experimental and may change in a future version.

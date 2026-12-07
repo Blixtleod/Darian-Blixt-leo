@@ -232,13 +232,16 @@ class E2ETestContext:
         if errors:
             raise ExceptionGroup("Failed to disconnect E2E sessions", errors)
 
-    async def configure_for_test(self, test_file: str, test_name: str):
+    async def configure_for_test(
+        self, test_file: str, test_name: str, *, replay_only: bool = False
+    ):
         """
         Configure the proxy for a specific test.
 
         Args:
             test_file: The test file name (e.g., "session" from "test_session.py")
             test_name: The test name (e.g., "should_have_stateful_conversation")
+            replay_only: If True, replay the snapshot without rewriting it.
         """
         await self.disconnect_sessions()
 
@@ -247,7 +250,7 @@ class E2ETestContext:
         abs_snapshot_path = str(snapshot_path.resolve())
 
         if self._proxy:
-            await self._proxy.configure(abs_snapshot_path, self.work_dir)
+            await self._proxy.configure(abs_snapshot_path, self.work_dir, replay_only=replay_only)
 
         # Keep the in-process runtime's isolated home intact until teardown stops
         # the runtime. Removing its open state files on POSIX can leave later tests

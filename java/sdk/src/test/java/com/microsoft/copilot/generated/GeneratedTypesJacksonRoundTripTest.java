@@ -36,7 +36,9 @@ import com.microsoft.copilot.generated.rpc.AuthLoginStepAwaiting;
 import com.microsoft.copilot.generated.rpc.SandboxConfig;
 import com.microsoft.copilot.generated.rpc.SandboxConfigUserPolicyFilesystem;
 import com.microsoft.copilot.generated.rpc.SessionAccountsLoginBeginResult;
-import com.microsoft.copilot.generated.rpc.SessionAccountsSwitchActiveParams;
+import com.microsoft.copilot.generated.rpc.SessionAccountsSetActiveParams;
+import com.microsoft.copilot.generated.rpc.SessionAuthStatus;
+import com.microsoft.copilot.generated.rpc.SessionGitHubAuthGetStatusResult;
 
 /**
  * Reflection-based Jackson round-trip test for all generated types in the
@@ -78,11 +80,22 @@ class GeneratedTypesJacksonRoundTripTest {
         assertEquals(MAPPER.readTree(loginJson), MAPPER.valueToTree(builtLogin));
 
         String accountJson = "{\"sessionId\":\"session\",\"accountId\":\"selected\"}";
-        var account = MAPPER.readValue(accountJson, SessionAccountsSwitchActiveParams.class);
+        var account = MAPPER.readValue(accountJson, SessionAccountsSetActiveParams.class);
         assertEquals("selected", account.accountId());
-        var builtAccount = SessionAccountsSwitchActiveParams.builder().sessionId("session").accountId("selected")
-                .build();
+        var builtAccount = SessionAccountsSetActiveParams.builder().sessionId("session").accountId("selected").build();
         assertEquals(MAPPER.readTree(accountJson), MAPPER.valueToTree(builtAccount));
+    }
+
+    @Test
+    void authStatusPreservesAdditionalCopilotQuotaCategories() throws IOException {
+        var wire = MAPPER.readTree("""
+                {"isAuthenticated":true,"login":"octocat","copilotUser":{
+                    "copilot_plan":"business","quota_snapshots":{"other":{"remaining":7}}
+                }}
+                """);
+        for (var type : List.of(SessionGitHubAuthGetStatusResult.class, SessionAuthStatus.class)) {
+            assertEquals(wire, MAPPER.valueToTree(MAPPER.treeToValue(wire, type)), type.getSimpleName());
+        }
     }
 
     @Test

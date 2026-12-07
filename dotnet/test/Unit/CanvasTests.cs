@@ -4,8 +4,10 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
@@ -171,7 +173,7 @@ public class CanvasTests
     public async Task CanvasHandlerBase_DefaultOnClose_Completes()
     {
         var handler = new TestHandler();
-        await handler.OnCloseAsync(new CanvasProviderCloseRequest(), CancellationToken.None);
+        await handler.OnCloseAsync(new CanvasCloseContext(new CanvasProviderCloseRequest(), CreateSession()), CancellationToken.None);
     }
 
     [Fact]
@@ -179,7 +181,7 @@ public class CanvasTests
     {
         var handler = new TestHandler();
         var ex = await Assert.ThrowsAsync<CanvasException>(
-            () => handler.OnActionAsync(new CanvasProviderInvokeActionRequest(), CancellationToken.None));
+            () => handler.OnActionAsync(new CanvasActionContext(new CanvasProviderInvokeActionRequest(), CreateSession()), CancellationToken.None));
         Assert.Equal("canvas_action_no_handler", ex.Code);
     }
 
@@ -280,7 +282,134 @@ public class CanvasTests
 
     private sealed class TestHandler : CanvasHandlerBase
     {
-        public override Task<CanvasProviderOpenResult> OnOpenAsync(CanvasProviderOpenRequest context, CancellationToken cancellationToken)
+        public override Task<CanvasProviderOpenResult> OnOpenAsync(CanvasOpenContext context, CancellationToken cancellationToken)
             => Task.FromResult(new CanvasProviderOpenResult { Url = "https://example.com" });
+    }
+
+    private static Rpc.ICanvasHandler InstallCanvasHandler(CopilotSession session, ICanvasHandler handler)
+    {
+        var setMethod = typeof(CopilotSession).GetMethod(
+            "SetCanvasHandler",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(setMethod);
+        setMethod!.Invoke(session, [handler]);
+
+        var apisProp = typeof(CopilotSession).GetProperty(
+            "ClientSessionApis",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(apisProp);
+        var apis = apisProp!.GetValue(session);
+        Assert.NotNull(apis);
+        var canvasProp = apis!.GetType().GetProperty("Canvas");
+        Assert.NotNull(canvasProp);
+        var adapter = canvasProp!.GetValue(apis) as Rpc.ICanvasHandler;
+        Assert.NotNull(adapter);
+        return adapter!;
+    }
+
+    [Fact]
+    public async Task CanvasHandler_CallbacksReceiveSessionAndWorkingDirectory()
+    {
+        var session = CreateSession();
+        CanvasOpenContext? openCtx = null;
+        CanvasActionContext? actionCtx = null;
+        CanvasCloseContext? closeCtx = null;
+
+        var handler = new SessionContextCanvasHandler(
+            ctx => openCtx = ctx,
+            ctx => actionCtx = ctx,
+            ctx => closeCtx = ctx);
+        var adapter = InstallCanvasHandler(session, handler);
+        var wireSession = new CanvasSessionContext { WorkingDirectory = "/workspace/dotnet" };
+
+        await adapter.OpenAsync(new CanvasProviderOpenRequest
+        {
+            SessionId = session.SessionId,
+            ExtensionId = "project:ctx",
+            CanvasId = "ctx",
+            InstanceId = "ctx-1",
+            Session = wireSession,
+        });
+        var invokeResult = await adapter.InvokeAsync(new CanvasProviderInvokeActionRequest
+        {
+            SessionId = session.SessionId,
+            ExtensionId = "project:ctx",
+            CanvasId = "ctx",
+            InstanceId = "ctx-1",
+            ActionName = "inspect",
+            Session = wireSession,
+        });
+        await adapter.CloseAsync(new CanvasProviderCloseRequest
+        {
+            SessionId = session.SessionId,
+            ExtensionId = "project:ctx",
+            CanvasId = "ctx",
+            InstanceId = "ctx-1",
+            Session = wireSession,
+        });
+
+        Assert.NotNull(openCtx);
+        Assert.Same(session, openCtx!.Session);
+        Assert.Equal("/workspace/dotnet", openCtx.WorkingDirectory);
+
+        Assert.NotNull(actionCtx);
+        Assert.Same(session, actionCtx!.Session);
+        Assert.Equal("/workspace/dotnet", actionCtx.WorkingDirectory);
+
+        Assert.NotNull(closeCtx);
+        Assert.Same(session, closeCtx!.Session);
+        Assert.Equal("/workspace/dotnet", closeCtx.WorkingDirectory);
+
+        var invokeElement = Assert.IsType<JsonElement>(invokeResult);
+        Assert.Equal(session.SessionId, invokeElement.GetProperty("sessionId").GetString());
+    }
+
+    [Fact]
+    public void CanvasContexts_ExposeEveryWireRequestPropertyExceptSession()
+    {
+        static void AssertCovers(Type contextType, Type wireType)
+        {
+            var wireProps = wireType
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Select(p => p.Name)
+                .Where(name => name != nameof(CanvasProviderOpenRequest.Session))
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray();
+            var ctxProps = contextType
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Select(p => p.Name)
+                .Where(name => name != nameof(CanvasOpenContext.Session) && name != nameof(CanvasOpenContext.WorkingDirectory))
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray();
+            Assert.Equal(wireProps, ctxProps);
+        }
+
+        AssertCovers(typeof(CanvasOpenContext), typeof(CanvasProviderOpenRequest));
+        AssertCovers(typeof(CanvasCloseContext), typeof(CanvasProviderCloseRequest));
+        AssertCovers(typeof(CanvasActionContext), typeof(CanvasProviderInvokeActionRequest));
+    }
+
+    private sealed class SessionContextCanvasHandler(
+        Action<CanvasOpenContext> onOpen,
+        Action<CanvasActionContext> onAction,
+        Action<CanvasCloseContext> onClose) : CanvasHandlerBase
+    {
+        public override Task<CanvasProviderOpenResult> OnOpenAsync(CanvasOpenContext context, CancellationToken cancellationToken = default)
+        {
+            onOpen(context);
+            return Task.FromResult(new CanvasProviderOpenResult { Url = "https://example.com/ctx" });
+        }
+
+        public override Task<object?> OnActionAsync(CanvasActionContext context, CancellationToken cancellationToken = default)
+        {
+            onAction(context);
+            return Task.FromResult<object?>(new JsonObject { ["sessionId"] = context.Session.SessionId });
+        }
+
+        public override Task OnCloseAsync(CanvasCloseContext context, CancellationToken cancellationToken = default)
+        {
+            onClose(context);
+            return Task.CompletedTask;
+        }
     }
 }

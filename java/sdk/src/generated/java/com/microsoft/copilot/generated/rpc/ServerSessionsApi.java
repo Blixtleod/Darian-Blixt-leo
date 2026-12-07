@@ -137,13 +137,26 @@ public final class ServerSessionsApi {
 
     /**
      * Lists canonical live session identities owned by this engine. Includes SDK and protocol sessions without scanning saved history or consulting terminal views.
+     * <p>
+     * Invokes the method with no params, applying the runtime defaults.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
     CompletableFuture<SessionsListActiveResult> listActive() {
-        return caller.invoke("sessions.listActive", java.util.Map.of(), SessionsListActiveResult.class);
+        return listActive(null);
+    }
+
+    /**
+     * Lists canonical live session identities owned by this engine. Includes SDK and protocol sessions without scanning saved history or consulting terminal views.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<SessionsListActiveResult> listActive(SessionsListActiveParams params) {
+        return caller.invoke("sessions.listActive", params == null ? java.util.Map.of() : params, SessionsListActiveResult.class);
     }
 
     /**
@@ -224,7 +237,7 @@ public final class ServerSessionsApi {
     }
 
     /**
-     * Resolves a UUID prefix across persisted sessions, including incomplete and detached sessions. Requires a trusted in-process CLI host.
+     * Resolves a UUID prefix across resident and persisted sessions, including incomplete and detached sessions. Requires a trusted in-process CLI host.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0

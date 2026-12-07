@@ -24,9 +24,11 @@ import javax.annotation.processing.Generated;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AccountGetQuotaParams(
-    /** Opaque account identifier returned by `account.getAllUsers`. When omitted, the current account is used. */
+    /** Opaque account identifier from account.list. Do not combine with selectionId or gitHubToken. */
+    @JsonProperty("accountId") String accountId,
+    /** Opaque credential selector returned by account.getAllUsers. */
     @JsonProperty("selectionId") String selectionId,
-    /** GitHub token accepted for compatibility with existing SDK clients. When provided, resolves this token instead of using the current account. */
+    /** GitHub token accepted for compatibility with existing SDK clients. When supported and provided, takes precedence over selectionId. */
     @JsonProperty("gitHubToken") String gitHubToken
 ) {
 
@@ -49,8 +51,20 @@ public record AccountGetQuotaParams(
      */
     public static final class Builder {
         private Builder() {}
+        private String accountId;
         private String selectionId;
         private String gitHubToken;
+
+        /**
+         * Sets the {@code accountId} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder accountId(String value) {
+            this.accountId = value;
+            return this;
+        }
 
         /**
          * Sets the {@code selectionId} property.
@@ -81,7 +95,7 @@ public record AccountGetQuotaParams(
          * @since 2.0.0
          */
         public AccountGetQuotaParams build() {
-            return new AccountGetQuotaParams(selectionId, gitHubToken);
+            return new AccountGetQuotaParams(accountId, selectionId, gitHubToken);
         }
     }
 }

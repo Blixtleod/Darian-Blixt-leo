@@ -996,6 +996,7 @@ export class CopilotClient {
     private requestAdapter: ReturnType<typeof createCopilotRequestAdapter> | null = null;
     private pendingMemoryStores = new Set<AbortController>();
     private messageWriter: TeardownResilientStreamMessageWriter | null = null;
+    private runtimeShutdownComplete: Promise<void> | null = null;
     private connectionClosed: boolean = false;
     // Disconnects the current connection without waiting for its reader to reach EOF.
     private retireClosedConnection: (() => Promise<void>) | null = null;
@@ -1882,14 +1883,20 @@ export class CopilotClient {
             !this.isExternalServer
         ) {
             const runtimeShutdownStart = Date.now();
-            const shutdownPromise = this.rpc.runtime.shutdown();
-            void shutdownPromise.catch(() => undefined);
-            try {
-                await withTimeout(
-                    shutdownPromise,
-                    RUNTIME_SHUTDOWN_TIMEOUT_MS,
-                    `runtime.shutdown timed out after ${RUNTIME_SHUTDOWN_TIMEOUT_MS}ms`
+            const shutdownPromise = withTimeout(
+                this.rpc.runtime.shutdown(),
+                RUNTIME_SHUTDOWN_TIMEOUT_MS,
+                `runtime.shutdown timed out after ${RUNTIME_SHUTDOWN_TIMEOUT_MS}ms`
+            );
+            if (this.connectionConfig.kind === "spawned-stdio") {
+                // stop() reports the result; connection teardown only needs its completion.
+                this.runtimeShutdownComplete = shutdownPromise.then(
+                    () => undefined,
+                    () => undefined
                 );
+            }
+            try {
+                await shutdownPromise;
                 this.logDebugTiming(
                     "CopilotClient.stop runtime shutdown complete",
                     runtimeShutdownStart
@@ -1904,6 +1911,8 @@ export class CopilotClient {
                         `Failed to gracefully shut down runtime: ${error instanceof Error ? error.message : String(error)}`
                     )
                 );
+            } finally {
+                this.runtimeShutdownComplete = null;
             }
         }
 
@@ -2770,6 +2779,7 @@ export class CopilotClient {
                     })),
                     search: config.tools?.search,
                     imageGeneration: config.tools?.imageGeneration,
+                    programmaticToolCalling: config.tools?.programmaticToolCalling,
                     availableTools: toolFilterOptions.availableTools,
                     excludedTools: toolFilterOptions.excludedTools,
                     largeOutput: toWireLargeOutput(config.tools?.largeOutput),
@@ -3308,6 +3318,7 @@ export class CopilotClient {
                     })),
                     search: config.tools?.search,
                     imageGeneration: config.tools?.imageGeneration,
+                    programmaticToolCalling: config.tools?.programmaticToolCalling,
                     largeOutput: toWireLargeOutput(config.tools?.largeOutput),
                 },
                 github: {
@@ -5533,7 +5544,13 @@ export class CopilotClient {
             if (messageWriter) messageWriter.suppressWriteErrors = true;
             // jsonrpc dispatches parsed messages asynchronously, one per event-loop
             // turn. Drain them before clearing callbacks and rejecting unanswered RPCs.
-            disconnected = connection.drain().then(markDisconnected);
+            // Stdio can close before its final reply is read or decoded. The
+            // owned shutdown's existing deadline, not close, decides that RPC's result.
+            const shutdownComplete = this.runtimeShutdownComplete;
+            const drained = connection.drain();
+            disconnected = (shutdownComplete ? drained.then(() => shutdownComplete) : drained).then(
+                markDisconnected
+            );
             return disconnected;
         };
         this.retireClosedConnection = disconnectAfterDrain;

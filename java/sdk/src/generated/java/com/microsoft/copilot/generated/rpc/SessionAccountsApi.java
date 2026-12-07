@@ -36,43 +36,18 @@ public final class SessionAccountsApi {
     }
 
     /**
-     * Lists known accounts, including saved identities and derived accounts even when automatic authentication is disabled. Listing does not select or sign in an account. The active entry identifies the session's selected account.
-     * <p>
-     * Invokes the method with no params, applying the runtime defaults.
+     * Reads the session's already-selected account, or null when none is resolved. Does not discover or apply credentials.
+     *
+     * @return a future that completes with the {@code Account} value,
+     *     or {@code null} when the result is absent. Callers must handle the
+     *     {@code null} completion value.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
-    public CompletableFuture<List<Account>> list() {
-        return list(null);
-    }
-
-    /**
-     * Lists known accounts, including saved identities and derived accounts even when automatic authentication is disabled. Listing does not select or sign in an account. The active entry identifies the session's selected account.
-     * <p>
-     * Note: the {@code sessionId} field in the params record is overridden
-     * by the session-scoped wrapper; any value provided is ignored.
-     *
-     * @apiNote This method is experimental and may change in a future version.
-     * @since 1.0.0
-     */
-    @CopilotExperimental
-    public CompletableFuture<List<Account>> list(SessionAccountsListParams params) {
-        com.fasterxml.jackson.databind.node.ObjectNode _p = params == null ? MAPPER.createObjectNode() : MAPPER.valueToTree(params);
-        _p.put("sessionId", this.sessionId);
-        return caller.invoke("session.accounts.list", _p, RpcMapper.INSTANCE.getTypeFactory().constructCollectionType(List.class, Account.class));
-    }
-
-    /**
-     * Gets the selected account and its credential-free identity metadata, including resolved Copilot user information when available.
-     *
-     * @apiNote This method is experimental and may change in a future version.
-     * @since 1.0.0
-     */
-    @CopilotExperimental
-    public CompletableFuture<SessionAccountsGetActiveResult> getActive() {
-        return caller.invoke("session.accounts.getActive", java.util.Map.of("sessionId", this.sessionId), SessionAccountsGetActiveResult.class);
+    public CompletableFuture<Account> getActive() {
+        return caller.invoke("session.accounts.getActive", java.util.Map.of("sessionId", this.sessionId), Account.class);
     }
 
     /**
@@ -96,26 +71,21 @@ public final class SessionAccountsApi {
      * @since 1.0.0
      */
     @CopilotExperimental
-    public CompletableFuture<Void> switchActive(SessionAccountsSwitchActiveParams params) {
+    public CompletableFuture<Void> setActive(SessionAccountsSetActiveParams params) {
         com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
         _p.put("sessionId", this.sessionId);
-        return caller.invoke("session.accounts.switchActive", _p, Void.class);
+        return caller.invoke("session.accounts.setActive", _p, Void.class);
     }
 
     /**
-     * Logs out the specified account, or the active account when accountId is omitted. Removes runtime-owned credentials without deleting externally owned credentials.
-     * <p>
-     * Note: the {@code sessionId} field in the params record is overridden
-     * by the session-scoped wrapper; any value provided is ignored.
+     * Logs out the session's active account without selecting a fallback. Removes runtime-owned credentials without deleting externally owned credentials. To remove another saved account, use account.logout.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
-    public CompletableFuture<Boolean> logout(SessionAccountsLogoutParams params) {
-        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
-        _p.put("sessionId", this.sessionId);
-        return caller.invoke("session.accounts.logout", _p, Boolean.class);
+    public CompletableFuture<Boolean> logout() {
+        return caller.invoke("session.accounts.logout", java.util.Map.of("sessionId", this.sessionId), Boolean.class);
     }
 
     /**

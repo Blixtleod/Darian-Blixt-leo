@@ -1078,13 +1078,14 @@ impl JsonRpcClient {
         ),
     ) {
         let mut reader = BufReader::new(reader);
+        let mut header_line = String::with_capacity(FRAME_PREFIX);
         let (connection_closed, cancellable_requests, raw_requests) = connection;
 
         loop {
             let message = tokio::select! {
                 biased;
                 _ = connection_closed.cancelled() => break,
-                message = Self::read_message(&mut reader, &pending_requests, &raw_requests) => message,
+                message = Self::read_message(&mut reader, &mut header_line, &pending_requests, &raw_requests) => message,
             };
             match message {
                 Ok(Some(IncomingMessage::Message(message))) => match message {
@@ -1391,15 +1392,15 @@ impl JsonRpcClient {
 
     async fn read_message(
         reader: &mut BufReader<impl AsyncRead + Unpin>,
+        line: &mut String,
         pending_requests: &RwLock<HashMap<u64, PendingRequest>>,
         raw_requests: &AtomicUsize,
     ) -> Result<Option<IncomingMessage>, Error> {
-        let mut line = String::new();
         let mut content_length = None;
 
         loop {
             line.clear();
-            if reader.read_line(&mut line).await? == 0 {
+            if reader.read_line(line).await? == 0 {
                 return Ok(None);
             }
 
@@ -1417,6 +1418,8 @@ impl JsonRpcClient {
             }
         }
 
+        // Don't retain an unusually large peer header for the lifetime of the connection.
+        line.shrink_to(FRAME_PREFIX);
         let Some(length) = content_length else {
             return Err(ErrorKind::Protocol(ProtocolErrorKind::MissingContentLength).into());
         };
@@ -1724,8 +1727,10 @@ impl JsonRpcClient {
                 | "session.resume"
                 | "host.telemetry.prepare"
         );
-        let retain_callback_on_drop = matches!(method, "session.delete" | "host.telemetry.prepare")
-            && matches!(mode, ResponseMode::Parsed(Some(_)));
+        let retain_callback_on_drop = matches!(
+            method,
+            "session.delete" | "host.telemetry.prepare" | "session.detach"
+        ) && matches!(mode, ResponseMode::Parsed(Some(_)));
         let frame = encode_frame(&request)?;
         let method = request.method;
         let (tx, rx) = oneshot::channel();

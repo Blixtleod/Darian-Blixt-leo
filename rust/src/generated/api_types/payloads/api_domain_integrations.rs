@@ -17,9 +17,9 @@ pub use session_events::{
     McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource,
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
-    PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
-    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
+    PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
+    ReasoningSummary, RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode,
+    ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
     UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
@@ -779,10 +779,12 @@ pub(crate) struct ExtensionsHostState {
     pub config_dir: Option<String>,
     /// Extension configuration, session negotiation, or initial extension startup remains active.
     pub initial_startup_pending: bool,
+    /// Retained extension outcome when the original application supplies readiness.
+    pub reconciliation: Option<ExtensionsHostReconciliation>,
     /// An SDK create or resume explicitly disabled extensions for this session.
     pub user_opted_out: bool,
 }
-crate::record_serde::wire_record!(ExtensionsHostState { config_dir: "configDir" if is_none, initial_startup_pending: "initialStartupPending", user_opted_out: "userOptedOut" });
+crate::record_serde::wire_record!(ExtensionsHostState { config_dir: "configDir" if is_none, initial_startup_pending: "initialStartupPending", reconciliation: "reconciliation" if is_none, user_opted_out: "userOptedOut" });
 
 /// Session-owned extension source overrides. These do not enable extensions or activate plugins.
 ///
@@ -2184,6 +2186,31 @@ impl McpConfigRemoveOptions {
     }
 }
 
+/// The session's host-provided MCP configuration and its reload revision.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct McpConfigState {
+    /// Whether a host-driven MCP load has completed for this session.
+    pub ensured: bool,
+    /// The built-in GitHub MCP tool configuration, when one is set.
+    pub github_mcp_tool_config: Option<serde_json::Value>,
+    /// Whether the user widened the built-in GitHub MCP tool surface.
+    pub github_mcp_user_override: bool,
+    /// The host-provided MCP server map, when one is set.
+    pub mcp_servers: Option<serde_json::Value>,
+    /// Whether this session owns its MCP host rather than borrowing a parent host.
+    pub owns_host: bool,
+    /// Opaque reload revision. With `awaitReload`, the revision of the admitted configuration. Without it, a readiness token that also changes while managed MCP policy input is pending.
+    pub reload_revision: String,
+}
+crate::record_serde::wire_record!(McpConfigState { ensured: "ensured", github_mcp_tool_config: "githubMcpToolConfig" if is_none, github_mcp_user_override: "githubMcpUserOverride", mcp_servers: "mcpServers" if is_none, owns_host: "ownsHost", reload_revision: "reloadRevision" });
+
 /// MCP server name and replacement configuration to write to user configuration.
 ///
 /// <div class="warning">
@@ -2685,6 +2712,21 @@ pub struct McpExternalClientSnapshot {
     pub tools: Vec<serde_json::Value>,
 }
 crate::record_serde::wire_record!(McpExternalClientSnapshot { config: "config" if is_none, instructions: "instructions" if is_none, server_capabilities: "serverCapabilities" if is_none, server_name: "serverName", server_version: "serverVersion", tools: "tools" });
+
+/// Selects whether the MCP configuration state read waits for an in-flight reload.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct McpGetConfigStateRequest {
+    /// Wait until no reload holds the session's MCP reload lock, then read the admitted configuration and its reload revision. When omitted or false, read the current state without waiting.
+    pub await_reload: Option<bool>,
+}
+crate::record_serde::wire_record!(McpGetConfigStateRequest { await_reload: "awaitReload" if is_none });
 
 /// One invocation's GitHub MCP tool overrides.
 ///
@@ -8743,6 +8785,16 @@ pub type McpPlanSecretReference = String;
 ///
 /// </div>
 pub type McpSecretsSaveResult = McpSecretSaveResult;
+
+/// Number of extension hosts signaled across the process.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type ExtensionsBeginProcessShutdownResult = i64;
 
 /// Canonical digest algorithm for a validated MCP card
 ///

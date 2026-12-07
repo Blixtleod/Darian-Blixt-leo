@@ -55,8 +55,6 @@ public final class SessionRpc {
     public final SessionGitHubAuthApi gitHubAuth;
     /** API methods for the {@code accounts} namespace. */
     public final SessionAccountsApi accounts;
-    /** API methods for the {@code authProviders} namespace. */
-    public final SessionAuthProvidersApi authProviders;
     /** API methods for the {@code debug} namespace. */
     public final SessionDebugApi debug;
     /** API methods for the {@code canvas} namespace. */
@@ -135,6 +133,8 @@ public final class SessionRpc {
     public final SessionShellApi shell;
     /** API methods for the {@code history} namespace. */
     public final SessionHistoryApi history;
+    /** API methods for the {@code memoryPressure} namespace. */
+    final SessionMemoryPressureApi memoryPressure;
     /** API methods for the {@code queue} namespace. */
     public final SessionQueueApi queue;
     /** API methods for the {@code usage} namespace. */
@@ -178,7 +178,6 @@ public final class SessionRpc {
         this.sandbox = new SessionSandboxApi(caller, sessionId);
         this.gitHubAuth = new SessionGitHubAuthApi(caller, sessionId);
         this.accounts = new SessionAccountsApi(caller, sessionId);
-        this.authProviders = new SessionAuthProvidersApi(caller, sessionId);
         this.debug = new SessionDebugApi(caller, sessionId);
         this.canvas = new SessionCanvasApi(caller, sessionId);
         this.canvasSource = new SessionCanvasSourceApi(caller, sessionId);
@@ -218,6 +217,7 @@ public final class SessionRpc {
         this.contentExclusion = new SessionContentExclusionApi(caller, sessionId);
         this.shell = new SessionShellApi(caller, sessionId);
         this.history = new SessionHistoryApi(caller, sessionId);
+        this.memoryPressure = new SessionMemoryPressureApi(caller, sessionId);
         this.queue = new SessionQueueApi(caller, sessionId);
         this.usage = new SessionUsageApi(caller, sessionId);
         this.quota = new SessionQuotaApi(caller, sessionId);

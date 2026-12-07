@@ -168,17 +168,6 @@ public final class SessionGitHubAuthApi {
     }
 
     /**
-     * Logs out the session's current GitHub authentication.
-     *
-     * @apiNote This method is experimental and may change in a future version.
-     * @since 1.0.0
-     */
-    @CopilotExperimental
-    CompletableFuture<Boolean> logout() {
-        return caller.invoke("session.gitHubAuth.logout", java.util.Map.of("sessionId", this.sessionId), Boolean.class);
-    }
-
-    /**
      * Logs out a specific GitHub authentication.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden
@@ -195,14 +184,14 @@ public final class SessionGitHubAuthApi {
     }
 
     /**
-     * Gets validation errors from the most recent authentication attempt.
+     * Waits until staff-mode activation settles for the session's current account. Returns true only for the one call that claims this runtime's activation notice, and false when the account was already configured, the session closes, or the caller detaches. A pending or ineligible account keeps waiting for a later account.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
-    CompletableFuture<List<AuthValidationError>> lastAuthErrors() {
-        return caller.invoke("session.gitHubAuth.lastAuthErrors", java.util.Map.of("sessionId", this.sessionId), RpcMapper.INSTANCE.getTypeFactory().constructCollectionType(List.class, AuthValidationError.class));
+    CompletableFuture<Boolean> waitForStaffModeActivation() {
+        return caller.invoke("session.gitHubAuth.waitForStaffModeActivation", java.util.Map.of("sessionId", this.sessionId), Boolean.class);
     }
 
 }

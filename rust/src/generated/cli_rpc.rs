@@ -11,7 +11,7 @@
 #![allow(dead_code)]
 
 use super::cli_api_types::{rpc_methods, *};
-use crate::session::Session;
+use crate::session::SessionRpcTarget;
 use crate::{Client, Error};
 
 /// Session method paths for in-process host adapters.
@@ -1195,6 +1195,13 @@ impl<'a> ClientRpcSession<'a> {
         }
     }
 
+    /// `session.memoryPressure.*` sub-namespace.
+    pub fn memory_pressure(&self) -> ClientRpcSessionMemoryPressure<'a> {
+        ClientRpcSessionMemoryPressure {
+            client: self.client,
+        }
+    }
+
     /// `session.remote.*` sub-namespace.
     pub fn remote(&self) -> ClientRpcSessionRemote<'a> {
         ClientRpcSessionRemote {
@@ -1788,6 +1795,108 @@ impl<'a> ClientRpcSessionMcpSource<'a> {
     }
 }
 
+/// `session.memoryPressure.*` RPCs.
+#[derive(Clone, Copy)]
+pub struct ClientRpcSessionMemoryPressure<'a> {
+    pub(crate) client: &'a Client,
+}
+
+impl<'a> ClientRpcSessionMemoryPressure<'a> {
+    /// Decides whether host memory pressure that the host's own relief did not clear warrants an emergency compaction of this session. Retires delivered idle agents first, then applies the session's compaction eligibility and cooldown and the process-wide gate that admits one emergency compaction at a time. A returned attempt holds the gate until the host reports it with `memoryPressure.finishCompaction`. Requires the trusted in-process CLI host.
+    ///
+    /// Wire method: `session.memoryPressure.respond`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Host heap reading for a memory-pressure response that host relief did not clear.
+    ///
+    /// # Returns
+    ///
+    /// The runtime's decision for a memory-pressure response.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn respond(
+        &self,
+        params: SessionMemoryPressureRespondParams,
+    ) -> Result<MemoryPressureRespondResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::SESSION_MEMORYPRESSURE_RESPOND,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Records how an emergency compaction attempt from `memoryPressure.respond` ended, releases the process-wide gate, and reports the outcome to telemetry. Requires the trusted in-process CLI host.
+    ///
+    /// Wire method: `session.memoryPressure.finishCompaction`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Outcome of an emergency compaction attempt that `memoryPressure.respond` started.
+    ///
+    /// # Returns
+    ///
+    /// Result of finishing an emergency compaction attempt.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn finish_compaction(
+        &self,
+        params: SessionMemoryPressureFinishCompactionParams,
+    ) -> Result<MemoryPressureFinishCompactionResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::SESSION_MEMORYPRESSURE_FINISHCOMPACTION,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Reports to telemetry a memory-pressure response that the host ended before it called `memoryPressure.respond`. Repeated outcomes are thinned. Requires the trusted in-process CLI host.
+    ///
+    /// Wire method: `session.memoryPressure.reportRelief`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - A memory-pressure response that the host ended before it asked for a runtime decision.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn report_relief(
+        &self,
+        params: SessionMemoryPressureReportReliefParams,
+    ) -> Result<(), Error> {
+        let wire_params = serde_json::to_value(params)?;
+        let _: serde::de::IgnoredAny = self
+            .client
+            .call_typed(
+                rpc_methods::SESSION_MEMORYPRESSURE_REPORTRELIEF,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
+}
+
 /// `session.remote.*` RPCs.
 #[derive(Clone, Copy)]
 pub struct ClientRpcSessionRemote<'a> {
@@ -2031,10 +2140,10 @@ impl<'a> ClientRpcSessionTaskAnalytics<'a> {
     }
 }
 
-/// Typed view over a [`Session`]'s RPC namespace.
+/// Typed view over a [`crate::session::Session`]'s RPC namespace.
 #[derive(Clone, Copy)]
 pub(crate) struct SessionRpc<'a> {
-    pub(crate) session: &'a Session,
+    pub(crate) session: &'a dyn SessionRpcTarget,
 }
 
 impl<'a> SessionRpc<'a> {}

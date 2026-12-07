@@ -739,6 +739,18 @@ struct StartupOptions {
     /// native binder. The SDK retains it until its host closes. This cannot
     /// be combined with an attached server, a borrowed session, or [`Self::github_token`].
     pub in_process_auth_owner: Option<Arc<dyn InProcessAuthOwner>>,
+    /// The Copilot CLI hosts this runtime for its own terminal session.
+    ///
+    /// Without [`Self::in_process_auth_owner`], the runtime's own server
+    /// account then takes the CLI's startup auth configuration.
+    #[doc(hidden)]
+    pub in_process_cli_host: bool,
+    /// Name of the environment variable that holds the startup GitHub token.
+    ///
+    /// Only used with SDK-owned in-process startup. This cannot be combined
+    /// with [`Self::in_process_auth_owner`] or [`Self::github_token`].
+    #[doc(hidden)]
+    pub in_process_auth_token_env_var: Option<String>,
     /// Session defaults applied before an SDK-owned in-process host accepts connections.
     pub in_process_host_configuration: Option<serde_json::Value>,
     /// Process facts and memory samples for an original owned in-process host.
@@ -945,6 +957,11 @@ impl std::fmt::Debug for StartupOptions {
             .field(
                 "in_process_runtime_library_path",
                 &self.in_process_runtime_library_path,
+            )
+            .field("in_process_cli_host", &self.in_process_cli_host)
+            .field(
+                "in_process_auth_token_env_var",
+                &self.in_process_auth_token_env_var,
             )
             .field(
                 "bundled_cli_extract_directory",
@@ -1250,6 +1267,8 @@ impl Default for StartupOptions {
             in_process_session_binding: None,
             in_process_runtime_library_path: None,
             in_process_auth_owner: None,
+            in_process_cli_host: false,
+            in_process_auth_token_env_var: None,
             in_process_host_configuration: None,
             in_process_host_telemetry: None,
             bundled_cli_extract_directory: None,
@@ -1551,7 +1570,7 @@ struct ClientInner {
     session_fs_binary_declared: bool,
     session_fs_read_file_range_declared: bool,
     session_fs_provider_resolver: OnceLock<Arc<dyn SessionFsProviderResolver>>,
-    handoff_progress: Arc<OnceLock<mpsc::UnboundedSender<serde_json::Value>>>,
+    handoff_progress: Arc<OnceLock<mpsc::UnboundedSender<session_handoff::ProgressInput>>>,
     /// Inbound `llmInference.*` dispatcher, installed when
     /// [`StartupOptions::request_handler`] is set.
     llm_inference: OnceLock<Arc<copilot_request_handler::CopilotRequestDispatcher>>,
@@ -1927,6 +1946,7 @@ impl Client {
         native_session_id: &str,
         replay_plan_token: u32,
         clear_external_tool_definitions: bool,
+        auto_tier: Option<&str>,
     ) -> Result<()> {
         let library = self.in_process_library_path().ok_or_else(|| {
             Error::with_message(
@@ -1944,6 +1964,7 @@ impl Client {
             "nativeSessionId": native_session_id,
             "replayPlanToken": replay_plan_token,
             "clearExternalToolDefinitions": clear_external_tool_definitions,
+            "autoTier": auto_tier,
         })
         .to_string();
         let construction =
@@ -2033,6 +2054,24 @@ impl Client {
             return Err(Error::with_message(
                 ErrorKind::InvalidConfig,
                 "a live auth owner cannot be combined with github_token",
+            ));
+        }
+        if (options.in_process_cli_host || options.in_process_auth_token_env_var.is_some())
+            && (!matches!(options.transport, Transport::InProcess)
+                || options.in_process_server_id.is_some()
+                || options.in_process_session_binding.is_some())
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "CLI startup auth requires SDK-owned in-process startup",
+            ));
+        }
+        if options.in_process_auth_token_env_var.is_some()
+            && (options.in_process_auth_owner.is_some() || options.github_token.is_some())
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "a startup token environment variable cannot be combined with another credential",
             ));
         }
         if options.in_process_host_configuration.is_some()
@@ -2406,9 +2445,11 @@ impl Client {
                             "COPILOT_SDK_AUTH_TOKEN".to_string(),
                         ]);
                     }
-                    let use_logged_in_user = options
-                        .use_logged_in_user
-                        .unwrap_or(options.github_token.is_none());
+                    args.extend(Self::in_process_cli_auth_args(&options));
+                    let use_logged_in_user = options.use_logged_in_user.unwrap_or(
+                        options.github_token.is_none()
+                            && options.in_process_auth_token_env_var.is_none(),
+                    );
                     if !use_logged_in_user {
                         args.push("--no-auto-login".to_string());
                     }
@@ -3116,6 +3157,14 @@ impl Client {
                         sessions.detached(&session_id, token);
                         continue;
                     }
+                    #[cfg(any(feature = "local-runtime", test))]
+                    router::DispatcherInput::HandoffProgressBarrier(completed) => {
+                        if let Some(progress) = handoff_progress.get() {
+                            let _ =
+                                progress.send(session_handoff::ProgressInput::Barrier(completed));
+                        }
+                        continue;
+                    }
                 };
                 let Some(params) = notification.params else {
                     continue;
@@ -3144,7 +3193,7 @@ impl Client {
                     }
                     "sessionHandoff.progress" => {
                         if let Some(progress) = handoff_progress.get() {
-                            let _ = progress.send(params);
+                            let _ = progress.send(session_handoff::ProgressInput::Update(params));
                         }
                     }
                     _ => {}
@@ -3228,6 +3277,31 @@ impl Client {
             .into_iter()
             .flatten()
             .chain((!use_logged_in).then_some("--no-auto-login"))
+    }
+
+    /// Returns the startup auth flags for an SDK-owned in-process CLI host.
+    ///
+    /// The runtime applies the Entra flags only to a CLI host without a
+    /// process auth owner. The token flag names a variable, not its value.
+    #[cfg(all(feature = "runtime", any(feature = "in-process", test)))]
+    fn in_process_cli_auth_args(options: &StartupOptions) -> Vec<String> {
+        let mut args = Vec::new();
+        if options.in_process_cli_host {
+            args.push("--cli-sdk-server".to_owned());
+            if let Some(entra) = &options.entra {
+                args.push(format!("--entra-client-id={}", entra.client_id));
+                if let Some(name) = &entra.mats_app_name {
+                    args.push(format!("--entra-mats-app-name={name}"));
+                }
+                if let Some(id) = &entra.one_auth_application_id {
+                    args.push(format!("--entra-one-auth-application-id={id}"));
+                }
+            }
+        }
+        if let Some(name) = &options.in_process_auth_token_env_var {
+            args.extend(["--auth-token-env".to_owned(), name.clone()]);
+        }
+        args
     }
 
     /// Returns `--session-idle-timeout <secs>` when
@@ -3502,7 +3576,26 @@ impl Client {
         method: &str,
         params: Option<serde_json::Value>,
     ) -> Result<serde_json::Value> {
-        self.call_with_inline_callback(method, params, None).await
+        #[cfg(feature = "local-runtime")]
+        let abandoned = (method == "session.detach")
+            .then_some(params.as_ref())
+            .flatten()
+            .and_then(|params| {
+                Some((
+                    SessionId::from(params.get("sessionId")?.as_str()?),
+                    params.get("attachmentId")?.as_str()?.to_owned(),
+                ))
+            });
+        let result = self.call_with_inline_callback(method, params, None).await;
+        #[cfg(feature = "local-runtime")]
+        if result.is_err()
+            && let Some((session_id, attachment_id)) = abandoned
+        {
+            self.inner
+                .router
+                .complete_terminal_attachment(&session_id, &attachment_id, false);
+        }
+        result
     }
 
     pub(crate) async fn call_typed<T: serde::de::DeserializeOwned>(
@@ -3514,7 +3607,11 @@ impl Client {
         let preserve_error_text = Self::preserve_rpc_error_text(method);
         let session_id = params
             .as_ref()
-            .and_then(|params| params.get("sessionId"))
+            .and_then(|params| {
+                params
+                    .get("sessionId")
+                    .or_else(|| params.get("controllerSessionId"))
+            })
             .and_then(serde_json::Value::as_str)
             .map(SessionId::from);
         let mut response = self.inner.rpc.send_raw_request(method, params).await?;
@@ -3548,13 +3645,14 @@ impl Client {
         let preserve_error_text = Self::preserve_rpc_error_text(method);
         let session_id = params
             .as_ref()
-            .and_then(|p| p.get("sessionId"))
+            .and_then(|p| p.get("sessionId").or_else(|| p.get("controllerSessionId")))
             .and_then(|v| v.as_str())
             .map(SessionId::from);
-        let request = self
-            .inner
-            .rpc
-            .begin_request_with_inline_callback(method, params, None)?;
+        let inline_callback = self.resume_detach_callback(method, params.as_ref());
+        let request =
+            self.inner
+                .rpc
+                .begin_request_with_inline_callback(method, params, inline_callback)?;
         Ok(async move { Self::call_result(request.await?, session_id, preserve_error_text) })
     }
 
@@ -3623,9 +3721,11 @@ impl Client {
         params: Option<serde_json::Value>,
         inline_callback: Option<crate::jsonrpc::InlineResponseCallback>,
     ) -> impl std::future::Future<Output = Result<serde_json::Value>> + Send + 'static + use<> {
+        let inline_callback =
+            inline_callback.or_else(|| self.resume_detach_callback(method, params.as_ref()));
         let session_id: Option<SessionId> = params
             .as_ref()
-            .and_then(|p| p.get("sessionId"))
+            .and_then(|p| p.get("sessionId").or_else(|| p.get("controllerSessionId")))
             .and_then(|v| v.as_str())
             .map(SessionId::from);
         let request = self.request_method(method).map(|method| {
@@ -3641,6 +3741,30 @@ impl Client {
             let response = request.await?;
             Self::call_result(response, session_id, preserve_error_text)
         }
+    }
+
+    fn resume_detach_callback(
+        &self,
+        method: &str,
+        params: Option<&serde_json::Value>,
+    ) -> Option<crate::jsonrpc::InlineResponseCallback> {
+        #[cfg(feature = "local-runtime")]
+        if method == "session.detach" {
+            let params = params?;
+            let session_id = SessionId::from(params.get("sessionId")?.as_str()?);
+            let attachment_id = params.get("attachmentId")?.as_str()?.to_owned();
+            let inner = Arc::downgrade(&self.inner);
+            return Some(Box::new(move |_| {
+                if let Some(inner) = inner.upgrade() {
+                    inner
+                        .router
+                        .complete_terminal_attachment(&session_id, &attachment_id, false);
+                }
+                Ok(())
+            }));
+        }
+        let _ = (method, params);
+        None
     }
 
     fn preserve_rpc_error_text(method: &str) -> bool {

@@ -129,6 +129,13 @@ pub mod rpc_methods {
     pub const SESSION_SKILLSSOURCE_GETDIAGNOSTICS: &str = "session.skillsSource.getDiagnostics";
     /// `session.taskAnalytics.flushBeforeExit`
     pub const SESSION_TASKANALYTICS_FLUSHBEFOREEXIT: &str = "session.taskAnalytics.flushBeforeExit";
+    /// `session.memoryPressure.respond`
+    pub const SESSION_MEMORYPRESSURE_RESPOND: &str = "session.memoryPressure.respond";
+    /// `session.memoryPressure.finishCompaction`
+    pub const SESSION_MEMORYPRESSURE_FINISHCOMPACTION: &str =
+        "session.memoryPressure.finishCompaction";
+    /// `session.memoryPressure.reportRelief`
+    pub const SESSION_MEMORYPRESSURE_REPORTRELIEF: &str = "session.memoryPressure.reportRelief";
     /// `session.cafeMetrics.attach`
     pub const SESSION_CAFEMETRICS_ATTACH: &str = "session.cafeMetrics.attach";
     /// `session.cafeMetrics.detach`
@@ -1461,6 +1468,38 @@ crate::record_serde::wire_record!(McpOauthTestConnectionResultFailed {
     error: "error",
     status: "status"
 });
+
+/// Result of finishing an emergency compaction attempt.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct MemoryPressureFinishCompactionResult {
+    /// Outcome the session's governor recorded.
+    pub recorded_outcome: MemoryPressureRecordedOutcome,
+}
+crate::record_serde::wire_record!(MemoryPressureFinishCompactionResult {
+    recorded_outcome: "recordedOutcome"
+});
+
+/// The runtime's decision for a memory-pressure response.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct MemoryPressureRespondResult {
+    /// Emergency compaction attempt the host must run and then finish with `memoryPressure.finishCompaction`. Absent when the runtime started no compaction.
+    pub attempt: Option<i64>,
+}
+crate::record_serde::wire_record!(MemoryPressureRespondResult { attempt: "attempt" if is_none });
 
 /// Default resolution only needs the catalog billing multiplier.
 ///
@@ -3068,6 +3107,98 @@ crate::record_serde::wire_record!(SessionTaskAnalyticsFlushBeforeExitParams {
     session_id: "sessionId"
 });
 
+/// Host heap reading for a memory-pressure response that host relief did not clear.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionMemoryPressureRespondParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+    /// Whether the host heap is at or above its critical threshold. Critical pressure skips the wait for retired agents to finish tearing down and the session's compaction cooldown.
+    pub critical_pressure: bool,
+}
+crate::record_serde::wire_record!(SessionMemoryPressureRespondParams {
+    session_id: "sessionId",
+    critical_pressure: "criticalPressure"
+});
+
+/// The runtime's decision for a memory-pressure response.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionMemoryPressureRespondResult {
+    /// Emergency compaction attempt the host must run and then finish with `memoryPressure.finishCompaction`. Absent when the runtime started no compaction.
+    pub attempt: Option<i64>,
+}
+crate::record_serde::wire_record!(SessionMemoryPressureRespondResult { attempt: "attempt" if is_none });
+
+/// Outcome of an emergency compaction attempt that `memoryPressure.respond` started.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionMemoryPressureFinishCompactionParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+    /// Attempt that `memoryPressure.respond` returned.
+    pub attempt: i64,
+    /// How the attempt ended.
+    pub outcome: MemoryPressureCompactionOutcome,
+    /// Why the attempt failed. Allowed only with a `failure` outcome.
+    pub failure_kind: Option<MemoryPressureFailureKind>,
+}
+crate::record_serde::wire_record!(SessionMemoryPressureFinishCompactionParams { session_id: "sessionId", attempt: "attempt", outcome: "outcome", failure_kind: "failureKind" if is_none });
+
+/// Result of finishing an emergency compaction attempt.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionMemoryPressureFinishCompactionResult {
+    /// Outcome the session's governor recorded.
+    pub recorded_outcome: MemoryPressureRecordedOutcome,
+}
+crate::record_serde::wire_record!(SessionMemoryPressureFinishCompactionResult {
+    recorded_outcome: "recordedOutcome"
+});
+
+/// A memory-pressure response that the host ended before it asked for a runtime decision.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionMemoryPressureReportReliefParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+    /// How the host ended the response.
+    pub outcome: MemoryPressureReliefOutcome,
+    /// Number of host cache items released, for a `relieved_by_host` outcome.
+    pub released_count: Option<i64>,
+}
+crate::record_serde::wire_record!(SessionMemoryPressureReportReliefParams { session_id: "sessionId", outcome: "outcome", released_count: "releasedCount" if is_none });
+
 /// Identifies the target session.
 ///
 /// <div class="warning">
@@ -4333,6 +4464,175 @@ impl<'de> Deserialize<'de> for McpOauthTestConnectionTransport {
         Ok(match index {
             0 => Self::Http,
             1 => Self::Sse,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// How the host's emergency compaction attempt ended.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum MemoryPressureCompactionOutcome {
+    /// The compaction completed and relieved the heap.
+    #[serde(rename = "success")]
+    Success,
+    /// The compaction was cancelled.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    /// The compaction failed or left the heap under pressure.
+    #[serde(rename = "failure")]
+    Failure,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MemoryPressureCompactionOutcome {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MemoryPressureCompactionOutcome",
+            &["success", "cancelled", "failure", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::Success,
+            1 => Self::Cancelled,
+            2 => Self::Failure,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Why the host reports an emergency compaction attempt as failed.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum MemoryPressureFailureKind {
+    /// The compaction completed but the heap stayed under pressure.
+    #[serde(rename = "heap_still_under_pressure")]
+    HeapStillUnderPressure,
+    /// The compaction threw an error.
+    #[serde(rename = "compaction_error")]
+    CompactionError,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MemoryPressureFailureKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MemoryPressureFailureKind",
+            &["heap_still_under_pressure", "compaction_error", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::HeapStillUnderPressure,
+            1 => Self::CompactionError,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Outcome the session's memory-pressure governor recorded for an attempt.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum MemoryPressureRecordedOutcome {
+    /// The governor recorded a success.
+    #[serde(rename = "success")]
+    Success,
+    /// The governor recorded a cancellation.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    /// The governor recorded a failure and applied its backoff.
+    #[serde(rename = "failure")]
+    Failure,
+    /// A newer attempt replaced this one, so the governor ignored the report.
+    #[serde(rename = "superseded")]
+    Superseded,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MemoryPressureRecordedOutcome {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MemoryPressureRecordedOutcome",
+            &["success", "cancelled", "failure", "superseded", "Unknown"],
+            Some(4),
+        )?;
+        Ok(match index {
+            0 => Self::Success,
+            1 => Self::Cancelled,
+            2 => Self::Failure,
+            3 => Self::Superseded,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// How the host ended a memory-pressure response before it asked for a runtime decision.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum MemoryPressureReliefOutcome {
+    /// A recent forced garbage collection throttled this response.
+    #[serde(rename = "gc_throttled")]
+    GcThrottled,
+    /// A forced garbage collection cleared the pressure.
+    #[serde(rename = "relieved_by_gc")]
+    RelievedByGc,
+    /// Releasing host caches cleared the pressure.
+    #[serde(rename = "relieved_by_host")]
+    RelievedByHost,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MemoryPressureReliefOutcome {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MemoryPressureReliefOutcome",
+            &[
+                "gc_throttled",
+                "relieved_by_gc",
+                "relieved_by_host",
+                "Unknown",
+            ],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::GcThrottled,
+            1 => Self::RelievedByGc,
+            2 => Self::RelievedByHost,
             _ => Self::Unknown,
         })
     }

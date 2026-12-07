@@ -587,6 +587,28 @@ func (r AccountLoginProcessResultWeb) MarshalJSON() ([]byte, error) {
 	})
 }
 
+func (r *AccountLogoutOptions) UnmarshalJSON(data []byte) error {
+	type rawAccountLogoutOptions struct {
+		AccountID   *string         `json:"accountId,omitempty"`
+		AuthInfo    json.RawMessage `json:"authInfo,omitempty"`
+		SelectionID *string         `json:"selectionId,omitempty"`
+	}
+	var raw rawAccountLogoutOptions
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	r.AccountID = raw.AccountID
+	if raw.AuthInfo != nil {
+		value, err := unmarshalAuthInfo(raw.AuthInfo)
+		if err != nil {
+			return err
+		}
+		r.AuthInfo = value
+	}
+	r.SelectionID = raw.SelectionID
+	return nil
+}
+
 func (r *AccountLogoutRequest) UnmarshalJSON(data []byte) error {
 	type rawAccountLogoutRequest struct {
 		AuthInfo    json.RawMessage `json:"authInfo,omitempty"`
@@ -17347,6 +17369,11 @@ func (r UserSettingsValidateRequest) MarshalJSON() ([]byte, error) {
 	return settingsMarshalJSON(wire(r))
 }
 
+func (r UserSettingsWriteAllIfUnchangedRequest) MarshalJSON() ([]byte, error) {
+	type wire UserSettingsWriteAllIfUnchangedRequest
+	return settingsMarshalJSON(wire(r))
+}
+
 func (r UserSettingsWriteAllRequest) MarshalJSON() ([]byte, error) {
 	type wire UserSettingsWriteAllRequest
 	return settingsMarshalJSON(wire(r))
@@ -17697,6 +17724,12 @@ func settingsGeneratedValue(value any) (any, bool) {
 		return wire(v), true
 	case *UserSettingsValidateRequest:
 		type wire UserSettingsValidateRequest
+		return (*wire)(v), true
+	case UserSettingsWriteAllIfUnchangedRequest:
+		type wire UserSettingsWriteAllIfUnchangedRequest
+		return wire(v), true
+	case *UserSettingsWriteAllIfUnchangedRequest:
+		type wire UserSettingsWriteAllIfUnchangedRequest
 		return (*wire)(v), true
 	case UserSettingsWriteAllRequest:
 		type wire UserSettingsWriteAllRequest

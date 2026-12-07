@@ -93,16 +93,61 @@ func CanvasErrorNoHandler() *CanvasError {
 	)
 }
 
+// CanvasOpenContext embeds the inbound wire open request alongside the live
+// [Session] handle and top-level WorkingDirectory for [CanvasHandler.OnOpen].
+//
+// Prefer Session over capturing an outer session variable, because rehydration
+// can invoke OnOpen before ResumeSession returns.
+//
+// Experimental: CanvasOpenContext is part of an experimental wire-protocol
+// surface and may change or be removed in future SDK or CLI releases.
+type CanvasOpenContext struct {
+	rpc.CanvasProviderOpenRequest
+	// WorkingDirectory is the session's working directory supplied by the runtime.
+	WorkingDirectory string
+	// Session is the guaranteed live session handle during rehydration and live calls.
+	Session *Session
+}
+
+// CanvasCloseContext embeds the inbound wire close request alongside the live
+// [Session] handle and top-level WorkingDirectory for [CanvasHandler.OnClose].
+//
+// Experimental: CanvasCloseContext is part of an experimental wire-protocol
+// surface and may change or be removed in future SDK or CLI releases.
+type CanvasCloseContext struct {
+	rpc.CanvasProviderCloseRequest
+	// WorkingDirectory is the session's working directory supplied by the runtime.
+	WorkingDirectory string
+	// Session is the guaranteed live session handle during rehydration and live calls.
+	Session *Session
+}
+
+// CanvasActionContext embeds the inbound wire action request alongside the
+// live [Session] handle and top-level WorkingDirectory for [CanvasHandler.OnAction].
+//
+// Experimental: CanvasActionContext is part of an experimental wire-protocol
+// surface and may change or be removed in future SDK or CLI releases.
+type CanvasActionContext struct {
+	rpc.CanvasProviderInvokeActionRequest
+	// WorkingDirectory is the session's working directory supplied by the runtime.
+	WorkingDirectory string
+	// Session is the guaranteed live session handle during rehydration and live calls.
+	Session *Session
+}
+
 // CanvasHandler is the provider-side canvas lifecycle handler.
 //
 // A session installs a single CanvasHandler (via sessionOptions.CanvasHandler).
 // The handler receives every inbound `canvas.open` / `canvas.close` /
 // `canvas.action.invoke` JSON-RPC request the runtime issues for this session
-// and decides — typically by inspecting CanvasProviderOpenRequest.CanvasID — which
+// and decides — typically by inspecting CanvasOpenContext.CanvasID — which
 // application-side canvas should handle the call.
 //
 // The SDK does not maintain a per-canvas registry; multiplexing across declared
 // canvases is the implementor's responsibility.
+//
+// Prefer c.Session over capturing an outer session variable, because
+// rehydration can invoke OnOpen before ResumeSession returns.
 //
 // Embed CanvasHandlerDefaults to inherit no-op defaults for OnClose and a
 // "no handler" error for OnAction.
@@ -110,14 +155,14 @@ func CanvasErrorNoHandler() *CanvasError {
 // Experimental: CanvasHandler is part of an experimental wire-protocol
 // surface and may change or be removed in future SDK or CLI releases.
 type CanvasHandler interface {
-	OnOpen(ctx context.Context, c rpc.CanvasProviderOpenRequest) (rpc.CanvasProviderOpenResult, error)
-	OnClose(ctx context.Context, c rpc.CanvasProviderCloseRequest) error
+	OnOpen(ctx context.Context, c CanvasOpenContext) (rpc.CanvasProviderOpenResult, error)
+	OnClose(ctx context.Context, c CanvasCloseContext) error
 	// OnAction handles a non-lifecycle action declared by the canvas. The
 	// returned value is sent to the model as the invoke_canvas_action tool
 	// result. To return text and images, as tool handlers do, return a
 	// ToolResult with BinaryResultsForLLM; any other value is rendered to the
 	// model as JSON text.
-	OnAction(ctx context.Context, c rpc.CanvasProviderInvokeActionRequest) (any, error)
+	OnAction(ctx context.Context, c CanvasActionContext) (any, error)
 }
 
 // CanvasHandlerDefaults supplies default OnClose / OnAction implementations
@@ -128,18 +173,18 @@ type CanvasHandler interface {
 //	type myHandler struct {
 //	    copilot.CanvasHandlerDefaults
 //	}
-//	func (h *myHandler) OnOpen(ctx context.Context, c rpc.CanvasProviderOpenRequest) (rpc.CanvasProviderOpenResult, error) { ... }
+//	func (h *myHandler) OnOpen(ctx context.Context, c copilot.CanvasOpenContext) (rpc.CanvasProviderOpenResult, error) { ... }
 //
 // Experimental: CanvasHandlerDefaults is part of an experimental wire-protocol
 // surface and may change or be removed in future SDK or CLI releases.
 type CanvasHandlerDefaults struct{}
 
 // OnClose returns nil by default.
-func (CanvasHandlerDefaults) OnClose(ctx context.Context, c rpc.CanvasProviderCloseRequest) error {
+func (CanvasHandlerDefaults) OnClose(ctx context.Context, c CanvasCloseContext) error {
 	return nil
 }
 
 // OnAction returns CanvasErrorNoHandler() by default.
-func (CanvasHandlerDefaults) OnAction(ctx context.Context, c rpc.CanvasProviderInvokeActionRequest) (any, error) {
+func (CanvasHandlerDefaults) OnAction(ctx context.Context, c CanvasActionContext) (any, error) {
 	return nil, CanvasErrorNoHandler()
 }

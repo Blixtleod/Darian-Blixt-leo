@@ -444,7 +444,8 @@ class JsonRpcClient implements AutoCloseable {
 
     private synchronized void sendMessage(Object message, ResponseLogRedaction redaction) throws IOException {
         String json = MAPPER.writeValueAsString(message);
-        if (message instanceof JsonRpcRequest request && "user.settings.set".equals(request.getMethod())) {
+        if (message instanceof JsonRpcRequest request && ("user.settings.set".equals(request.getMethod())
+                || "user.settings.writeAllIfUnchanged".equals(request.getMethod()))) {
             validateSettingsIntegers(json);
         }
         byte[] content = json.getBytes(StandardCharsets.UTF_8);
@@ -485,8 +486,8 @@ class JsonRpcClient implements AutoCloseable {
             if (("secrets.filter".equals(method) || "secrets.removeFilterValues".equals(method)
                     || "mcp.secrets.save".equals(method) || "logging.file.open".equals(method)
                     || "logging.file.write".equals(method) || "sessions.import".equals(method)
-                    || "memories.import".equals(method)) && root instanceof ObjectNode request
-                    && request.has("params")) {
+                    || "memories.import".equals(method) || "user.settings.writeAllIfUnchanged".equals(method))
+                    && root instanceof ObjectNode request && request.has("params")) {
                 request.put("params", "<redacted>");
             }
             if (redaction == ResponseLogRedaction.PAYLOAD && root instanceof ObjectNode response) {

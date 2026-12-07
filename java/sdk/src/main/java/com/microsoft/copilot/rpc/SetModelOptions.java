@@ -30,6 +30,8 @@ public class SetModelOptions {
 
     private String reasoningSummary;
 
+    private String contextTier;
+
     private ModelCapabilitiesOverride modelCapabilities;
 
     private AutoTier autoTier;
@@ -37,6 +39,30 @@ public class SetModelOptions {
     private boolean resetAutoTier;
 
     private FusionTier fusionTier;
+
+    private String compactionDecision;
+
+    /**
+     * Gets the explicit context window tier for the target model.
+     *
+     * @return the tier, or {@code null} if not specified
+     */
+    public String getContextTier() {
+        return contextTier;
+    }
+
+    /**
+     * Selects a context window tier for a model that supports it.
+     *
+     * @param contextTier
+     *            the tier, such as {@code "long_context"}, or {@code null} to omit
+     *            the option
+     * @return this options instance for chaining
+     */
+    public SetModelOptions setContextTier(String contextTier) {
+        this.contextTier = contextTier;
+        return this;
+    }
 
     /**
      * Gets the target model ID.
@@ -226,6 +252,43 @@ public class SetModelOptions {
     @CopilotExperimental
     public SetModelOptions setFusionTier(FusionTier fusionTier) {
         this.fusionTier = fusionTier;
+        return this;
+    }
+
+    /**
+     * Gets the answer to a model-switch compaction confirmation.
+     *
+     * @return {@code "compact"}, {@code "cancel"}, or {@code null} when no decision
+     *         has been set
+     * @since 2.0.0
+     */
+    public String getCompactionDecision() {
+        return compactionDecision;
+    }
+
+    /**
+     * Answers a compaction confirmation that
+     * {@link com.microsoft.copilot.CopilotSession#switchModel(SetModelOptions)}
+     * reported.
+     * <p>
+     * {@code "compact"} compacts the conversation and switches; {@code "cancel"}
+     * keeps the current model and conversation. When it is unset, a switch that
+     * needs compaction returns a {@code confirmation_required} result and changes
+     * nothing, except in a session created without {@code interactiveUser} set to
+     * {@code true} whose conversation holds a native compaction item the new model
+     * cannot read: there an unset decision counts as {@code "compact"}, so the
+     * switch rewrites that item as a text summary, which takes one extra model
+     * request, and is applied. Set {@code "cancel"} to leave such a session
+     * unchanged without that request.
+     *
+     * @param compactionDecision
+     *            {@code "compact"} or {@code "cancel"}; {@code null} to leave the
+     *            decision to the runtime as described above
+     * @return this options object for method chaining
+     * @since 2.0.0
+     */
+    public SetModelOptions setCompactionDecision(String compactionDecision) {
+        this.compactionDecision = compactionDecision;
         return this;
     }
 }

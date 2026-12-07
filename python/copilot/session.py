@@ -61,6 +61,7 @@ from ._generated.rpc import (
     ModelSwitchAutoTierResult,
     ModelSwitchFusionTierRequest,
     ModelSwitchToRequest,
+    ModelSwitchToResult,
     PermissionDecision,
     PermissionDecisionApproveOnce,
     PermissionDecisionContext,
@@ -130,7 +131,14 @@ from ._jsonrpc import (
     _propagates_unanswered,
 )
 from ._telemetry import get_trace_context, trace_context
-from .canvas import CanvasError, CanvasHandler, OpenCanvasInstance
+from .canvas import (
+    CanvasActionContext,
+    CanvasCloseContext,
+    CanvasError,
+    CanvasHandler,
+    CanvasOpenContext,
+    OpenCanvasInstance,
+)
 from .tools import (
     Tool,
     ToolHandler,
@@ -172,7 +180,17 @@ ReasoningSummary = Literal["none", "concise", "detailed"]
 ContextTier = Literal["default", "long_context"]
 AutoTier = str
 FusionTier = Literal["standard", "high", "max"]
+# Answer to a model-switch compaction confirmation.
+ModelSwitchCompactionDecision = Literal["compact", "cancel"]
 SessionFsConventions = Literal["posix", "windows"]
+
+
+class ModelSwitchConfirmationRequiredError(Exception):
+    """A model switch did not apply because it needs a compaction decision."""
+
+    def __init__(self, result: ModelSwitchToResult) -> None:
+        super().__init__("Model switch requires a compaction decision")
+        self.result = result
 
 
 class _Unset:
@@ -1918,6 +1936,18 @@ class ImageGenerationConfig(TypedDict, total=False):
     """
 
 
+class ProgrammaticToolCallingConfig(TypedDict, total=False):
+    """Opt in to programmatic tool calling.
+
+    Exposes the ``run_program`` tool so the model can call tools from a short
+    program. Off by default for SDK sessions. Not persisted: re-supply after
+    runtime restart or cold resume.
+    """
+
+    enabled: bool
+    """True opts in; False disables programmatic tool calling."""
+
+
 class ToolSearchConfig(TypedDict, total=False):
     """
     Override for the runtime's built-in tool-search behavior.
@@ -2147,12 +2177,15 @@ SessionEventHandler = Callable[[SessionEvent], None]
 
 
 class _CanvasHandlerAdapter:
-    def __init__(self, handler: CanvasHandler) -> None:
+    def __init__(self, handler: CanvasHandler, session: CopilotSession) -> None:
         self._handler = handler
+        self._session = session
 
     async def open(self, params: CanvasProviderOpenRequest) -> CanvasProviderOpenResult:
         try:
-            return await self._handler.on_open(params)
+            return await self._handler.on_open(
+                CanvasOpenContext.from_request(params, self._session)
+            )
         except CanvasError as err:
             raise JsonRpcError(-32603, err.message, data=err.to_envelope()) from err
         except Exception as err:
@@ -2160,7 +2193,7 @@ class _CanvasHandlerAdapter:
 
     async def close(self, params: CanvasProviderCloseRequest) -> None:
         try:
-            await self._handler.on_close(params)
+            await self._handler.on_close(CanvasCloseContext.from_request(params, self._session))
         except CanvasError as err:
             raise JsonRpcError(-32603, err.message, data=err.to_envelope()) from err
         except Exception as err:
@@ -2168,7 +2201,9 @@ class _CanvasHandlerAdapter:
 
     async def invoke(self, params: CanvasProviderInvokeActionRequest) -> Any:
         try:
-            result = await self._handler.on_action(params)
+            result = await self._handler.on_action(
+                CanvasActionContext.from_request(params, self._session)
+            )
         except CanvasError as err:
             raise JsonRpcError(-32603, err.message, data=err.to_envelope()) from err
         except Exception as err:
@@ -2456,7 +2491,7 @@ class CopilotSession:
         """
         return SessionUiApi(self)
 
-    @functools.cached_property
+    @property
     def workspace_path(self) -> pathlib.Path | None:
         """
         Path to the session workspace directory when infinite sessions are enabled.
@@ -3983,7 +4018,7 @@ class CopilotSession:
         with self._canvas_handler_lock:
             self._canvas_handler = handler
             self._client_session_apis.canvas = (
-                cast(RpcCanvasHandler, _CanvasHandlerAdapter(handler))
+                cast(RpcCanvasHandler, _CanvasHandlerAdapter(handler, self))
                 if handler is not None
                 else None
             )
@@ -4728,11 +4763,52 @@ class CopilotSession:
         auto_tier: AutoTier | _RpcAutoTier | None | _Unset = _UNSET,
         fusion_tier: FusionTier | _RpcFusionTier | None = None,
     ) -> None:
+        """Change the session model without returning the switch outcome.
+
+        Raises :class:`ModelSwitchConfirmationRequiredError` if the switch needs
+        confirmation. Use :meth:`switch_model` to answer it.
+        """
+        result = await self.switch_model(
+            model,
+            reasoning_effort=reasoning_effort,
+            reasoning_summary=reasoning_summary,
+            context_tier=context_tier,
+            model_capabilities=model_capabilities,
+            auto_tier=auto_tier,
+            fusion_tier=fusion_tier,
+        )
+        if result.status == "confirmation_required":
+            raise ModelSwitchConfirmationRequiredError(result)
+
+    async def switch_model(
+        self,
+        model: str,
+        *,
+        reasoning_effort: str | None = None,
+        reasoning_summary: ReasoningSummary | None = None,
+        context_tier: ContextTier | None = None,
+        model_capabilities: ModelCapabilitiesOverride | None = None,
+        auto_tier: AutoTier | _RpcAutoTier | None | _Unset = _UNSET,
+        fusion_tier: FusionTier | _RpcFusionTier | None = None,
+        compaction_decision: ModelSwitchCompactionDecision | None = None,
+    ) -> ModelSwitchToResult:
         """
         Change the model for this session.
 
         The new model takes effect for the next message. Conversation history
         is preserved.
+
+        A switch can need the conversation compacted first, for example when
+        it no longer fits the new model's context window. The switch is then
+        not applied: the result reports status ``"confirmation_required"`` with
+        a ``confirmation`` describing the compaction. Call ``switch_model`` again
+        with ``compaction_decision="compact"`` to compact and switch, or
+        ``"cancel"`` to keep the current model, which reports status
+        ``"cancelled"``. A session created without ``interactive_user=True``
+        whose earlier conversation is stored as a native compaction item the
+        new model cannot read does not get a confirmation: the switch rewrites
+        that item as a text summary, which takes one extra model request, and
+        is applied.
 
         Args:
             model: Model ID to switch to (e.g., "gpt-5.4", "claude-sonnet-4").
@@ -4764,6 +4840,23 @@ class CopilotSession:
                 ``auto_tier``. Cannot be combined with ``auto_tier``; use
                 :meth:`set_fusion_tier` to change the tier without changing the
                 selected model.
+            compaction_decision: Answer to a compaction confirmation:
+                ``"compact"`` compacts the conversation and switches,
+                ``"cancel"`` keeps the current model and conversation. When it is
+                omitted, a switch that needs compaction returns a
+                ``"confirmation_required"`` result and changes nothing, except in
+                a session created without ``interactive_user=True`` whose
+                conversation holds a native compaction item the new model cannot
+                read: there omission counts as ``"compact"``, so the switch
+                rewrites that item as a text summary, which takes one extra model
+                request, and is applied. Pass ``"cancel"`` to leave such a session
+                unchanged without that request.
+
+        Returns:
+            The runtime's outcome for the switch: ``status`` is ``"applied"``,
+            ``"unchanged"``, ``"confirmation_required"`` or ``"cancelled"``, and
+            ``deferred`` is true when the switch waits for the active turn to
+            end.
 
         Raises:
             Exception: If the session has been destroyed or the connection fails.
@@ -4772,6 +4865,9 @@ class CopilotSession:
             >>> await session.set_model("gpt-5.4")
             >>> await session.set_model("claude-sonnet-4.6", reasoning_effort="high")
             >>> await session.set_model("fusion", fusion_tier="high")
+            >>> result = await session.switch_model("gpt-5.4-mini")
+            >>> if result.status == "confirmation_required":
+            ...     await session.switch_model("gpt-5.4-mini", compaction_decision="compact")
         """
         rpc_caps = None
         if model_capabilities is not None:
@@ -4785,10 +4881,10 @@ class CopilotSession:
             context_tier=(_RpcContextTier(context_tier) if context_tier is not None else None),
             model_capabilities=rpc_caps,
             fusion_tier=(_fusion_tier_to_rpc(fusion_tier) if fusion_tier is not None else None),
+            compaction_decision=compaction_decision,
         )
         if isinstance(auto_tier, _Unset):
-            await self.rpc.model.switch_to(request)
-            return
+            return await self.rpc.model.switch_to(request)
 
         # The generated wrapper drops null fields, which would silently turn a
         # request for default Auto routing into "leave the preference alone", so
@@ -4796,7 +4892,9 @@ class CopilotSession:
         params = {k: v for k, v in request.to_dict().items() if v is not None}
         params["autoTier"] = _auto_tier_to_wire(auto_tier)
         params["sessionId"] = self.session_id
-        await self._client.request("session.model.switchTo", params)
+        return ModelSwitchToResult.from_dict(
+            await self._client.request("session.model.switchTo", params)
+        )
 
     async def set_auto_tier(
         self, auto_tier: AutoTier | _RpcAutoTier | None

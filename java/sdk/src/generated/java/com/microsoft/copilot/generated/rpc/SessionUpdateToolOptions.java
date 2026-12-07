@@ -40,7 +40,11 @@ Omitted values preserve the current setting. Re-supply consent on cold resume. *
     /** Maximum decoded byte size of a single model-facing binary tool result (e.g. an image) persisted inline in session events and re-presented to the model on later turns / resume. Larger results are persisted as a metadata-only marker and shown to the model as a short text note. Defaults to 10 MB. */
     @JsonProperty("maxInlineBinaryBytes") Long maxInlineBinaryBytes,
     /** Whether to expose the `manage_schedule` tool to the agent. The runtime always owns the per-session schedule registry; this flag only controls tool exposure (typically gated to staff users). */
-    @JsonProperty("manageScheduleEnabled") Boolean manageScheduleEnabled
+    @JsonProperty("manageScheduleEnabled") Boolean manageScheduleEnabled,
+    /** Opt in to programmatic tool calling, which exposes the `run_program` tool so the model can
+call tools from a short program. Omitted values preserve the current setting. Re-supply on
+cold resume. */
+    @JsonProperty("programmaticToolCalling") ProtocolProgrammaticToolCallingOptions programmaticToolCalling
 ) {
 
     /**
@@ -71,6 +75,7 @@ Omitted values preserve the current setting. Re-supply consent on cold resume. *
         private Boolean logInteractiveShells;
         private Long maxInlineBinaryBytes;
         private Boolean manageScheduleEnabled;
+        private ProtocolProgrammaticToolCallingOptions programmaticToolCalling;
 
         /**
          * Sets the {@code imageGeneration} property.
@@ -172,13 +177,24 @@ Omitted values preserve the current setting. Re-supply consent on cold resume. *
         }
 
         /**
+         * Sets the {@code programmaticToolCalling} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder programmaticToolCalling(ProtocolProgrammaticToolCallingOptions value) {
+            this.programmaticToolCalling = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
          * @since 2.0.0
          */
         public SessionUpdateToolOptions build() {
-            return new SessionUpdateToolOptions(imageGeneration, availableTools, excludedTools, filterPrecedence, shell, shellProcessFlags, logInteractiveShells, maxInlineBinaryBytes, manageScheduleEnabled);
+            return new SessionUpdateToolOptions(imageGeneration, availableTools, excludedTools, filterPrecedence, shell, shellProcessFlags, logInteractiveShells, maxInlineBinaryBytes, manageScheduleEnabled, programmaticToolCalling);
         }
     }
 }
