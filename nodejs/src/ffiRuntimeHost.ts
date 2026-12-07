@@ -343,11 +343,9 @@ export class FfiRuntimeHost {
             if (!bytesPtr || length <= 0) {
                 return;
             }
-            const bytes = koffi.decode(
-                bytesPtr,
-                koffi.array("uint8", length, "Typed")
-            ) as Uint8Array;
-            this.receiveStream.write(Buffer.from(bytes));
+            const bytes = koffi.decode(bytesPtr, "uint8", length) as Uint8Array;
+            // decode copies native memory; the Buffer can share that owned backing store.
+            this.receiveStream.write(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
         } catch (error) {
             console.error(
                 `In-process FFI inbound callback failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
