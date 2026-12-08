@@ -131,6 +131,7 @@ type PrivateWorkflowAgentTransportOptions = WireWorkflowAgentOptions & {
     serviceTier?: WorkflowAgentOptions["serviceTier"];
     timeoutSeconds?: number;
     workingDirectory?: string;
+    sandbox?: boolean;
 };
 
 function isWorkflowResumeErrorCode(value: unknown): value is WorkflowResumeErrorCode {
@@ -2336,27 +2337,41 @@ export class CopilotSession {
     ): CanvasCallbackSession {
         const session = this;
         const toJSON = () => (workingDirectory !== undefined ? { workingDirectory } : {});
-        // Fresh view target per callback carrying only the legacy `workingDirectory`
-        // own property (with CopilotSession's prototype for `instanceof`) so
-        // spread (`{ ...ctx.session }`), `Object.assign`, `Object.keys`, and
-        // `JSON.stringify` never expose or traverse live CopilotSession internals,
-        // and mutations on one callback's view cannot affect later callbacks.
-        const viewTarget = Object.create(Object.getPrototypeOf(session)) as Record<
-            PropertyKey,
-            unknown
-        >;
+        // Fresh ordinary view object per callback inheriting from a forwarding
+        // Proxy (over CopilotSession's prototype for `instanceof`) with only the
+        // legacy `workingDirectory` own property, so spread (`{ ...ctx.session }`),
+        // `Object.assign`, `Object.keys`, `JSON.stringify`, `structuredClone`, and
+        // worker `postMessage` never expose live CopilotSession internals or throw
+        // DataCloneError, and mutations on one callback's view cannot affect others.
+        const sessionProto = new Proxy(
+            Object.create(Object.getPrototypeOf(session)) as Record<PropertyKey, unknown>,
+            {
+                get(_target, prop) {
+                    if (prop === "workingDirectory") return workingDirectory;
+                    if (prop === "toJSON") return toJSON;
+                    const value = Reflect.get(session, prop, session);
+                    if (
+                        typeof value !== "function" ||
+                        prop === "constructor" ||
+                        (Object.hasOwn(Object.prototype, prop) &&
+                            value === Object.prototype[prop as keyof typeof Object.prototype])
+                    ) {
+                        return value;
+                    }
+                    return value.bind(session);
+                },
+                has(_target, prop) {
+                    if (prop === "workingDirectory") return false;
+                    if (prop === "toJSON") return true;
+                    return Reflect.has(session, prop);
+                },
+            }
+        );
+        const view = Object.create(sessionProto) as Record<PropertyKey, unknown>;
         if (workingDirectory !== undefined) {
-            viewTarget.workingDirectory = workingDirectory;
+            view.workingDirectory = workingDirectory;
         }
-        return new Proxy(viewTarget, {
-            get(target, prop) {
-                if (prop === "workingDirectory") return workingDirectory;
-                if (prop === "toJSON") return toJSON;
-                if (Object.hasOwn(target, prop)) return Reflect.get(target, prop, target);
-                const value = Reflect.get(session, prop, session);
-                return typeof value === "function" ? value.bind(session) : value;
-            },
-        }) as unknown as CanvasCallbackSession;
+        return view as unknown as CanvasCallbackSession;
     }
 
     /**
@@ -2389,7 +2404,7 @@ export class CopilotSession {
                 workingDirectory !== undefined ? { ...rest, workingDirectory } : { ...rest };
             return Object.defineProperty(ctx, "session", {
                 value: self.createCanvasCallbackSession(workingDirectory),
-                enumerable: false,
+                enumerable: wireSession != null,
                 configurable: false,
                 writable: false,
             }) as Omit<T, "session"> & {
@@ -2523,6 +2538,7 @@ export class CopilotSession {
                                 }
                             }
                             copyDefinedWorkflowAgentOption(options, opts, "workingDirectory");
+                            copyDefinedWorkflowAgentOption(options, opts, "sandbox");
                             const response = await awaitWorkflowOperation(
                                 () =>
                                     self.rpc.workflow.agent({

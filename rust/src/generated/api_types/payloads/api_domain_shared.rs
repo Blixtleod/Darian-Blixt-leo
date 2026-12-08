@@ -5846,6 +5846,27 @@ pub struct ModelSwitchConfirmation {
 }
 crate::record_serde::wire_record!(ModelSwitchConfirmation { current_tokens: "currentTokens", history_conversion_model_display_name: "historyConversionModelDisplayName" if is_none, long_context_limit: "longContextLimit" if is_none, target_limit: "targetLimit", target_model_display_name: "targetModelDisplayName" });
 
+/// Next Action Prediction session policy. Omitted or null fields keep their values on update; use false to disable a switch.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionPredictionOptions {
+    /// In autopilot mode, answer the agent's `ask_user` questions with the suggested reply; defaults to false.
+    pub answer_questions: Option<bool>,
+    /// In autopilot mode, apply suggested steers to the running turn; defaults to false.
+    pub apply_steers: Option<bool>,
+    /// Turns suggestions on where policy and the rollout allow them; defaults to false.
+    pub enabled: Option<bool>,
+    /// The user's consent to read their Work IQ mail, chats and meetings; defaults to false.
+    pub work_iq: Option<bool>,
+}
+crate::record_serde::wire_record!(NextActionPredictionOptions { answer_questions: "answerQuestions" if is_none, apply_steers: "applySteers" if is_none, enabled: "enabled" if is_none, work_iq: "workIq" if is_none });
+
 /// External tool call of the session or one of its sub-agents that is still waiting for session.tools.handlePendingToolCall.
 ///
 /// <div class="warning">
@@ -6424,6 +6445,46 @@ crate::record_serde::wire_record!(SandboxCredentialsConfig {
     env_vars: "envVars"
 });
 
+/// Platform-specific filesystem rules appended to the common filesystem lists when the execution host matches that OS.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxConfigUserPolicyFilesystemPlatform {
+    /// Paths explicitly denied on this execution OS.
+    pub denied_paths: Option<Vec<String>>,
+    /// Paths granted enumerate-only access on this execution OS. Honored only on Windows hosts with the `filesystem_enumeration` capability; ignored elsewhere.
+    pub enumerate_paths: Option<Vec<String>>,
+    /// Paths granted read-only access on this execution OS.
+    pub readonly_paths: Option<Vec<String>>,
+    /// Paths granted read/write access on this execution OS.
+    pub readwrite_paths: Option<Vec<String>>,
+}
+crate::record_serde::wire_record!(SandboxConfigUserPolicyFilesystemPlatform { denied_paths: "deniedPaths" if is_none, enumerate_paths: "enumeratePaths" if is_none, readonly_paths: "readonlyPaths" if is_none, readwrite_paths: "readwritePaths" if is_none });
+
+/// Sparse per-execution-OS filesystem path branches merged after the common lists before policy composition.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxConfigUserPolicyFilesystemPlatforms {
+    /// Filesystem rules applied when the execution host is Linux (including native WSL runtimes).
+    pub linux: Option<SandboxConfigUserPolicyFilesystemPlatform>,
+    /// Filesystem rules applied when the execution host is macOS.
+    pub macos: Option<SandboxConfigUserPolicyFilesystemPlatform>,
+    /// Filesystem rules applied when the execution host is Windows.
+    pub windows: Option<SandboxConfigUserPolicyFilesystemPlatform>,
+}
+crate::record_serde::wire_record!(SandboxConfigUserPolicyFilesystemPlatforms { linux: "linux" if is_none, macos: "macos" if is_none, windows: "windows" if is_none });
+
 /// Filesystem rules to merge into the base policy.
 ///
 /// <div class="warning">
@@ -6438,12 +6499,14 @@ pub struct SandboxConfigUserPolicyFilesystem {
     pub denied_paths: Option<Vec<String>>,
     /// Paths granted enumerate-only access: sandboxed commands can list these directories without reading the files in them. Honored only on Windows hosts with the `filesystem_enumeration` capability; ignored elsewhere. An entry at or under a read-only, read-write, or denied path is ignored, so it never narrows a grant or reopens a denial.
     pub enumerate_paths: Option<Vec<String>>,
+    /// Optional per-execution-OS filesystem path branches (`windows`, `linux`, `macos`) appended to the common lists on the matching execution host.
+    pub platforms: Option<SandboxConfigUserPolicyFilesystemPlatforms>,
     /// Paths granted read-only access.
     pub readonly_paths: Option<Vec<String>>,
     /// Paths granted read/write access.
     pub readwrite_paths: Option<Vec<String>>,
 }
-crate::record_serde::wire_record!(SandboxConfigUserPolicyFilesystem { denied_paths: "deniedPaths" if is_none, enumerate_paths: "enumeratePaths" if is_none, readonly_paths: "readonlyPaths" if is_none, readwrite_paths: "readwritePaths" if is_none });
+crate::record_serde::wire_record!(SandboxConfigUserPolicyFilesystem { denied_paths: "deniedPaths" if is_none, enumerate_paths: "enumeratePaths" if is_none, platforms: "platforms" if is_none, readonly_paths: "readonlyPaths" if is_none, readwrite_paths: "readwritePaths" if is_none });
 
 /// HTTP proxy configuration for sandboxed traffic.
 ///

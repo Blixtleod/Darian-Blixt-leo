@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 
 from copilot.session_events import (
+    AssistantMessageDeltaData,
     AssistantTurnStartData,
     AssistantUsageData,
     AttachmentGitHubReferenceType,
@@ -25,6 +26,11 @@ from copilot.session_events import (
     IdeSelection,
     IdeSelectionChangedData,
     ManagedSettingsResolvedSource,
+    ModelCallFailureData,
+    ModelCallFailureSource,
+    ModelCallFailureTransport,
+    ModelCallWebSocketFallbackErrorKind,
+    ModelCallWebSocketFallbackReason,
     PermissionApprovalEvaluationReasonCode,
     PermissionPromptRequestMemory,
     PermissionRecoveryAttempt,
@@ -33,6 +39,7 @@ from copilot.session_events import (
     PermissionRecoveryAttemptRelation,
     PermissionRequestedData,
     PermissionRequestMemory,
+    RawSessionEventData,
     SandboxControl,
     SandboxDecisionData,
     SandboxDecisionDataKind,
@@ -44,6 +51,8 @@ from copilot.session_events import (
     SessionCompactionCompleteData,
     SessionEvent,
     SessionEventType,
+    SessionIdleData,
+    SessionInfoData,
     SessionManagedSettingsResolvedData,
     SessionResumeData,
     SessionShutdownData,
@@ -64,6 +73,44 @@ from copilot.session_events import (
 
 class TestEventForwardCompatibility:
     """Test forward compatibility for unknown event types."""
+
+    @pytest.mark.parametrize(
+        ("event_type", "data", "data_type"),
+        [
+            ("session.idle", {}, SessionIdleData),
+            (
+                "assistant.message_delta",
+                {"deltaContent": "streamed text", "messageId": "message-1"},
+                AssistantMessageDeltaData,
+            ),
+            ("future.opaque", ["unchanged", {"value": None}], RawSessionEventData),
+        ],
+    )
+    def test_event_dispatch_preserves_typed_and_unknown_payloads(self, event_type, data, data_type):
+        event = session_event_from_dict(
+            {
+                "id": "11111111-1111-1111-1111-111111111111",
+                "timestamp": "2026-01-02T03:04:05.000Z",
+                "parentId": None,
+                "type": event_type,
+                "data": data,
+            }
+        )
+        assert type(event.data) is data_type
+        assert event.data.to_dict() == data
+        assert session_event_to_dict(event)["type"] == event_type
+
+    def test_known_event_with_invalid_payload_does_not_use_unknown_fallback(self):
+        with pytest.raises(AssertionError):
+            session_event_from_dict(
+                {
+                    "id": "11111111-1111-1111-1111-111111111111",
+                    "timestamp": "2026-01-02T03:04:05.000Z",
+                    "parentId": None,
+                    "type": "assistant.message_delta",
+                    "data": {"messageId": "message-1"},
+                }
+            )
 
     def test_turn_limits_do_not_shift_existing_positional_event_arguments(self):
         now = datetime.fromisoformat("2026-01-02T03:04:05+00:00")
@@ -149,6 +196,63 @@ class TestEventForwardCompatibility:
         usage = AssistantUsageData(*args, _routed_auto_tier="balance")
         assert usage.rte is True
         assert usage.to_dict()["routedAutoTier"] == "balance"
+
+    @pytest.mark.parametrize("with_diagnostics", [False, True])
+    def test_transport_diagnostics_preserve_positional_fallback_arguments(self, with_diagnostics):
+        diagnostics = (
+            {"transport_error_kind": "connection_reset", "transport_error_phase": "read"}
+            if with_diagnostics
+            else {}
+        )
+        # Keep the pre-diagnostics positional slots, including the fallback fields.
+        failure = ModelCallFailureData(
+            ModelCallFailureSource.TOP_LEVEL,
+            *([None] * 40),
+            ModelCallFailureTransport.HTTP,
+            timedelta(milliseconds=250),
+            None,
+            ModelCallWebSocketFallbackErrorKind.HTTP_STATUS,
+            ModelCallWebSocketFallbackReason.API_ERROR,
+            False,
+            True,
+            503,
+            **diagnostics,
+        )
+        wire = failure.to_dict()
+        assert wire["transport"] == "http"
+        assert wire["websocketFallbackAfterMs"] == 250
+        assert wire["websocketFallbackErrorKind"] == "http_status"
+        assert wire["websocketFallbackReason"] == "api_error"
+        assert wire["websocketFallbackReconnectAttempted"] is False
+        assert wire["websocketFallbackStartedThisCall"] is True
+        assert wire["websocketFallbackStatusCode"] == 503
+        if with_diagnostics:
+            assert wire["transportErrorKind"] == "connection_reset"
+            assert wire["transportErrorPhase"] == "read"
+        else:
+            assert "transportErrorKind" not in wire
+            assert "transportErrorPhase" not in wire
+
+    def test_reasoning_receipts_preserve_positional_event_constructor_and_match_arguments(self):
+        info = SessionInfoData("notification", "hello", None, None, "tip", "url")
+        assert info.tip == "tip"
+        assert info.url == "url"
+        assert SessionInfoData.__match_args__ == (
+            "info_type",
+            "message",
+            "_provider_routing",
+            "_responses_reasoning",
+            "tip",
+            "url",
+        )
+        decoded = SessionInfoData.from_dict(
+            {
+                "infoType": "reasoning_replay",
+                "message": "internal",
+                "reasoningReplayRemovals": ["responses:hashed"],
+            }
+        )
+        assert decoded.to_dict()["reasoningReplayRemovals"] == ["responses:hashed"]
 
     @pytest.mark.parametrize(
         "selection",

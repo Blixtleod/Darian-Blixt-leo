@@ -1816,6 +1816,9 @@ public sealed class McpAuthContext
 
     /// <summary>Static OAuth client configuration, if the server specifies one.</summary>
     public McpOauthRequiredStaticClientConfig? StaticClientConfig { get; set; }
+
+    /// <summary>Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.</summary>
+    public string? ConfiguredScope { get; set; }
 }
 
 /// <summary>
@@ -2086,7 +2089,7 @@ public sealed class PreMcpToolCallHookInput
 /// <para>The <see cref="MetaToUse"/> property controls outgoing MCP request metadata:</para>
 /// <list type="bullet">
 /// <item><description>Return <c>null</c> from the hook handler: preserve existing <c>_meta</c> (no-op).</description></item>
-/// <item><description>Return a <see cref="PreMcpToolCallHookOutput"/> with <see cref="MetaToUse"/> left as <c>null</c>: drop hook-controlled <c>_meta</c>; the runtime still sends its own keys, <c>com.github.copilot/toolCallId</c> and <c>com.github.copilot/turnId</c> (present only when the turn was started with a <see cref="MessageOptions.ClientTurnId"/>).</description></item>
+/// <item><description>Return a <see cref="PreMcpToolCallHookOutput"/> with <see cref="MetaToUse"/> left as <c>null</c>: drop hook-controlled <c>_meta</c>; the runtime still sends its own keys when the call has them: <c>com.github.copilot/toolCallId</c> when the call serves a model tool call (not a <c>session.mcp.callTool</c> RPC call), and <c>com.github.copilot/turnId</c> when the turn was started with a <see cref="MessageOptions.ClientTurnId"/>.</description></item>
 /// <item><description>Return a <see cref="PreMcpToolCallHookOutput"/> with <see cref="MetaToUse"/> set to a <see cref="JsonElement"/> object: replace <c>_meta</c> with that object.</description></item>
 /// </list>
 /// </remarks>

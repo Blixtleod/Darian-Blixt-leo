@@ -45,6 +45,7 @@ const PERMISSION_CONFIRMATION_METHOD: &str = "session.permissions.handlePendingP
 
 #[derive(Clone, Debug)]
 struct CapturedTraceEvent {
+    level: tracing::Level,
     fields: HashMap<String, String>,
 }
 
@@ -211,6 +212,7 @@ impl Subscriber for CaptureSubscriber {
             .lock()
             .unwrap()
             .push(CapturedTraceEvent {
+                level: *event.metadata().level(),
                 fields: visitor.fields,
             });
         self.capture.changed.notify_one();
@@ -2668,6 +2670,49 @@ async fn owner_connection_loss_retires_retained_session_subscriptions() {
         assert!(matches!(error.kind(), RecvErrorKind::Closed), "{error:?}");
         assert!(events.recv().now_or_never().unwrap().is_err());
     }
+}
+
+/// A CLI that writes its last events and exits at once must not lose them: the
+/// reader routes every frame it read before the end of stream, and the event
+/// loop delivers what was routed before it closes the subscriptions.
+#[tokio::test]
+async fn events_written_just_before_transport_eof_reach_subscribers() {
+    use copilot_sdk::subscription::RecvErrorKind;
+
+    const BURST: usize = 300;
+    let (session, mut server) = create_session_pair().await;
+    let mut events = session.subscribe();
+    for n in 0..BURST {
+        server
+            .send_event(
+                "assistant.message_delta",
+                serde_json::json!({ "deltaContent": format!("chunk {n}") }),
+            )
+            .await;
+    }
+    server
+        .send_event("session.idle", serde_json::json!({}))
+        .await;
+    drop(server);
+
+    for n in 0..BURST {
+        let event = timeout(TIMEOUT, events.recv())
+            .await
+            .unwrap_or_else(|_| panic!("event {n} stalled"))
+            .unwrap_or_else(|error| panic!("event {n} lost at end of stream: {error:?}"));
+        assert_eq!(event.event_type, "assistant.message_delta");
+        assert_eq!(event.data["deltaContent"], format!("chunk {n}"));
+    }
+    let idle = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("session.idle stalled")
+        .expect("session.idle lost at end of stream");
+    assert_eq!(idle.event_type, "session.idle");
+    let error = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("subscription must close after the drain")
+        .unwrap_err();
+    assert!(matches!(error.kind(), RecvErrorKind::Closed), "{error:?}");
 }
 
 #[tokio::test]
@@ -9108,53 +9153,50 @@ async fn events_read_before_the_connection_closes_reach_subscribers() {
 }
 
 #[tokio::test]
-async fn unreadable_session_event_closes_subscription() {
-    use copilot_sdk::subscription::RecvErrorKind;
-
+async fn unreadable_session_event_warns_and_keeps_the_connection_open() {
+    let (traces, _guard) = capture_traces();
     let (session, mut server) = create_session_pair().await;
     let mut events = session.subscribe();
     let deep = (0..200).fold(serde_json::json!(0), |value, _| Value::Array(vec![value]));
-    let mut frames = Vec::new();
-    for (id, result) in [
-        ("before", serde_json::json!({ "content": "before" })),
-        (
-            "deep",
-            serde_json::json!({ "content": "deep", "structuredContent": deep }),
-        ),
-        ("after", serde_json::json!({ "content": "after" })),
-    ] {
-        let body = serde_json::to_vec(&serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": "session.event",
-            "params": {
-                "sessionId": server.session_id,
-                "event": {
-                    "id": id,
-                    "timestamp": "2025-01-01T00:00:00Z",
-                    "type": "tool.execution_complete",
-                    "data": { "toolCallId": id, "success": true, "result": result },
-                },
-            },
-        }))
-        .unwrap();
-        frames.extend_from_slice(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes());
-        frames.extend_from_slice(&body);
+    for (id, content) in [("deep", deep), ("after", Value::Null)] {
+        server
+            .send_event(
+                "tool.execution_complete",
+                serde_json::json!({
+                    "toolCallId": id, "success": true,
+                    "result": { "content": id, "structuredContent": content }
+                }),
+            )
+            .await;
     }
-    server.write.write_all(&frames).await.unwrap();
 
-    // Keep the peer open: the unreadable event, not EOF, must close the stream.
     timeout(TIMEOUT, async {
-        let before = events.recv().await.expect("the earlier event is delivered");
-        assert_eq!(before.id, "before");
-        let error = events
-            .recv()
-            .await
-            .expect_err("the subscription must not silently skip an unreadable event");
-        assert!(matches!(error.kind(), RecvErrorKind::Closed), "{error:?}");
+        let event = events.recv().await.expect("subscription remains open");
+        assert_eq!(event.data["toolCallId"], "after");
+        let (sent, ()) = tokio::join!(
+            session.send(MessageOptions::new("still connected")),
+            async {
+                let request = server.read_request().await;
+                assert_eq!(request["method"], "session.send");
+                server
+                    .respond(&request, serde_json::json!({ "messageId": "reply" }))
+                    .await;
+            }
+        );
+        assert_eq!(sent.unwrap(), "reply");
     })
     .await
-    .expect("the subscription must expose the interrupted event stream");
-    drop(server);
+    .expect("the connection must keep serving after the unreadable event");
+
+    let diagnostics = traces.events.lock().unwrap();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|event| event.level == tracing::Level::WARN
+                && event.message_contains("unreadable notification")
+                && event.field_is("method", "session.event")),
+        "missing warning for the dropped event: {diagnostics:?}"
+    );
 }
 
 #[tokio::test]
@@ -10060,6 +10102,64 @@ async fn create_session_pair_with_commands(
 ) -> (copilot_sdk::session::Session, FakeServer, Value) {
     create_session_pair_capturing(|cfg| cfg.with_interaction(|group| group.with_commands(commands)))
         .await
+}
+
+/// A `command.execute` the CLI wrote just before its end of stream reaches
+/// subscribers, but its handler is not started: no connection is left to carry
+/// the acknowledgement.
+#[tokio::test]
+async fn command_execute_drained_after_transport_eof_does_not_start_its_handler() {
+    use copilot_sdk::subscription::RecvErrorKind;
+
+    let last_ctx = Arc::new(parking_lot::Mutex::new(None));
+    let commands = vec![CommandDefinition::new(
+        "deploy",
+        Arc::new(CountingCommandHandler {
+            last_ctx: last_ctx.clone(),
+            error_to_return: None,
+        }),
+    )];
+    let (session, mut server, _) = create_session_pair_with_commands(commands).await;
+    let mut events = session.subscribe();
+
+    server
+        .send_event(
+            "command.execute",
+            serde_json::json!({
+                "requestId": "req-deploy-eof",
+                "command": "/deploy production",
+                "commandName": "deploy",
+                "args": "production",
+            }),
+        )
+        .await;
+    server
+        .send_event("session.idle", serde_json::json!({}))
+        .await;
+    drop(server);
+
+    let command = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("command.execute stalled")
+        .expect("command.execute lost at end of stream");
+    assert_eq!(command.event_type, "command.execute");
+    let idle = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("session.idle stalled")
+        .expect("session.idle lost at end of stream");
+    assert_eq!(idle.event_type, "session.idle");
+    let error = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("subscription must close after the drain")
+        .unwrap_err();
+    assert!(matches!(error.kind(), RecvErrorKind::Closed), "{error:?}");
+    for _ in 0..16 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        last_ctx.lock().is_none(),
+        "a command drained after the end of stream must not run its handler"
+    );
 }
 
 #[tokio::test]

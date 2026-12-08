@@ -84,6 +84,7 @@ namespace Microsoft.Copilot;
 [JsonDerivedType(typeof(ModelCallFinalResultEvent), "model.call_final_result")]
 [JsonDerivedType(typeof(ModelCallFinishedEvent), "model.call_finished")]
 [JsonDerivedType(typeof(ModelCallStartEvent), "model.call_start")]
+[JsonDerivedType(typeof(NextActionPredictionChangedEvent), "next_action_prediction.changed")]
 [JsonDerivedType(typeof(PendingMessagesModifiedEvent), "pending_messages.modified")]
 [JsonDerivedType(typeof(PermissionAssentDetectedEvent), "permission.assentDetected")]
 [JsonDerivedType(typeof(PermissionCarriedForwardEvent), "permission.carriedForward")]
@@ -601,6 +602,8 @@ internal sealed partial class SessionEventJsonConverter : JsonConverter<SessionE
                     return SessionEventsJsonContext.Default.AssistantFusionPhaseStartedEvent;
                 if (type.SequenceEqual("assistant.server_tool_progress"u8))
                     return SessionEventsJsonContext.Default.AssistantServerToolProgressEvent;
+                if (type.SequenceEqual("next_action_prediction.changed"u8))
+                    return SessionEventsJsonContext.Default.NextActionPredictionChangedEvent;
                 if (type.SequenceEqual("session.session_limits_changed"u8))
                     return SessionEventsJsonContext.Default.SessionSessionLimitsChangedEvent;
                 if (type.SequenceEqual("session.workspace_file_changed"u8))
@@ -3082,6 +3085,20 @@ public sealed partial class McpAppToolCallCompleteEvent : SessionEvent
     public required McpAppToolCallCompleteData Data { get; set; }
 }
 
+/// <summary>Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).</summary>
+/// <remarks>Represents the <c>next_action_prediction.changed</c> event.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionPredictionChangedEvent : SessionEvent
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "next_action_prediction.changed";
+
+    /// <summary>The <c>next_action_prediction.changed</c> event payload.</summary>
+    [JsonPropertyName("data")]
+    public required NextActionPredictionChangedData Data { get; set; }
+}
+
 /// <summary>Read-only sandbox state after a live session policy transition.</summary>
 public sealed partial class SessionSandboxStateChangedData
 {
@@ -3670,6 +3687,12 @@ public sealed partial class SessionInfoData
     [JsonInclude]
     [JsonPropertyName("providerRouting")]
     internal JsonElement? ProviderRouting { get; set; }
+
+    /// <summary>Opaque item identities removed from future reasoning replay at this boundary.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("reasoningReplayRemovals")]
+    internal string[]? ReasoningReplayRemovals { get; set; }
 
     /// <summary>Reasoning configuration consumed at this conversation boundary. Present on reasoning_effort updates; preserves the original request baseline and applied effort without creating a user message.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -6821,6 +6844,16 @@ public sealed partial class ModelCallFailureData
     [JsonPropertyName("transport")]
     public ModelCallFailureTransport? Transport { get; set; }
 
+    /// <summary>Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportErrorKind")]
+    public string? TransportErrorKind { get; set; }
+
+    /// <summary>Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportErrorPhase")]
+    public string? TransportErrorPhase { get; set; }
+
     /// <summary>Milliseconds spent on the WebSocket attempt before falling back to HTTP.</summary>
     [JsonConverter(typeof(MillisecondsTimeSpanConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -8323,6 +8356,11 @@ public sealed partial class SamplingCompletedData
 /// <summary>OAuth authentication request for an MCP server.</summary>
 public sealed partial class McpOauthRequiredData
 {
+    /// <summary>Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("configuredScope")]
+    public string? ConfiguredScope { get; set; }
+
     /// <summary>Raw HTTP response details from the OAuth auth challenge, as observed by the runtime. Header order and casing are transport-dependent, and duplicate header names may appear multiple times.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("httpResponse")]
@@ -9415,6 +9453,23 @@ public sealed partial class McpAppToolCallCompleteData
     public required string ToolName { get; set; }
 }
 
+/// <summary>Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionPredictionChangedData
+{
+    /// <summary>Session incarnation; changes when the runtime owner is replaced.</summary>
+    [JsonPropertyName("epoch")]
+    public required long Epoch { get; set; }
+
+    /// <summary>Monotonic revision within this incarnation.</summary>
+    [JsonPropertyName("revision")]
+    public required long Revision { get; set; }
+
+    /// <summary>At most one reply and one steer; empty when disabled or after a cold resume.</summary>
+    [JsonPropertyName("suggestions")]
+    public required NextActionSuggestion[] Suggestions { get; set; }
+}
+
 /// <summary>An IDE connection on the runtime host.</summary>
 /// <remarks>Nested data type for <c>IdeConnectedInfo</c>.</remarks>
 public sealed partial class IdeConnectedInfo
@@ -10420,6 +10475,24 @@ public sealed partial class SensitivityLabel
 /// <remarks>Nested data type for <c>CompactionCompleteAttemptMetrics</c>.</remarks>
 internal sealed partial class CompactionCompleteAttemptMetrics
 {
+    /// <summary>Estimated input tokens evaluated by the final summarizer pre-dispatch admission check. Absent when no admission check ran.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("admissionInputTokens")]
+    internal double? AdmissionInputTokens { get; set; }
+
+    /// <summary>Input token limit enforced by the final summarizer pre-dispatch admission check. Absent when no admission check ran.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("admissionLimitTokens")]
+    internal double? AdmissionLimitTokens { get; set; }
+
+    /// <summary>Output tokens reserved by the final summarizer pre-dispatch admission check. Absent when unavailable.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("admissionOutputReserveTokens")]
+    internal double? AdmissionOutputReserveTokens { get; set; }
+
     /// <summary>Time from the decision of the compaction's outcome to this event, in milliseconds. Absent when no outcome was decided.</summary>
     [JsonConverter(typeof(MillisecondsTimeSpanConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -10509,7 +10582,7 @@ internal sealed partial class CompactionCompleteAttemptMetrics
     [JsonPropertyName("failedRequestInputTokensEstimate")]
     internal long? FailedRequestInputTokensEstimate { get; set; }
 
-    /// <summary>Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summary_parse", "plan_read", "history_write" or "background_apply". Absent when the summarizer request itself failed, or nothing failed.</summary>
+    /// <summary>Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summarizer_admission", "summary_parse", "plan_read", "history_write", "background_apply" or "checkpoint_boundary". Absent when the summarizer request itself failed, or nothing failed.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
     [JsonPropertyName("failureOperation")]
@@ -16759,6 +16832,93 @@ public sealed partial class McpAppToolCallCompleteToolMeta
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("ui")]
     public McpAppToolCallCompleteToolMetaUI? Ui { get; set; }
+}
+
+/// <summary>A suggested answer to one question (one page) of a pending request.</summary>
+/// <remarks>Nested data type for <c>NextActionSuggestionAnswerField</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionSuggestionAnswerField
+{
+    /// <summary>The form field it answers, absent for a legacy question or a plan review.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("field")]
+    public string? Field { get; set; }
+
+    /// <summary>Options to preselect.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("selectedOptions")]
+    public string[]? SelectedOptions { get; set; }
+
+    /// <summary>Ghost text for the question's free-response box.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("text")]
+    public string? Text { get; set; }
+}
+
+/// <summary>Suggested answers for a pending question, one per page of the request.</summary>
+/// <remarks>Nested data type for <c>NextActionSuggestionAnswers</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionSuggestionAnswers
+{
+    /// <summary>One per question.</summary>
+    [JsonPropertyName("fields")]
+    public required NextActionSuggestionAnswerField[] Fields { get; set; }
+
+    /// <summary>As on the request's `.requested` event.</summary>
+    [JsonPropertyName("requestId")]
+    public required string RequestId { get; set; }
+}
+
+/// <summary>The unsent input text a suggestion continues.</summary>
+/// <remarks>Nested data type for <c>NextActionSuggestionContinues</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionSuggestionContinues
+{
+    /// <summary>As reported with `updateInput`.</summary>
+    [JsonPropertyName("inputId")]
+    public required string InputId { get; set; }
+
+    /// <summary>The input's `updateInput` version it was made for.</summary>
+    [JsonPropertyName("version")]
+    public required long Version { get; set; }
+}
+
+/// <summary>One open Next Action Prediction suggestion: the user's next message (`reply`) or a correction for the running agent (`steer`).</summary>
+/// <remarks>Nested data type for <c>NextActionSuggestion</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionSuggestion
+{
+    /// <summary>For a reply to a pending question, a suggested answer to each of its questions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("answers")]
+    public NextActionSuggestionAnswers? Answers { get; set; }
+
+    /// <summary>True when the runtime already applied it in autopilot mode, so there is nothing to take.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("applied")]
+    public bool? Applied { get; set; }
+
+    /// <summary>For a suggestion made while the user typed, the input text it continues.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("continues")]
+    public NextActionSuggestionContinues? Continues { get; set; }
+
+    /// <summary>For a steer, true when it relays someone else's instructions; show it with a warning.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("externalInstruction")]
+    public bool? ExternalInstruction { get; set; }
+
+    /// <summary>Pass this ID to `nextActionPrediction.reportInteraction`; ordinary send and answer APIs need no prediction fields.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; set; }
+
+    /// <summary>Whether it is a reply or a steer.</summary>
+    [JsonPropertyName("kind")]
+    public required NextActionSuggestionKind Kind { get; set; }
+
+    /// <summary>The message exactly as it would be sent.</summary>
+    [JsonPropertyName("text")]
+    public required string Text { get; set; }
 }
 
 /// <summary>Extensible routing preference for the virtual `auto` model. New identifiers must be advertised and enabled by the provider. `fast` is an integrator-only latency preset.</summary>
@@ -27106,6 +27266,68 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
     }
 }
 
+/// <summary>What a Next Action Prediction suggestion is for.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct NextActionSuggestionKind : IEquatable<NextActionSuggestionKind>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="NextActionSuggestionKind"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="NextActionSuggestionKind"/>.</param>
+    [JsonConstructor]
+    public NextActionSuggestionKind(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="NextActionSuggestionKind"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>The user's next message, for the empty input or a pending question.</summary>
+    public static NextActionSuggestionKind Reply { get; } = new("reply");
+
+    /// <summary>A correction for the running agent.</summary>
+    public static NextActionSuggestionKind Steer { get; } = new("steer");
+
+    /// <summary>Returns a value indicating whether two <see cref="NextActionSuggestionKind"/> instances are equivalent.</summary>
+    public static bool operator ==(NextActionSuggestionKind left, NextActionSuggestionKind right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="NextActionSuggestionKind"/> instances are not equivalent.</summary>
+    public static bool operator !=(NextActionSuggestionKind left, NextActionSuggestionKind right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is NextActionSuggestionKind other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(NextActionSuggestionKind other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{NextActionSuggestionKind}"/> for serializing <see cref="NextActionSuggestionKind"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<NextActionSuggestionKind>
+    {
+        /// <inheritdoc />
+        public override NextActionSuggestionKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, NextActionSuggestionKind value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(NextActionSuggestionKind));
+        }
+    }
+}
+
 [JsonSourceGenerationOptions(
     JsonSerializerDefaults.Web,
     AllowOutOfOrderMetadataProperties = true,
@@ -27329,6 +27551,12 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(ModelCallStartData))]
 [JsonSerializable(typeof(ModelCallStartEvent))]
 [JsonSerializable(typeof(ModelProviderRef))]
+[JsonSerializable(typeof(NextActionPredictionChangedData))]
+[JsonSerializable(typeof(NextActionPredictionChangedEvent))]
+[JsonSerializable(typeof(NextActionSuggestion))]
+[JsonSerializable(typeof(NextActionSuggestionAnswerField))]
+[JsonSerializable(typeof(NextActionSuggestionAnswers))]
+[JsonSerializable(typeof(NextActionSuggestionContinues))]
 [JsonSerializable(typeof(OmittedBinaryResult))]
 [JsonSerializable(typeof(PendingMessagesModifiedData))]
 [JsonSerializable(typeof(PendingMessagesModifiedEvent))]

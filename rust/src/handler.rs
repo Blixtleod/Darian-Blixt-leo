@@ -437,6 +437,23 @@ pub trait McpAuthHandler: Send + Sync + 'static {
         let _ = runtime_refresh_supported;
         McpAuthResponse::Legacy(self.handle(session_id, request_id, request).await)
     }
+
+    /// Opt in to receiving server-configured `oauthScopes` alongside
+    /// `runtime_refresh_supported` without changing legacy [`McpAuthRequest`]
+    /// literals or destructuring patterns. The default delegates to
+    /// [`Self::handle_with_runtime_refresh`].
+    async fn handle_with_configured_scope(
+        &self,
+        session_id: SessionId,
+        request_id: RequestId,
+        request: McpAuthRequest,
+        runtime_refresh_supported: bool,
+        configured_scope: Option<String>,
+    ) -> McpAuthResponse {
+        let _ = configured_scope;
+        self.handle_with_runtime_refresh(session_id, request_id, request, runtime_refresh_supported)
+            .await
+    }
 }
 
 /// Handler for `user_input.requested` events from the legacy question-and-answer

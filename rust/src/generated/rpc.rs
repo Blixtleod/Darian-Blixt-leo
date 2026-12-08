@@ -1268,6 +1268,18 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         "session.limitPrediction.predict",
         &["limitPrediction", "predict"],
     ),
+    (
+        "session.nextActionPrediction.reportInteraction",
+        &["nextActionPrediction", "reportInteraction"],
+    ),
+    (
+        "session.nextActionPrediction.updateInput",
+        &["nextActionPrediction", "updateInput"],
+    ),
+    (
+        "session.nextActionPrediction.reportSessions",
+        &["nextActionPrediction", "reportSessions"],
+    ),
     ("session.visibility.get", &["visibility", "get"]),
     ("session.visibility.set", &["visibility", "set"]),
     ("session.schedule.list", &["schedule", "list"]),
@@ -18569,6 +18581,13 @@ impl<'a> SessionRpc<'a> {
         }
     }
 
+    /// `session.nextActionPrediction.*` sub-namespace.
+    pub fn next_action_prediction(&self) -> SessionRpcNextActionPrediction<'a> {
+        SessionRpcNextActionPrediction {
+            session: self.session,
+        }
+    }
+
     /// `session.options.*` sub-namespace.
     pub fn options(&self) -> SessionRpcOptions<'a> {
         SessionRpcOptions {
@@ -27159,6 +27178,110 @@ impl<'a> SessionRpcName<'a> {
             .client()
             .call_typed(rpc_methods::SESSION_NAME_SETAUTO, Some(wire_params))
             .await
+    }
+}
+
+/// `session.nextActionPrediction.*` RPCs.
+#[derive(Clone, Copy)]
+pub struct SessionRpcNextActionPrediction<'a> {
+    pub(crate) session: &'a dyn SessionRpcTarget,
+}
+
+impl<'a> SessionRpcNextActionPrediction<'a> {
+    /// Reports what the user did with a Next Action Prediction suggestion.
+    ///
+    /// Wire method: `session.nextActionPrediction.reportInteraction`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - What the user did with a Next Action Prediction suggestion.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn report_interaction(
+        &self,
+        params: NextActionPredictionReportInteractionRequest,
+    ) -> Result<(), Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_NEXTACTIONPREDICTION_REPORTINTERACTION,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Reports the state of this connection's chat composer or a question's answer box, so the runtime doesn't steer over a user who is typing.
+    ///
+    /// Wire method: `session.nextActionPrediction.updateInput`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - The state of one of the client's inputs, keyed by connection and `inputId`; debounce updates to about 0.4 s.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn update_input(
+        &self,
+        params: NextActionPredictionUpdateInputRequest,
+    ) -> Result<(), Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_NEXTACTIONPREDICTION_UPDATEINPUT,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Replaces the host client's typed external-session context for this session's Next Action Prediction. The data stays in memory until replaced or the session ends.
+    ///
+    /// Wire method: `session.nextActionPrediction.reportSessions`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - The user's sessions the client lists that the runtime doesn't run. This session keeps them in memory only.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn report_sessions(
+        &self,
+        params: NextActionPredictionReportSessionsRequest,
+    ) -> Result<(), Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_NEXTACTIONPREDICTION_REPORTSESSIONS,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
     }
 }
 

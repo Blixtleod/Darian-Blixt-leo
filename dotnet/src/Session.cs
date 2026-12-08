@@ -1319,7 +1319,8 @@ public sealed partial class CopilotSession : IAsyncDisposable
                             RuntimeRefreshSupported = data.RuntimeRefreshSupported ?? false,
                             WwwAuthenticateParams = data.WwwAuthenticateParams,
                             ResourceMetadata = data.ResourceMetadata,
-                            StaticClientConfig = data.StaticClientConfig
+                            StaticClientConfig = data.StaticClientConfig,
+                            ConfiguredScope = data.ConfiguredScope
                         }, handler);
                         break;
                     }

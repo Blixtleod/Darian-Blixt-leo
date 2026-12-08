@@ -720,6 +720,11 @@ type MCPAuthHandler func(request MCPAuthRequest, invocation MCPAuthInvocation) (
 // Other requests retain the host's existing token or cancellation policy.
 type MCPAuthRuntimeRefreshHandler func(request MCPAuthRequest, invocation MCPAuthInvocation, runtimeRefreshSupported bool) (*MCPAuthResult, error)
 
+// MCPAuthConfiguredScopeHandler opts into receiving server-configured OAuth scopes
+// alongside runtime-owned refresh support without changing legacy MCPAuthRequest or
+// MCPAuthInvocation positional literals. configuredScope is nil when omitted.
+type MCPAuthConfiguredScopeHandler func(request MCPAuthRequest, invocation MCPAuthInvocation, runtimeRefreshSupported bool, configuredScope *string) (*MCPAuthResult, error)
+
 // UserInputRequest represents a request for user input from the agent
 type UserInputRequest struct {
 	Question      string
@@ -1986,6 +1991,8 @@ type sessionOptions struct {
 	// OnPermissionRequestWithEnvelope overrides the other permission decision
 	// handlers when non-nil, preserving the complete permission envelope.
 	OnPermissionRequestWithEnvelope PermissionHandlerWithEnvelopeFunc
+	// OnMCPAuthWithConfiguredScope overrides OnMCPAuthRuntimeRefresh and OnMCPAuthRequest when non-nil.
+	OnMCPAuthWithConfiguredScope MCPAuthConfiguredScopeHandler
 	// OnMCPAuthRuntimeRefresh overrides OnMCPAuthRequest when non-nil.
 	OnMCPAuthRuntimeRefresh MCPAuthRuntimeRefreshHandler
 	// AutoModeRecovery enrolls in runtime-owned active-request recovery.
@@ -2986,6 +2993,8 @@ type resumeOptions struct {
 	// OnPermissionRequestWithEnvelope overrides the other permission decision
 	// handlers when non-nil, preserving the complete permission envelope.
 	OnPermissionRequestWithEnvelope PermissionHandlerWithEnvelopeFunc
+	// OnMCPAuthWithConfiguredScope overrides OnMCPAuthRuntimeRefresh and OnMCPAuthRequest when non-nil.
+	OnMCPAuthWithConfiguredScope MCPAuthConfiguredScopeHandler
 	// OnMCPAuthRuntimeRefresh overrides OnMCPAuthRequest when non-nil.
 	OnMCPAuthRuntimeRefresh MCPAuthRuntimeRefreshHandler
 	// AutoModeRecovery enrolls in runtime-owned active-request recovery.

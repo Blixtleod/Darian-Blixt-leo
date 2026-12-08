@@ -81,6 +81,44 @@ pub(crate) fn register_send_admission_handler(client: &Client) -> Result<(), Err
 pub async fn send_with_admission<F, Fut>(
     client: &Client,
     session_id: &crate::SessionId,
+    params: Value,
+    on_admission: F,
+) -> Result<Value, Error>
+where
+    F: FnOnce() -> Fut + Send,
+    Fut: Future<Output = Result<(), Error>> + Send,
+{
+    send_method_with_admission(client, session_id, "session.send", params, on_admission).await
+}
+
+/// Send a batch on the original CLI connection with separate admission and completion.
+///
+/// The callback runs once after this invocation enters the canonical queue.
+/// `wait` retains its existing completion and event-tail semantics.
+pub async fn send_messages_with_admission<F, Fut>(
+    client: &Client,
+    session_id: &crate::SessionId,
+    params: Value,
+    on_admission: F,
+) -> Result<Value, Error>
+where
+    F: FnOnce() -> Fut + Send,
+    Fut: Future<Output = Result<(), Error>> + Send,
+{
+    send_method_with_admission(
+        client,
+        session_id,
+        "session.sendMessages",
+        params,
+        on_admission,
+    )
+    .await
+}
+
+async fn send_method_with_admission<F, Fut>(
+    client: &Client,
+    session_id: &crate::SessionId,
+    method: &str,
     mut params: Value,
     on_admission: F,
 ) -> Result<Value, Error>
@@ -106,7 +144,7 @@ where
     let _registration = SendAdmissionRegistration { pending, id };
     wait_for_send_admission(
         receiver,
-        client.call("session.send", Some(params)),
+        client.call(method, Some(params)),
         client.inner.force_stop_requested.cancelled(),
         on_admission,
     )
@@ -131,8 +169,11 @@ where
                 crate::ErrorKind::Protocol(crate::ProtocolErrorKind::RequestCancelled),
                 "Send admission closed before acknowledgment",
             ))?;
-            on_admission().await?;
-            completion.await
+            // The runtime owns an admitted send, so a failed callback must not drop it.
+            let admitted = on_admission().await;
+            let result = completion.await;
+            admitted?;
+            result
         }
         result = &mut completion => {
             // Admission can arrive after its poll but before completion becomes ready.

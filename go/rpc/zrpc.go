@@ -18197,10 +18197,10 @@ type MCPServerConfigHTTP struct {
 	OauthGrantType *MCPServerConfigHTTPOauthGrantType `json:"oauthGrantType,omitempty"`
 	// Whether the configured OAuth client is public and does not require a client secret.
 	OauthPublicClient *bool `json:"oauthPublicClient,omitempty"`
-	// Non-empty array of valid RFC 6749 scope-token strings to request for the statically
-	// configured OAuth client when the server challenge omits scope or provides an empty scope.
-	// Requires a non-empty oauthClientId. These scopes take precedence over protected-resource
-	// metadata.
+	// Non-empty array of valid RFC 6749 scope-token strings to request for this remote MCP
+	// OAuth server when the server challenge omits scope or provides an empty scope. Works with
+	// both statically configured and dynamically registered OAuth clients, and takes precedence
+	// over protected-resource metadata.
 	OauthScopes []string `json:"oauthScopes,omitzero"`
 	// Set to `true` to use defaults, or provide an object with additional auth or OIDC settings.
 	Oidc MCPServerAuthConfig `json:"oidc,omitempty"`
@@ -19627,6 +19627,9 @@ type MCPOauthAuthenticateRequest struct {
 	ClientIDMetadataURL *string `json:"clientIdMetadataUrl,omitempty"`
 	// Display name for new dynamic client registrations.
 	ClientName *string `json:"clientName,omitempty"`
+	// Space-delimited OAuth scopes configured for the server, used when the server challenge
+	// omits scope.
+	ConfiguredScope *string `json:"configuredScope,omitempty"`
 	// Delay before the runtime offers device authorization.
 	DeviceCodeOfferTimeoutMs *int64 `json:"deviceCodeOfferTimeoutMs,omitempty"`
 	// Override the device authorization poll interval in milliseconds.
@@ -24660,6 +24663,100 @@ type NetworkSetProviderRequest struct {
 // Experimental: NetworkSetProviderResult is part of an experimental API and may change or
 // be removed.
 type NetworkSetProviderResult struct {
+}
+
+// Next Action Prediction session policy. Omitted or null fields keep their values on
+// update; use false to disable a switch.
+// Experimental: NextActionPredictionOptions is part of an experimental API and may change
+// or be removed.
+type NextActionPredictionOptions struct {
+	// In autopilot mode, answer the agent's `ask_user` questions with the suggested reply;
+	// defaults to false.
+	AnswerQuestions *bool `json:"answerQuestions,omitempty"`
+	// In autopilot mode, apply suggested steers to the running turn; defaults to false.
+	ApplySteers *bool `json:"applySteers,omitempty"`
+	// Turns suggestions on where policy and the rollout allow them; defaults to false.
+	Enabled *bool `json:"enabled,omitempty"`
+	// The user's consent to read their Work IQ mail, chats and meetings; defaults to false.
+	WorkIq *bool `json:"workIq,omitempty"`
+}
+
+// What the user did with a Next Action Prediction suggestion.
+// Experimental: NextActionPredictionReportInteractionRequest is part of an experimental API
+// and may change or be removed.
+type NextActionPredictionReportInteractionRequest struct {
+	// What the user did.
+	Action NextActionInteractionAction `json:"action"`
+	// For `applied` to a message, the ordinary send's message ID. Report after its
+	// `user.message` event.
+	MessageID *string `json:"messageId,omitempty"`
+	// Optional explanation for a dismissal, retained only in private learning.
+	Reason *string `json:"reason,omitempty"`
+	// For `applied` to a question or plan, its completed request ID. Mutually exclusive with
+	// `messageId`.
+	RequestID *string `json:"requestId,omitempty"`
+	// The suggestion's `id`.
+	SuggestionID string `json:"suggestionId"`
+}
+
+// The user's sessions the client lists that the runtime doesn't run. This session keeps
+// them in memory only.
+// Experimental: NextActionPredictionReportSessionsRequest is part of an experimental API
+// and may change or be removed.
+type NextActionPredictionReportSessionsRequest struct {
+	// Every such session active in the last 7 days, replacing the last list.
+	Sessions []NextActionReportedSession `json:"sessions"`
+}
+
+// The state of one of the client's inputs, keyed by connection and `inputId`; debounce
+// updates to about 0.4 s.
+// Experimental: NextActionPredictionUpdateInputRequest is part of an experimental API and
+// may change or be removed.
+type NextActionPredictionUpdateInputRequest struct {
+	// Whether the input has focus.
+	Focused bool `json:"focused"`
+	// The client's name for the input box.
+	InputID string `json:"inputId"`
+	// In characters; zero reports the input empty.
+	Length int64 `json:"length"`
+	// For a question's answer box, its form field or the request's only question.
+	QuestionID *string `json:"questionId,omitempty"`
+	// For a question's answer box, the pending request's ID; absent for the chat composer.
+	RequestID *string `json:"requestId,omitempty"`
+	// The input's text; omit it only for a secret field.
+	Text *string `json:"text,omitempty"`
+	// Bumped on every change; an older version never overwrites a newer one.
+	Version int64 `json:"version"`
+}
+
+// A session the client lists that the runtime doesn't run.
+// Experimental: NextActionReportedSession is part of an experimental API and may change or
+// be removed.
+type NextActionReportedSession struct {
+	// Its branch.
+	Branch *string `json:"branch,omitempty"`
+	// The client's ID for it.
+	ID string `json:"id"`
+	// Its repository, as `owner/name`.
+	Repository *string `json:"repository,omitempty"`
+	// Its title.
+	Title string `json:"title"`
+	// Its first turn and its latest ones, oldest first.
+	Turns []NextActionReportedTurn `json:"turns"`
+	// When it was last active, in milliseconds since the Unix epoch.
+	UpdatedAt float64 `json:"updatedAt"`
+}
+
+// A turn of a reported session: what the user sent and the agent's reply.
+// Experimental: NextActionReportedTurn is part of an experimental API and may change or be
+// removed.
+type NextActionReportedTurn struct {
+	// The agent's final reply, once it gave one.
+	AssistantResponse *string `json:"assistantResponse,omitempty"`
+	// When the user sent it, in milliseconds since the Unix epoch.
+	At float64 `json:"at"`
+	// What the user sent.
+	UserMessage string `json:"userMessage"`
 }
 
 // Open canvas instance snapshot.
@@ -31215,10 +31312,42 @@ type SandboxConfigUserPolicyFilesystem struct {
 	// `filesystem_enumeration` capability; ignored elsewhere. An entry at or under a read-only,
 	// read-write, or denied path is ignored, so it never narrows a grant or reopens a denial.
 	EnumeratePaths []string `json:"enumeratePaths,omitzero"`
+	// Optional per-execution-OS filesystem path branches (`windows`, `linux`, `macos`) appended
+	// to the common lists on the matching execution host.
+	Platforms *SandboxConfigUserPolicyFilesystemPlatforms `json:"platforms,omitempty"`
 	// Paths granted read-only access.
 	ReadonlyPaths []string `json:"readonlyPaths,omitzero"`
 	// Paths granted read/write access.
 	ReadwritePaths []string `json:"readwritePaths,omitzero"`
+}
+
+// Platform-specific filesystem rules appended to the common filesystem lists when the
+// execution host matches that OS.
+// Experimental: SandboxConfigUserPolicyFilesystemPlatform is part of an experimental API
+// and may change or be removed.
+type SandboxConfigUserPolicyFilesystemPlatform struct {
+	// Paths explicitly denied on this execution OS.
+	DeniedPaths []string `json:"deniedPaths,omitzero"`
+	// Paths granted enumerate-only access on this execution OS. Honored only on Windows hosts
+	// with the `filesystem_enumeration` capability; ignored elsewhere.
+	EnumeratePaths []string `json:"enumeratePaths,omitzero"`
+	// Paths granted read-only access on this execution OS.
+	ReadonlyPaths []string `json:"readonlyPaths,omitzero"`
+	// Paths granted read/write access on this execution OS.
+	ReadwritePaths []string `json:"readwritePaths,omitzero"`
+}
+
+// Sparse per-execution-OS filesystem path branches merged after the common lists before
+// policy composition.
+// Experimental: SandboxConfigUserPolicyFilesystemPlatforms is part of an experimental API
+// and may change or be removed.
+type SandboxConfigUserPolicyFilesystemPlatforms struct {
+	// Filesystem rules applied when the execution host is Linux (including native WSL runtimes).
+	Linux *SandboxConfigUserPolicyFilesystemPlatform `json:"linux,omitempty"`
+	// Filesystem rules applied when the execution host is macOS.
+	Macos *SandboxConfigUserPolicyFilesystemPlatform `json:"macos,omitempty"`
+	// Filesystem rules applied when the execution host is Windows.
+	Windows *SandboxConfigUserPolicyFilesystemPlatform `json:"windows,omitempty"`
 }
 
 // Network rules to merge into the base policy.
@@ -35364,6 +35493,9 @@ type SessionMCPOauthAuthenticateRequest struct {
 	ClientIDMetadataURL *string `json:"clientIdMetadataUrl,omitempty"`
 	// Display name for new dynamic client registrations.
 	ClientName *string `json:"clientName,omitempty"`
+	// Space-delimited OAuth scopes configured for the server, used when the server challenge
+	// omits scope.
+	ConfiguredScope *string `json:"configuredScope,omitempty"`
 	// Delay before the runtime offers device authorization.
 	DeviceCodeOfferTimeoutMs *int64 `json:"deviceCodeOfferTimeoutMs,omitempty"`
 	// Override the device authorization poll interval in milliseconds.
@@ -36332,6 +36464,21 @@ type SessionNameMatch struct {
 // Experimental: SessionNameSetResult is part of an experimental API and may change or be
 // removed.
 type SessionNameSetResult struct {
+}
+
+// Experimental: SessionNextActionPredictionReportInteractionResult is part of an
+// experimental API and may change or be removed.
+type SessionNextActionPredictionReportInteractionResult struct {
+}
+
+// Experimental: SessionNextActionPredictionReportSessionsResult is part of an experimental
+// API and may change or be removed.
+type SessionNextActionPredictionReportSessionsResult struct {
+}
+
+// Experimental: SessionNextActionPredictionUpdateInputResult is part of an experimental API
+// and may change or be removed.
+type SessionNextActionPredictionUpdateInputResult struct {
 }
 
 // Agent definitions, selection, and source filters.
@@ -39137,6 +39284,10 @@ type SessionUpdateExecutionOptions struct {
 	ContinueOnAutoMode *bool `json:"continueOnAutoMode,omitempty"`
 	// Optional session limits. Pass null to clear the session limits.
 	Limits *SessionLimitsConfig `json:"limits,omitempty"`
+	// Patches the Next Action Prediction policy; the last update wins across clients.
+	// Experimental: NextActionPrediction is part of an experimental API and may change or be
+	// removed.
+	NextActionPrediction *NextActionPredictionOptions `json:"nextActionPrediction,omitempty"`
 }
 
 // Feature experimentation and trusted assignments.
@@ -51139,6 +51290,24 @@ const (
 	// Also serve the runtime's shared background traffic. Only one connection at a time may
 	// claim this scope.
 	NetworkScopeRuntime NetworkScope = "runtime"
+)
+
+// What the user did with a Next Action Prediction suggestion.
+// Experimental: NextActionInteractionAction is part of an experimental API and may change
+// or be removed.
+type NextActionInteractionAction string
+
+const (
+	// The user copied it into their input; this does not claim it was sent.
+	NextActionInteractionActionAccepted NextActionInteractionAction = "accepted"
+	// The user sent or answered with it. Supply exactly one ordinary messageId or requestId;
+	// actual text is recovered from authoritative history, including for a recently ended
+	// suggestion.
+	NextActionInteractionActionApplied NextActionInteractionAction = "applied"
+	// The user dismissed it.
+	NextActionInteractionActionDismissed NextActionInteractionAction = "dismissed"
+	// The client showed it.
+	NextActionInteractionActionShown NextActionInteractionAction = "shown"
 )
 
 // Why the binary data is absent: it exceeded the inline size limit, its asset was
@@ -72851,6 +73020,104 @@ func (a *NameAPI) SetAuto(ctx context.Context, params *NameSetAutoRequest) (*Nam
 	return &result, nil
 }
 
+// Experimental: NextActionPredictionAPI contains experimental APIs that may change or be
+// removed.
+type NextActionPredictionAPI sessionAPI
+
+// ReportInteraction reports what the user did with a Next Action Prediction suggestion.
+//
+// RPC method: session.nextActionPrediction.reportInteraction.
+//
+// Parameters: What the user did with a Next Action Prediction suggestion.
+func (a *NextActionPredictionAPI) ReportInteraction(ctx context.Context, params *NextActionPredictionReportInteractionRequest) (*SessionNextActionPredictionReportInteractionResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["action"] = params.Action
+		if params.MessageID != nil {
+			req["messageId"] = *params.MessageID
+		}
+		if params.Reason != nil {
+			req["reason"] = *params.Reason
+		}
+		if params.RequestID != nil {
+			req["requestId"] = *params.RequestID
+		}
+		req["suggestionId"] = params.SuggestionID
+	}
+	raw, err := a.client.Request(ctx, "session.nextActionPrediction.reportInteraction", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionNextActionPredictionReportInteractionResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// ReportSessions replaces the host client's typed external-session context for this
+// session's Next Action Prediction. The data stays in memory until replaced or the session
+// ends.
+//
+// RPC method: session.nextActionPrediction.reportSessions.
+//
+// Parameters: The user's sessions the client lists that the runtime doesn't run. This
+// session keeps them in memory only.
+func (a *NextActionPredictionAPI) ReportSessions(ctx context.Context, params *NextActionPredictionReportSessionsRequest) (*SessionNextActionPredictionReportSessionsResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		if params.Sessions == nil {
+			req["sessions"] = []NextActionReportedSession{}
+		} else {
+			req["sessions"] = withEmptyRequiredListsInSlice(params.Sessions, withEmptyRequiredListsNextActionReportedSession)
+		}
+	}
+	raw, err := a.client.Request(ctx, "session.nextActionPrediction.reportSessions", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionNextActionPredictionReportSessionsResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// UpdateInput reports the state of this connection's chat composer or a question's answer
+// box, so the runtime doesn't steer over a user who is typing.
+//
+// RPC method: session.nextActionPrediction.updateInput.
+//
+// Parameters: The state of one of the client's inputs, keyed by connection and `inputId`;
+// debounce updates to about 0.4 s.
+func (a *NextActionPredictionAPI) UpdateInput(ctx context.Context, params *NextActionPredictionUpdateInputRequest) (*SessionNextActionPredictionUpdateInputResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["focused"] = params.Focused
+		req["inputId"] = params.InputID
+		req["length"] = params.Length
+		if params.QuestionID != nil {
+			req["questionId"] = *params.QuestionID
+		}
+		if params.RequestID != nil {
+			req["requestId"] = *params.RequestID
+		}
+		if params.Text != nil {
+			req["text"] = *params.Text
+		}
+		req["version"] = params.Version
+	}
+	raw, err := a.client.Request(ctx, "session.nextActionPrediction.updateInput", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionNextActionPredictionUpdateInputResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // Experimental: OptionsAPI contains experimental APIs that may change or be removed.
 type OptionsAPI sessionAPI
 
@@ -77643,56 +77910,57 @@ type SessionRPC struct {
 	// Reuse a single struct instead of allocating one for each service on the heap.
 	common sessionAPI
 
-	Accounts           *AccountsAPI
-	Agent              *AgentAPI
-	AutopilotObjective *AutopilotObjectiveAPI
-	Canvas             *CanvasAPI
-	Commands           *CommandsAPI
-	Completions        *CompletionsAPI
-	Connectors         *ConnectorsAPI
-	ContentExclusion   *ContentExclusionAPI
-	Customizations     *CustomizationsAPI
-	Debug              *DebugAPI
-	Diagnostics        *DiagnosticsAPI
-	DynamicContext     *DynamicContextAPI
-	EventLog           *EventLogAPI
-	Extensions         *ExtensionsAPI
-	FeatureFlags       *FeatureFlagsAPI
-	Fleet              *FleetAPI
-	GitHubAuth         *GitHubAuthAPI
-	History            *HistoryAPI
-	Instructions       *InstructionsAPI
-	LimitPrediction    *LimitPredictionAPI
-	Lsp                *LspAPI
-	ManagedSettings    *ManagedSettingsAPI
-	Management         *ManagementAPI
-	MCP                *MCPAPI
-	Memory             *MemoryAPI
-	Metadata           *MetadataAPI
-	Mode               *ModeAPI
-	Model              *ModelAPI
-	Name               *NameAPI
-	Options            *OptionsAPI
-	Permissions        *PermissionsAPI
-	Plan               *PlanAPI
-	Plugins            *PluginsAPI
-	Provider           *ProviderAPI
-	Providers          *ProvidersAPI
-	Queue              *QueueAPI
-	Quota              *QuotaAPI
-	Remote             *RemoteAPI
-	Sandbox            *SandboxAPI
-	Schedule           *ScheduleAPI
-	Shell              *ShellAPI
-	Skills             *SkillsAPI
-	Tasks              *TasksAPI
-	Telemetry          *TelemetryAPI
-	Tools              *ToolsAPI
-	UI                 *UIAPI
-	Usage              *UsageAPI
-	Visibility         *VisibilityAPI
-	Workflow           *WorkflowAPI
-	Workspaces         *WorkspacesAPI
+	Accounts             *AccountsAPI
+	Agent                *AgentAPI
+	AutopilotObjective   *AutopilotObjectiveAPI
+	Canvas               *CanvasAPI
+	Commands             *CommandsAPI
+	Completions          *CompletionsAPI
+	Connectors           *ConnectorsAPI
+	ContentExclusion     *ContentExclusionAPI
+	Customizations       *CustomizationsAPI
+	Debug                *DebugAPI
+	Diagnostics          *DiagnosticsAPI
+	DynamicContext       *DynamicContextAPI
+	EventLog             *EventLogAPI
+	Extensions           *ExtensionsAPI
+	FeatureFlags         *FeatureFlagsAPI
+	Fleet                *FleetAPI
+	GitHubAuth           *GitHubAuthAPI
+	History              *HistoryAPI
+	Instructions         *InstructionsAPI
+	LimitPrediction      *LimitPredictionAPI
+	Lsp                  *LspAPI
+	ManagedSettings      *ManagedSettingsAPI
+	Management           *ManagementAPI
+	MCP                  *MCPAPI
+	Memory               *MemoryAPI
+	Metadata             *MetadataAPI
+	Mode                 *ModeAPI
+	Model                *ModelAPI
+	Name                 *NameAPI
+	NextActionPrediction *NextActionPredictionAPI
+	Options              *OptionsAPI
+	Permissions          *PermissionsAPI
+	Plan                 *PlanAPI
+	Plugins              *PluginsAPI
+	Provider             *ProviderAPI
+	Providers            *ProvidersAPI
+	Queue                *QueueAPI
+	Quota                *QuotaAPI
+	Remote               *RemoteAPI
+	Sandbox              *SandboxAPI
+	Schedule             *ScheduleAPI
+	Shell                *ShellAPI
+	Skills               *SkillsAPI
+	Tasks                *TasksAPI
+	Telemetry            *TelemetryAPI
+	Tools                *ToolsAPI
+	UI                   *UIAPI
+	Usage                *UsageAPI
+	Visibility           *VisibilityAPI
+	Workflow             *WorkflowAPI
+	Workspaces           *WorkspacesAPI
 }
 
 // Aborts the current agent turn.
@@ -78042,6 +78310,7 @@ func NewSessionRPC(client *jsonrpc2.Client, sessionID string) *SessionRPC {
 	r.Mode = (*ModeAPI)(&r.common)
 	r.Model = (*ModelAPI)(&r.common)
 	r.Name = (*NameAPI)(&r.common)
+	r.NextActionPrediction = (*NextActionPredictionAPI)(&r.common)
 	r.Options = (*OptionsAPI)(&r.common)
 	r.Permissions = (*PermissionsAPI)(&r.common)
 	r.Plan = (*PlanAPI)(&r.common)
@@ -79640,6 +79909,9 @@ func (a *InternalMCPOauthAPI) Authenticate(ctx context.Context, params *SessionM
 		}
 		if params.ClientName != nil {
 			req["clientName"] = *params.ClientName
+		}
+		if params.ConfiguredScope != nil {
+			req["configuredScope"] = *params.ConfiguredScope
 		}
 		if params.DeviceCodeOfferTimeoutMs != nil {
 			req["deviceCodeOfferTimeoutMs"] = *params.DeviceCodeOfferTimeoutMs
@@ -82495,6 +82767,13 @@ func withEmptyRequiredListsModelCapabilitiesLimitsVision(value ModelCapabilities
 func withEmptyRequiredListsModelSelectionSnapshot(value ModelSelectionSnapshot) ModelSelectionSnapshot {
 	if value.Catalog == nil {
 		value.Catalog = []any{}
+	}
+	return value
+}
+
+func withEmptyRequiredListsNextActionReportedSession(value NextActionReportedSession) NextActionReportedSession {
+	if value.Turns == nil {
+		value.Turns = []NextActionReportedTurn{}
 	}
 	return value
 }

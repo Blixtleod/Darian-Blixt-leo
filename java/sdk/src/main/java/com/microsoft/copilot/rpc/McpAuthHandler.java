@@ -42,4 +42,27 @@ public interface McpAuthHandler {
             McpAuthInvocation invocation, boolean runtimeRefreshSupported) {
         return handle(request, invocation).thenApply(McpAuthResponse::legacy);
     }
+
+    /**
+     * Handles an OAuth request with optional runtime-owned refresh capability and
+     * server-configured OAuth scopes. The default delegates to
+     * {@link #handleWithRuntimeRefresh(McpAuthRequest, McpAuthInvocation, boolean)},
+     * preserving legacy handlers and the seven-component {@link McpAuthRequest}
+     * record contract.
+     *
+     * @param request
+     *            the unchanged legacy request
+     * @param invocation
+     *            the invocation context
+     * @param runtimeRefreshSupported
+     *            whether this request advertises refresh handoff; omission is false
+     * @param configuredScope
+     *            space-delimited OAuth scopes configured for the server, or null
+     *            when absent
+     * @return a future resolving to a legacy response or runtime refresh
+     */
+    default CompletableFuture<McpAuthResponse> handleWithConfiguredScope(McpAuthRequest request,
+            McpAuthInvocation invocation, boolean runtimeRefreshSupported, String configuredScope) {
+        return handleWithRuntimeRefresh(request, invocation, runtimeRefreshSupported);
+    }
 }

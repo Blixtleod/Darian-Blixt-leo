@@ -441,6 +441,8 @@ type SessionPermissionOptions struct {
 
 // SessionMCPOptions configures session mcp.
 type SessionMCPOptions struct {
+	// OnAuthWithConfiguredScope overrides OnAuthRuntimeRefresh and OnAuthRequest when non-nil.
+	OnAuthWithConfiguredScope MCPAuthConfiguredScopeHandler
 	// OnAuthRuntimeRefresh overrides OnAuthRequest when non-nil.
 	OnAuthRuntimeRefresh MCPAuthRuntimeRefreshHandler
 	// OnAuthRequest is an optional handler for MCP OAuth requests from MCP servers.
@@ -897,6 +899,7 @@ func (options *CreateSessionOptions) normalize() *sessionOptions {
 	}
 	result := &sessionOptions{
 		OnPermissionRequestWithEnvelope:    options.Permissions.OnRequestWithEnvelope,
+		OnMCPAuthWithConfiguredScope:       options.MCP.OnAuthWithConfiguredScope,
 		OnMCPAuthRuntimeRefresh:            options.MCP.OnAuthRuntimeRefresh,
 		AutoModeRecovery:                   options.Interaction.AutoModeRecovery,
 		AllowMultipleToolCalls:             options.Inference.AllowMultipleToolCalls,
@@ -1091,6 +1094,7 @@ func (options *ResumeSessionOptions) normalize() *resumeOptions {
 	}
 	result := &resumeOptions{
 		OnPermissionRequestWithEnvelope:    options.Permissions.OnRequestWithEnvelope,
+		OnMCPAuthWithConfiguredScope:       options.MCP.OnAuthWithConfiguredScope,
 		OnMCPAuthRuntimeRefresh:            options.MCP.OnAuthRuntimeRefresh,
 		AutoModeRecovery:                   options.Interaction.AutoModeRecovery,
 		AllowMultipleToolCalls:             options.Inference.AllowMultipleToolCalls,

@@ -143,6 +143,8 @@ public final class SessionRpc {
     public final SessionQuotaApi quota;
     /** API methods for the {@code limitPrediction} namespace. */
     public final SessionLimitPredictionApi limitPrediction;
+    /** API methods for the {@code nextActionPrediction} namespace. */
+    public final SessionNextActionPredictionApi nextActionPrediction;
     /** API methods for the {@code visibility} namespace. */
     public final SessionVisibilityApi visibility;
     /** API methods for the {@code schedule} namespace. */
@@ -222,6 +224,7 @@ public final class SessionRpc {
         this.usage = new SessionUsageApi(caller, sessionId);
         this.quota = new SessionQuotaApi(caller, sessionId);
         this.limitPrediction = new SessionLimitPredictionApi(caller, sessionId);
+        this.nextActionPrediction = new SessionNextActionPredictionApi(caller, sessionId);
         this.visibility = new SessionVisibilityApi(caller, sessionId);
         this.schedule = new SessionScheduleApi(caller, sessionId);
         this.cafeMetrics = new SessionCafeMetricsApi(caller, sessionId);

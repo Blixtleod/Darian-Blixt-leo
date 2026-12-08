@@ -208,6 +208,57 @@ public class McpOAuthE2ETest {
         }
     }
 
+    @Test
+    @Timeout(value = 900, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SAME_THREAD)
+    void testForwardsConfiguredOauthScopesWithoutStaticClientToHandler() throws Exception {
+        try (var oauthServer = OAuthMcpServer.start(ctx.getRepoRoot())) {
+            var serverName = "oauth-configured-scopes-mcp";
+            var observedRequest = new AtomicReference<McpAuthRequest>();
+            var observedConfiguredScope = new AtomicReference<String>();
+            var statusObserver = new McpStatusObserver(serverName);
+            McpAuthHandler authHandler = new McpAuthHandler() {
+                @Override
+                public CompletableFuture<McpAuthResult> handle(McpAuthRequest request, McpAuthInvocation invocation) {
+                    return CompletableFuture.completedFuture(McpAuthResult.cancelled());
+                }
+
+                @Override
+                public CompletableFuture<McpAuthResponse> handleWithConfiguredScope(McpAuthRequest request,
+                        McpAuthInvocation invocation, boolean runtimeRefreshSupported, String configuredScope) {
+                    observedRequest.set(request);
+                    observedConfiguredScope.set(configuredScope);
+                    return CompletableFuture.completedFuture(McpAuthResponse
+                            .legacy(McpAuthResult.token(new McpAuthToken(EXPECTED_TOKEN, "Bearer", 3600L))));
+                }
+            };
+
+            try (var client = ctx.createClient();
+                    var session = client
+                            .createSession(ctx.newSessionConfig()
+                                    .setPermissions(ctx.newSessionConfig().getPermissions()
+                                            .setOnRequest(PermissionHandler.APPROVE_ALL))
+                                    .setEvents(ctx.newSessionConfig().getEvents().setOnEvent(statusObserver::onEvent))
+                                    .setMcp(ctx.newSessionConfig().getMcp().setOnAuthRequest(authHandler)
+                                            .setServers(Map.of(serverName,
+                                                    new McpHttpServerConfig().setUrl(oauthServer.url() + "/mcp")
+                                                            .setTools(List.of("*")).setOauthScopes(List.of(
+                                                                    "mcp.configured.read", "mcp.configured.write"))))))
+                            .get()) {
+                waitForMcpServerStatus(session, serverName, McpServerStatus.CONNECTED, observedRequest, statusObserver);
+                var tools = E2ETestContext.awaitReply(
+                        session.getRpc().mcp
+                                .listTools(SessionMcpListToolsParams.builder().serverName(serverName).build()),
+                        30, TimeUnit.SECONDS);
+                assertTrue(tools.tools().stream().anyMatch(tool -> "whoami".equals(tool.name())));
+            }
+
+            var request = observedRequest.get();
+            assertNotNull(request, "MCP auth handler should be invoked");
+            assertNull(request.staticClientConfig(), "dynamic server should not synthesize a static client");
+            assertEquals("mcp.configured.read mcp.configured.write", observedConfiguredScope.get());
+        }
+    }
+
     record McpAuthObservation(McpAuthRequest request, McpAuthInvocation invocation, boolean runtimeRefreshSupported) {
     }
 

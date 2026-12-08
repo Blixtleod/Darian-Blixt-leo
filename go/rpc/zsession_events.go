@@ -126,7 +126,10 @@ const (
 	SessionEventTypeModelCallFinalResult             SessionEventType = "model.call_final_result"
 	SessionEventTypeModelCallFinished                SessionEventType = "model.call_finished"
 	SessionEventTypeModelCallStart                   SessionEventType = "model.call_start"
-	SessionEventTypePendingMessagesModified          SessionEventType = "pending_messages.modified"
+	// Experimental: SessionEventTypeNextActionPredictionChanged identifies an experimental
+	// event that may change or be removed.
+	SessionEventTypeNextActionPredictionChanged SessionEventType = "next_action_prediction.changed"
+	SessionEventTypePendingMessagesModified     SessionEventType = "pending_messages.modified"
 	// Experimental: SessionEventTypePermissionAssentDetected identifies an experimental event
 	// that may change or be removed.
 	SessionEventTypePermissionAssentDetected SessionEventType = "permission.assentDetected"
@@ -1045,6 +1048,22 @@ type SessionUsageInfoData struct {
 func (*SessionUsageInfoData) sessionEventData()      {}
 func (*SessionUsageInfoData) Type() SessionEventType { return SessionEventTypeSessionUsageInfo }
 
+// Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).
+// Experimental: NextActionPredictionChangedData is part of an experimental API and may change or be removed.
+type NextActionPredictionChangedData struct {
+	// Session incarnation; changes when the runtime owner is replaced.
+	Epoch int64 `json:"epoch"`
+	// Monotonic revision within this incarnation.
+	Revision int64 `json:"revision"`
+	// At most one reply and one steer; empty when disabled or after a cold resume.
+	Suggestions []NextActionSuggestion `json:"suggestions"`
+}
+
+func (*NextActionPredictionChangedData) sessionEventData() {}
+func (*NextActionPredictionChangedData) Type() SessionEventType {
+	return SessionEventTypeNextActionPredictionChanged
+}
+
 // Custom agent selection details including name and available tools
 type SubagentSelectedData struct {
 	// Human-readable display name of the selected custom agent
@@ -1801,6 +1820,10 @@ type ModelCallFailureData struct {
 	StreamDoneReceived *bool `json:"streamDoneReceived,omitempty"`
 	// Transport used for the failed model call (http or websocket)
 	Transport *ModelCallFailureTransport `json:"transport,omitempty"`
+	// Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.
+	TransportErrorKind *string `json:"transportErrorKind,omitempty"`
+	// Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes.
+	TransportErrorPhase *string `json:"transportErrorPhase,omitempty"`
 	// Milliseconds spent on the WebSocket attempt before falling back to HTTP
 	WebsocketFallbackAfterMs *int64 `json:"websocketFallbackAfterMs,omitempty"`
 	// WebSocket close code received before the HTTP fallback
@@ -2553,6 +2576,8 @@ func (*SessionRemoteSteerableChangedData) Type() SessionEventType {
 
 // OAuth authentication request for an MCP server
 type MCPOauthRequiredData struct {
+	// Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope
+	ConfiguredScope *string `json:"configuredScope,omitempty"`
 	// Raw HTTP response details from the OAuth auth challenge, as observed by the runtime. Header order and casing are transport-dependent, and duplicate header names may appear multiple times.
 	HTTPResponse *MCPOauthHTTPResponse `json:"httpResponse,omitempty"`
 	// Why the runtime is requesting host-provided OAuth credentials.
@@ -4569,6 +4594,15 @@ type CommandsChangedCommand struct {
 // End-to-end timing of a compaction attempt and the configuration it ran under, measured from the start of the compaction to its terminal event.
 // Internal: CompactionCompleteAttemptMetrics is an internal SDK API and is not part of the public surface.
 type CompactionCompleteAttemptMetrics struct {
+	// Estimated input tokens evaluated by the final summarizer pre-dispatch admission check. Absent when no admission check ran.
+	// Internal: AdmissionInputTokens is part of the SDK's internal API surface and is not intended for external use.
+	AdmissionInputTokens *float64 `json:"admissionInputTokens,omitempty"`
+	// Input token limit enforced by the final summarizer pre-dispatch admission check. Absent when no admission check ran.
+	// Internal: AdmissionLimitTokens is part of the SDK's internal API surface and is not intended for external use.
+	AdmissionLimitTokens *float64 `json:"admissionLimitTokens,omitempty"`
+	// Output tokens reserved by the final summarizer pre-dispatch admission check. Absent when unavailable.
+	// Internal: AdmissionOutputReserveTokens is part of the SDK's internal API surface and is not intended for external use.
+	AdmissionOutputReserveTokens *float64 `json:"admissionOutputReserveTokens,omitempty"`
 	// Time from the decision of the compaction's outcome to this event, in milliseconds. Absent when no outcome was decided.
 	// Internal: ApplyDelayMs is part of the SDK's internal API surface and is not intended for external use.
 	ApplyDelayMs *int64 `json:"applyDelayMs,omitempty"`
@@ -4611,7 +4645,7 @@ type CompactionCompleteAttemptMetrics struct {
 	// Sum of the sampled input token estimates of the summarizer requests that failed, whose usage the provider never reported. Absent when none failed.
 	// Internal: FailedRequestInputTokensEstimate is part of the SDK's internal API surface and is not intended for external use.
 	FailedRequestInputTokensEstimate *int64 `json:"failedRequestInputTokensEstimate,omitempty"`
-	// Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summary_parse", "plan_read", "history_write" or "background_apply". Absent when the summarizer request itself failed, or nothing failed.
+	// Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summarizer_admission", "summary_parse", "plan_read", "history_write", "background_apply" or "checkpoint_boundary". Absent when the summarizer request itself failed, or nothing failed.
 	// Internal: FailureOperation is part of the SDK's internal API surface and is not intended for external use.
 	FailureOperation *string `json:"failureOperation,omitempty"`
 	// Conservative context limit inferred from current history and the automatic compaction threshold. Absent unless capacitySource is "threshold_inferred".
@@ -5203,6 +5237,54 @@ type ModelCallFailureRequestFingerprint struct {
 	ToolResultMessageCount int64 `json:"toolResultMessageCount"`
 	// Tool result messages in the request history before request shaping that answer no earlier unanswered tool call
 	UnmatchedToolResultCount *int64 `json:"unmatchedToolResultCount,omitempty"`
+}
+
+// One open Next Action Prediction suggestion: the user's next message (`reply`) or a correction for the running agent (`steer`).
+// Experimental: NextActionSuggestion is part of an experimental API and may change or be removed.
+type NextActionSuggestion struct {
+	// For a reply to a pending question, a suggested answer to each of its questions.
+	Answers *NextActionSuggestionAnswers `json:"answers,omitempty"`
+	// True when the runtime already applied it in autopilot mode, so there is nothing to take.
+	Applied *bool `json:"applied,omitempty"`
+	// For a suggestion made while the user typed, the input text it continues.
+	Continues *NextActionSuggestionContinues `json:"continues,omitempty"`
+	// For a steer, true when it relays someone else's instructions; show it with a warning.
+	ExternalInstruction *bool `json:"externalInstruction,omitempty"`
+	// Pass this ID to `nextActionPrediction.reportInteraction`; ordinary send and answer APIs need no prediction fields.
+	ID string `json:"id"`
+	// Whether it is a reply or a steer.
+	Kind NextActionSuggestionKind `json:"kind"`
+	// The message exactly as it would be sent.
+	Text string `json:"text"`
+}
+
+// A suggested answer to one question (one page) of a pending request.
+// Experimental: NextActionSuggestionAnswerField is part of an experimental API and may change or be removed.
+type NextActionSuggestionAnswerField struct {
+	// The form field it answers, absent for a legacy question or a plan review.
+	Field *string `json:"field,omitempty"`
+	// Options to preselect.
+	SelectedOptions []string `json:"selectedOptions,omitzero"`
+	// Ghost text for the question's free-response box.
+	Text *string `json:"text,omitempty"`
+}
+
+// Suggested answers for a pending question, one per page of the request.
+// Experimental: NextActionSuggestionAnswers is part of an experimental API and may change or be removed.
+type NextActionSuggestionAnswers struct {
+	// One per question.
+	Fields []NextActionSuggestionAnswerField `json:"fields"`
+	// As on the request's `.requested` event.
+	RequestID string `json:"requestId"`
+}
+
+// The unsent input text a suggestion continues.
+// Experimental: NextActionSuggestionContinues is part of an experimental API and may change or be removed.
+type NextActionSuggestionContinues struct {
+	// As reported with `updateInput`.
+	InputID string `json:"inputId"`
+	// The input's `updateInput` version it was made for.
+	Version int64 `json:"version"`
 }
 
 // Bounded runtime attribution, independent of free-text rationale. Telemetry revalidates this vocabulary before standard collection.
@@ -7814,6 +7896,17 @@ type ModelDeselectedReason string
 const (
 	// A host-managed provider snapshot no longer publishes the selected model.
 	ModelDeselectedReasonProviderWithdrawn ModelDeselectedReason = "provider_withdrawn"
+)
+
+// What a Next Action Prediction suggestion is for.
+// Experimental: NextActionSuggestionKind is part of an experimental API and may change or be removed.
+type NextActionSuggestionKind string
+
+const (
+	// The user's next message, for the empty input or a pending question.
+	NextActionSuggestionKindReply NextActionSuggestionKind = "reply"
+	// A correction for the running agent.
+	NextActionSuggestionKindSteer NextActionSuggestionKind = "steer"
 )
 
 // Binary result type discriminator. Use "image" for images and "resource" for other binary data.

@@ -76,7 +76,7 @@ rust_library(
         "@sdk_vendor__http-1.6.0//:http",
         "@sdk_vendor__http-body-1.1.0//:http_body",
         "@sdk_vendor__httparse-1.10.1//:httparse",
-        "@sdk_vendor__hyper-1.13.0//:hyper",
+        "@sdk_vendor__hyper-1.13.1//:hyper",
         "@sdk_vendor__ipnet-2.12.3//:ipnet",
         "@sdk_vendor__libc-0.2.191//:libc",
         "@sdk_vendor__percent-encoding-2.3.2//:percent_encoding",

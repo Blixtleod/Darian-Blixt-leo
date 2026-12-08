@@ -827,6 +827,12 @@ maintenance.
 field (`None` leaves the current setting unchanged) or use `..Default::default()`, and
 exhaustive patterns must add it or `..`.
 
+**Breaking change:** `SessionUpdateExecutionOptions`, the `execution` patch passed to
+`session.rpc().options().update(...)`, adds the experimental `next_action_prediction`
+(`Option<NextActionPredictionOptions>`). Exhaustive struct literals must add the field
+(`None` leaves the current setting unchanged) or use `..Default::default()`, and exhaustive
+patterns must add it or `..`.
+
 #### Typed MCP installation and removal payloads (breaking change)
 
 Three payloads in the experimental MCP installation and removal workflow are now typed
@@ -1725,6 +1731,8 @@ while let Ok(event) = events.recv().await {
 When streaming is off (the default), only the final `assistant.message` and `assistant.reasoning` events fire. Delta events arrive in order; concatenating their `delta` text payloads reproduces the final message.
 
 **Breaking change:** `SessionResumeData` adds `responses_reasoning_kept` and `responses_reasoning_overridden` (`Option<bool>`), so exhaustive literals must add both fields (use `None` when absent or `..Default::default()`), and exhaustive patterns must add them or `..`.
+
+**Breaking change:** `McpOauthRequiredData` adds `configured_scope` (`Option<String>`) so dynamic MCP OAuth servers can expose configured `oauthScopes` without `static_client_config`. Because `McpOauthRequiredData` is not `#[non_exhaustive]`, exhaustive struct literals must add `configured_scope: None` or `..Default::default()`, and exhaustive destructuring patterns must add `configured_scope` or `..`. Handlers that need `configured_scope` can override `McpAuthHandler::handle_with_configured_scope` without changing existing `McpAuthRequest` literals or patterns.
 
 After session shutdown or owner connection loss, `session.subscribe()` returns an immediately closed subscription: `recv()` reports `RecvErrorKind::Closed`, and stream iteration ends. Ordinary shutdown lets existing subscriptions drain already-published events. `Client::force_stop()` instead closes live and prepared subscriptions immediately and discards unread live and resume-bootstrap events, without waiting for producer shutdown. Retaining the `Session` does not retain the event producer or prevent its event loop from terminating.
 

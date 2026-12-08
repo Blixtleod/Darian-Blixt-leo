@@ -17,7 +17,7 @@ cargo_toml_env_vars(
 )
 
 rust_library(
-    name = "hyper",
+    name = "simd_cesu8",
     srcs = glob(
         include = ["**/*.rs"],
         allow_empty = True,
@@ -35,10 +35,8 @@ rust_library(
         ],
     ),
     crate_features = [
-        "client",
         "default",
-        "http1",
-        "http2",
+        "std",
     ],
     crate_root = "src/lib.rs",
     edition = "2021",
@@ -50,7 +48,7 @@ rust_library(
     ],
     tags = [
         "cargo-bazel",
-        "crate-name=hyper",
+        "crate-name=simd_cesu8",
         "manual",
         "noclippy",
         "norustfmt",
@@ -64,20 +62,8 @@ rust_library(
         "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    version = "1.13.0",
+    version = "1.2.1",
     deps = [
-        "@sdk_vendor__atomic-waker-1.1.2//:atomic_waker",
-        "@sdk_vendor__bytes-1.12.2//:bytes",
-        "@sdk_vendor__futures-channel-0.3.34//:futures_channel",
-        "@sdk_vendor__futures-core-0.3.34//:futures_core",
-        "@sdk_vendor__h2-0.4.21//:h2",
-        "@sdk_vendor__http-1.6.0//:http",
-        "@sdk_vendor__http-body-1.1.0//:http_body",
-        "@sdk_vendor__httparse-1.10.1//:httparse",
-        "@sdk_vendor__itoa-1.0.19//:itoa",
-        "@sdk_vendor__pin-project-lite-0.2.19//:pin_project_lite",
-        "@sdk_vendor__smallvec-1.16.6//:smallvec",
-        "@sdk_vendor__tokio-1.54.1//:tokio",
-        "@sdk_vendor__want-0.3.2//:want",
+        "@sdk_vendor__simdutf8-0.1.5//:simdutf8",
     ],
 )

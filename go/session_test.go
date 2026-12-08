@@ -1315,9 +1315,11 @@ func testSessionMCPAuthRequestResponse(t *testing.T, runtimeRefresh bool) {
 	}
 	var observedRequest MCPAuthRequest
 	var observedCapability bool
-	session.registerMCPAuthHandlers(nil, func(request MCPAuthRequest, invocation MCPAuthInvocation, runtimeRefreshSupported bool) (*MCPAuthResult, error) {
+	var observedConfiguredScope *string
+	session.registerMCPAuthConfiguredScopeHandler(func(request MCPAuthRequest, invocation MCPAuthInvocation, runtimeRefreshSupported bool, configuredScope *string) (*MCPAuthResult, error) {
 		observedRequest = request
 		observedCapability = runtimeRefreshSupported
+		observedConfiguredScope = configuredScope
 		if invocation.SessionID != "session-1" {
 			t.Fatalf("expected invocation session-1, got %s", invocation.SessionID)
 		}
@@ -1347,6 +1349,7 @@ func testSessionMCPAuthRequestResponse(t *testing.T, runtimeRefresh bool) {
 			ServerName:              "oauth-server",
 			ServerURL:               "https://example.com/mcp",
 			ResourceMetadata:        &resourceMetadata,
+			ConfiguredScope:         &scope,
 			StaticClientConfig: &MCPOauthRequiredStaticClientConfig{
 				ClientID:     "static-client",
 				ClientSecret: &clientSecret,
@@ -1382,6 +1385,9 @@ func testSessionMCPAuthRequestResponse(t *testing.T, runtimeRefresh bool) {
 	}
 	if observedRequest.StaticClientConfig.Scope == nil || *observedRequest.StaticClientConfig.Scope != "configured.read" {
 		t.Fatalf("expected static client scope to be propagated, got %#v", observedRequest.StaticClientConfig.Scope)
+	}
+	if observedConfiguredScope == nil || *observedConfiguredScope != "configured.read" {
+		t.Fatalf("expected configured scope to be propagated, got %#v", observedConfiguredScope)
 	}
 
 	select {

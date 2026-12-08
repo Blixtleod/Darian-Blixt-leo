@@ -83,6 +83,7 @@ type Session struct {
 	managedSettings                    bool
 	mcpAuthHandler                     MCPAuthHandler
 	mcpAuthRefreshHandler              MCPAuthRuntimeRefreshHandler
+	mcpAuthConfiguredScopeHandler      MCPAuthConfiguredScopeHandler
 	mcpAuthMu                          sync.RWMutex
 	userInputHandler                   AttributedUserInputHandler
 	userInputMux                       sync.RWMutex
@@ -1741,15 +1742,21 @@ func (s *Session) registerMCPAuthHandlers(handler MCPAuthHandler, refreshHandler
 	s.mcpAuthRefreshHandler = refreshHandler
 }
 
-func (s *Session) getMCPAuthHandlers() (MCPAuthHandler, MCPAuthRuntimeRefreshHandler) {
-	s.mcpAuthMu.RLock()
-	defer s.mcpAuthMu.RUnlock()
-	return s.mcpAuthHandler, s.mcpAuthRefreshHandler
+func (s *Session) registerMCPAuthConfiguredScopeHandler(handler MCPAuthConfiguredScopeHandler) {
+	s.mcpAuthMu.Lock()
+	defer s.mcpAuthMu.Unlock()
+	s.mcpAuthConfiguredScopeHandler = handler
 }
 
-func (s *Session) handleMCPAuthRequest(request MCPAuthRequest, runtimeRefreshSupported bool) {
-	handler, refreshHandler := s.getMCPAuthHandlers()
-	if handler == nil && refreshHandler == nil {
+func (s *Session) getMCPAuthHandlers() (MCPAuthHandler, MCPAuthRuntimeRefreshHandler, MCPAuthConfiguredScopeHandler) {
+	s.mcpAuthMu.RLock()
+	defer s.mcpAuthMu.RUnlock()
+	return s.mcpAuthHandler, s.mcpAuthRefreshHandler, s.mcpAuthConfiguredScopeHandler
+}
+
+func (s *Session) handleMCPAuthRequest(request MCPAuthRequest, runtimeRefreshSupported bool, configuredScope *string) {
+	handler, refreshHandler, configuredScopeHandler := s.getMCPAuthHandlers()
+	if handler == nil && refreshHandler == nil && configuredScopeHandler == nil {
 		log.Printf(
 			"Received MCP OAuth request without a registered MCP auth handler. SessionID=%s, RequestId=%s",
 			s.SessionID,
@@ -1763,7 +1770,9 @@ func (s *Session) handleMCPAuthRequest(request MCPAuthRequest, runtimeRefreshSup
 	invocation := MCPAuthInvocation{SessionID: s.SessionID}
 	var result *MCPAuthResult
 	var err error
-	if refreshHandler != nil {
+	if configuredScopeHandler != nil {
+		result, err = configuredScopeHandler(request, invocation, runtimeRefreshSupported, configuredScope)
+	} else if refreshHandler != nil {
 		result, err = refreshHandler(request, invocation, runtimeRefreshSupported)
 	} else {
 		result, err = handler(request, invocation)
@@ -2416,6 +2425,7 @@ func (s *Session) retireEventProcessing(graceful bool) {
 		s.mcpAuthMu.Lock()
 		s.mcpAuthHandler = nil
 		s.mcpAuthRefreshHandler = nil
+		s.mcpAuthConfiguredScopeHandler = nil
 		s.mcpAuthMu.Unlock()
 
 		s.userInputMux.Lock()
@@ -2525,7 +2535,7 @@ func (s *Session) handleBroadcastEvent(event SessionEvent, envelope *PermissionR
 				Error:               d.WwwAuthenticateParams.Error,
 			}
 		}
-		s.handleMCPAuthRequest(request, d.RuntimeRefreshSupported != nil && *d.RuntimeRefreshSupported)
+		s.handleMCPAuthRequest(request, d.RuntimeRefreshSupported != nil && *d.RuntimeRefreshSupported, d.ConfiguredScope)
 
 	case *CommandExecuteData:
 		s.executeCommandAndRespond(d.RequestID, d.CommandName, d.Command, d.Args)

@@ -1666,6 +1666,8 @@ The handler receives a `*copilot.PermissionRequestEnvelope` and `PermissionHandl
 It overrides the config's permission handlers; a nil handler retains their existing behavior without changing the config.
 
 Set `config.MCP.OnAuthRuntimeRefresh` alongside the permission handler to compose both callbacks.
+Set `config.MCP.OnAuthWithConfiguredScope` when an MCP OAuth handler also needs server-configured `oauthScopes` (`configuredScope *string`) for dynamic OAuth servers without a static client ID; it overrides `OnAuthRuntimeRefresh` and `OnAuthRequest` while leaving `MCPAuthRequest` positional literals unchanged.
+**Migration note:** `SessionMCPOptions` adds `OnAuthWithConfiguredScope` and `MCPOauthRequiredData` adds `ConfiguredScope`, so any existing unkeyed struct literals for either type must switch to keyed literals.
 Enable `config.Interaction.AutoModeRecovery` with `config.Interaction.OnAutoModeSwitchRequest` for recovery-aware decisions.
 Each nil handler retains the corresponding config callbacks without changing the config.
 

@@ -13772,6 +13772,117 @@ pub struct NetworkSetProviderRequest {
 }
 crate::record_serde::wire_record!(NetworkSetProviderRequest { authenticate_basic: "authenticateBasic" if is_none, authenticate_negotiate: "authenticateNegotiate" if is_none, resolve_proxy: "resolveProxy" if is_none, scope: "scope" if is_none });
 
+/// What the user did with a Next Action Prediction suggestion.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionPredictionReportInteractionRequest {
+    /// What the user did.
+    pub action: NextActionInteractionAction,
+    /// For `applied` to a message, the ordinary send's message ID. Report after its `user.message` event.
+    pub message_id: Option<String>,
+    /// Optional explanation for a dismissal, retained only in private learning.
+    pub reason: Option<String>,
+    /// For `applied` to a question or plan, its completed request ID. Mutually exclusive with `messageId`.
+    pub request_id: Option<RequestId>,
+    /// The suggestion's `id`.
+    pub suggestion_id: String,
+}
+crate::record_serde::wire_record!(NextActionPredictionReportInteractionRequest { action: "action", message_id: "messageId" if is_none, reason: "reason" if is_none, request_id: "requestId" if is_none, suggestion_id: "suggestionId" });
+
+/// A turn of a reported session: what the user sent and the agent's reply.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionReportedTurn {
+    /// The agent's final reply, once it gave one.
+    pub assistant_response: Option<String>,
+    /// When the user sent it, in milliseconds since the Unix epoch.
+    pub at: f64,
+    /// What the user sent.
+    pub user_message: String,
+}
+crate::record_serde::wire_record!(NextActionReportedTurn { assistant_response: "assistantResponse" if is_none, at: "at", user_message: "userMessage" });
+
+/// A session the client lists that the runtime doesn't run.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionReportedSession {
+    /// Its branch.
+    pub branch: Option<String>,
+    /// The client's ID for it.
+    pub id: String,
+    /// Its repository, as `owner/name`.
+    pub repository: Option<String>,
+    /// Its title.
+    pub title: String,
+    /// Its first turn and its latest ones, oldest first.
+    pub turns: Vec<NextActionReportedTurn>,
+    /// When it was last active, in milliseconds since the Unix epoch.
+    pub updated_at: f64,
+}
+crate::record_serde::wire_record!(NextActionReportedSession { branch: "branch" if is_none, id: "id", repository: "repository" if is_none, title: "title", turns: "turns", updated_at: "updatedAt" });
+
+/// The user's sessions the client lists that the runtime doesn't run. This session keeps them in memory only.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionPredictionReportSessionsRequest {
+    /// Every such session active in the last 7 days, replacing the last list.
+    pub sessions: Vec<NextActionReportedSession>,
+}
+crate::record_serde::wire_record!(NextActionPredictionReportSessionsRequest {
+    sessions: "sessions"
+});
+
+/// The state of one of the client's inputs, keyed by connection and `inputId`; debounce updates to about 0.4 s.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionPredictionUpdateInputRequest {
+    /// Whether the input has focus.
+    pub focused: bool,
+    /// The client's name for the input box.
+    pub input_id: String,
+    /// In characters; zero reports the input empty.
+    pub length: i64,
+    /// For a question's answer box, its form field or the request's only question.
+    pub question_id: Option<String>,
+    /// For a question's answer box, the pending request's ID; absent for the chat composer.
+    pub request_id: Option<RequestId>,
+    /// The input's text; omit it only for a secret field.
+    pub text: Option<String>,
+    /// Bumped on every change; an older version never overwrites a newer one.
+    pub version: i64,
+}
+crate::record_serde::wire_record!(NextActionPredictionUpdateInputRequest { focused: "focused", input_id: "inputId", length: "length", question_id: "questionId" if is_none, request_id: "requestId" if is_none, text: "text" if is_none, version: "version" });
+
 /// External tool calls still waiting for a result.
 ///
 /// <div class="warning">
@@ -16017,6 +16128,8 @@ pub struct SendMessagesOptions {
     legacy: SendMessagesRequest,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_tool_turns: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    send_admission_id: Option<String>,
 }
 
 impl SendMessagesOptions {
@@ -16036,6 +16149,7 @@ impl SendMessagesOptions {
                 wait: None,
             },
             max_tool_turns: None,
+            send_admission_id: None,
         }
     }
 
@@ -16096,6 +16210,12 @@ impl SendMessagesOptions {
     /// Overrides the maximum logical model turns for the entire batch, including an empty batch. Zero permits no model turns. Not supported for immediate steering.
     pub fn max_tool_turns(mut self, value: i64) -> Self {
         self.max_tool_turns = Some(value);
+        self
+    }
+
+    /// SDK-owned invocation identifier for an embedder.sendAdmission callback after canonical queue admission. Only the original trusted in-process host may request it. Does not change wait or turn completion semantics.
+    pub(crate) fn send_admission_id(mut self, value: impl Into<String>) -> Self {
+        self.send_admission_id = Some(value.into());
         self
     }
 }
@@ -26023,6 +26143,51 @@ impl<'de> Deserialize<'de> for NetworkScope {
         Ok(match index {
             0 => Self::Connection,
             1 => Self::Runtime,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// What the user did with a Next Action Prediction suggestion.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum NextActionInteractionAction {
+    /// The client showed it.
+    #[serde(rename = "shown")]
+    Shown,
+    /// The user copied it into their input; this does not claim it was sent.
+    #[serde(rename = "accepted")]
+    Accepted,
+    /// The user dismissed it.
+    #[serde(rename = "dismissed")]
+    Dismissed,
+    /// The user sent or answered with it. Supply exactly one ordinary messageId or requestId; actual text is recovered from authoritative history, including for a recently ended suggestion.
+    #[serde(rename = "applied")]
+    Applied,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for NextActionInteractionAction {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "NextActionInteractionAction",
+            &["shown", "accepted", "dismissed", "applied", "Unknown"],
+            Some(4),
+        )?;
+        Ok(match index {
+            0 => Self::Shown,
+            1 => Self::Accepted,
+            2 => Self::Dismissed,
+            3 => Self::Applied,
             _ => Self::Unknown,
         })
     }

@@ -2141,6 +2141,15 @@ pub mod rpc_methods {
     pub const SESSION_QUOTA_TAKEWARNINGS: &str = "session.quota.takeWarnings";
     /// `session.limitPrediction.predict`
     pub const SESSION_LIMITPREDICTION_PREDICT: &str = "session.limitPrediction.predict";
+    /// `session.nextActionPrediction.reportInteraction`
+    pub const SESSION_NEXTACTIONPREDICTION_REPORTINTERACTION: &str =
+        "session.nextActionPrediction.reportInteraction";
+    /// `session.nextActionPrediction.updateInput`
+    pub const SESSION_NEXTACTIONPREDICTION_UPDATEINPUT: &str =
+        "session.nextActionPrediction.updateInput";
+    /// `session.nextActionPrediction.reportSessions`
+    pub const SESSION_NEXTACTIONPREDICTION_REPORTSESSIONS: &str =
+        "session.nextActionPrediction.reportSessions";
     /// `session.visibility.get`
     pub const SESSION_VISIBILITY_GET: &str = "session.visibility.get";
     /// `session.visibility.set`
@@ -2342,10 +2351,10 @@ pub use api_domain_shared::{
     ModelProviderSaveConfigurationRequest, ModelProviderWarning, ModelResolveSelectionCatalogEntry,
     ModelResolveSelectionCurrent, ModelResolveSelectionEnvironment, ModelResolveSelectionSettings,
     ModelSwitchAutoTierStatus, ModelSwitchConfirmation, ModelWarningText, NamedProviderConfig,
-    OpenCanvasInstance, OptionsUpdateToolFilterPrecedence, PendingExternalToolRequest,
-    PendingPermissionRequest, PermissionDecisionContext, PermissionDecisionOutcome,
-    PermissionDecisionSurface, PermissionResponseCapability, PlanSqlTodoDependency,
-    PlanSqlTodosRow, Plugin, PluginInstallPlan, PluginInstallPlanReview,
+    NextActionPredictionOptions, OpenCanvasInstance, OptionsUpdateToolFilterPrecedence,
+    PendingExternalToolRequest, PendingPermissionRequest, PermissionDecisionContext,
+    PermissionDecisionOutcome, PermissionDecisionSurface, PermissionResponseCapability,
+    PlanSqlTodoDependency, PlanSqlTodosRow, Plugin, PluginInstallPlan, PluginInstallPlanReview,
     PluginInstallPlanReviewAction, PluginInstallStagingMode, PluginInstallationFileReview,
     PluginInstallationLocation, PluginInstallationMcpServerReview, PluginInstallationMcpTransport,
     PluginInstallationSource, PluginMarketplaceLiveState, PluginMarketplaceSearchEntry,
@@ -2357,7 +2366,8 @@ pub use api_domain_shared::{
     RemoteSessionMetadataRepository, RemoteSessionMetadataTaskType, RemoteSessionMetadataValue,
     RemoteSessionRepository, RepositoryDisabledKey, ResearchStoredReport, SandboxConfig,
     SandboxConfigAuth, SandboxConfigSource, SandboxConfigUserPolicy,
-    SandboxConfigUserPolicyFilesystem, SandboxConfigUserPolicyNetwork,
+    SandboxConfigUserPolicyFilesystem, SandboxConfigUserPolicyFilesystemPlatform,
+    SandboxConfigUserPolicyFilesystemPlatforms, SandboxConfigUserPolicyNetwork,
     SandboxConfigUserPolicyNetworkProxy, SandboxConfigUserPolicySeatbelt,
     SandboxCredentialSuggestion, SandboxCredentialsConfig, SandboxMaskedEnvVar,
     SandboxSessionChoice, SavedProviderConfigurationProvider,
@@ -3835,20 +3845,22 @@ pub use api_domain_services::{
     NetworkAuthenticateNegotiateOptions, NetworkAuthenticateNegotiateRequest,
     NetworkAuthenticateNegotiateResult, NetworkResolveProxyOptions, NetworkResolveProxyRequest,
     NetworkResolveProxyResult, NetworkScope, NetworkSetProviderRequest,
-    PendingExternalToolRequestList, PendingPermissionRequestList,
-    PersistenceWriteRawJsonLockedRequest, PersistenceWriteRawJsonLockedResult, PingRequest,
-    PingResult, PlanReadResult, PlanReadSqlTodosResult, PlanReadSqlTodosWithDependenciesResult,
-    PlanUpdateRequest, ProtocolAppendMode, ProtocolCustomizeMode, ProtocolReplaceMode,
-    ProtocolStaticSectionAction, ProtocolStaticSectionOverride, ProtocolStatusResponse,
-    ProtocolSystemMessageAppendConfig, ProtocolSystemMessageCustomizeConfig,
-    ProtocolSystemMessageReplaceConfig, PushAttachmentBlob, PushAttachmentBlobType,
-    PushAttachmentDirectory, PushAttachmentDirectoryType, PushAttachmentFile,
-    PushAttachmentFileLineRange, PushAttachmentFileType, PushAttachmentGitHubActionsJob,
-    PushAttachmentGitHubActionsJobType, PushAttachmentGitHubCommit, PushAttachmentGitHubCommitType,
-    PushAttachmentGitHubFile, PushAttachmentGitHubFileDiff, PushAttachmentGitHubFileDiffSide,
-    PushAttachmentGitHubFileDiffType, PushAttachmentGitHubFileType, PushAttachmentGitHubReference,
-    PushAttachmentGitHubReferenceType, PushAttachmentGitHubRelease,
-    PushAttachmentGitHubReleaseType, PushAttachmentGitHubRepository,
+    NextActionInteractionAction, NextActionPredictionReportInteractionRequest,
+    NextActionPredictionReportSessionsRequest, NextActionPredictionUpdateInputRequest,
+    NextActionReportedSession, NextActionReportedTurn, PendingExternalToolRequestList,
+    PendingPermissionRequestList, PersistenceWriteRawJsonLockedRequest,
+    PersistenceWriteRawJsonLockedResult, PingRequest, PingResult, PlanReadResult,
+    PlanReadSqlTodosResult, PlanReadSqlTodosWithDependenciesResult, PlanUpdateRequest,
+    ProtocolAppendMode, ProtocolCustomizeMode, ProtocolReplaceMode, ProtocolStaticSectionAction,
+    ProtocolStaticSectionOverride, ProtocolStatusResponse, ProtocolSystemMessageAppendConfig,
+    ProtocolSystemMessageCustomizeConfig, ProtocolSystemMessageReplaceConfig, PushAttachmentBlob,
+    PushAttachmentBlobType, PushAttachmentDirectory, PushAttachmentDirectoryType,
+    PushAttachmentFile, PushAttachmentFileLineRange, PushAttachmentFileType,
+    PushAttachmentGitHubActionsJob, PushAttachmentGitHubActionsJobType, PushAttachmentGitHubCommit,
+    PushAttachmentGitHubCommitType, PushAttachmentGitHubFile, PushAttachmentGitHubFileDiff,
+    PushAttachmentGitHubFileDiffSide, PushAttachmentGitHubFileDiffType,
+    PushAttachmentGitHubFileType, PushAttachmentGitHubReference, PushAttachmentGitHubReferenceType,
+    PushAttachmentGitHubRelease, PushAttachmentGitHubReleaseType, PushAttachmentGitHubRepository,
     PushAttachmentGitHubRepositoryType, PushAttachmentGitHubSnippet,
     PushAttachmentGitHubSnippetType, PushAttachmentGitHubTreeComparison,
     PushAttachmentGitHubTreeComparisonSide, PushAttachmentGitHubTreeComparisonType,

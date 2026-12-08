@@ -7677,6 +7677,22 @@ export type NetworkScope =
   /** Also serve the runtime's shared background traffic. Only one connection at a time may claim this scope. */
   | "runtime";
 /**
+ * What the user did with a Next Action Prediction suggestion.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "NextActionInteractionAction".
+ */
+/** @experimental */
+export type NextActionInteractionAction =
+  /** The client showed it. */
+  | "shown"
+  /** The user copied it into their input; this does not claim it was sent. */
+  | "accepted"
+  /** The user dismissed it. */
+  | "dismissed"
+  /** The user sent or answered with it. Supply exactly one ordinary messageId or requestId; actual text is recovered from authoritative history, including for a recently ended suggestion. */
+  | "applied";
+/**
  * Allowed values for the `OptionsUpdateAdditionalContentExclusionPolicyScope` enumeration.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -22703,7 +22719,7 @@ export interface McpServerConfigHttp {
    */
   oauthClientId?: string;
   /**
-   * Non-empty array of valid RFC 6749 scope-token strings to request for the statically configured OAuth client when the server challenge omits scope or provides an empty scope. Requires a non-empty oauthClientId. These scopes take precedence over protected-resource metadata.
+   * Non-empty array of valid RFC 6749 scope-token strings to request for this remote MCP OAuth server when the server challenge omits scope or provides an empty scope. Works with both statically configured and dynamically registered OAuth clients, and takes precedence over protected-resource metadata.
    */
   oauthScopes?: string[];
   /**
@@ -35810,6 +35826,10 @@ export interface McpOauthAuthenticateRequest {
    */
   staticClientConfig?: McpOauthFlowStaticClientConfig;
   /**
+   * Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.
+   */
+  configuredScope?: string;
+  /**
    * Bypass cached grants for explicit account selection.
    */
   forceReauth?: boolean;
@@ -41685,6 +41705,164 @@ export interface NetworkSetProviderRequest {
    * Present when the client answers `network.authenticateBasic`.
    */
   authenticateBasic?: NetworkAuthenticateBasicOptions;
+}
+/**
+ * Next Action Prediction session policy. Omitted or null fields keep their values on update; use false to disable a switch.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "NextActionPredictionOptions".
+ */
+/** @experimental */
+export interface NextActionPredictionOptions {
+  /**
+   * Turns suggestions on where policy and the rollout allow them; defaults to false.
+   */
+  enabled?: boolean;
+  /**
+   * The user's consent to read their Work IQ mail, chats and meetings; defaults to false.
+   */
+  workIq?: boolean;
+  /**
+   * In autopilot mode, answer the agent's `ask_user` questions with the suggested reply; defaults to false.
+   */
+  answerQuestions?: boolean;
+  /**
+   * In autopilot mode, apply suggested steers to the running turn; defaults to false.
+   */
+  applySteers?: boolean;
+}
+/**
+ * What the user did with a Next Action Prediction suggestion.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "NextActionPredictionReportInteractionRequest".
+ */
+/** @experimental */
+export interface NextActionPredictionReportInteractionRequest {
+  /**
+   * The suggestion's `id`.
+   */
+  suggestionId: string;
+  /**
+   * What the user did.
+   */
+  action: NextActionInteractionAction;
+  /**
+   * For `applied` to a question or plan, its completed request ID. Mutually exclusive with `messageId`.
+   */
+  requestId?: string;
+  /**
+   * For `applied` to a message, the ordinary send's message ID. Report after its `user.message` event.
+   */
+  messageId?: string;
+  /**
+   * Optional explanation for a dismissal, retained only in private learning.
+   */
+  reason?: string;
+}
+/**
+ * The user's sessions the client lists that the runtime doesn't run. This session keeps them in memory only.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "NextActionPredictionReportSessionsRequest".
+ */
+/** @experimental */
+export interface NextActionPredictionReportSessionsRequest {
+  /**
+   * Every such session active in the last 7 days, replacing the last list.
+   */
+  sessions: NextActionReportedSession[];
+}
+/**
+ * A session the client lists that the runtime doesn't run.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "NextActionReportedSession".
+ */
+/** @experimental */
+export interface NextActionReportedSession {
+  /**
+   * The client's ID for it.
+   */
+  id: string;
+  /**
+   * Its title.
+   */
+  title: string;
+  /**
+   * When it was last active, in milliseconds since the Unix epoch.
+   */
+  updatedAt: number;
+  /**
+   * Its repository, as `owner/name`.
+   */
+  repository?: string;
+  /**
+   * Its branch.
+   */
+  branch?: string;
+  /**
+   * Its first turn and its latest ones, oldest first.
+   */
+  turns: NextActionReportedTurn[];
+}
+/**
+ * A turn of a reported session: what the user sent and the agent's reply.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "NextActionReportedTurn".
+ */
+/** @experimental */
+export interface NextActionReportedTurn {
+  /**
+   * When the user sent it, in milliseconds since the Unix epoch.
+   */
+  at: number;
+  /**
+   * What the user sent.
+   */
+  userMessage: string;
+  /**
+   * The agent's final reply, once it gave one.
+   */
+  assistantResponse?: string;
+}
+/**
+ * The state of one of the client's inputs, keyed by connection and `inputId`; debounce updates to about 0.4 s.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "NextActionPredictionUpdateInputRequest".
+ */
+/** @experimental */
+export interface NextActionPredictionUpdateInputRequest {
+  /**
+   * The client's name for the input box.
+   */
+  inputId: string;
+  /**
+   * Bumped on every change; an older version never overwrites a newer one.
+   */
+  version: number;
+  /**
+   * For a question's answer box, the pending request's ID; absent for the chat composer.
+   */
+  requestId?: string;
+  /**
+   * For a question's answer box, its form field or the request's only question.
+   */
+  questionId?: string;
+  /**
+   * The input's text; omit it only for a secret field.
+   */
+  text?: string;
+  /**
+   * In characters; zero reports the input empty.
+   */
+  length: number;
+  /**
+   * Whether the input has focus.
+   */
+  focused: boolean;
 }
 /**
  * Content-exclusion policy supplied to `session.options.update`, with rules, last-updated data, and scope.
@@ -48292,6 +48470,56 @@ export interface SandboxConfigUserPolicyFilesystem {
    * Paths granted enumerate-only access: sandboxed commands can list these directories without reading the files in them. Honored only on Windows hosts with the `filesystem_enumeration` capability; ignored elsewhere. An entry at or under a read-only, read-write, or denied path is ignored, so it never narrows a grant or reopens a denial.
    */
   enumeratePaths?: string[];
+  /**
+   * Optional per-execution-OS filesystem path branches (`windows`, `linux`, `macos`) appended to the common lists on the matching execution host.
+   */
+  platforms?: SandboxConfigUserPolicyFilesystemPlatforms;
+}
+/**
+ * Sparse per-execution-OS filesystem path branches merged after the common lists before policy composition.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxConfigUserPolicyFilesystemPlatforms".
+ */
+/** @experimental */
+export interface SandboxConfigUserPolicyFilesystemPlatforms {
+  /**
+   * Filesystem rules applied when the execution host is Windows.
+   */
+  windows?: SandboxConfigUserPolicyFilesystemPlatform;
+  /**
+   * Filesystem rules applied when the execution host is Linux (including native WSL runtimes).
+   */
+  linux?: SandboxConfigUserPolicyFilesystemPlatform;
+  /**
+   * Filesystem rules applied when the execution host is macOS.
+   */
+  macos?: SandboxConfigUserPolicyFilesystemPlatform;
+}
+/**
+ * Platform-specific filesystem rules appended to the common filesystem lists when the execution host matches that OS.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxConfigUserPolicyFilesystemPlatform".
+ */
+/** @experimental */
+export interface SandboxConfigUserPolicyFilesystemPlatform {
+  /**
+   * Paths granted read/write access on this execution OS.
+   */
+  readwritePaths?: string[];
+  /**
+   * Paths granted read-only access on this execution OS.
+   */
+  readonlyPaths?: string[];
+  /**
+   * Paths explicitly denied on this execution OS.
+   */
+  deniedPaths?: string[];
+  /**
+   * Paths granted enumerate-only access on this execution OS. Honored only on Windows hosts with the `filesystem_enumeration` capability; ignored elsewhere.
+   */
+  enumeratePaths?: string[];
 }
 /**
  * Network rules to merge into the base policy.
@@ -50135,6 +50363,12 @@ export interface SendMessagesRequest {
    * Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
    */
   clientTurnId?: string;
+  /**
+   * SDK-owned invocation identifier for an embedder.sendAdmission callback after canonical queue admission. Only the original trusted in-process host may request it. Does not change wait or turn completion semantics.
+   *
+   * @internal
+   */
+  sendAdmissionId?: string;
   /**
    * If true, await completion of the agentic loop for this turn before returning. Defaults to false (fire-and-forget). When true, the result still contains the same `messageIds`; the caller can rely on the agent having processed the messages before the call resolves. Transport-dependent tail semantics: on a LOCAL (in-process) session the wait additionally blocks until the completed turn's event tail has been dispatched to this session's in-process subscribers, so a subsequent read of subscriber state already reflects the turn; on a REMOTE session the wait resolves once the loop completes and mirrored delivery follows over the wire. Callers that need the stronger local guarantee on remote sessions should await the event stream explicitly.
    */
@@ -55656,6 +55890,12 @@ export interface SessionUpdateExecutionOptions {
    * Patch the Autopilot policy. Omitted fields retain their current values; an empty object makes no changes. Does not change the session mode.
    */
   autopilot?: AutopilotOptions;
+  /**
+   * Patches the Next Action Prediction policy; the last update wins across clients.
+   *
+   * @experimental
+   */
+  nextActionPrediction?: NextActionPredictionOptions;
 }
 /**
  * Feature experimentation and trusted assignments.
@@ -67560,6 +67800,10 @@ export interface SessionMcpOauthAuthenticateRequest {
    */
   staticClientConfig?: McpOauthFlowStaticClientConfig;
   /**
+   * Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.
+   */
+  configuredScope?: string;
+  /**
    * Bypass cached grants for explicit account selection.
    */
   forceReauth?: boolean;
@@ -78182,6 +78426,30 @@ export function createSessionRpc(connection: MessageConnection, sessionId: strin
              */
             predict: async (params?: SessionLimitPredictionPredictRequest): Promise<SessionLimitPredictionResult> =>
                 connection.sendRequest("session.limitPrediction.predict", { ...params, sessionId }),
+        },
+        /** @experimental */
+        nextActionPrediction: {
+            /**
+             * Reports what the user did with a Next Action Prediction suggestion.
+             *
+             * @param params What the user did with a Next Action Prediction suggestion.
+             */
+            reportInteraction: async (params: NextActionPredictionReportInteractionRequest): Promise<void> =>
+                connection.sendRequest("session.nextActionPrediction.reportInteraction", { ...params, sessionId }),
+            /**
+             * Reports the state of this connection's chat composer or a question's answer box, so the runtime doesn't steer over a user who is typing.
+             *
+             * @param params The state of one of the client's inputs, keyed by connection and `inputId`; debounce updates to about 0.4 s.
+             */
+            updateInput: async (params: NextActionPredictionUpdateInputRequest): Promise<void> =>
+                connection.sendRequest("session.nextActionPrediction.updateInput", { ...params, sessionId }),
+            /**
+             * Replaces the host client's typed external-session context for this session's Next Action Prediction. The data stays in memory until replaced or the session ends.
+             *
+             * @param params The user's sessions the client lists that the runtime doesn't run. This session keeps them in memory only.
+             */
+            reportSessions: async (params: NextActionPredictionReportSessionsRequest): Promise<void> =>
+                connection.sendRequest("session.nextActionPrediction.reportSessions", { ...params, sessionId }),
         },
         /** @experimental */
         visibility: {

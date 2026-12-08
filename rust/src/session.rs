@@ -5146,6 +5146,7 @@ async fn handle_notification(
                 }
             };
             let runtime_refresh_supported = data.runtime_refresh_supported.unwrap_or(false);
+            let configured_scope = data.configured_scope;
             let request = McpAuthRequest {
                 request_id: data.request_id,
                 server_name: data.server_name,
@@ -5178,11 +5179,12 @@ async fn handle_notification(
                             async move {
                                 let handler_start = Instant::now();
                                 let response = mcp_auth_handler
-                                    .handle_with_runtime_refresh(
+                                    .handle_with_configured_scope(
                                         sid.clone(),
                                         request_id.clone(),
                                         request,
                                         runtime_refresh_supported,
+                                        configured_scope,
                                     )
                                     .await;
                                 tracing::debug!(

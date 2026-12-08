@@ -395,6 +395,12 @@ func (e *SessionEvent) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		e.Data = &d
+	case SessionEventTypeNextActionPredictionChanged:
+		var d NextActionPredictionChangedData
+		if err := json.Unmarshal(raw.Data, &d); err != nil {
+			return err
+		}
+		e.Data = &d
 	case SessionEventTypePendingMessagesModified:
 		var d PendingMessagesModifiedData
 		if err := json.Unmarshal(raw.Data, &d); err != nil {

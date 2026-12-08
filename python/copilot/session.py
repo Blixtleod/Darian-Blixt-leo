@@ -799,6 +799,7 @@ class McpAuthRequest(TypedDict, total=False):
     wwwAuthenticateParams: McpAuthWwwAuthenticateParams
     resourceMetadata: str
     staticClientConfig: McpAuthStaticClientConfig
+    configuredScope: str
 
 
 class McpAuthToken(TypedDict, total=False):
@@ -1386,9 +1387,10 @@ class PreMcpToolCallHookOutput(TypedDict, total=False):
     metaToUse semantics:
     - Key absent: preserve the current request _meta
     - Key present with None value: drop hook-controlled _meta; the runtime
-      still sends its own keys, com.github.copilot/toolCallId and
-      com.github.copilot/turnId (present only when the turn was started with
-      a client_turn_id)
+      still sends its own keys when the call has them:
+      com.github.copilot/toolCallId when the call serves a model tool call
+      (not a session.mcp.callTool RPC call), and com.github.copilot/turnId
+      when the turn was started with a client_turn_id
     - Key present with dict value: use this dict as request _meta
     """
 
@@ -3421,6 +3423,8 @@ class CopilotSession:
                     if data.static_client_config.scope is not None:
                         static_client_config["scope"] = data.static_client_config.scope
                     request["staticClientConfig"] = static_client_config
+                if data.configured_scope is not None:
+                    request["configuredScope"] = data.configured_scope
                 asyncio.ensure_future(self._execute_mcp_auth_and_respond(request, handler))
 
             case CommandExecuteData() as data:

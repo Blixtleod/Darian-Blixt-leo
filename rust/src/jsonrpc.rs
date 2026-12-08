@@ -181,17 +181,24 @@ pub enum JsonRpcMessage {
 enum IncomingMessage {
     Message(JsonRpcMessage),
     RawResponse(Response),
-    InvalidResponse { id: u64, error: serde_json::Error },
-    InvalidRequest { id: u64, error: serde_json::Error },
+    InvalidResponse {
+        id: u64,
+        error: serde_json::Error,
+    },
+    InvalidRequest {
+        id: u64,
+        error: serde_json::Error,
+    },
+    InvalidNotification {
+        method: String,
+        error: serde_json::Error,
+    },
 }
 
 impl IncomingMessage {
-    /// Names the request or response in a frame that did not decode, so the read loop
-    /// fails only that operation instead of the connection. The envelope is read
-    /// without its payloads, which serde_json skips without a depth limit, so a
-    /// payload nested past [`PEER_MAX_NESTING`] does not hide the message it
-    /// belongs to. Returns `error` otherwise: skipping an unreadable notification
-    /// could silently lose a session event without notifying its subscribers.
+    /// Isolates a frame that did not decode when its envelope still identifies
+    /// the message. Serde skips unknown payloads without a depth limit, so a
+    /// payload nested past [`PEER_MAX_NESTING`] does not hide its envelope.
     fn invalid(body: &[u8], error: serde_json::Error) -> Result<Self, serde_json::Error> {
         // A struct also deserializes from an array, which is no envelope.
         if body
@@ -209,6 +216,7 @@ impl IncomingMessage {
         match (id.as_ref().map(Value::as_u64), method) {
             (Some(Some(id)), Some(Value::String(_))) => Ok(Self::InvalidRequest { id, error }),
             (Some(Some(id)), None) => Ok(Self::InvalidResponse { id, error }),
+            (None, Some(Value::String(method))) => Ok(Self::InvalidNotification { method, error }),
             _ => Err(error),
         }
     }
@@ -1314,6 +1322,9 @@ impl JsonRpcClient {
                             warn!(%error, "failed to answer an unreadable request");
                         }
                     });
+                }
+                Ok(Some(IncomingMessage::InvalidNotification { method, error })) => {
+                    warn!(method, %error, "dropping unreadable notification");
                 }
                 Ok(None) => {
                     break;

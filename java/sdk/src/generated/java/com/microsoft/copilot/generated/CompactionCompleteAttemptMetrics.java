@@ -69,8 +69,14 @@ public record CompactionCompleteAttemptMetrics(
     @JsonProperty("contextLimitShrinkCount") Long contextLimitShrinkCount,
     /** Older tool outputs replaced with a placeholder in a summarizer retry after a context-limit rejection. Absent unless any were. */
     @JsonProperty("contextLimitOmittedToolOutputs") Long contextLimitOmittedToolOutputs,
-    /** Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summary_parse", "plan_read", "history_write" or "background_apply". Absent when the summarizer request itself failed, or nothing failed. */
-    @JsonProperty("failureOperation") String failureOperation
+    /** Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summarizer_admission", "summary_parse", "plan_read", "history_write", "background_apply" or "checkpoint_boundary". Absent when the summarizer request itself failed, or nothing failed. */
+    @JsonProperty("failureOperation") String failureOperation,
+    /** Estimated input tokens evaluated by the final summarizer pre-dispatch admission check. Absent when no admission check ran. */
+    @JsonProperty("admissionInputTokens") Double admissionInputTokens,
+    /** Input token limit enforced by the final summarizer pre-dispatch admission check. Absent when no admission check ran. */
+    @JsonProperty("admissionLimitTokens") Double admissionLimitTokens,
+    /** Output tokens reserved by the final summarizer pre-dispatch admission check. Absent when unavailable. */
+    @JsonProperty("admissionOutputReserveTokens") Double admissionOutputReserveTokens
 ) {
 
     /**
@@ -117,6 +123,9 @@ public record CompactionCompleteAttemptMetrics(
         private Long contextLimitShrinkCount;
         private Long contextLimitOmittedToolOutputs;
         private String failureOperation;
+        private Double admissionInputTokens;
+        private Double admissionLimitTokens;
+        private Double admissionOutputReserveTokens;
 
         /**
          * Sets the {@code durationMs} property.
@@ -394,6 +403,39 @@ public record CompactionCompleteAttemptMetrics(
         }
 
         /**
+         * Sets the {@code admissionInputTokens} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder admissionInputTokens(Double value) {
+            this.admissionInputTokens = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code admissionLimitTokens} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder admissionLimitTokens(Double value) {
+            this.admissionLimitTokens = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code admissionOutputReserveTokens} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder admissionOutputReserveTokens(Double value) {
+            this.admissionOutputReserveTokens = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -401,7 +443,7 @@ public record CompactionCompleteAttemptMetrics(
          */
         public CompactionCompleteAttemptMetrics build() {
             if (durationMs == null) throw new IllegalStateException("Missing required property: durationMs");
-            return new CompactionCompleteAttemptMetrics(durationMs, blockingWaitMs, dispatchWaitMs, applyDelayMs, suspendedMs, summarizerReasoningEffort, requestedReasoningEffort, deadlinePolicy, deadlineLimitMs, deadlineOvershootMs, triggerThreshold, maxOutputTokens, capacitySource, capacityRefreshOutcome, inferredContextLimitTokens, failedRequestCount, failedRequestInputTokensEstimate, cancelledRequestCount, retryWaitMs, lastRetryAfterMs, shrinkRemovedAttachments, shrinkStrippedReasoning, contextLimitShrinkCount, contextLimitOmittedToolOutputs, failureOperation);
+            return new CompactionCompleteAttemptMetrics(durationMs, blockingWaitMs, dispatchWaitMs, applyDelayMs, suspendedMs, summarizerReasoningEffort, requestedReasoningEffort, deadlinePolicy, deadlineLimitMs, deadlineOvershootMs, triggerThreshold, maxOutputTokens, capacitySource, capacityRefreshOutcome, inferredContextLimitTokens, failedRequestCount, failedRequestInputTokensEstimate, cancelledRequestCount, retryWaitMs, lastRetryAfterMs, shrinkRemovedAttachments, shrinkStrippedReasoning, contextLimitShrinkCount, contextLimitOmittedToolOutputs, failureOperation, admissionInputTokens, admissionLimitTokens, admissionOutputReserveTokens);
         }
     }
 }

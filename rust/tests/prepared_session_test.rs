@@ -319,16 +319,16 @@ async fn cli_send_admission_is_invocation_session_and_owner_bound_before_complet
     let wrong_session = server
         .send_admission_callback(9000, &first_request, "other-session")
         .await;
-    assert_eq!(wrong_session["error"]["code"], -32603);
+    assert_eq!(wrong_session["error"]["code"], -32602);
     assert_eq!(
         wrong_session["error"]["message"],
-        "RPC error -32602: Unknown or mismatched send admission callback"
+        "Unknown or mismatched send admission callback"
     );
     let (_other_client, mut other_server) = make_client();
     let wrong_owner = other_server
         .send_admission_callback(9001, &first_request, "admission-session")
         .await;
-    assert_eq!(wrong_owner["error"]["code"], -32603);
+    assert_eq!(wrong_owner["error"]["code"], -32602);
     assert_eq!(
         wrong_owner["error"]["message"],
         wrong_session["error"]["message"]
@@ -358,7 +358,7 @@ async fn cli_send_admission_is_invocation_session_and_owner_bound_before_complet
     let duplicate = server
         .send_admission_callback(9003, &second_request, "admission-session")
         .await;
-    assert_eq!(duplicate["error"]["code"], -32603);
+    assert_eq!(duplicate["error"]["code"], -32602);
     assert_eq!(
         duplicate["error"]["message"],
         wrong_session["error"]["message"]
@@ -376,6 +376,90 @@ async fn cli_send_admission_is_invocation_session_and_owner_bound_before_complet
         timeout(TIMEOUT, first).await.unwrap().unwrap().unwrap(),
         json!({"messageId": "first-message"})
     );
+}
+
+#[cfg(feature = "local-runtime")]
+#[tokio::test]
+async fn cli_send_messages_admission_precedes_waited_completion() {
+    let (client, mut server) = make_client();
+    let (admitted, receipt) = tokio::sync::oneshot::channel();
+    let sending = tokio::spawn(async move {
+        copilot_sdk::cli_host::send_messages_with_admission(
+            &client,
+            &SessionId::new("batch-admission"),
+            json!({"messages": [{"prompt": "batch"}], "wait": true}),
+            move || async move {
+                admitted.send(()).unwrap();
+                Ok(())
+            },
+        )
+        .await
+    });
+
+    let request = server.read_request().await;
+    assert_eq!(request["method"], "session.sendMessages");
+    assert_eq!(request["params"]["wait"], true);
+    assert_eq!(request["params"]["messages"][0]["prompt"], "batch");
+    assert!(request["params"]["sendAdmissionId"].is_string());
+
+    let accepted = server
+        .send_admission_callback(9005, &request, "batch-admission")
+        .await;
+    assert_eq!(accepted["result"], Value::Null);
+    timeout(TIMEOUT, receipt).await.unwrap().unwrap();
+    assert!(
+        !sending.is_finished(),
+        "admission cannot complete a wait:true batch"
+    );
+
+    server
+        .respond(&request, json!({"messageIds": ["batch-message"]}))
+        .await;
+    assert_eq!(
+        timeout(TIMEOUT, sending).await.unwrap().unwrap().unwrap(),
+        json!({"messageIds": ["batch-message"]})
+    );
+}
+
+#[cfg(feature = "local-runtime")]
+#[tokio::test]
+async fn cli_send_admission_callback_failure_keeps_the_admitted_send() {
+    let (client, mut server) = make_client();
+    let sending = tokio::spawn(async move {
+        copilot_sdk::cli_host::send_with_admission(
+            &client,
+            &SessionId::new("failed-callback"),
+            json!({"prompt": "admitted", "wait": true}),
+            || async {
+                Err(copilot_sdk::Error::with_message(
+                    ErrorKind::Rpc { code: -32603 },
+                    "admission callback failed",
+                ))
+            },
+        )
+        .await
+    });
+
+    let request = server.read_request().await;
+    let accepted = server
+        .send_admission_callback(9006, &request, "failed-callback")
+        .await;
+    assert_eq!(accepted["result"], Value::Null);
+    server.expect_quiet().await;
+    assert!(
+        !sending.is_finished(),
+        "a failed callback must not drop the admitted send"
+    );
+
+    server
+        .respond(&request, json!({"messageId": "admitted-message"}))
+        .await;
+    let error = timeout(TIMEOUT, sending)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.message(), Some("admission callback failed"));
 }
 
 #[cfg(feature = "local-runtime")]
@@ -424,10 +508,10 @@ async fn cli_send_admission_releases_callbacks_on_cancel_failure_and_owner_stop(
             let stale = server
                 .send_admission_callback(9100, &request, "cancelled-admission")
                 .await;
-            assert_eq!(stale["error"]["code"], -32603, "{outcome}: {stale}");
+            assert_eq!(stale["error"]["code"], -32602, "{outcome}: {stale}");
             assert_eq!(
                 stale["error"]["message"],
-                "RPC error -32602: Unknown or mismatched send admission callback"
+                "Unknown or mismatched send admission callback"
             );
         }
     }

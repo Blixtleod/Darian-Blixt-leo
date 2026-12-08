@@ -109,6 +109,55 @@ class McpAuthInterestRegistrationTest {
     }
 
     @Test
+    void configuredScopeExtensionDefaultsToRuntimeRefreshAndPreservesLegacyRecord() {
+        var request = new McpAuthRequest("oauth-request", "oauth-server", "https://example.com/mcp",
+                com.microsoft.copilot.generated.McpOauthRequestReason.INITIAL, null, null, null);
+        var invocation = new McpAuthInvocation().setSessionId("session-1");
+        McpAuthHandler legacy = (req, inv) -> CompletableFuture.completedFuture(McpAuthResult.cancelled());
+        var legacyResponse = legacy.handleWithConfiguredScope(request, invocation, false, "channels:read users:read")
+                .join();
+        assertFalse(legacyResponse.isRuntimeRefresh());
+        assertTrue(legacyResponse.legacyResult().isCancelled());
+    }
+
+    @Test
+    void configuredScopeCallbackDeliversEventScopeThroughSession() throws Exception {
+        var observedScope = new CompletableFuture<String>();
+        var observedRequest = new CompletableFuture<McpAuthRequest>();
+        McpAuthHandler handler = new McpAuthHandler() {
+            @Override
+            public CompletableFuture<McpAuthResult> handle(McpAuthRequest req, McpAuthInvocation inv) {
+                return CompletableFuture.completedFuture(McpAuthResult.cancelled());
+            }
+
+            @Override
+            public CompletableFuture<McpAuthResponse> handleWithConfiguredScope(McpAuthRequest req,
+                    McpAuthInvocation inv, boolean runtimeRefreshSupported, String configuredScope) {
+                observedRequest.complete(req);
+                observedScope.complete(configuredScope);
+                return CompletableFuture.completedFuture(
+                        McpAuthResponse.legacy(McpAuthResult.token(new McpAuthToken("scoped-token", "Bearer", 3600L))));
+            }
+        };
+        try (var server = new RecordingRuntime(true, false, null, false, false, "channels:read users:read");
+                var client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT)
+                        .setRuntime(RuntimeConnection.forTcp("127.0.0.1", server.port())));
+                var session = client.createSession(new CreateSessionOptions()
+                        .setPermissions(new SessionPermissionOptions().setOnRequest(PermissionHandler.APPROVE_ALL))
+                        .setMcp(new SessionMcpOptions().setOnAuthRequest(handler))).get(5, TimeUnit.SECONDS)) {
+            assertEquals("channels:read users:read", observedScope.get(5, TimeUnit.SECONDS));
+            var request = observedRequest.get(5, TimeUnit.SECONDS);
+            assertEquals("oauth-server", request.serverName());
+            assertNull(request.staticClientConfig());
+            var response = server.mcpAuthResponse.get(5, TimeUnit.SECONDS);
+            assertEquals(session.getSessionId(), response.path("sessionId").asText());
+            assertEquals("oauth-request", response.path("requestId").asText());
+            assertEquals("token", response.path("result").path("kind").asText());
+            assertEquals("scoped-token", response.path("result").path("accessToken").asText());
+        }
+    }
+
+    @Test
     void runtimeRefreshResultIsDistinctFromTokenAndCancellation() {
         var handoff = McpAuthResponse.runtimeRefresh();
         assertTrue(handoff.isRuntimeRefresh());
@@ -514,6 +563,7 @@ class McpAuthInterestRegistrationTest {
         private final String returnedResumeId;
         private final boolean failInterestRegistration;
         private final boolean emitBeforeInterestResponse;
+        private final String configuredScope;
         private final AtomicInteger interestRegistrationCount = new AtomicInteger();
         private final AtomicInteger mcpAuthEvents = new AtomicInteger();
         private final CompletableFuture<Void> failedInterestProcessed = new CompletableFuture<>();
@@ -540,11 +590,19 @@ class McpAuthInterestRegistrationTest {
 
         RecordingRuntime(boolean emitMcpAuthRequest, Boolean runtimeRefreshSupported, String returnedResumeId,
                 boolean failInterestRegistration, boolean emitBeforeInterestResponse) throws Exception {
+            this(emitMcpAuthRequest, runtimeRefreshSupported, returnedResumeId, failInterestRegistration,
+                    emitBeforeInterestResponse, null);
+        }
+
+        RecordingRuntime(boolean emitMcpAuthRequest, Boolean runtimeRefreshSupported, String returnedResumeId,
+                boolean failInterestRegistration, boolean emitBeforeInterestResponse, String configuredScope)
+                throws Exception {
             this.emitMcpAuthRequest = emitMcpAuthRequest;
             this.runtimeRefreshSupported = runtimeRefreshSupported;
             this.returnedResumeId = returnedResumeId;
             this.failInterestRegistration = failInterestRegistration;
             this.emitBeforeInterestResponse = emitBeforeInterestResponse;
+            this.configuredScope = configuredScope;
             listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
             thread = new Thread(this::run, "mcp-auth-interest-test-runtime");
             thread.setDaemon(true);
@@ -687,6 +745,9 @@ class McpAuthInterestRegistrationTest {
             data.put("reason", "refresh");
             if (runtimeRefreshSupported != null) {
                 data.put("runtimeRefreshSupported", runtimeRefreshSupported);
+            }
+            if (configuredScope != null) {
+                data.put("configuredScope", configuredScope);
             }
             sendMessage(out, notification);
         }

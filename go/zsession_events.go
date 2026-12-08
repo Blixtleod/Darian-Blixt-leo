@@ -238,6 +238,12 @@ type (
 	ModelDeselectedReason                                          = rpc.ModelDeselectedReason
 	ModelProviderKind                                              = rpc.ModelProviderKind
 	ModelProviderRef                                               = rpc.ModelProviderRef
+	NextActionPredictionChangedData                                = rpc.NextActionPredictionChangedData
+	NextActionSuggestion                                           = rpc.NextActionSuggestion
+	NextActionSuggestionAnswerField                                = rpc.NextActionSuggestionAnswerField
+	NextActionSuggestionAnswers                                    = rpc.NextActionSuggestionAnswers
+	NextActionSuggestionContinues                                  = rpc.NextActionSuggestionContinues
+	NextActionSuggestionKind                                       = rpc.NextActionSuggestionKind
 	OmittedBinaryOmittedReason                                     = rpc.OmittedBinaryOmittedReason
 	OmittedBinaryResult                                            = rpc.OmittedBinaryResult
 	OmittedBinaryType                                              = rpc.OmittedBinaryType
@@ -874,6 +880,8 @@ const (
 	ModelDeselectedReasonProviderWithdrawn                               = rpc.ModelDeselectedReasonProviderWithdrawn
 	ModelProviderKindCopilot                                             = rpc.ModelProviderKindCopilot
 	ModelProviderKindLoki                                                = rpc.ModelProviderKindLoki
+	NextActionSuggestionKindReply                                        = rpc.NextActionSuggestionKindReply
+	NextActionSuggestionKindSteer                                        = rpc.NextActionSuggestionKindSteer
 	OmittedBinaryOmittedReasonAssetUnavailable                           = rpc.OmittedBinaryOmittedReasonAssetUnavailable
 	OmittedBinaryOmittedReasonTooLarge                                   = rpc.OmittedBinaryOmittedReasonTooLarge
 	OmittedBinaryOmittedReasonUnsupportedFormat                          = rpc.OmittedBinaryOmittedReasonUnsupportedFormat
@@ -1123,6 +1131,7 @@ const (
 	SessionEventTypeModelCallFinalResult                                 = rpc.SessionEventTypeModelCallFinalResult
 	SessionEventTypeModelCallFinished                                    = rpc.SessionEventTypeModelCallFinished
 	SessionEventTypeModelCallStart                                       = rpc.SessionEventTypeModelCallStart
+	SessionEventTypeNextActionPredictionChanged                          = rpc.SessionEventTypeNextActionPredictionChanged
 	SessionEventTypePendingMessagesModified                              = rpc.SessionEventTypePendingMessagesModified
 	SessionEventTypePermissionAssentDetected                             = rpc.SessionEventTypePermissionAssentDetected
 	SessionEventTypePermissionCarriedForward                             = rpc.SessionEventTypePermissionCarriedForward

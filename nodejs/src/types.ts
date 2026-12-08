@@ -1965,6 +1965,11 @@ export type PreToolUseHandler = (
  * Input for pre-MCP-tool-call hook
  */
 export interface PreMcpToolCallHookInput extends BaseHookInput {
+    /**
+     * Tool call ID of the model tool call this MCP call serves. Absent for a call
+     * with none, such as `session.rpc.mcp.callTool`; older runtimes send `null`
+     * for such a call.
+     */
     toolCallId?: string;
     serverName: string;
     toolName: string;
@@ -1980,9 +1985,10 @@ export interface PreMcpToolCallHookOutput {
      * Hook-controlled metadata to use for the outgoing MCP request.
      * - undefined/absent: preserve the current request `_meta`
      * - object: use this object as request `_meta`
-     * - null: drop hook-controlled `_meta`; the runtime still sends its own keys,
-     *   `com.github.copilot/toolCallId` and `com.github.copilot/turnId` (present only
-     *   when the turn was started with a `clientTurnId`)
+     * - null: drop hook-controlled `_meta`; the runtime still sends its own keys
+     *   when the call has them: `com.github.copilot/toolCallId` when the call serves
+     *   a model tool call (not `session.rpc.mcp.callTool`), and
+     *   `com.github.copilot/turnId` when the turn was started with a `clientTurnId`
      */
     metaToUse?: Record<string, unknown> | null;
 }
@@ -2729,6 +2735,8 @@ export interface McpAuthRequest {
     resourceMetadata?: string;
     /** Static OAuth client configuration, if the server specifies one. */
     staticClientConfig?: McpAuthStaticClientConfig;
+    /** Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope. */
+    configuredScope?: string;
 }
 
 /** Host-provided OAuth token data for a pending MCP OAuth request. */

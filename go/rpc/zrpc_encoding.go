@@ -9121,6 +9121,7 @@ func (r *MCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 		CallbackSuccessMessage              *string                         `json:"callbackSuccessMessage,omitempty"`
 		ClientIDMetadataURL                 *string                         `json:"clientIdMetadataUrl,omitempty"`
 		ClientName                          *string                         `json:"clientName,omitempty"`
+		ConfiguredScope                     *string                         `json:"configuredScope,omitempty"`
 		DeviceCodeOfferTimeoutMs            *int64                          `json:"deviceCodeOfferTimeoutMs,omitempty"`
 		DeviceCodePollIntervalMs            *int64                          `json:"deviceCodePollIntervalMs,omitempty"`
 		FlowID                              string                          `json:"flowId"`
@@ -9149,6 +9150,7 @@ func (r *MCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 	r.CallbackSuccessMessage = raw.CallbackSuccessMessage
 	r.ClientIDMetadataURL = raw.ClientIDMetadataURL
 	r.ClientName = raw.ClientName
+	r.ConfiguredScope = raw.ConfiguredScope
 	r.DeviceCodeOfferTimeoutMs = raw.DeviceCodeOfferTimeoutMs
 	r.DeviceCodePollIntervalMs = raw.DeviceCodePollIntervalMs
 	r.FlowID = raw.FlowID
@@ -14300,6 +14302,7 @@ func (r *SessionMCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 		CallbackSuccessMessage              *string                         `json:"callbackSuccessMessage,omitempty"`
 		ClientIDMetadataURL                 *string                         `json:"clientIdMetadataUrl,omitempty"`
 		ClientName                          *string                         `json:"clientName,omitempty"`
+		ConfiguredScope                     *string                         `json:"configuredScope,omitempty"`
 		DeviceCodeOfferTimeoutMs            *int64                          `json:"deviceCodeOfferTimeoutMs,omitempty"`
 		DeviceCodePollIntervalMs            *int64                          `json:"deviceCodePollIntervalMs,omitempty"`
 		FlowID                              string                          `json:"flowId"`
@@ -14328,6 +14331,7 @@ func (r *SessionMCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 	r.CallbackSuccessMessage = raw.CallbackSuccessMessage
 	r.ClientIDMetadataURL = raw.ClientIDMetadataURL
 	r.ClientName = raw.ClientName
+	r.ConfiguredScope = raw.ConfiguredScope
 	r.DeviceCodeOfferTimeoutMs = raw.DeviceCodeOfferTimeoutMs
 	r.DeviceCodePollIntervalMs = raw.DeviceCodePollIntervalMs
 	r.FlowID = raw.FlowID

@@ -8266,8 +8266,17 @@ pub struct SessionUpdateExecutionOptions {
     pub continue_on_auto_mode: Option<bool>,
     /// Optional session limits. Pass null to clear the session limits.
     pub limits: Option<SessionLimitsConfig>,
+    /// Patches the Next Action Prediction policy; the last update wins across clients.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub next_action_prediction: Option<NextActionPredictionOptions>,
 }
-crate::record_serde::wire_record!(SessionUpdateExecutionOptions { autopilot: "autopilot" if is_none, continue_on_auto_mode: "continueOnAutoMode" if is_none, limits: "limits" if is_none });
+crate::record_serde::wire_record!(SessionUpdateExecutionOptions { autopilot: "autopilot" if is_none, continue_on_auto_mode: "continueOnAutoMode" if is_none, limits: "limits" if is_none, next_action_prediction: "nextActionPrediction" if is_none });
 
 /// Feature experimentation and trusted assignments.
 ///
@@ -12618,6 +12627,9 @@ pub(crate) struct SessionMcpOauthAuthenticateParams {
     /// Static OAuth client settings for this attempt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub static_client_config: Option<McpOauthFlowStaticClientConfig>,
+    /// Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub configured_scope: Option<String>,
     /// Bypass cached grants for explicit account selection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub force_reauth: Option<bool>,

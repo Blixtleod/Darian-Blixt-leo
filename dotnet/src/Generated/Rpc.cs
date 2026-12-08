@@ -9682,6 +9682,51 @@ public sealed class SandboxCredentialsConfig
     public IDictionary<string, SandboxMaskedEnvVar> EnvVars { get => field ??= new Dictionary<string, SandboxMaskedEnvVar>(); set; }
 }
 
+/// <summary>Platform-specific filesystem rules appended to the common filesystem lists when the execution host matches that OS.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SandboxConfigUserPolicyFilesystemPlatform
+{
+    /// <summary>Paths explicitly denied on this execution OS.</summary>
+    [JsonPropertyName("deniedPaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? DeniedPaths { get; set; }
+
+    /// <summary>Paths granted enumerate-only access on this execution OS. Honored only on Windows hosts with the `filesystem_enumeration` capability; ignored elsewhere.</summary>
+    [JsonPropertyName("enumeratePaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? EnumeratePaths { get; set; }
+
+    /// <summary>Paths granted read-only access on this execution OS.</summary>
+    [JsonPropertyName("readonlyPaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? ReadonlyPaths { get; set; }
+
+    /// <summary>Paths granted read/write access on this execution OS.</summary>
+    [JsonPropertyName("readwritePaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? ReadwritePaths { get; set; }
+}
+
+/// <summary>Sparse per-execution-OS filesystem path branches merged after the common lists before policy composition.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SandboxConfigUserPolicyFilesystemPlatforms
+{
+    /// <summary>Filesystem rules applied when the execution host is Linux (including native WSL runtimes).</summary>
+    [JsonPropertyName("linux")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxConfigUserPolicyFilesystemPlatform? Linux { get; set; }
+
+    /// <summary>Filesystem rules applied when the execution host is macOS.</summary>
+    [JsonPropertyName("macos")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxConfigUserPolicyFilesystemPlatform? Macos { get; set; }
+
+    /// <summary>Filesystem rules applied when the execution host is Windows.</summary>
+    [JsonPropertyName("windows")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxConfigUserPolicyFilesystemPlatform? Windows { get; set; }
+}
+
 /// <summary>Filesystem rules to merge into the base policy.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class SandboxConfigUserPolicyFilesystem
@@ -9695,6 +9740,11 @@ public sealed class SandboxConfigUserPolicyFilesystem
     [JsonPropertyName("enumeratePaths")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? EnumeratePaths { get; set; }
+
+    /// <summary>Optional per-execution-OS filesystem path branches (`windows`, `linux`, `macos`) appended to the common lists on the matching execution host.</summary>
+    [JsonPropertyName("platforms")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxConfigUserPolicyFilesystemPlatforms? Platforms { get; set; }
 
     /// <summary>Paths granted read-only access.</summary>
     [JsonPropertyName("readonlyPaths")]
@@ -31581,6 +31631,12 @@ public sealed class SendMessagesRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ResponseFormat? ResponseFormat { get; set; }
 
+    /// <summary>SDK-owned invocation identifier for an embedder.sendAdmission callback after canonical queue admission. Only the original trusted in-process host may request it. Does not change wait or turn completion semantics.</summary>
+    [JsonInclude]
+    [JsonPropertyName("sendAdmissionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? SendAdmissionId { get; set; }
+
     /// <summary>W3C Trace Context traceparent header for distributed tracing of this agent turn.</summary>
     [JsonPropertyName("traceparent")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -31639,6 +31695,12 @@ internal sealed class SendMessagesRequestWithSession
     [JsonPropertyName("responseFormat")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ResponseFormat? ResponseFormat { get; set; }
+
+    /// <summary>SDK-owned invocation identifier for an embedder.sendAdmission callback after canonical queue admission. Only the original trusted in-process host may request it. Does not change wait or turn completion semantics.</summary>
+    [JsonInclude]
+    [JsonPropertyName("sendAdmissionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? SendAdmissionId { get; set; }
 
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
@@ -36879,6 +36941,11 @@ internal sealed class SessionMcpOauthAuthenticateRequest
     [JsonPropertyName("clientName")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ClientName { get; set; }
+
+    /// <summary>Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.</summary>
+    [JsonPropertyName("configuredScope")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfiguredScope { get; set; }
 
     /// <summary>Delay before the runtime offers device authorization.</summary>
     [JsonPropertyName("deviceCodeOfferTimeoutMs")]
@@ -46888,6 +46955,31 @@ public sealed class SessionUpdateEventOptions
     public bool? Streaming { get; set; }
 }
 
+/// <summary>Next Action Prediction session policy. Omitted or null fields keep their values on update; use false to disable a switch.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class NextActionPredictionOptions
+{
+    /// <summary>In autopilot mode, answer the agent's `ask_user` questions with the suggested reply; defaults to false.</summary>
+    [JsonPropertyName("answerQuestions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AnswerQuestions { get; set; }
+
+    /// <summary>In autopilot mode, apply suggested steers to the running turn; defaults to false.</summary>
+    [JsonPropertyName("applySteers")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ApplySteers { get; set; }
+
+    /// <summary>Turns suggestions on where policy and the rollout allow them; defaults to false.</summary>
+    [JsonPropertyName("enabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Enabled { get; set; }
+
+    /// <summary>The user's consent to read their Work IQ mail, chats and meetings; defaults to false.</summary>
+    [JsonPropertyName("workIq")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WorkIq { get; set; }
+}
+
 /// <summary>Execution accounting and autonomous continuation.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class SessionUpdateExecutionOptions
@@ -46906,6 +46998,12 @@ public sealed class SessionUpdateExecutionOptions
     [JsonPropertyName("limits")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SessionLimitsConfig? Limits { get; set; }
+
+    /// <summary>Patches the Next Action Prediction policy; the last update wins across clients.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonPropertyName("nextActionPrediction")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NextActionPredictionOptions? NextActionPrediction { get; set; }
 }
 
 /// <summary>Feature experimentation and trusted assignments.</summary>
@@ -55345,6 +55443,140 @@ internal sealed class SessionLimitPredictionPredictRequestWithSession
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
     public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>What the user did with a Next Action Prediction suggestion.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class NextActionPredictionReportInteractionRequest
+{
+    /// <summary>What the user did.</summary>
+    [JsonPropertyName("action")]
+    public NextActionInteractionAction Action { get; set; }
+
+    /// <summary>For `applied` to a message, the ordinary send's message ID. Report after its `user.message` event.</summary>
+    [JsonPropertyName("messageId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MessageId { get; set; }
+
+    /// <summary>Optional explanation for a dismissal, retained only in private learning.</summary>
+    [JsonPropertyName("reason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; set; }
+
+    /// <summary>For `applied` to a question or plan, its completed request ID. Mutually exclusive with `messageId`.</summary>
+    [JsonPropertyName("requestId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequestId { get; set; }
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>The suggestion's `id`.</summary>
+    [JsonPropertyName("suggestionId")]
+    public string SuggestionId { get; set; } = string.Empty;
+}
+
+/// <summary>The state of one of the client's inputs, keyed by connection and `inputId`; debounce updates to about 0.4 s.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class NextActionPredictionUpdateInputRequest
+{
+    /// <summary>Whether the input has focus.</summary>
+    [JsonPropertyName("focused")]
+    public bool Focused { get; set; }
+
+    /// <summary>The client's name for the input box.</summary>
+    [JsonPropertyName("inputId")]
+    public string InputId { get; set; } = string.Empty;
+
+    /// <summary>In characters; zero reports the input empty.</summary>
+    [JsonPropertyName("length")]
+    public long Length { get; set; }
+
+    /// <summary>For a question's answer box, its form field or the request's only question.</summary>
+    [JsonPropertyName("questionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QuestionId { get; set; }
+
+    /// <summary>For a question's answer box, the pending request's ID; absent for the chat composer.</summary>
+    [JsonPropertyName("requestId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequestId { get; set; }
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>The input's text; omit it only for a secret field.</summary>
+    [JsonPropertyName("text")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Text { get; set; }
+
+    /// <summary>Bumped on every change; an older version never overwrites a newer one.</summary>
+    [JsonPropertyName("version")]
+    public long Version { get; set; }
+}
+
+/// <summary>A turn of a reported session: what the user sent and the agent's reply.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class NextActionReportedTurn
+{
+    /// <summary>The agent's final reply, once it gave one.</summary>
+    [JsonPropertyName("assistantResponse")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AssistantResponse { get; set; }
+
+    /// <summary>When the user sent it, in milliseconds since the Unix epoch.</summary>
+    [JsonPropertyName("at")]
+    public double At { get; set; }
+
+    /// <summary>What the user sent.</summary>
+    [JsonPropertyName("userMessage")]
+    public string UserMessage { get; set; } = string.Empty;
+}
+
+/// <summary>A session the client lists that the runtime doesn't run.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class NextActionReportedSession
+{
+    /// <summary>Its branch.</summary>
+    [JsonPropertyName("branch")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Branch { get; set; }
+
+    /// <summary>The client's ID for it.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Its repository, as `owner/name`.</summary>
+    [JsonPropertyName("repository")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repository { get; set; }
+
+    /// <summary>Its title.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Its first turn and its latest ones, oldest first.</summary>
+    [JsonPropertyName("turns")]
+    public IList<NextActionReportedTurn> Turns { get => field ??= []; set; }
+
+    /// <summary>When it was last active, in milliseconds since the Unix epoch.</summary>
+    [JsonPropertyName("updatedAt")]
+    public double UpdatedAt { get; set; }
+}
+
+/// <summary>The user's sessions the client lists that the runtime doesn't run. This session keeps them in memory only.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class NextActionPredictionReportSessionsRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>Every such session active in the last 7 days, replacing the last list.</summary>
+    [JsonPropertyName("sessions")]
+    public IList<NextActionReportedSession> Sessions { get => field ??= []; set; }
 }
 
 /// <summary>Current sharing status and shareable GitHub URL for a session.</summary>
@@ -81194,6 +81426,75 @@ public readonly struct SessionLimitPredictionUnavailableReason : IEquatable<Sess
 }
 
 
+/// <summary>What the user did with a Next Action Prediction suggestion.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct NextActionInteractionAction : IEquatable<NextActionInteractionAction>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="NextActionInteractionAction"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="NextActionInteractionAction"/>.</param>
+    [JsonConstructor]
+    public NextActionInteractionAction(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="NextActionInteractionAction"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>The client showed it.</summary>
+    public static NextActionInteractionAction Shown { get; } = new("shown");
+
+    /// <summary>The user copied it into their input; this does not claim it was sent.</summary>
+    public static NextActionInteractionAction Accepted { get; } = new("accepted");
+
+    /// <summary>The user dismissed it.</summary>
+    public static NextActionInteractionAction Dismissed { get; } = new("dismissed");
+
+    /// <summary>The user sent or answered with it. Supply exactly one ordinary messageId or requestId; actual text is recovered from authoritative history, including for a recently ended suggestion.</summary>
+    public static NextActionInteractionAction Applied { get; } = new("applied");
+
+    /// <summary>Returns a value indicating whether two <see cref="NextActionInteractionAction"/> instances are equivalent.</summary>
+    public static bool operator ==(NextActionInteractionAction left, NextActionInteractionAction right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="NextActionInteractionAction"/> instances are not equivalent.</summary>
+    public static bool operator !=(NextActionInteractionAction left, NextActionInteractionAction right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is NextActionInteractionAction other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(NextActionInteractionAction other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{NextActionInteractionAction}"/> for serializing <see cref="NextActionInteractionAction"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<NextActionInteractionAction>
+    {
+        /// <inheritdoc />
+        public override NextActionInteractionAction Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, NextActionInteractionAction value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(NextActionInteractionAction));
+        }
+    }
+}
+
+
 /// <summary>Sharing status for a synced session. "repo" makes the session visible to anyone with read access to the repository; "unshared" restricts it to the creator and collaborators.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 [JsonConverter(typeof(Converter))]
@@ -91169,6 +91470,12 @@ public sealed class SessionRpc
         Interlocked.CompareExchange(ref field, new(_session), null) ??
         field;
 
+    /// <summary>NextActionPrediction APIs.</summary>
+    public NextActionPredictionApi NextActionPrediction =>
+        field ??
+        Interlocked.CompareExchange(ref field, new(_session), null) ??
+        field;
+
     /// <summary>Visibility APIs.</summary>
     public VisibilityApi Visibility =>
         field ??
@@ -91362,7 +91669,7 @@ public sealed class SessionRpc
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Messages);
         _session.ThrowIfDisposed();
-        var wireRequest = new SendMessagesRequestWithSession { SessionId = _session.SessionId, Messages = request.Messages, MaxToolTurns = request.MaxToolTurns, Mode = request.Mode, Prepend = request.Prepend, AgentMode = request.AgentMode, RequestHeaders = request.RequestHeaders, ResponseFormat = request.ResponseFormat, Traceparent = request.Traceparent, Tracestate = request.Tracestate, ClientTurnId = request.ClientTurnId, Wait = request.Wait };
+        var wireRequest = new SendMessagesRequestWithSession { SessionId = _session.SessionId, Messages = request.Messages, MaxToolTurns = request.MaxToolTurns, Mode = request.Mode, Prepend = request.Prepend, AgentMode = request.AgentMode, RequestHeaders = request.RequestHeaders, ResponseFormat = request.ResponseFormat, Traceparent = request.Traceparent, Tracestate = request.Tracestate, ClientTurnId = request.ClientTurnId, SendAdmissionId = request.SendAdmissionId, Wait = request.Wait };
         return await CopilotClient.InvokeRpcAsync<SendMessagesResult>(_session.Rpc, "session.sendMessages", [wireRequest], cancellationToken);
     }
 
@@ -92975,6 +93282,7 @@ public sealed class McpOauthApi
     /// <param name="store">Credential owner. Omission uses the authoritative session store.</param>
     /// <param name="sandboxProxy">Proxy fallback when the session has not published an egress entry.</param>
     /// <param name="staticClientConfig">Static OAuth client settings for this attempt.</param>
+    /// <param name="configuredScope">Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.</param>
     /// <param name="forceReauth">Bypass cached grants for explicit account selection.</param>
     /// <param name="browserless">Fail with browser_required when silent authentication cannot complete.</param>
     /// <param name="forceDeviceCode">Start device authorization instead of a browser flow.</param>
@@ -92994,13 +93302,13 @@ public sealed class McpOauthApi
     /// <param name="serverName">Configured MCP server name, shown in the account broker's sign-in window title.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Token projection for the existing host-delegated provider.</returns>
-    internal async Task<SessionMcpOauthAuthenticateResult> AuthenticateAsync(string flowId, string serverUrl, bool? sessionless = null, McpOauthFlowStore? store = null, string? sandboxProxy = null, McpOauthFlowStaticClientConfig? staticClientConfig = null, bool? forceReauth = null, bool? browserless = null, bool? forceDeviceCode = null, bool? skipBrowserOpen = null, long? authorizationTimeoutMs = null, long? deviceCodePollIntervalMs = null, long? deviceCodeOfferTimeoutMs = null, string? clientName = null, string? clientIdMetadataUrl = null, string? callbackSuccessMessage = null, long? redirectPort = null, bool? skipCachedAccessToken = null, bool? includeExistingTokenScopes = null, bool? preservePendingFlowReplacementFlags = null, McpOauthWWWAuthenticateParams? wwwAuthenticateParams = null, string? resourceMetadata = null, string? serverName = null, CancellationToken cancellationToken = default)
+    internal async Task<SessionMcpOauthAuthenticateResult> AuthenticateAsync(string flowId, string serverUrl, bool? sessionless = null, McpOauthFlowStore? store = null, string? sandboxProxy = null, McpOauthFlowStaticClientConfig? staticClientConfig = null, string? configuredScope = null, bool? forceReauth = null, bool? browserless = null, bool? forceDeviceCode = null, bool? skipBrowserOpen = null, long? authorizationTimeoutMs = null, long? deviceCodePollIntervalMs = null, long? deviceCodeOfferTimeoutMs = null, string? clientName = null, string? clientIdMetadataUrl = null, string? callbackSuccessMessage = null, long? redirectPort = null, bool? skipCachedAccessToken = null, bool? includeExistingTokenScopes = null, bool? preservePendingFlowReplacementFlags = null, McpOauthWWWAuthenticateParams? wwwAuthenticateParams = null, string? resourceMetadata = null, string? serverName = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(flowId);
         ArgumentNullException.ThrowIfNull(serverUrl);
         _session.ThrowIfDisposed();
 
-        var request = new SessionMcpOauthAuthenticateRequest { SessionId = _session.SessionId, FlowId = flowId, ServerUrl = serverUrl, Sessionless = sessionless, Store = store, SandboxProxy = sandboxProxy, StaticClientConfig = staticClientConfig, ForceReauth = forceReauth, Browserless = browserless, ForceDeviceCode = forceDeviceCode, SkipBrowserOpen = skipBrowserOpen, AuthorizationTimeoutMs = authorizationTimeoutMs, DeviceCodePollIntervalMs = deviceCodePollIntervalMs, DeviceCodeOfferTimeoutMs = deviceCodeOfferTimeoutMs, ClientName = clientName, ClientIdMetadataUrl = clientIdMetadataUrl, CallbackSuccessMessage = callbackSuccessMessage, RedirectPort = redirectPort, SkipCachedAccessToken = skipCachedAccessToken, IncludeExistingTokenScopes = includeExistingTokenScopes, PreservePendingFlowReplacementFlags = preservePendingFlowReplacementFlags, WwwAuthenticateParams = wwwAuthenticateParams, ResourceMetadata = resourceMetadata, ServerName = serverName };
+        var request = new SessionMcpOauthAuthenticateRequest { SessionId = _session.SessionId, FlowId = flowId, ServerUrl = serverUrl, Sessionless = sessionless, Store = store, SandboxProxy = sandboxProxy, StaticClientConfig = staticClientConfig, ConfiguredScope = configuredScope, ForceReauth = forceReauth, Browserless = browserless, ForceDeviceCode = forceDeviceCode, SkipBrowserOpen = skipBrowserOpen, AuthorizationTimeoutMs = authorizationTimeoutMs, DeviceCodePollIntervalMs = deviceCodePollIntervalMs, DeviceCodeOfferTimeoutMs = deviceCodeOfferTimeoutMs, ClientName = clientName, ClientIdMetadataUrl = clientIdMetadataUrl, CallbackSuccessMessage = callbackSuccessMessage, RedirectPort = redirectPort, SkipCachedAccessToken = skipCachedAccessToken, IncludeExistingTokenScopes = includeExistingTokenScopes, PreservePendingFlowReplacementFlags = preservePendingFlowReplacementFlags, WwwAuthenticateParams = wwwAuthenticateParams, ResourceMetadata = resourceMetadata, ServerName = serverName };
         return await CopilotClient.InvokeRpcAsync<SessionMcpOauthAuthenticateResult>(_session.Rpc, "session.mcp.oauth.authenticate", [request], cancellationToken);
     }
 
@@ -98680,6 +98988,64 @@ public sealed class LimitPredictionApi
     }
 }
 
+/// <summary>Provides session-scoped NextActionPrediction APIs.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class NextActionPredictionApi
+{
+    private readonly CopilotSession _session;
+
+    internal NextActionPredictionApi(CopilotSession session)
+    {
+        _session = session;
+    }
+
+    /// <summary>Reports what the user did with a Next Action Prediction suggestion.</summary>
+    /// <param name="suggestionId">The suggestion's `id`.</param>
+    /// <param name="action">What the user did.</param>
+    /// <param name="requestId">For `applied` to a question or plan, its completed request ID. Mutually exclusive with `messageId`.</param>
+    /// <param name="messageId">For `applied` to a message, the ordinary send's message ID. Report after its `user.message` event.</param>
+    /// <param name="reason">Optional explanation for a dismissal, retained only in private learning.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    public async Task ReportInteractionAsync(string suggestionId, NextActionInteractionAction action, string? requestId = null, string? messageId = null, string? reason = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(suggestionId);
+        _session.ThrowIfDisposed();
+
+        var request = new NextActionPredictionReportInteractionRequest { SessionId = _session.SessionId, SuggestionId = suggestionId, Action = action, RequestId = requestId, MessageId = messageId, Reason = reason };
+        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.nextActionPrediction.reportInteraction", [request], cancellationToken);
+    }
+
+    /// <summary>Reports the state of this connection's chat composer or a question's answer box, so the runtime doesn't steer over a user who is typing.</summary>
+    /// <param name="inputId">The client's name for the input box.</param>
+    /// <param name="version">Bumped on every change; an older version never overwrites a newer one.</param>
+    /// <param name="length">In characters; zero reports the input empty.</param>
+    /// <param name="focused">Whether the input has focus.</param>
+    /// <param name="requestId">For a question's answer box, the pending request's ID; absent for the chat composer.</param>
+    /// <param name="questionId">For a question's answer box, its form field or the request's only question.</param>
+    /// <param name="text">The input's text; omit it only for a secret field.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    public async Task UpdateInputAsync(string inputId, long version, long length, bool focused, string? requestId = null, string? questionId = null, string? text = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(inputId);
+        _session.ThrowIfDisposed();
+
+        var request = new NextActionPredictionUpdateInputRequest { SessionId = _session.SessionId, InputId = inputId, Version = version, Length = length, Focused = focused, RequestId = requestId, QuestionId = questionId, Text = text };
+        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.nextActionPrediction.updateInput", [request], cancellationToken);
+    }
+
+    /// <summary>Replaces the host client's typed external-session context for this session's Next Action Prediction. The data stays in memory until replaced or the session ends.</summary>
+    /// <param name="sessions">Every such session active in the last 7 days, replacing the last list.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    public async Task ReportSessionsAsync(IList<NextActionReportedSession> sessions, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        _session.ThrowIfDisposed();
+
+        var request = new NextActionPredictionReportSessionsRequest { SessionId = _session.SessionId, Sessions = sessions };
+        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.nextActionPrediction.reportSessions", [request], cancellationToken);
+    }
+}
+
 /// <summary>Provides session-scoped Visibility APIs.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class VisibilityApi
@@ -99851,6 +100217,12 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(Microsoft.Copilot.ModelDeselectedReason), TypeInfoPropertyName = "SessionEventsModelDeselectedReason")]
 [JsonSerializable(typeof(Microsoft.Copilot.ModelProviderKind), TypeInfoPropertyName = "SessionEventsModelProviderKind")]
 [JsonSerializable(typeof(Microsoft.Copilot.ModelProviderRef), TypeInfoPropertyName = "SessionEventsModelProviderRef")]
+[JsonSerializable(typeof(Microsoft.Copilot.NextActionPredictionChangedEvent), TypeInfoPropertyName = "SessionEventsNextActionPredictionChangedEvent")]
+[JsonSerializable(typeof(Microsoft.Copilot.NextActionSuggestion), TypeInfoPropertyName = "SessionEventsNextActionSuggestion")]
+[JsonSerializable(typeof(Microsoft.Copilot.NextActionSuggestionAnswerField), TypeInfoPropertyName = "SessionEventsNextActionSuggestionAnswerField")]
+[JsonSerializable(typeof(Microsoft.Copilot.NextActionSuggestionAnswers), TypeInfoPropertyName = "SessionEventsNextActionSuggestionAnswers")]
+[JsonSerializable(typeof(Microsoft.Copilot.NextActionSuggestionContinues), TypeInfoPropertyName = "SessionEventsNextActionSuggestionContinues")]
+[JsonSerializable(typeof(Microsoft.Copilot.NextActionSuggestionKind), TypeInfoPropertyName = "SessionEventsNextActionSuggestionKind")]
 [JsonSerializable(typeof(Microsoft.Copilot.OmittedBinaryOmittedReason), TypeInfoPropertyName = "SessionEventsOmittedBinaryOmittedReason")]
 [JsonSerializable(typeof(Microsoft.Copilot.OmittedBinaryResult), TypeInfoPropertyName = "SessionEventsOmittedBinaryResult")]
 [JsonSerializable(typeof(Microsoft.Copilot.OmittedBinaryType), TypeInfoPropertyName = "SessionEventsOmittedBinaryType")]
@@ -101254,6 +101626,12 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(NetworkResolveProxyRequest))]
 [JsonSerializable(typeof(NetworkResolveProxyResult))]
 [JsonSerializable(typeof(NetworkSetProviderRequest))]
+[JsonSerializable(typeof(NextActionPredictionOptions))]
+[JsonSerializable(typeof(NextActionPredictionReportInteractionRequest))]
+[JsonSerializable(typeof(NextActionPredictionReportSessionsRequest))]
+[JsonSerializable(typeof(NextActionPredictionUpdateInputRequest))]
+[JsonSerializable(typeof(NextActionReportedSession))]
+[JsonSerializable(typeof(NextActionReportedTurn))]
 [JsonSerializable(typeof(OpenCanvasInstance))]
 [JsonSerializable(typeof(OptionsUpdateAdditionalContentExclusionPolicy))]
 [JsonSerializable(typeof(OptionsUpdateAdditionalContentExclusionPolicyRule))]
@@ -101561,6 +101939,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SandboxConfigAuth))]
 [JsonSerializable(typeof(SandboxConfigUserPolicy))]
 [JsonSerializable(typeof(SandboxConfigUserPolicyFilesystem))]
+[JsonSerializable(typeof(SandboxConfigUserPolicyFilesystemPlatform))]
+[JsonSerializable(typeof(SandboxConfigUserPolicyFilesystemPlatforms))]
 [JsonSerializable(typeof(SandboxConfigUserPolicyNetwork))]
 [JsonSerializable(typeof(SandboxConfigUserPolicyNetworkProxy))]
 [JsonSerializable(typeof(SandboxConfigUserPolicySeatbelt))]

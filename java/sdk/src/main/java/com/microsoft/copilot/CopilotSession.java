@@ -1782,7 +1782,7 @@ public final class CopilotSession implements AutoCloseable {
             executeMcpAuthAndRespondAsync(
                     new McpAuthRequest(data.requestId(), data.serverName(), data.serverUrl(), data.reason(),
                             data.wwwAuthenticateParams(), data.resourceMetadata(), data.staticClientConfig()),
-                    handler, Boolean.TRUE.equals(data.runtimeRefreshSupported()));
+                    handler, Boolean.TRUE.equals(data.runtimeRefreshSupported()), data.configuredScope());
         } else if (event instanceof CommandExecuteEvent cmdEvent) {
             var data = cmdEvent.getData();
             if (data == null || data.requestId() == null || data.commandName() == null) {
@@ -2179,11 +2179,11 @@ public final class CopilotSession implements AutoCloseable {
     }
 
     private void executeMcpAuthAndRespondAsync(McpAuthRequest request, McpAuthHandler handler,
-            boolean runtimeRefreshSupported) {
+            boolean runtimeRefreshSupported, String configuredScope) {
         Runnable task = () -> {
             try {
                 var invocation = new McpAuthInvocation().setSessionId(sessionId);
-                handler.handleWithRuntimeRefresh(request, invocation, runtimeRefreshSupported)
+                handler.handleWithConfiguredScope(request, invocation, runtimeRefreshSupported, configuredScope)
                         .thenAccept(result -> sendMcpAuthResponse(request, result, runtimeRefreshSupported))
                         .exceptionally(ex -> {
                             LOG.log(Level.WARNING,

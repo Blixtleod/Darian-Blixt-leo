@@ -3602,6 +3602,8 @@ pub(crate) struct McpOauthAuthenticateRequest {
     pub client_id_metadata_url: Option<String>,
     /// Display name for new dynamic client registrations.
     pub client_name: Option<String>,
+    /// Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.
+    pub configured_scope: Option<String>,
     /// Delay before the runtime offers device authorization.
     pub device_code_offer_timeout_ms: Option<i64>,
     /// Override the device authorization poll interval in milliseconds.
@@ -3641,7 +3643,7 @@ pub(crate) struct McpOauthAuthenticateRequest {
     /// Challenge captured by the host, including an empty challenge.
     pub www_authenticate_params: Option<McpOauthWWWAuthenticateParams>,
 }
-crate::record_serde::wire_record!(McpOauthAuthenticateRequest { authorization_timeout_ms: "authorizationTimeoutMs" if is_none, browserless: "browserless" if is_none, callback_success_message: "callbackSuccessMessage" if is_none, client_id_metadata_url: "clientIdMetadataUrl" if is_none, client_name: "clientName" if is_none, device_code_offer_timeout_ms: "deviceCodeOfferTimeoutMs" if is_none, device_code_poll_interval_ms: "deviceCodePollIntervalMs" if is_none, flow_id: "flowId", force_device_code: "forceDeviceCode" if is_none, force_reauth: "forceReauth" if is_none, include_existing_token_scopes: "includeExistingTokenScopes" if is_none, preserve_pending_flow_replacement_flags: "preservePendingFlowReplacementFlags" if is_none, redirect_port: "redirectPort" if is_none, resource_metadata: "resourceMetadata" if is_none, sandbox_proxy: "sandboxProxy" if is_none, server_name: "serverName" if is_none, server_url: "serverUrl", sessionless: "sessionless" if is_none, skip_browser_open: "skipBrowserOpen" if is_none, skip_cached_access_token: "skipCachedAccessToken" if is_none, static_client_config: "staticClientConfig" if is_none, store: "store" if is_none, www_authenticate_params: "wwwAuthenticateParams" if is_none });
+crate::record_serde::wire_record!(McpOauthAuthenticateRequest { authorization_timeout_ms: "authorizationTimeoutMs" if is_none, browserless: "browserless" if is_none, callback_success_message: "callbackSuccessMessage" if is_none, client_id_metadata_url: "clientIdMetadataUrl" if is_none, client_name: "clientName" if is_none, configured_scope: "configuredScope" if is_none, device_code_offer_timeout_ms: "deviceCodeOfferTimeoutMs" if is_none, device_code_poll_interval_ms: "deviceCodePollIntervalMs" if is_none, flow_id: "flowId", force_device_code: "forceDeviceCode" if is_none, force_reauth: "forceReauth" if is_none, include_existing_token_scopes: "includeExistingTokenScopes" if is_none, preserve_pending_flow_replacement_flags: "preservePendingFlowReplacementFlags" if is_none, redirect_port: "redirectPort" if is_none, resource_metadata: "resourceMetadata" if is_none, sandbox_proxy: "sandboxProxy" if is_none, server_name: "serverName" if is_none, server_url: "serverUrl", sessionless: "sessionless" if is_none, skip_browser_open: "skipBrowserOpen" if is_none, skip_cached_access_token: "skipCachedAccessToken" if is_none, static_client_config: "staticClientConfig" if is_none, store: "store" if is_none, www_authenticate_params: "wwwAuthenticateParams" if is_none });
 
 /// Token projection for the existing host-delegated provider.
 ///
@@ -5198,7 +5200,7 @@ pub struct McpServerConfigHttp {
     pub oauth_grant_type: Option<McpServerConfigHttpOauthGrantType>,
     /// Whether the configured OAuth client is public and does not require a client secret.
     pub oauth_public_client: Option<bool>,
-    /// Non-empty array of valid RFC 6749 scope-token strings to request for the statically configured OAuth client when the server challenge omits scope or provides an empty scope. Requires a non-empty oauthClientId. These scopes take precedence over protected-resource metadata.
+    /// Non-empty array of valid RFC 6749 scope-token strings to request for this remote MCP OAuth server when the server challenge omits scope or provides an empty scope. Works with both statically configured and dynamically registered OAuth clients, and takes precedence over protected-resource metadata.
     pub oauth_scopes: Option<Vec<String>>,
     /// Set to `true` to use defaults, or provide an object with additional auth or OIDC settings.
     pub oidc: Option<serde_json::Value>,

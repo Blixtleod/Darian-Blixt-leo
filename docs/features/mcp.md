@@ -567,7 +567,7 @@ Remote (HTTP/SSE) servers don't receive this variable.
 | `url` | `string` | Yes | Server URL |
 | `headers` | `object` | No | HTTP headers (e.g., for auth) |
 | `oauthClientId` | `string` | No | Non-empty client ID for a statically configured OAuth client |
-| `oauthScopes` | `string[]` | No | Non-empty array of valid RFC 6749 scope tokens. Requires `oauthClientId`; used when the server challenge omits scope or provides an empty scope, before protected-resource metadata fallback |
+| `oauthScopes` | `string[]` | No | Non-empty array of valid RFC 6749 scope tokens. Used for both statically configured and dynamically registered OAuth clients when the server challenge omits scope or provides an empty scope, before protected-resource metadata fallback |
 | `oauthPublicClient` | `boolean` | No | Whether the configured OAuth client is public and does not require a client secret |
 | `oauthGrantType` | `string` | No | OAuth grant type for the configured client, such as `client_credentials` |
 | `tools` | `string[]` | No | Tools to enable |

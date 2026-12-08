@@ -5,6 +5,8 @@ Generated from: session-events.schema.json
 
 from __future__ import annotations
 
+import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -13,6 +15,7 @@ from typing import Any, ClassVar, TypeVar, cast
 from uuid import UUID
 
 import dateutil.parser
+import dateutil.tz
 
 T = TypeVar("T")
 EnumT = TypeVar("EnumT", bound=Enum)
@@ -91,7 +94,27 @@ def from_dict(f: Callable[[Any], T], x: Any) -> dict[str, T]:
     return {key: f(value) for key, value in x.items()}
 
 
+_WIRE_DATETIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
+
+
+def _wire_utc() -> Any:
+    # The tzinfo dateutil gives "Z" when it does not depend on the date, else None.
+    if "UTC" not in time.tzname:
+        return dateutil.tz.UTC
+    if not time.daylight and time.tzname[0] == "UTC":
+        return dateutil.tz.tzlocal()
+    return None
+
+
 def from_datetime(x: Any) -> datetime:
+    # Fast-path the runtime's UTC wire format; preserve dateutil's other formats and errors.
+    if isinstance(x, str) and _WIRE_DATETIME.fullmatch(x):
+        tzinfo = _wire_utc()
+        if tzinfo is not None:
+            try:
+                return datetime.fromisoformat(x).replace(tzinfo=tzinfo)
+            except ValueError:
+                pass
     return dateutil.parser.parse(from_str(x))
 
 
@@ -334,6 +357,8 @@ class SessionEventType(Enum):
     SESSION_CANVAS_REMOVED = "session.canvas.removed"
     SESSION_EXTENSIONS_ATTACHMENTS_PUSHED = "session.extensions.attachments_pushed"
     MCP_APP_TOOL_CALL_COMPLETE = "mcp_app.tool_call_complete"
+    # Experimental: this event is part of an experimental API and may change or be removed.
+    NEXT_ACTION_PREDICTION_CHANGED = "next_action_prediction.changed"
     UNKNOWN = "unknown"
 
     @classmethod
@@ -1617,6 +1642,161 @@ class ModelProviderRef:
         result["id"] = from_str(self.id)
         result["kind"] = to_enum(ModelProviderKind, self.kind)
         result["label"] = from_str(self.label)
+        return result
+
+
+# Experimental: this type is part of an experimental API and may change or be removed.
+@dataclass
+class NextActionPredictionChangedData:
+    "Current memory-only suggestions; keep the snapshot with the highest (epoch, revision)."
+    epoch: int
+    revision: int
+    suggestions: list[NextActionSuggestion]
+
+    @staticmethod
+    def from_dict(obj: Any) -> "NextActionPredictionChangedData":
+        assert isinstance(obj, dict)
+        epoch = from_int(obj.get("epoch"))
+        revision = from_int(obj.get("revision"))
+        suggestions = from_list(NextActionSuggestion.from_dict, obj.get("suggestions"))
+        return NextActionPredictionChangedData(
+            epoch=epoch,
+            revision=revision,
+            suggestions=suggestions,
+        )
+
+    def to_dict(self) -> dict:
+        result: dict = {}
+        result["epoch"] = to_int(self.epoch)
+        result["revision"] = to_int(self.revision)
+        result["suggestions"] = from_list(lambda x: to_class(NextActionSuggestion, x), self.suggestions)
+        return result
+
+
+# Experimental: this type is part of an experimental API and may change or be removed.
+@dataclass
+class NextActionSuggestion:
+    "One open Next Action Prediction suggestion: the user's next message (`reply`) or a correction for the running agent (`steer`)."
+    id: str
+    kind: NextActionSuggestionKind
+    text: str
+    answers: NextActionSuggestionAnswers | None = None
+    applied: bool | None = None
+    continues: NextActionSuggestionContinues | None = None
+    external_instruction: bool | None = None
+
+    @staticmethod
+    def from_dict(obj: Any) -> "NextActionSuggestion":
+        assert isinstance(obj, dict)
+        id = from_str(obj.get("id"))
+        kind = parse_enum(NextActionSuggestionKind, obj.get("kind"))
+        text = from_str(obj.get("text"))
+        answers = from_union([from_none, NextActionSuggestionAnswers.from_dict], obj.get("answers"))
+        applied = from_union([from_none, from_bool], obj.get("applied"))
+        continues = from_union([from_none, NextActionSuggestionContinues.from_dict], obj.get("continues"))
+        external_instruction = from_union([from_none, from_bool], obj.get("externalInstruction"))
+        return NextActionSuggestion(
+            id=id,
+            kind=kind,
+            text=text,
+            answers=answers,
+            applied=applied,
+            continues=continues,
+            external_instruction=external_instruction,
+        )
+
+    def to_dict(self) -> dict:
+        result: dict = {}
+        result["id"] = from_str(self.id)
+        result["kind"] = to_enum(NextActionSuggestionKind, self.kind)
+        result["text"] = from_str(self.text)
+        if self.answers is not None:
+            result["answers"] = from_union([from_none, lambda x: to_class(NextActionSuggestionAnswers, x)], self.answers)
+        if self.applied is not None:
+            result["applied"] = from_union([from_none, from_bool], self.applied)
+        if self.continues is not None:
+            result["continues"] = from_union([from_none, lambda x: to_class(NextActionSuggestionContinues, x)], self.continues)
+        if self.external_instruction is not None:
+            result["externalInstruction"] = from_union([from_none, from_bool], self.external_instruction)
+        return result
+
+
+# Experimental: this type is part of an experimental API and may change or be removed.
+@dataclass
+class NextActionSuggestionAnswerField:
+    "A suggested answer to one question (one page) of a pending request."
+    field: str | None = None
+    selected_options: list[str] | None = None
+    text: str | None = None
+
+    @staticmethod
+    def from_dict(obj: Any) -> "NextActionSuggestionAnswerField":
+        assert isinstance(obj, dict)
+        field = from_union([from_none, from_str], obj.get("field"))
+        selected_options = from_union([from_none, lambda x: from_list(from_str, x)], obj.get("selectedOptions"))
+        text = from_union([from_none, from_str], obj.get("text"))
+        return NextActionSuggestionAnswerField(
+            field=field,
+            selected_options=selected_options,
+            text=text,
+        )
+
+    def to_dict(self) -> dict:
+        result: dict = {}
+        if self.field is not None:
+            result["field"] = from_union([from_none, from_str], self.field)
+        if self.selected_options is not None:
+            result["selectedOptions"] = from_union([from_none, lambda x: from_list(from_str, x)], self.selected_options)
+        if self.text is not None:
+            result["text"] = from_union([from_none, from_str], self.text)
+        return result
+
+
+# Experimental: this type is part of an experimental API and may change or be removed.
+@dataclass
+class NextActionSuggestionAnswers:
+    "Suggested answers for a pending question, one per page of the request."
+    fields: list[NextActionSuggestionAnswerField]
+    request_id: str
+
+    @staticmethod
+    def from_dict(obj: Any) -> "NextActionSuggestionAnswers":
+        assert isinstance(obj, dict)
+        fields = from_list(NextActionSuggestionAnswerField.from_dict, obj.get("fields"))
+        request_id = from_str(obj.get("requestId"))
+        return NextActionSuggestionAnswers(
+            fields=fields,
+            request_id=request_id,
+        )
+
+    def to_dict(self) -> dict:
+        result: dict = {}
+        result["fields"] = from_list(lambda x: to_class(NextActionSuggestionAnswerField, x), self.fields)
+        result["requestId"] = from_str(self.request_id)
+        return result
+
+
+# Experimental: this type is part of an experimental API and may change or be removed.
+@dataclass
+class NextActionSuggestionContinues:
+    "The unsent input text a suggestion continues."
+    input_id: str
+    version: int
+
+    @staticmethod
+    def from_dict(obj: Any) -> "NextActionSuggestionContinues":
+        assert isinstance(obj, dict)
+        input_id = from_str(obj.get("inputId"))
+        version = from_int(obj.get("version"))
+        return NextActionSuggestionContinues(
+            input_id=input_id,
+            version=version,
+        )
+
+    def to_dict(self) -> dict:
+        result: dict = {}
+        result["inputId"] = from_str(self.input_id)
+        result["version"] = to_int(self.version)
         return result
 
 
@@ -5904,6 +6084,12 @@ class _CompactionCompleteAttemptMetrics:
     # Internal: this field is an internal SDK API and is not part of the public surface.
     _duration: timedelta
     # Internal: this field is an internal SDK API and is not part of the public surface.
+    _admission_input_tokens: float | None = None
+    # Internal: this field is an internal SDK API and is not part of the public surface.
+    _admission_limit_tokens: float | None = None
+    # Internal: this field is an internal SDK API and is not part of the public surface.
+    _admission_output_reserve_tokens: float | None = None
+    # Internal: this field is an internal SDK API and is not part of the public surface.
     _apply_delay: timedelta | None = None
     # Internal: this field is an internal SDK API and is not part of the public surface.
     _blocking_wait: timedelta | None = None
@@ -5956,6 +6142,9 @@ class _CompactionCompleteAttemptMetrics:
     def from_dict(obj: Any) -> "_CompactionCompleteAttemptMetrics":
         assert isinstance(obj, dict)
         _duration = from_timedelta(obj.get("durationMs"))
+        _admission_input_tokens = from_union([from_none, from_float], obj.get("admissionInputTokens"))
+        _admission_limit_tokens = from_union([from_none, from_float], obj.get("admissionLimitTokens"))
+        _admission_output_reserve_tokens = from_union([from_none, from_float], obj.get("admissionOutputReserveTokens"))
         _apply_delay = from_union([from_none, from_timedelta], obj.get("applyDelayMs"))
         _blocking_wait = from_union([from_none, from_timedelta], obj.get("blockingWaitMs"))
         _cancelled_request_count = from_union([from_none, from_int], obj.get("cancelledRequestCount"))
@@ -5982,6 +6171,9 @@ class _CompactionCompleteAttemptMetrics:
         _trigger_threshold = from_union([from_none, from_float], obj.get("triggerThreshold"))
         return _CompactionCompleteAttemptMetrics(
             _duration=_duration,
+            _admission_input_tokens=_admission_input_tokens,
+            _admission_limit_tokens=_admission_limit_tokens,
+            _admission_output_reserve_tokens=_admission_output_reserve_tokens,
             _apply_delay=_apply_delay,
             _blocking_wait=_blocking_wait,
             _cancelled_request_count=_cancelled_request_count,
@@ -6011,6 +6203,12 @@ class _CompactionCompleteAttemptMetrics:
     def to_dict(self) -> dict:
         result: dict = {}
         result["durationMs"] = to_timedelta_int(self._duration)
+        if self._admission_input_tokens is not None:
+            result["admissionInputTokens"] = from_union([from_none, to_float], self._admission_input_tokens)
+        if self._admission_limit_tokens is not None:
+            result["admissionLimitTokens"] = from_union([from_none, to_float], self._admission_limit_tokens)
+        if self._admission_output_reserve_tokens is not None:
+            result["admissionOutputReserveTokens"] = from_union([from_none, to_float], self._admission_output_reserve_tokens)
         if self._apply_delay is not None:
             result["applyDelayMs"] = from_union([from_none, to_timedelta_int], self._apply_delay)
         if self._blocking_wait is not None:
@@ -7845,6 +8043,7 @@ class McpOauthRequiredData:
     runtime_refresh_supported: bool | None = None
     static_client_config: McpOauthRequiredStaticClientConfig | None = None
     www_authenticate_params: McpOauthWWWAuthenticateParams | None = None
+    configured_scope: str | None = None
 
     @staticmethod
     def from_dict(obj: Any) -> "McpOauthRequiredData":
@@ -7858,6 +8057,7 @@ class McpOauthRequiredData:
         runtime_refresh_supported = from_union([from_none, from_bool], obj.get("runtimeRefreshSupported"))
         static_client_config = from_union([from_none, McpOauthRequiredStaticClientConfig.from_dict], obj.get("staticClientConfig"))
         www_authenticate_params = from_union([from_none, McpOauthWWWAuthenticateParams.from_dict], obj.get("wwwAuthenticateParams"))
+        configured_scope = from_union([from_none, from_str], obj.get("configuredScope"))
         return McpOauthRequiredData(
             reason=reason,
             request_id=request_id,
@@ -7868,6 +8068,7 @@ class McpOauthRequiredData:
             runtime_refresh_supported=runtime_refresh_supported,
             static_client_config=static_client_config,
             www_authenticate_params=www_authenticate_params,
+            configured_scope=configured_scope,
         )
 
     def to_dict(self) -> dict:
@@ -7886,6 +8087,8 @@ class McpOauthRequiredData:
             result["staticClientConfig"] = from_union([from_none, lambda x: to_class(McpOauthRequiredStaticClientConfig, x)], self.static_client_config)
         if self.www_authenticate_params is not None:
             result["wwwAuthenticateParams"] = from_union([from_none, lambda x: to_class(McpOauthWWWAuthenticateParams, x)], self.www_authenticate_params)
+        if self.configured_scope is not None:
+            result["configuredScope"] = from_union([from_none, from_str], self.configured_scope)
         return result
 
 
@@ -8166,6 +8369,8 @@ class ModelCallFailureData:
     status_code: int | None = None
     stream_done_received: bool | None = None
     transport: ModelCallFailureTransport | None = None
+    transport_error_kind: str | None = field(default=None, kw_only=True)
+    transport_error_phase: str | None = field(default=None, kw_only=True)
     websocket_fallback_after: timedelta | None = None
     websocket_fallback_close_code: int | None = None
     websocket_fallback_error_kind: ModelCallWebSocketFallbackErrorKind | None = None
@@ -8219,6 +8424,8 @@ class ModelCallFailureData:
         status_code = from_union([from_none, from_int], obj.get("statusCode"))
         stream_done_received = from_union([from_none, from_bool], obj.get("streamDoneReceived"))
         transport = from_union([from_none, lambda x: parse_enum(ModelCallFailureTransport, x)], obj.get("transport"))
+        transport_error_kind = from_union([from_none, from_str], obj.get("transportErrorKind"))
+        transport_error_phase = from_union([from_none, from_str], obj.get("transportErrorPhase"))
         websocket_fallback_after = from_union([from_none, from_timedelta], obj.get("websocketFallbackAfterMs"))
         websocket_fallback_close_code = from_union([from_none, from_int], obj.get("websocketFallbackCloseCode"))
         websocket_fallback_error_kind = from_union([from_none, lambda x: parse_enum(ModelCallWebSocketFallbackErrorKind, x)], obj.get("websocketFallbackErrorKind"))
@@ -8269,6 +8476,8 @@ class ModelCallFailureData:
             status_code=status_code,
             stream_done_received=stream_done_received,
             transport=transport,
+            transport_error_kind=transport_error_kind,
+            transport_error_phase=transport_error_phase,
             websocket_fallback_after=websocket_fallback_after,
             websocket_fallback_close_code=websocket_fallback_close_code,
             websocket_fallback_error_kind=websocket_fallback_error_kind,
@@ -8363,6 +8572,10 @@ class ModelCallFailureData:
             result["streamDoneReceived"] = from_union([from_none, from_bool], self.stream_done_received)
         if self.transport is not None:
             result["transport"] = from_union([from_none, lambda x: to_enum(ModelCallFailureTransport, x)], self.transport)
+        if self.transport_error_kind is not None:
+            result["transportErrorKind"] = from_union([from_none, from_str], self.transport_error_kind)
+        if self.transport_error_phase is not None:
+            result["transportErrorPhase"] = from_union([from_none, from_str], self.transport_error_phase)
         if self.websocket_fallback_after is not None:
             result["websocketFallbackAfterMs"] = from_union([from_none, to_timedelta_int], self.websocket_fallback_after)
         if self.websocket_fallback_close_code is not None:
@@ -12403,6 +12616,8 @@ class SessionInfoData:
     # Internal: this field is an internal SDK API and is not part of the public surface.
     _provider_routing: Any = None
     # Internal: this field is an internal SDK API and is not part of the public surface.
+    _reasoning_replay_removals: list[str] | None = field(default=None, kw_only=True)
+    # Internal: this field is an internal SDK API and is not part of the public surface.
     _responses_reasoning: ResponsesReasoning | None = None
     tip: str | None = None
     url: str | None = None
@@ -12413,6 +12628,7 @@ class SessionInfoData:
         info_type = from_str(obj.get("infoType"))
         message = from_str(obj.get("message"))
         _provider_routing = obj.get("providerRouting")
+        _reasoning_replay_removals = from_union([from_none, lambda x: from_list(from_str, x)], obj.get("reasoningReplayRemovals"))
         _responses_reasoning = from_union([from_none, ResponsesReasoning.from_dict], obj.get("responsesReasoning"))
         tip = from_union([from_none, from_str], obj.get("tip"))
         url = from_union([from_none, from_str], obj.get("url"))
@@ -12420,6 +12636,7 @@ class SessionInfoData:
             info_type=info_type,
             message=message,
             _provider_routing=_provider_routing,
+            _reasoning_replay_removals=_reasoning_replay_removals,
             _responses_reasoning=_responses_reasoning,
             tip=tip,
             url=url,
@@ -12431,6 +12648,8 @@ class SessionInfoData:
         result["message"] = from_str(self.message)
         if self._provider_routing is not None:
             result["providerRouting"] = self._provider_routing
+        if self._reasoning_replay_removals is not None:
+            result["reasoningReplayRemovals"] = from_union([from_none, lambda x: from_list(from_str, x)], self._reasoning_replay_removals)
         if self._responses_reasoning is not None:
             result["responsesReasoning"] = from_union([from_none, lambda x: to_class(ResponsesReasoning, x)], self._responses_reasoning)
         if self.tip is not None:
@@ -17627,6 +17846,15 @@ class ModelProviderKind(Enum):
 
 
 # Experimental: this enum is part of an experimental API and may change or be removed.
+class NextActionSuggestionKind(Enum):
+    "What a Next Action Prediction suggestion is for."
+    # The user's next message, for the empty input or a pending question.
+    REPLY = "reply"
+    # A correction for the running agent.
+    STEER = "steer"
+
+
+# Experimental: this enum is part of an experimental API and may change or be removed.
 class PermissionMessageAuthorizationPolarity(Enum):
     "Direction stored in a historical extractor claim. Current runtimes do not apply it."
     # Historical claim recorded as a grant.
@@ -19378,7 +19606,183 @@ class WorkspaceFileChangedOperation(Enum):
     UPDATE = "update"
 
 
-SessionEventData = SessionSandboxStateChangedData | IdeConnectionChangedData | IdeSelectionChangedData | IdeAddFileReferenceData | IdeElicitationCompleteData | SessionJournalLinkData | SessionStartData | SessionResumeData | SessionRemoteSteerableChangedData | SessionErrorData | SessionIdleData | SessionAutopilotStoppedData | SessionTitleChangedData | SessionScheduleCreatedData | SessionScheduleCancelledData | SessionScheduleRearmedData | SessionAutopilotObjectiveChangedData | SessionInfoData | SessionIndexedSearchData | SessionWarningData | SessionModelChangeData | SessionServiceTierChangedData | SessionModelDeselectedData | SessionAutoTierRecommendationData | SessionFeedbackNudgeData | SessionAutoTierSwitchFailedData | SessionModeChangedData | SessionModeNoticeDeliveredData | SessionSessionLimitsChangedData | SessionPermissionsChangedData | SessionPlanChangedData | SessionTodosChangedData | SessionWorkspaceFileChangedData | SessionHandoffData | SessionTruncationData | SessionSnapshotRewindData | SessionShutdownData | SessionUsageCheckpointData | SessionQuotaObservationData | SessionSensitivityLabelObservationData | SessionContextChangedData | SessionUsageInfoData | SessionContextClearedData | SessionCompactionStartData | SessionCompactionSummarizedData | SessionCompactionCompleteData | SessionTaskCompleteData | SessionCompletionReceiptData | SessionFusionRouteStartedData | SessionFusionRouteFailedData | SessionFusionResolvedData | SessionFusionCompletedData | SessionPermissionRecoveryData | UserMessageData | PendingMessagesModifiedData | AssistantTurnStartData | AssistantTurnRetryData | AssistantServiceTierWaitData | AgentInterruptedData | AssistantIntentData | AssistantFusionPhaseStartedData | AssistantFusionPhaseActivityData | AssistantFusionPhaseCompletedData | AssistantFusionPhaseFailedData | AssistantServerToolProgressData | AssistantReasoningData | AssistantReasoningDeltaData | AssistantToolCallDeltaData | AssistantStreamingDeltaData | AssistantMessageData | AssistantMessageStartData | AssistantMessageDeltaData | AssistantTurnEndData | AssistantIdleData | AssistantUsageData | PromptCacheBreakData | ModelCallFailureData | ModelCallFinalResultData | ModelCallFinishedData | ModelCallStartData | AbortData | ToolUserRequestedData | ToolExecutionStartData | ToolShellOutputData | ToolExecutionProgressData | ToolExecutionCompleteData | ToolSearchActivatedData | SkillInvokedData | SkillInvokedRefData | SkillContextDeliveredData | SkillContextDeliveredRefData | SandboxDecisionData | SubagentStartedData | SubagentConfiguredData | SubagentCompletedData | SubagentFailedData | SubagentSelectedData | SubagentDeselectedData | HookStartData | HookEndData | HookProgressData | SessionBinaryAssetData | SystemMessageData | InstructionUpdateData | SystemNotificationData | PermissionRequestedData | PermissionCompletedData | PermissionCarriedForwardData | PermissionMessageAuthorizationData | PermissionMessageAuthorizationReadData | PermissionMessageAuthorizationDegradedData | PermissionAssentDetectedData | PermissionContextualAuthorizationData | UserInputRequestedData | UserInputCompletedData | ElicitationRequestedData | ElicitationCompletedData | SamplingRequestedData | SamplingCompletedData | McpOauthRequiredData | McpOauthCompletedData | McpOauthRecoveryCompletedData | McpHeadersRefreshRequiredData | McpHeadersRefreshCompletedData | SessionCustomNotificationData | UiEphemeralQueryData | ExternalToolRequestedData | ExternalToolCompletedData | CommandQueuedData | CommandExecuteData | CommandCompletedData | AutoModeSwitchRequestedData | AutoModeSwitchCompletedData | AutoModeRecoveryConsentRequestedData | AutoModeRecoveryConsentCompletedData | AutoModeRecoveryOutcomeData | SessionLimitsExhaustedRequestedData | SessionLimitsExhaustedCompletedData | SessionAutoModeResolvedData | SessionManagedPluginProgressData | SessionManagedSettingsResolvedData | SessionManagedSettingsEnforcedData | CommandsChangedData | CapabilitiesChangedData | ExitPlanModeRequestedData | ExitPlanModeCompletedData | HumanResponseRecordedData | SessionToolsUpdatedData | SessionBackgroundTasksChangedData | WorkflowRunUpdatedData | WorkflowRunStartedData | WorkflowRunSettledData | SessionSkillsLoadedData | SessionCustomAgentsUpdatedData | SessionMcpServersLoadedData | SessionMcpServerStatusChangedData | SessionMcpServerToolsLoadedData | SessionMcpServerRemovedData | SessionMcpServerNeedsReconnectData | McpToolsListChangedData | McpResourcesListChangedData | McpPromptsListChangedData | SessionExtensionsLoadedData | SessionCanvasOpenedData | SessionCanvasRegistryChangedData | SessionCanvasClosedData | SessionCanvasUnavailableData | SessionCanvasRecordedData | SessionCanvasRemovedData | SessionExtensionsAttachmentsPushedData | McpAppToolCallCompleteData | RawSessionEventData | Data
+SessionEventData = SessionSandboxStateChangedData | IdeConnectionChangedData | IdeSelectionChangedData | IdeAddFileReferenceData | IdeElicitationCompleteData | SessionJournalLinkData | SessionStartData | SessionResumeData | SessionRemoteSteerableChangedData | SessionErrorData | SessionIdleData | SessionAutopilotStoppedData | SessionTitleChangedData | SessionScheduleCreatedData | SessionScheduleCancelledData | SessionScheduleRearmedData | SessionAutopilotObjectiveChangedData | SessionInfoData | SessionIndexedSearchData | SessionWarningData | SessionModelChangeData | SessionServiceTierChangedData | SessionModelDeselectedData | SessionAutoTierRecommendationData | SessionFeedbackNudgeData | SessionAutoTierSwitchFailedData | SessionModeChangedData | SessionModeNoticeDeliveredData | SessionSessionLimitsChangedData | SessionPermissionsChangedData | SessionPlanChangedData | SessionTodosChangedData | SessionWorkspaceFileChangedData | SessionHandoffData | SessionTruncationData | SessionSnapshotRewindData | SessionShutdownData | SessionUsageCheckpointData | SessionQuotaObservationData | SessionSensitivityLabelObservationData | SessionContextChangedData | SessionUsageInfoData | SessionContextClearedData | SessionCompactionStartData | SessionCompactionSummarizedData | SessionCompactionCompleteData | SessionTaskCompleteData | SessionCompletionReceiptData | SessionFusionRouteStartedData | SessionFusionRouteFailedData | SessionFusionResolvedData | SessionFusionCompletedData | SessionPermissionRecoveryData | UserMessageData | PendingMessagesModifiedData | AssistantTurnStartData | AssistantTurnRetryData | AssistantServiceTierWaitData | AgentInterruptedData | AssistantIntentData | AssistantFusionPhaseStartedData | AssistantFusionPhaseActivityData | AssistantFusionPhaseCompletedData | AssistantFusionPhaseFailedData | AssistantServerToolProgressData | AssistantReasoningData | AssistantReasoningDeltaData | AssistantToolCallDeltaData | AssistantStreamingDeltaData | AssistantMessageData | AssistantMessageStartData | AssistantMessageDeltaData | AssistantTurnEndData | AssistantIdleData | AssistantUsageData | PromptCacheBreakData | ModelCallFailureData | ModelCallFinalResultData | ModelCallFinishedData | ModelCallStartData | AbortData | ToolUserRequestedData | ToolExecutionStartData | ToolShellOutputData | ToolExecutionProgressData | ToolExecutionCompleteData | ToolSearchActivatedData | SkillInvokedData | SkillInvokedRefData | SkillContextDeliveredData | SkillContextDeliveredRefData | SandboxDecisionData | SubagentStartedData | SubagentConfiguredData | SubagentCompletedData | SubagentFailedData | SubagentSelectedData | SubagentDeselectedData | HookStartData | HookEndData | HookProgressData | SessionBinaryAssetData | SystemMessageData | InstructionUpdateData | SystemNotificationData | PermissionRequestedData | PermissionCompletedData | PermissionCarriedForwardData | PermissionMessageAuthorizationData | PermissionMessageAuthorizationReadData | PermissionMessageAuthorizationDegradedData | PermissionAssentDetectedData | PermissionContextualAuthorizationData | UserInputRequestedData | UserInputCompletedData | ElicitationRequestedData | ElicitationCompletedData | SamplingRequestedData | SamplingCompletedData | McpOauthRequiredData | McpOauthCompletedData | McpOauthRecoveryCompletedData | McpHeadersRefreshRequiredData | McpHeadersRefreshCompletedData | SessionCustomNotificationData | UiEphemeralQueryData | ExternalToolRequestedData | ExternalToolCompletedData | CommandQueuedData | CommandExecuteData | CommandCompletedData | AutoModeSwitchRequestedData | AutoModeSwitchCompletedData | AutoModeRecoveryConsentRequestedData | AutoModeRecoveryConsentCompletedData | AutoModeRecoveryOutcomeData | SessionLimitsExhaustedRequestedData | SessionLimitsExhaustedCompletedData | SessionAutoModeResolvedData | SessionManagedPluginProgressData | SessionManagedSettingsResolvedData | SessionManagedSettingsEnforcedData | CommandsChangedData | CapabilitiesChangedData | ExitPlanModeRequestedData | ExitPlanModeCompletedData | HumanResponseRecordedData | SessionToolsUpdatedData | SessionBackgroundTasksChangedData | WorkflowRunUpdatedData | WorkflowRunStartedData | WorkflowRunSettledData | SessionSkillsLoadedData | SessionCustomAgentsUpdatedData | SessionMcpServersLoadedData | SessionMcpServerStatusChangedData | SessionMcpServerToolsLoadedData | SessionMcpServerRemovedData | SessionMcpServerNeedsReconnectData | McpToolsListChangedData | McpResourcesListChangedData | McpPromptsListChangedData | SessionExtensionsLoadedData | SessionCanvasOpenedData | SessionCanvasRegistryChangedData | SessionCanvasClosedData | SessionCanvasUnavailableData | SessionCanvasRecordedData | SessionCanvasRemovedData | SessionExtensionsAttachmentsPushedData | McpAppToolCallCompleteData | NextActionPredictionChangedData | RawSessionEventData | Data
+
+
+_EVENT_DATA_TYPES: dict[SessionEventType, type[SessionEventData]] = {
+    SessionEventType.SESSION_SANDBOX_STATE_CHANGED: SessionSandboxStateChangedData,
+    SessionEventType.IDE_CONNECTION_CHANGED: IdeConnectionChangedData,
+    SessionEventType.IDE_SELECTION_CHANGED: IdeSelectionChangedData,
+    SessionEventType.IDE_ADD_FILE_REFERENCE: IdeAddFileReferenceData,
+    SessionEventType.IDE_ELICITATION_COMPLETE: IdeElicitationCompleteData,
+    SessionEventType.SESSION_JOURNAL_LINK: SessionJournalLinkData,
+    SessionEventType.SESSION_START: SessionStartData,
+    SessionEventType.SESSION_RESUME: SessionResumeData,
+    SessionEventType.SESSION_REMOTE_STEERABLE_CHANGED: SessionRemoteSteerableChangedData,
+    SessionEventType.SESSION_ERROR: SessionErrorData,
+    SessionEventType.SESSION_IDLE: SessionIdleData,
+    SessionEventType.SESSION_AUTOPILOT_STOPPED: SessionAutopilotStoppedData,
+    SessionEventType.SESSION_TITLE_CHANGED: SessionTitleChangedData,
+    SessionEventType.SESSION_SCHEDULE_CREATED: SessionScheduleCreatedData,
+    SessionEventType.SESSION_SCHEDULE_CANCELLED: SessionScheduleCancelledData,
+    SessionEventType.SESSION_SCHEDULE_REARMED: SessionScheduleRearmedData,
+    SessionEventType.SESSION_AUTOPILOT_OBJECTIVE_CHANGED: SessionAutopilotObjectiveChangedData,
+    SessionEventType.SESSION_INFO: SessionInfoData,
+    SessionEventType.SESSION_INDEXED_SEARCH: SessionIndexedSearchData,
+    SessionEventType.SESSION_WARNING: SessionWarningData,
+    SessionEventType.SESSION_MODEL_CHANGE: SessionModelChangeData,
+    SessionEventType.SESSION_SERVICE_TIER_CHANGED: SessionServiceTierChangedData,
+    SessionEventType.SESSION_MODEL_DESELECTED: SessionModelDeselectedData,
+    SessionEventType.SESSION_AUTO_TIER_RECOMMENDATION: SessionAutoTierRecommendationData,
+    SessionEventType.SESSION_FEEDBACK_NUDGE: SessionFeedbackNudgeData,
+    SessionEventType.SESSION_AUTO_TIER_SWITCH_FAILED: SessionAutoTierSwitchFailedData,
+    SessionEventType.SESSION_MODE_CHANGED: SessionModeChangedData,
+    SessionEventType.SESSION_MODE_NOTICE_DELIVERED: SessionModeNoticeDeliveredData,
+    SessionEventType.SESSION_SESSION_LIMITS_CHANGED: SessionSessionLimitsChangedData,
+    SessionEventType.SESSION_PERMISSIONS_CHANGED: SessionPermissionsChangedData,
+    SessionEventType.SESSION_PLAN_CHANGED: SessionPlanChangedData,
+    SessionEventType.SESSION_TODOS_CHANGED: SessionTodosChangedData,
+    SessionEventType.SESSION_WORKSPACE_FILE_CHANGED: SessionWorkspaceFileChangedData,
+    SessionEventType.SESSION_HANDOFF: SessionHandoffData,
+    SessionEventType.SESSION_TRUNCATION: SessionTruncationData,
+    SessionEventType.SESSION_SNAPSHOT_REWIND: SessionSnapshotRewindData,
+    SessionEventType.SESSION_SHUTDOWN: SessionShutdownData,
+    SessionEventType.SESSION_USAGE_CHECKPOINT: SessionUsageCheckpointData,
+    SessionEventType.SESSION_QUOTA_OBSERVATION: SessionQuotaObservationData,
+    SessionEventType.SESSION_SENSITIVITY_LABEL_OBSERVATION: SessionSensitivityLabelObservationData,
+    SessionEventType.SESSION_CONTEXT_CHANGED: SessionContextChangedData,
+    SessionEventType.SESSION_USAGE_INFO: SessionUsageInfoData,
+    SessionEventType.SESSION_CONTEXT_CLEARED: SessionContextClearedData,
+    SessionEventType.SESSION_COMPACTION_START: SessionCompactionStartData,
+    SessionEventType.SESSION_COMPACTION_SUMMARIZED: SessionCompactionSummarizedData,
+    SessionEventType.SESSION_COMPACTION_COMPLETE: SessionCompactionCompleteData,
+    SessionEventType.SESSION_TASK_COMPLETE: SessionTaskCompleteData,
+    SessionEventType.SESSION_COMPLETION_RECEIPT: SessionCompletionReceiptData,
+    SessionEventType.SESSION_FUSION_ROUTE_STARTED: SessionFusionRouteStartedData,
+    SessionEventType.SESSION_FUSION_ROUTE_FAILED: SessionFusionRouteFailedData,
+    SessionEventType.SESSION_FUSION_RESOLVED: SessionFusionResolvedData,
+    SessionEventType.SESSION_FUSION_COMPLETED: SessionFusionCompletedData,
+    SessionEventType.SESSION_PERMISSION_RECOVERY: SessionPermissionRecoveryData,
+    SessionEventType.USER_MESSAGE: UserMessageData,
+    SessionEventType.PENDING_MESSAGES_MODIFIED: PendingMessagesModifiedData,
+    SessionEventType.ASSISTANT_TURN_START: AssistantTurnStartData,
+    SessionEventType.ASSISTANT_TURN_RETRY: AssistantTurnRetryData,
+    SessionEventType.ASSISTANT_SERVICE_TIER_WAIT: AssistantServiceTierWaitData,
+    SessionEventType.AGENT_INTERRUPTED: AgentInterruptedData,
+    SessionEventType.ASSISTANT_INTENT: AssistantIntentData,
+    SessionEventType.ASSISTANT_FUSION_PHASE_STARTED: AssistantFusionPhaseStartedData,
+    SessionEventType.ASSISTANT_FUSION_PHASE_ACTIVITY: AssistantFusionPhaseActivityData,
+    SessionEventType.ASSISTANT_FUSION_PHASE_COMPLETED: AssistantFusionPhaseCompletedData,
+    SessionEventType.ASSISTANT_FUSION_PHASE_FAILED: AssistantFusionPhaseFailedData,
+    SessionEventType.ASSISTANT_SERVER_TOOL_PROGRESS: AssistantServerToolProgressData,
+    SessionEventType.ASSISTANT_REASONING: AssistantReasoningData,
+    SessionEventType.ASSISTANT_REASONING_DELTA: AssistantReasoningDeltaData,
+    SessionEventType.ASSISTANT_TOOL_CALL_DELTA: AssistantToolCallDeltaData,
+    SessionEventType.ASSISTANT_STREAMING_DELTA: AssistantStreamingDeltaData,
+    SessionEventType.ASSISTANT_MESSAGE: AssistantMessageData,
+    SessionEventType.ASSISTANT_MESSAGE_START: AssistantMessageStartData,
+    SessionEventType.ASSISTANT_MESSAGE_DELTA: AssistantMessageDeltaData,
+    SessionEventType.ASSISTANT_TURN_END: AssistantTurnEndData,
+    SessionEventType.ASSISTANT_IDLE: AssistantIdleData,
+    SessionEventType.ASSISTANT_USAGE: AssistantUsageData,
+    SessionEventType.PROMPT_CACHE_BREAK: PromptCacheBreakData,
+    SessionEventType.MODEL_CALL_FAILURE: ModelCallFailureData,
+    SessionEventType.MODEL_CALL_FINAL_RESULT: ModelCallFinalResultData,
+    SessionEventType.MODEL_CALL_FINISHED: ModelCallFinishedData,
+    SessionEventType.MODEL_CALL_START: ModelCallStartData,
+    SessionEventType.ABORT: AbortData,
+    SessionEventType.TOOL_USER_REQUESTED: ToolUserRequestedData,
+    SessionEventType.TOOL_EXECUTION_START: ToolExecutionStartData,
+    SessionEventType.TOOL_SHELL_OUTPUT: ToolShellOutputData,
+    SessionEventType.TOOL_EXECUTION_PROGRESS: ToolExecutionProgressData,
+    SessionEventType.TOOL_EXECUTION_COMPLETE: ToolExecutionCompleteData,
+    SessionEventType.TOOL_SEARCH_ACTIVATED: ToolSearchActivatedData,
+    SessionEventType.SKILL_INVOKED: SkillInvokedData,
+    SessionEventType.SKILL_INVOKED_REF: SkillInvokedRefData,
+    SessionEventType.SKILL_CONTEXT_DELIVERED: SkillContextDeliveredData,
+    SessionEventType.SKILL_CONTEXT_DELIVERED_REF: SkillContextDeliveredRefData,
+    SessionEventType.SANDBOX_DECISION: SandboxDecisionData,
+    SessionEventType.SUBAGENT_STARTED: SubagentStartedData,
+    SessionEventType.SUBAGENT_CONFIGURED: SubagentConfiguredData,
+    SessionEventType.SUBAGENT_COMPLETED: SubagentCompletedData,
+    SessionEventType.SUBAGENT_FAILED: SubagentFailedData,
+    SessionEventType.SUBAGENT_SELECTED: SubagentSelectedData,
+    SessionEventType.SUBAGENT_DESELECTED: SubagentDeselectedData,
+    SessionEventType.HOOK_START: HookStartData,
+    SessionEventType.HOOK_END: HookEndData,
+    SessionEventType.HOOK_PROGRESS: HookProgressData,
+    SessionEventType.SESSION_BINARY_ASSET: SessionBinaryAssetData,
+    SessionEventType.SYSTEM_MESSAGE: SystemMessageData,
+    SessionEventType.INSTRUCTION_UPDATE: InstructionUpdateData,
+    SessionEventType.SYSTEM_NOTIFICATION: SystemNotificationData,
+    SessionEventType.PERMISSION_REQUESTED: PermissionRequestedData,
+    SessionEventType.PERMISSION_COMPLETED: PermissionCompletedData,
+    SessionEventType.PERMISSION_CARRIED_FORWARD: PermissionCarriedForwardData,
+    SessionEventType.PERMISSION_MESSAGE_AUTHORIZATION: PermissionMessageAuthorizationData,
+    SessionEventType.PERMISSION_MESSAGE_AUTHORIZATION_READ: PermissionMessageAuthorizationReadData,
+    SessionEventType.PERMISSION_MESSAGE_AUTHORIZATION_DEGRADED: PermissionMessageAuthorizationDegradedData,
+    SessionEventType.PERMISSION_ASSENT_DETECTED: PermissionAssentDetectedData,
+    SessionEventType.PERMISSION_CONTEXTUAL_AUTHORIZATION: PermissionContextualAuthorizationData,
+    SessionEventType.USER_INPUT_REQUESTED: UserInputRequestedData,
+    SessionEventType.USER_INPUT_COMPLETED: UserInputCompletedData,
+    SessionEventType.ELICITATION_REQUESTED: ElicitationRequestedData,
+    SessionEventType.ELICITATION_COMPLETED: ElicitationCompletedData,
+    SessionEventType.SAMPLING_REQUESTED: SamplingRequestedData,
+    SessionEventType.SAMPLING_COMPLETED: SamplingCompletedData,
+    SessionEventType.MCP_OAUTH_REQUIRED: McpOauthRequiredData,
+    SessionEventType.MCP_OAUTH_COMPLETED: McpOauthCompletedData,
+    SessionEventType.MCP_OAUTH_RECOVERY_COMPLETED: McpOauthRecoveryCompletedData,
+    SessionEventType.MCP_HEADERS_REFRESH_REQUIRED: McpHeadersRefreshRequiredData,
+    SessionEventType.MCP_HEADERS_REFRESH_COMPLETED: McpHeadersRefreshCompletedData,
+    SessionEventType.SESSION_CUSTOM_NOTIFICATION: SessionCustomNotificationData,
+    SessionEventType.UI_EPHEMERAL_QUERY: UiEphemeralQueryData,
+    SessionEventType.EXTERNAL_TOOL_REQUESTED: ExternalToolRequestedData,
+    SessionEventType.EXTERNAL_TOOL_COMPLETED: ExternalToolCompletedData,
+    SessionEventType.COMMAND_QUEUED: CommandQueuedData,
+    SessionEventType.COMMAND_EXECUTE: CommandExecuteData,
+    SessionEventType.COMMAND_COMPLETED: CommandCompletedData,
+    SessionEventType.AUTO_MODE_SWITCH_REQUESTED: AutoModeSwitchRequestedData,
+    SessionEventType.AUTO_MODE_SWITCH_COMPLETED: AutoModeSwitchCompletedData,
+    SessionEventType.AUTO_MODE_RECOVERY_CONSENT_REQUESTED: AutoModeRecoveryConsentRequestedData,
+    SessionEventType.AUTO_MODE_RECOVERY_CONSENT_COMPLETED: AutoModeRecoveryConsentCompletedData,
+    SessionEventType.AUTO_MODE_RECOVERY_OUTCOME: AutoModeRecoveryOutcomeData,
+    SessionEventType.SESSION_LIMITS_EXHAUSTED_REQUESTED: SessionLimitsExhaustedRequestedData,
+    SessionEventType.SESSION_LIMITS_EXHAUSTED_COMPLETED: SessionLimitsExhaustedCompletedData,
+    SessionEventType.SESSION_AUTO_MODE_RESOLVED: SessionAutoModeResolvedData,
+    SessionEventType.SESSION_MANAGED_PLUGIN_PROGRESS: SessionManagedPluginProgressData,
+    SessionEventType.SESSION_MANAGED_SETTINGS_RESOLVED: SessionManagedSettingsResolvedData,
+    SessionEventType.SESSION_MANAGED_SETTINGS_ENFORCED: SessionManagedSettingsEnforcedData,
+    SessionEventType.COMMANDS_CHANGED: CommandsChangedData,
+    SessionEventType.CAPABILITIES_CHANGED: CapabilitiesChangedData,
+    SessionEventType.EXIT_PLAN_MODE_REQUESTED: ExitPlanModeRequestedData,
+    SessionEventType.EXIT_PLAN_MODE_COMPLETED: ExitPlanModeCompletedData,
+    SessionEventType.HUMAN_RESPONSE_RECORDED: HumanResponseRecordedData,
+    SessionEventType.SESSION_TOOLS_UPDATED: SessionToolsUpdatedData,
+    SessionEventType.SESSION_BACKGROUND_TASKS_CHANGED: SessionBackgroundTasksChangedData,
+    SessionEventType.WORKFLOW_RUN_UPDATED: WorkflowRunUpdatedData,
+    SessionEventType.WORKFLOW_RUN_STARTED: WorkflowRunStartedData,
+    SessionEventType.WORKFLOW_RUN_SETTLED: WorkflowRunSettledData,
+    SessionEventType.SESSION_SKILLS_LOADED: SessionSkillsLoadedData,
+    SessionEventType.SESSION_CUSTOM_AGENTS_UPDATED: SessionCustomAgentsUpdatedData,
+    SessionEventType.SESSION_MCP_SERVERS_LOADED: SessionMcpServersLoadedData,
+    SessionEventType.SESSION_MCP_SERVER_STATUS_CHANGED: SessionMcpServerStatusChangedData,
+    SessionEventType.SESSION_MCP_SERVER_TOOLS_LOADED: SessionMcpServerToolsLoadedData,
+    SessionEventType.SESSION_MCP_SERVER_REMOVED: SessionMcpServerRemovedData,
+    SessionEventType.SESSION_MCP_SERVER_NEEDS_RECONNECT: SessionMcpServerNeedsReconnectData,
+    SessionEventType.MCP_TOOLS_LIST_CHANGED: McpToolsListChangedData,
+    SessionEventType.MCP_RESOURCES_LIST_CHANGED: McpResourcesListChangedData,
+    SessionEventType.MCP_PROMPTS_LIST_CHANGED: McpPromptsListChangedData,
+    SessionEventType.SESSION_EXTENSIONS_LOADED: SessionExtensionsLoadedData,
+    SessionEventType.SESSION_CANVAS_OPENED: SessionCanvasOpenedData,
+    SessionEventType.SESSION_CANVAS_REGISTRY_CHANGED: SessionCanvasRegistryChangedData,
+    SessionEventType.SESSION_CANVAS_CLOSED: SessionCanvasClosedData,
+    SessionEventType.SESSION_CANVAS_UNAVAILABLE: SessionCanvasUnavailableData,
+    SessionEventType.SESSION_CANVAS_RECORDED: SessionCanvasRecordedData,
+    SessionEventType.SESSION_CANVAS_REMOVED: SessionCanvasRemovedData,
+    SessionEventType.SESSION_EXTENSIONS_ATTACHMENTS_PUSHED: SessionExtensionsAttachmentsPushedData,
+    SessionEventType.MCP_APP_TOOL_CALL_COMPLETE: McpAppToolCallCompleteData,
+    SessionEventType.NEXT_ACTION_PREDICTION_CHANGED: NextActionPredictionChangedData,
+}
 
 
 @dataclass
@@ -19407,179 +19811,7 @@ class SessionEvent:
         parent_id = from_union([from_none, from_uuid], obj.get("parentId"))
         timestamp = from_datetime(obj.get("timestamp"))
         data_obj = obj.get("data")
-        match event_type:
-            case SessionEventType.SESSION_SANDBOX_STATE_CHANGED: data = SessionSandboxStateChangedData.from_dict(data_obj)
-            case SessionEventType.IDE_CONNECTION_CHANGED: data = IdeConnectionChangedData.from_dict(data_obj)
-            case SessionEventType.IDE_SELECTION_CHANGED: data = IdeSelectionChangedData.from_dict(data_obj)
-            case SessionEventType.IDE_ADD_FILE_REFERENCE: data = IdeAddFileReferenceData.from_dict(data_obj)
-            case SessionEventType.IDE_ELICITATION_COMPLETE: data = IdeElicitationCompleteData.from_dict(data_obj)
-            case SessionEventType.SESSION_JOURNAL_LINK: data = SessionJournalLinkData.from_dict(data_obj)
-            case SessionEventType.SESSION_START: data = SessionStartData.from_dict(data_obj)
-            case SessionEventType.SESSION_RESUME: data = SessionResumeData.from_dict(data_obj)
-            case SessionEventType.SESSION_REMOTE_STEERABLE_CHANGED: data = SessionRemoteSteerableChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_ERROR: data = SessionErrorData.from_dict(data_obj)
-            case SessionEventType.SESSION_IDLE: data = SessionIdleData.from_dict(data_obj)
-            case SessionEventType.SESSION_AUTOPILOT_STOPPED: data = SessionAutopilotStoppedData.from_dict(data_obj)
-            case SessionEventType.SESSION_TITLE_CHANGED: data = SessionTitleChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_SCHEDULE_CREATED: data = SessionScheduleCreatedData.from_dict(data_obj)
-            case SessionEventType.SESSION_SCHEDULE_CANCELLED: data = SessionScheduleCancelledData.from_dict(data_obj)
-            case SessionEventType.SESSION_SCHEDULE_REARMED: data = SessionScheduleRearmedData.from_dict(data_obj)
-            case SessionEventType.SESSION_AUTOPILOT_OBJECTIVE_CHANGED: data = SessionAutopilotObjectiveChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_INFO: data = SessionInfoData.from_dict(data_obj)
-            case SessionEventType.SESSION_INDEXED_SEARCH: data = SessionIndexedSearchData.from_dict(data_obj)
-            case SessionEventType.SESSION_WARNING: data = SessionWarningData.from_dict(data_obj)
-            case SessionEventType.SESSION_MODEL_CHANGE: data = SessionModelChangeData.from_dict(data_obj)
-            case SessionEventType.SESSION_SERVICE_TIER_CHANGED: data = SessionServiceTierChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MODEL_DESELECTED: data = SessionModelDeselectedData.from_dict(data_obj)
-            case SessionEventType.SESSION_AUTO_TIER_RECOMMENDATION: data = SessionAutoTierRecommendationData.from_dict(data_obj)
-            case SessionEventType.SESSION_FEEDBACK_NUDGE: data = SessionFeedbackNudgeData.from_dict(data_obj)
-            case SessionEventType.SESSION_AUTO_TIER_SWITCH_FAILED: data = SessionAutoTierSwitchFailedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MODE_CHANGED: data = SessionModeChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MODE_NOTICE_DELIVERED: data = SessionModeNoticeDeliveredData.from_dict(data_obj)
-            case SessionEventType.SESSION_SESSION_LIMITS_CHANGED: data = SessionSessionLimitsChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_PERMISSIONS_CHANGED: data = SessionPermissionsChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_PLAN_CHANGED: data = SessionPlanChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_TODOS_CHANGED: data = SessionTodosChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_WORKSPACE_FILE_CHANGED: data = SessionWorkspaceFileChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_HANDOFF: data = SessionHandoffData.from_dict(data_obj)
-            case SessionEventType.SESSION_TRUNCATION: data = SessionTruncationData.from_dict(data_obj)
-            case SessionEventType.SESSION_SNAPSHOT_REWIND: data = SessionSnapshotRewindData.from_dict(data_obj)
-            case SessionEventType.SESSION_SHUTDOWN: data = SessionShutdownData.from_dict(data_obj)
-            case SessionEventType.SESSION_USAGE_CHECKPOINT: data = SessionUsageCheckpointData.from_dict(data_obj)
-            case SessionEventType.SESSION_QUOTA_OBSERVATION: data = SessionQuotaObservationData.from_dict(data_obj)
-            case SessionEventType.SESSION_SENSITIVITY_LABEL_OBSERVATION: data = SessionSensitivityLabelObservationData.from_dict(data_obj)
-            case SessionEventType.SESSION_CONTEXT_CHANGED: data = SessionContextChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_USAGE_INFO: data = SessionUsageInfoData.from_dict(data_obj)
-            case SessionEventType.SESSION_CONTEXT_CLEARED: data = SessionContextClearedData.from_dict(data_obj)
-            case SessionEventType.SESSION_COMPACTION_START: data = SessionCompactionStartData.from_dict(data_obj)
-            case SessionEventType.SESSION_COMPACTION_SUMMARIZED: data = SessionCompactionSummarizedData.from_dict(data_obj)
-            case SessionEventType.SESSION_COMPACTION_COMPLETE: data = SessionCompactionCompleteData.from_dict(data_obj)
-            case SessionEventType.SESSION_TASK_COMPLETE: data = SessionTaskCompleteData.from_dict(data_obj)
-            case SessionEventType.SESSION_COMPLETION_RECEIPT: data = SessionCompletionReceiptData.from_dict(data_obj)
-            case SessionEventType.SESSION_FUSION_ROUTE_STARTED: data = SessionFusionRouteStartedData.from_dict(data_obj)
-            case SessionEventType.SESSION_FUSION_ROUTE_FAILED: data = SessionFusionRouteFailedData.from_dict(data_obj)
-            case SessionEventType.SESSION_FUSION_RESOLVED: data = SessionFusionResolvedData.from_dict(data_obj)
-            case SessionEventType.SESSION_FUSION_COMPLETED: data = SessionFusionCompletedData.from_dict(data_obj)
-            case SessionEventType.SESSION_PERMISSION_RECOVERY: data = SessionPermissionRecoveryData.from_dict(data_obj)
-            case SessionEventType.USER_MESSAGE: data = UserMessageData.from_dict(data_obj)
-            case SessionEventType.PENDING_MESSAGES_MODIFIED: data = PendingMessagesModifiedData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_TURN_START: data = AssistantTurnStartData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_TURN_RETRY: data = AssistantTurnRetryData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_SERVICE_TIER_WAIT: data = AssistantServiceTierWaitData.from_dict(data_obj)
-            case SessionEventType.AGENT_INTERRUPTED: data = AgentInterruptedData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_INTENT: data = AssistantIntentData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_FUSION_PHASE_STARTED: data = AssistantFusionPhaseStartedData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_FUSION_PHASE_ACTIVITY: data = AssistantFusionPhaseActivityData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_FUSION_PHASE_COMPLETED: data = AssistantFusionPhaseCompletedData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_FUSION_PHASE_FAILED: data = AssistantFusionPhaseFailedData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_SERVER_TOOL_PROGRESS: data = AssistantServerToolProgressData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_REASONING: data = AssistantReasoningData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_REASONING_DELTA: data = AssistantReasoningDeltaData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_TOOL_CALL_DELTA: data = AssistantToolCallDeltaData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_STREAMING_DELTA: data = AssistantStreamingDeltaData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_MESSAGE: data = AssistantMessageData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_MESSAGE_START: data = AssistantMessageStartData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_MESSAGE_DELTA: data = AssistantMessageDeltaData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_TURN_END: data = AssistantTurnEndData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_IDLE: data = AssistantIdleData.from_dict(data_obj)
-            case SessionEventType.ASSISTANT_USAGE: data = AssistantUsageData.from_dict(data_obj)
-            case SessionEventType.PROMPT_CACHE_BREAK: data = PromptCacheBreakData.from_dict(data_obj)
-            case SessionEventType.MODEL_CALL_FAILURE: data = ModelCallFailureData.from_dict(data_obj)
-            case SessionEventType.MODEL_CALL_FINAL_RESULT: data = ModelCallFinalResultData.from_dict(data_obj)
-            case SessionEventType.MODEL_CALL_FINISHED: data = ModelCallFinishedData.from_dict(data_obj)
-            case SessionEventType.MODEL_CALL_START: data = ModelCallStartData.from_dict(data_obj)
-            case SessionEventType.ABORT: data = AbortData.from_dict(data_obj)
-            case SessionEventType.TOOL_USER_REQUESTED: data = ToolUserRequestedData.from_dict(data_obj)
-            case SessionEventType.TOOL_EXECUTION_START: data = ToolExecutionStartData.from_dict(data_obj)
-            case SessionEventType.TOOL_SHELL_OUTPUT: data = ToolShellOutputData.from_dict(data_obj)
-            case SessionEventType.TOOL_EXECUTION_PROGRESS: data = ToolExecutionProgressData.from_dict(data_obj)
-            case SessionEventType.TOOL_EXECUTION_COMPLETE: data = ToolExecutionCompleteData.from_dict(data_obj)
-            case SessionEventType.TOOL_SEARCH_ACTIVATED: data = ToolSearchActivatedData.from_dict(data_obj)
-            case SessionEventType.SKILL_INVOKED: data = SkillInvokedData.from_dict(data_obj)
-            case SessionEventType.SKILL_INVOKED_REF: data = SkillInvokedRefData.from_dict(data_obj)
-            case SessionEventType.SKILL_CONTEXT_DELIVERED: data = SkillContextDeliveredData.from_dict(data_obj)
-            case SessionEventType.SKILL_CONTEXT_DELIVERED_REF: data = SkillContextDeliveredRefData.from_dict(data_obj)
-            case SessionEventType.SANDBOX_DECISION: data = SandboxDecisionData.from_dict(data_obj)
-            case SessionEventType.SUBAGENT_STARTED: data = SubagentStartedData.from_dict(data_obj)
-            case SessionEventType.SUBAGENT_CONFIGURED: data = SubagentConfiguredData.from_dict(data_obj)
-            case SessionEventType.SUBAGENT_COMPLETED: data = SubagentCompletedData.from_dict(data_obj)
-            case SessionEventType.SUBAGENT_FAILED: data = SubagentFailedData.from_dict(data_obj)
-            case SessionEventType.SUBAGENT_SELECTED: data = SubagentSelectedData.from_dict(data_obj)
-            case SessionEventType.SUBAGENT_DESELECTED: data = SubagentDeselectedData.from_dict(data_obj)
-            case SessionEventType.HOOK_START: data = HookStartData.from_dict(data_obj)
-            case SessionEventType.HOOK_END: data = HookEndData.from_dict(data_obj)
-            case SessionEventType.HOOK_PROGRESS: data = HookProgressData.from_dict(data_obj)
-            case SessionEventType.SESSION_BINARY_ASSET: data = SessionBinaryAssetData.from_dict(data_obj)
-            case SessionEventType.SYSTEM_MESSAGE: data = SystemMessageData.from_dict(data_obj)
-            case SessionEventType.INSTRUCTION_UPDATE: data = InstructionUpdateData.from_dict(data_obj)
-            case SessionEventType.SYSTEM_NOTIFICATION: data = SystemNotificationData.from_dict(data_obj)
-            case SessionEventType.PERMISSION_REQUESTED: data = PermissionRequestedData.from_dict(data_obj)
-            case SessionEventType.PERMISSION_COMPLETED: data = PermissionCompletedData.from_dict(data_obj)
-            case SessionEventType.PERMISSION_CARRIED_FORWARD: data = PermissionCarriedForwardData.from_dict(data_obj)
-            case SessionEventType.PERMISSION_MESSAGE_AUTHORIZATION: data = PermissionMessageAuthorizationData.from_dict(data_obj)
-            case SessionEventType.PERMISSION_MESSAGE_AUTHORIZATION_READ: data = PermissionMessageAuthorizationReadData.from_dict(data_obj)
-            case SessionEventType.PERMISSION_MESSAGE_AUTHORIZATION_DEGRADED: data = PermissionMessageAuthorizationDegradedData.from_dict(data_obj)
-            case SessionEventType.PERMISSION_ASSENT_DETECTED: data = PermissionAssentDetectedData.from_dict(data_obj)
-            case SessionEventType.PERMISSION_CONTEXTUAL_AUTHORIZATION: data = PermissionContextualAuthorizationData.from_dict(data_obj)
-            case SessionEventType.USER_INPUT_REQUESTED: data = UserInputRequestedData.from_dict(data_obj)
-            case SessionEventType.USER_INPUT_COMPLETED: data = UserInputCompletedData.from_dict(data_obj)
-            case SessionEventType.ELICITATION_REQUESTED: data = ElicitationRequestedData.from_dict(data_obj)
-            case SessionEventType.ELICITATION_COMPLETED: data = ElicitationCompletedData.from_dict(data_obj)
-            case SessionEventType.SAMPLING_REQUESTED: data = SamplingRequestedData.from_dict(data_obj)
-            case SessionEventType.SAMPLING_COMPLETED: data = SamplingCompletedData.from_dict(data_obj)
-            case SessionEventType.MCP_OAUTH_REQUIRED: data = McpOauthRequiredData.from_dict(data_obj)
-            case SessionEventType.MCP_OAUTH_COMPLETED: data = McpOauthCompletedData.from_dict(data_obj)
-            case SessionEventType.MCP_OAUTH_RECOVERY_COMPLETED: data = McpOauthRecoveryCompletedData.from_dict(data_obj)
-            case SessionEventType.MCP_HEADERS_REFRESH_REQUIRED: data = McpHeadersRefreshRequiredData.from_dict(data_obj)
-            case SessionEventType.MCP_HEADERS_REFRESH_COMPLETED: data = McpHeadersRefreshCompletedData.from_dict(data_obj)
-            case SessionEventType.SESSION_CUSTOM_NOTIFICATION: data = SessionCustomNotificationData.from_dict(data_obj)
-            case SessionEventType.UI_EPHEMERAL_QUERY: data = UiEphemeralQueryData.from_dict(data_obj)
-            case SessionEventType.EXTERNAL_TOOL_REQUESTED: data = ExternalToolRequestedData.from_dict(data_obj)
-            case SessionEventType.EXTERNAL_TOOL_COMPLETED: data = ExternalToolCompletedData.from_dict(data_obj)
-            case SessionEventType.COMMAND_QUEUED: data = CommandQueuedData.from_dict(data_obj)
-            case SessionEventType.COMMAND_EXECUTE: data = CommandExecuteData.from_dict(data_obj)
-            case SessionEventType.COMMAND_COMPLETED: data = CommandCompletedData.from_dict(data_obj)
-            case SessionEventType.AUTO_MODE_SWITCH_REQUESTED: data = AutoModeSwitchRequestedData.from_dict(data_obj)
-            case SessionEventType.AUTO_MODE_SWITCH_COMPLETED: data = AutoModeSwitchCompletedData.from_dict(data_obj)
-            case SessionEventType.AUTO_MODE_RECOVERY_CONSENT_REQUESTED: data = AutoModeRecoveryConsentRequestedData.from_dict(data_obj)
-            case SessionEventType.AUTO_MODE_RECOVERY_CONSENT_COMPLETED: data = AutoModeRecoveryConsentCompletedData.from_dict(data_obj)
-            case SessionEventType.AUTO_MODE_RECOVERY_OUTCOME: data = AutoModeRecoveryOutcomeData.from_dict(data_obj)
-            case SessionEventType.SESSION_LIMITS_EXHAUSTED_REQUESTED: data = SessionLimitsExhaustedRequestedData.from_dict(data_obj)
-            case SessionEventType.SESSION_LIMITS_EXHAUSTED_COMPLETED: data = SessionLimitsExhaustedCompletedData.from_dict(data_obj)
-            case SessionEventType.SESSION_AUTO_MODE_RESOLVED: data = SessionAutoModeResolvedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MANAGED_PLUGIN_PROGRESS: data = SessionManagedPluginProgressData.from_dict(data_obj)
-            case SessionEventType.SESSION_MANAGED_SETTINGS_RESOLVED: data = SessionManagedSettingsResolvedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MANAGED_SETTINGS_ENFORCED: data = SessionManagedSettingsEnforcedData.from_dict(data_obj)
-            case SessionEventType.COMMANDS_CHANGED: data = CommandsChangedData.from_dict(data_obj)
-            case SessionEventType.CAPABILITIES_CHANGED: data = CapabilitiesChangedData.from_dict(data_obj)
-            case SessionEventType.EXIT_PLAN_MODE_REQUESTED: data = ExitPlanModeRequestedData.from_dict(data_obj)
-            case SessionEventType.EXIT_PLAN_MODE_COMPLETED: data = ExitPlanModeCompletedData.from_dict(data_obj)
-            case SessionEventType.HUMAN_RESPONSE_RECORDED: data = HumanResponseRecordedData.from_dict(data_obj)
-            case SessionEventType.SESSION_TOOLS_UPDATED: data = SessionToolsUpdatedData.from_dict(data_obj)
-            case SessionEventType.SESSION_BACKGROUND_TASKS_CHANGED: data = SessionBackgroundTasksChangedData.from_dict(data_obj)
-            case SessionEventType.WORKFLOW_RUN_UPDATED: data = WorkflowRunUpdatedData.from_dict(data_obj)
-            case SessionEventType.WORKFLOW_RUN_STARTED: data = WorkflowRunStartedData.from_dict(data_obj)
-            case SessionEventType.WORKFLOW_RUN_SETTLED: data = WorkflowRunSettledData.from_dict(data_obj)
-            case SessionEventType.SESSION_SKILLS_LOADED: data = SessionSkillsLoadedData.from_dict(data_obj)
-            case SessionEventType.SESSION_CUSTOM_AGENTS_UPDATED: data = SessionCustomAgentsUpdatedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MCP_SERVERS_LOADED: data = SessionMcpServersLoadedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MCP_SERVER_STATUS_CHANGED: data = SessionMcpServerStatusChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MCP_SERVER_TOOLS_LOADED: data = SessionMcpServerToolsLoadedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MCP_SERVER_REMOVED: data = SessionMcpServerRemovedData.from_dict(data_obj)
-            case SessionEventType.SESSION_MCP_SERVER_NEEDS_RECONNECT: data = SessionMcpServerNeedsReconnectData.from_dict(data_obj)
-            case SessionEventType.MCP_TOOLS_LIST_CHANGED: data = McpToolsListChangedData.from_dict(data_obj)
-            case SessionEventType.MCP_RESOURCES_LIST_CHANGED: data = McpResourcesListChangedData.from_dict(data_obj)
-            case SessionEventType.MCP_PROMPTS_LIST_CHANGED: data = McpPromptsListChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_EXTENSIONS_LOADED: data = SessionExtensionsLoadedData.from_dict(data_obj)
-            case SessionEventType.SESSION_CANVAS_OPENED: data = SessionCanvasOpenedData.from_dict(data_obj)
-            case SessionEventType.SESSION_CANVAS_REGISTRY_CHANGED: data = SessionCanvasRegistryChangedData.from_dict(data_obj)
-            case SessionEventType.SESSION_CANVAS_CLOSED: data = SessionCanvasClosedData.from_dict(data_obj)
-            case SessionEventType.SESSION_CANVAS_UNAVAILABLE: data = SessionCanvasUnavailableData.from_dict(data_obj)
-            case SessionEventType.SESSION_CANVAS_RECORDED: data = SessionCanvasRecordedData.from_dict(data_obj)
-            case SessionEventType.SESSION_CANVAS_REMOVED: data = SessionCanvasRemovedData.from_dict(data_obj)
-            case SessionEventType.SESSION_EXTENSIONS_ATTACHMENTS_PUSHED: data = SessionExtensionsAttachmentsPushedData.from_dict(data_obj)
-            case SessionEventType.MCP_APP_TOOL_CALL_COMPLETE: data = McpAppToolCallCompleteData.from_dict(data_obj)
-            case _: data = RawSessionEventData.from_dict(data_obj)
+        data = _EVENT_DATA_TYPES.get(event_type, RawSessionEventData).from_dict(data_obj)
         return SessionEvent(
             data=data,
             id=id,
@@ -19847,6 +20079,12 @@ __all__ = [
     "ModelDeselectedReason",
     "ModelProviderKind",
     "ModelProviderRef",
+    "NextActionPredictionChangedData",
+    "NextActionSuggestion",
+    "NextActionSuggestionAnswerField",
+    "NextActionSuggestionAnswers",
+    "NextActionSuggestionContinues",
+    "NextActionSuggestionKind",
     "OmittedBinaryOmittedReason",
     "OmittedBinaryResult",
     "OmittedBinaryType",

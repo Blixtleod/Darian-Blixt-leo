@@ -171,7 +171,8 @@ export type SessionEvent =
   | CanvasRecordedEvent
   | CanvasRemovedEvent
   | ExtensionsAttachmentsPushedEvent
-  | McpAppToolCallCompleteEvent;
+  | McpAppToolCallCompleteEvent
+  | NextActionPredictionChangedEvent;
 /**
  * Extensible routing preference for the virtual `auto` model. New identifiers must be advertised and enabled by the provider. `fast` is an integrator-only latency preset.
  */
@@ -2090,6 +2091,15 @@ export type ExtensionsLoadedExtensionStatus =
   | "failed"
   /** The extension process is starting. */
   | "starting";
+/**
+ * What a Next Action Prediction suggestion is for.
+ */
+/** @experimental */
+export type NextActionSuggestionKind =
+  /** The user's next message, for the empty input or a pending question. */
+  | "reply"
+  /** A correction for the running agent. */
+  | "steer";
 
 /**
  * Session event "session.sandbox_state_changed". Read-only sandbox state after a live session policy transition.
@@ -3559,6 +3569,12 @@ export interface InfoData {
    * @internal
    */
   providerRouting?: JsonValue;
+  /**
+   * Opaque item identities removed from future reasoning replay at this boundary.
+   *
+   * @internal
+   */
+  reasoningReplayRemovals?: string[];
   /**
    * Reasoning configuration consumed at this conversation boundary. Present on reasoning_effort updates; preserves the original request baseline and applied effort without creating a user message.
    *
@@ -6291,6 +6307,24 @@ export interface CompactionCompleteData {
 /** @internal */
 export interface CompactionCompleteAttemptMetrics {
   /**
+   * Estimated input tokens evaluated by the final summarizer pre-dispatch admission check. Absent when no admission check ran.
+   *
+   * @internal
+   */
+  admissionInputTokens?: number;
+  /**
+   * Input token limit enforced by the final summarizer pre-dispatch admission check. Absent when no admission check ran.
+   *
+   * @internal
+   */
+  admissionLimitTokens?: number;
+  /**
+   * Output tokens reserved by the final summarizer pre-dispatch admission check. Absent when unavailable.
+   *
+   * @internal
+   */
+  admissionOutputReserveTokens?: number;
+  /**
    * Time from the decision of the compaction's outcome to this event, in milliseconds. Absent when no outcome was decided.
    *
    * @internal
@@ -6375,7 +6409,7 @@ export interface CompactionCompleteAttemptMetrics {
    */
   failedRequestInputTokensEstimate?: number;
   /**
-   * Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summary_parse", "plan_read", "history_write" or "background_apply". Absent when the summarizer request itself failed, or nothing failed.
+   * Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summarizer_admission", "summary_parse", "plan_read", "history_write", "background_apply" or "checkpoint_boundary". Absent when the summarizer request itself failed, or nothing failed.
    *
    * @internal
    */
@@ -10747,6 +10781,14 @@ export interface ModelCallFailureData {
    * Transport used for the failed model call (http or websocket)
    */
   transport?: ModelCallFailureTransport;
+  /**
+   * Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.
+   */
+  transportErrorKind?: string;
+  /**
+   * Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes.
+   */
+  transportErrorPhase?: string;
   /**
    * Milliseconds spent on the WebSocket attempt before falling back to HTTP
    */
@@ -16218,6 +16260,10 @@ export interface McpOauthRequiredEvent {
  */
 export interface McpOauthRequiredData {
   /**
+   * Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope
+   */
+  configuredScope?: string;
+  /**
    * Raw HTTP response details from the OAuth auth challenge, as observed by the runtime. Header order and casing are transport-dependent, and duplicate header names may appear multiple times.
    */
   httpResponse?: McpOauthHttpResponse;
@@ -19913,4 +19959,144 @@ export interface McpAppToolCallCompleteToolMetaUI {
    * Tool visibility per SEP-1865 (typically a subset of `["model","app"]`)
    */
   visibility?: string[];
+}
+/**
+ * Session event "next_action_prediction.changed". Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).
+ */
+/** @experimental */
+export interface NextActionPredictionChangedEvent {
+  /**
+   * Sub-agent instance identifier. Absent for events from the root/main agent and session-level events.
+   */
+  agentId?: string;
+  /**
+   * Whether this physical journal record belongs to a replay checkpoint rather than original session history.
+   */
+  checkpoint?: boolean;
+  /**
+   * Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).
+   */
+  data: NextActionPredictionSnapshot;
+  /**
+   * Always true for events that are transient and not persisted to the session event log on disk.
+   */
+  ephemeral: true;
+  /**
+   * Unique event identifier (UUID v4), generated when the event is emitted
+   */
+  id: string;
+  /**
+   * ISO 8601 time the event happened, when it was recorded elsewhere and copied into this session later, such as a sub-agent's event forwarded to its parent. The envelope `timestamp` is when this copy was recorded.
+   */
+  occurredAt?: string;
+  /**
+   * ID of the chronologically preceding event in the session, forming a linked chain. Null for the first event.
+   */
+  parentId: string | null;
+  /**
+   * ISO 8601 timestamp when the event was created
+   */
+  timestamp: string;
+  /**
+   * Type discriminator. Always "next_action_prediction.changed".
+   */
+  type: "next_action_prediction.changed";
+}
+/**
+ * Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).
+ */
+/** @experimental */
+export interface NextActionPredictionSnapshot {
+  /**
+   * Session incarnation; changes when the runtime owner is replaced.
+   */
+  epoch: number;
+  /**
+   * Monotonic revision within this incarnation.
+   */
+  revision: number;
+  /**
+   * At most one reply and one steer; empty when disabled or after a cold resume.
+   */
+  suggestions: NextActionSuggestion[];
+}
+/**
+ * One open Next Action Prediction suggestion: the user's next message (`reply`) or a correction for the running agent (`steer`).
+ */
+/** @experimental */
+export interface NextActionSuggestion {
+  /**
+   * For a reply to a pending question, a suggested answer to each of its questions.
+   */
+  answers?: NextActionSuggestionAnswers;
+  /**
+   * True when the runtime already applied it in autopilot mode, so there is nothing to take.
+   */
+  applied?: boolean;
+  /**
+   * For a suggestion made while the user typed, the input text it continues.
+   */
+  continues?: NextActionSuggestionContinues;
+  /**
+   * For a steer, true when it relays someone else's instructions; show it with a warning.
+   */
+  externalInstruction?: boolean;
+  /**
+   * Pass this ID to `nextActionPrediction.reportInteraction`; ordinary send and answer APIs need no prediction fields.
+   */
+  id: string;
+  /**
+   * Whether it is a reply or a steer.
+   */
+  kind: NextActionSuggestionKind;
+  /**
+   * The message exactly as it would be sent.
+   */
+  text: string;
+}
+/**
+ * Suggested answers for a pending question, one per page of the request.
+ */
+/** @experimental */
+export interface NextActionSuggestionAnswers {
+  /**
+   * One per question.
+   */
+  fields: NextActionSuggestionAnswerField[];
+  /**
+   * As on the request's `.requested` event.
+   */
+  requestId: string;
+}
+/**
+ * A suggested answer to one question (one page) of a pending request.
+ */
+/** @experimental */
+export interface NextActionSuggestionAnswerField {
+  /**
+   * The form field it answers, absent for a legacy question or a plan review.
+   */
+  field?: string;
+  /**
+   * Options to preselect.
+   */
+  selectedOptions?: string[];
+  /**
+   * Ghost text for the question's free-response box.
+   */
+  text?: string;
+}
+/**
+ * The unsent input text a suggestion continues.
+ */
+/** @experimental */
+export interface NextActionSuggestionContinues {
+  /**
+   * As reported with `updateInput`.
+   */
+  inputId: string;
+  /**
+   * The input's `updateInput` version it was made for.
+   */
+  version: number;
 }

@@ -206,8 +206,8 @@ export interface WorkflowAgentOptions {
      * Selecting it does not grant filesystem access.
      * Permissions remain parent-owned; selecting another directory does not
      * load its saved location approvals, and new approvals belong to the parent.
-     * A different directory does not inherit parent MCP connections or server
-     * definitions. Its MCP servers come from the child agent definition and
+     * Without sandbox, a different directory does not inherit parent MCP
+     * connections or server definitions. Its MCP servers come from the child agent definition and
      * enabled discovery. The same directory retains normal MCP inheritance.
      * Configuration discovery remains inherited from the parent session.
      * Requires AUTOIMPROVE and host-attested developer admission on the parent.
@@ -215,6 +215,16 @@ export interface WorkflowAgentOptions {
      * @internal
      */
     workingDirectory?: string;
+    /**
+     * Require a fresh sandbox with writes confined to workingDirectory (or the
+     * inherited working directory). Normal sandbox reads and inherited network
+     * restrictions remain in effect. Sandbox bypass and broader path grants are
+     * unavailable. Only built-in file, search and shell tools are available;
+     * host tools, MCP servers, LSP, hooks and further delegation are excluded.
+     * Requires the same developer admission as workingDirectory.
+     * @internal
+     */
+    sandbox?: boolean;
     /**
      * Ordinary catalog agent name, or an opaque workflow-scoped custom-agent
      * reference from the currently executing workflow's `context.agents`.

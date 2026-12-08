@@ -89,6 +89,15 @@ export type {
     DecisionUsage,
     DecisionViolation,
 } from "./generated/rpc.js";
+export type {
+    NextActionInteractionAction,
+    NextActionPredictionOptions,
+    NextActionPredictionReportInteractionRequest,
+    NextActionPredictionReportSessionsRequest,
+    NextActionPredictionUpdateInputRequest,
+    NextActionReportedSession,
+    NextActionReportedTurn,
+} from "./generated/rpc.js";
 export type { McpConfigAddRequest, McpConfigRemoveRequest } from "./generated/rpc.js";
 export type {
     PermissionsExtensionApproval,

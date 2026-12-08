@@ -1456,12 +1456,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__hyper-1.13.0",
-        sha256 = "229c6ff5584df4c6becbfe00567128bac768c8cd32ebc8a8366bd81ed072e8f3",
+        name = "sdk_vendor__hyper-1.13.1",
+        sha256 = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/hyper/1.13.0/download"],
-        strip_prefix = "hyper-1.13.0",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.hyper-1.13.0.bazel"),
+        urls = ["https://static.crates.io/crates/hyper/1.13.1/download"],
+        strip_prefix = "hyper-1.13.1",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.hyper-1.13.1.bazel"),
     )
 
     maybe(
@@ -2506,12 +2506,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__simd_cesu8-1.2.0",
-        sha256 = "11031e251abf8611c80f460e19dbdeb54a66db918e49c65a7065b46ac7aec520",
+        name = "sdk_vendor__simd_cesu8-1.2.1",
+        sha256 = "51d61a816cde498a2e06c57cadc42c3f2f149eadcaf9e18ab388d4190d683873",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/simd_cesu8/1.2.0/download"],
-        strip_prefix = "simd_cesu8-1.2.0",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.simd_cesu8-1.2.0.bazel"),
+        urls = ["https://static.crates.io/crates/simd_cesu8/1.2.1/download"],
+        strip_prefix = "simd_cesu8-1.2.1",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.simd_cesu8-1.2.1.bazel"),
     )
 
     maybe(

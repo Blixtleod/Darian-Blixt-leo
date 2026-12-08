@@ -1401,6 +1401,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 		config = &sessionOptions{}
 	}
 	runtimeRefreshHandler := config.OnMCPAuthRuntimeRefresh
+	configuredScopeHandler := config.OnMCPAuthWithConfiguredScope
 	permissionEnvelopeHandler := config.OnPermissionRequestWithEnvelope
 	recovery := config.AutoModeRecovery
 	if recovery && config.OnAutoModeSwitchRequest == nil {
@@ -1676,6 +1677,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 		s.registerPermissionHandlerWithPrompt(config.OnPermissionRequestWithPrompt)
 		s.registerPermissionHandlerWithEnvelope(permissionEnvelopeHandler)
 		s.registerMCPAuthHandlers(config.OnMCPAuthRequest, runtimeRefreshHandler)
+		s.registerMCPAuthConfiguredScopeHandler(configuredScopeHandler)
 		if handler := userInputHandlerFor(config.OnUserInputRequest, config.OnAttributedUserInputRequest); handler != nil {
 			s.registerAttributedUserInputHandler(handler)
 		}
@@ -1887,7 +1889,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 			return nil, err
 		}
 	}
-	if config.OnMCPAuthRequest != nil || runtimeRefreshHandler != nil {
+	if config.OnMCPAuthRequest != nil || runtimeRefreshHandler != nil || configuredScopeHandler != nil {
 		if _, err := transport.Request(ctx, "session.eventLog.registerInterest", map[string]any{
 			"sessionId": session.SessionID,
 			"eventType": "mcp.oauth_required",
@@ -1936,6 +1938,7 @@ func (c *Client) ResumeSessionWithLifecycleMode(ctx context.Context, sessionID s
 
 func (c *Client) resumeSession(ctx context.Context, sessionID string, config *resumeOptions) (*Session, error) {
 	runtimeRefreshHandler := config.OnMCPAuthRuntimeRefresh
+	configuredScopeHandler := config.OnMCPAuthWithConfiguredScope
 	permissionEnvelopeHandler := config.OnPermissionRequestWithEnvelope
 	recovery := config.AutoModeRecovery
 	if recovery && config.OnAutoModeSwitchRequest == nil {
@@ -2195,6 +2198,7 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 	session.registerPermissionHandlerWithPrompt(config.OnPermissionRequestWithPrompt)
 	session.registerPermissionHandlerWithEnvelope(permissionEnvelopeHandler)
 	session.registerMCPAuthHandlers(config.OnMCPAuthRequest, runtimeRefreshHandler)
+	session.registerMCPAuthConfiguredScopeHandler(configuredScopeHandler)
 	if handler := userInputHandlerFor(config.OnUserInputRequest, config.OnAttributedUserInputRequest); handler != nil {
 		session.registerAttributedUserInputHandler(handler)
 	}
@@ -2374,7 +2378,7 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 			return nil, err
 		}
 	}
-	if config.OnMCPAuthRequest != nil || runtimeRefreshHandler != nil {
+	if config.OnMCPAuthRequest != nil || runtimeRefreshHandler != nil || configuredScopeHandler != nil {
 		if _, err := transport.Request(ctx, "session.eventLog.registerInterest", map[string]any{
 			"sessionId": sessionID,
 			"eventType": "mcp.oauth_required",

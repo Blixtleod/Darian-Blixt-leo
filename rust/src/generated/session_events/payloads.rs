@@ -633,6 +633,15 @@ pub enum SessionEventType {
     SessionExtensionsAttachmentsPushed,
     #[serde(rename = "mcp_app.tool_call_complete")]
     McpAppToolCallComplete,
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    #[serde(rename = "next_action_prediction.changed")]
+    NextActionPredictionChanged,
     /// Unknown event type for forward compatibility.
     #[default]
     #[serde(other)]
@@ -1232,6 +1241,15 @@ pub enum SessionEventData {
     SessionExtensionsAttachmentsPushed(SessionExtensionsAttachmentsPushedData),
     #[serde(rename = "mcp_app.tool_call_complete")]
     McpAppToolCallComplete(McpAppToolCallCompleteData),
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    #[serde(rename = "next_action_prediction.changed")]
+    NextActionPredictionChanged(NextActionPredictionChangedData),
 }
 
 /// A session event with typed data payload.
@@ -1823,6 +1841,9 @@ pub struct SessionInfoData {
     /// Credential-free provider routing policy applied at this configuration boundary.
     #[doc(hidden)]
     pub(crate) provider_routing: Option<serde_json::Value>,
+    /// Opaque item identities removed from future reasoning replay at this boundary.
+    #[doc(hidden)]
+    pub(crate) reasoning_replay_removals: Option<Vec<String>>,
     /// Reasoning configuration consumed at this conversation boundary. Present on reasoning_effort updates; preserves the original request baseline and applied effort without creating a user message.
     #[doc(hidden)]
     pub(crate) responses_reasoning: Option<ResponsesReasoning>,
@@ -1831,7 +1852,7 @@ pub struct SessionInfoData {
     /// Optional URL associated with this message that the user can open in a browser
     pub url: Option<String>,
 }
-crate::record_serde::wire_record!(SessionInfoData { info_type: "infoType", message: "message", provider_routing: "providerRouting" if is_none, responses_reasoning: "responsesReasoning" if is_none, tip: "tip" if is_none, url: "url" if is_none });
+crate::record_serde::wire_record!(SessionInfoData { info_type: "infoType", message: "message", provider_routing: "providerRouting" if is_none, reasoning_replay_removals: "reasoningReplayRemovals" if is_none, responses_reasoning: "responsesReasoning" if is_none, tip: "tip" if is_none, url: "url" if is_none });
 
 #[derive(Debug, Clone, Default)]
 pub struct IndexedSearchDataStatus {
@@ -2939,6 +2960,15 @@ crate::record_serde::wire_record!(SessionCompactionSummarizedData { apply_pendin
 /// End-to-end timing of a compaction attempt and the configuration it ran under, measured from the start of the compaction to its terminal event.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CompactionCompleteAttemptMetrics {
+    /// Estimated input tokens evaluated by the final summarizer pre-dispatch admission check. Absent when no admission check ran.
+    #[doc(hidden)]
+    pub(crate) admission_input_tokens: Option<f64>,
+    /// Input token limit enforced by the final summarizer pre-dispatch admission check. Absent when no admission check ran.
+    #[doc(hidden)]
+    pub(crate) admission_limit_tokens: Option<f64>,
+    /// Output tokens reserved by the final summarizer pre-dispatch admission check. Absent when unavailable.
+    #[doc(hidden)]
+    pub(crate) admission_output_reserve_tokens: Option<f64>,
     /// Time from the decision of the compaction's outcome to this event, in milliseconds. Absent when no outcome was decided.
     #[doc(hidden)]
     pub(crate) apply_delay_ms: Option<i64>,
@@ -2981,7 +3011,7 @@ pub(crate) struct CompactionCompleteAttemptMetrics {
     /// Sum of the sampled input token estimates of the summarizer requests that failed, whose usage the provider never reported. Absent when none failed.
     #[doc(hidden)]
     pub(crate) failed_request_input_tokens_estimate: Option<i64>,
-    /// Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summary_parse", "plan_read", "history_write" or "background_apply". Absent when the summarizer request itself failed, or nothing failed.
+    /// Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summarizer_admission", "summary_parse", "plan_read", "history_write", "background_apply" or "checkpoint_boundary". Absent when the summarizer request itself failed, or nothing failed.
     #[doc(hidden)]
     pub(crate) failure_operation: Option<String>,
     /// Conservative context limit inferred from current history and the automatic compaction threshold. Absent unless capacitySource is "threshold_inferred".
@@ -3015,7 +3045,7 @@ pub(crate) struct CompactionCompleteAttemptMetrics {
     #[doc(hidden)]
     pub(crate) trigger_threshold: Option<f64>,
 }
-crate::record_serde::wire_record!(CompactionCompleteAttemptMetrics { apply_delay_ms: "applyDelayMs" if is_none, blocking_wait_ms: "blockingWaitMs" if is_none, cancelled_request_count: "cancelledRequestCount" if is_none, capacity_refresh_outcome: "capacityRefreshOutcome" if is_none, capacity_source: "capacitySource" if is_none, context_limit_omitted_tool_outputs: "contextLimitOmittedToolOutputs" if is_none, context_limit_shrink_count: "contextLimitShrinkCount" if is_none, deadline_limit_ms: "deadlineLimitMs" if is_none, deadline_overshoot_ms: "deadlineOvershootMs" if is_none, deadline_policy: "deadlinePolicy" if is_none, dispatch_wait_ms: "dispatchWaitMs" if is_none, duration_ms: "durationMs", failed_request_count: "failedRequestCount" if is_none, failed_request_input_tokens_estimate: "failedRequestInputTokensEstimate" if is_none, failure_operation: "failureOperation" if is_none, inferred_context_limit_tokens: "inferredContextLimitTokens" if is_none, last_retry_after_ms: "lastRetryAfterMs" if is_none, max_output_tokens: "maxOutputTokens" if is_none, requested_reasoning_effort: "requestedReasoningEffort" if is_none, retry_wait_ms: "retryWaitMs" if is_none, shrink_removed_attachments: "shrinkRemovedAttachments" if is_none, shrink_stripped_reasoning: "shrinkStrippedReasoning" if is_none, summarizer_reasoning_effort: "summarizerReasoningEffort" if is_none, suspended_ms: "suspendedMs" if is_none, trigger_threshold: "triggerThreshold" if is_none });
+crate::record_serde::wire_record!(CompactionCompleteAttemptMetrics { admission_input_tokens: "admissionInputTokens" if is_none, admission_limit_tokens: "admissionLimitTokens" if is_none, admission_output_reserve_tokens: "admissionOutputReserveTokens" if is_none, apply_delay_ms: "applyDelayMs" if is_none, blocking_wait_ms: "blockingWaitMs" if is_none, cancelled_request_count: "cancelledRequestCount" if is_none, capacity_refresh_outcome: "capacityRefreshOutcome" if is_none, capacity_source: "capacitySource" if is_none, context_limit_omitted_tool_outputs: "contextLimitOmittedToolOutputs" if is_none, context_limit_shrink_count: "contextLimitShrinkCount" if is_none, deadline_limit_ms: "deadlineLimitMs" if is_none, deadline_overshoot_ms: "deadlineOvershootMs" if is_none, deadline_policy: "deadlinePolicy" if is_none, dispatch_wait_ms: "dispatchWaitMs" if is_none, duration_ms: "durationMs", failed_request_count: "failedRequestCount" if is_none, failed_request_input_tokens_estimate: "failedRequestInputTokensEstimate" if is_none, failure_operation: "failureOperation" if is_none, inferred_context_limit_tokens: "inferredContextLimitTokens" if is_none, last_retry_after_ms: "lastRetryAfterMs" if is_none, max_output_tokens: "maxOutputTokens" if is_none, requested_reasoning_effort: "requestedReasoningEffort" if is_none, retry_wait_ms: "retryWaitMs" if is_none, shrink_removed_attachments: "shrinkRemovedAttachments" if is_none, shrink_stripped_reasoning: "shrinkStrippedReasoning" if is_none, summarizer_reasoning_effort: "summarizerReasoningEffort" if is_none, suspended_ms: "suspendedMs" if is_none, trigger_threshold: "triggerThreshold" if is_none });
 
 /// Token usage detail for a single billing category
 #[derive(Debug, Clone, Default)]
@@ -5385,6 +5415,12 @@ pub struct ModelCallFailureData {
     /// Transport used for the failed model call (http or websocket)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transport: Option<ModelCallFailureTransport>,
+    /// Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport_error_kind: Option<String>,
+    /// Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport_error_phase: Option<String>,
     /// Milliseconds spent on the WebSocket attempt before falling back to HTTP
     #[serde(skip_serializing_if = "Option::is_none")]
     pub websocket_fallback_after_ms: Option<i64>,
@@ -8781,6 +8817,8 @@ crate::record_serde::wire_record!(McpOauthWWWAuthenticateParams { error: "error"
 /// Session event "mcp.oauth_required". OAuth authentication request for an MCP server
 #[derive(Debug, Clone, Default)]
 pub struct McpOauthRequiredData {
+    /// Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope
+    pub configured_scope: Option<String>,
     /// Raw HTTP response details from the OAuth auth challenge, as observed by the runtime. Header order and casing are transport-dependent, and duplicate header names may appear multiple times.
     pub http_response: Option<McpOauthHttpResponse>,
     /// Why the runtime is requesting host-provided OAuth credentials.
@@ -8800,7 +8838,7 @@ pub struct McpOauthRequiredData {
     /// OAuth WWW-Authenticate parameters parsed from the auth challenge, if available
     pub www_authenticate_params: Option<McpOauthWWWAuthenticateParams>,
 }
-crate::record_serde::wire_record!(McpOauthRequiredData { http_response: "httpResponse" if is_none, reason: "reason", request_id: "requestId", resource_metadata: "resourceMetadata" if is_none, runtime_refresh_supported: "runtimeRefreshSupported" if is_none, server_name: "serverName", server_url: "serverUrl", static_client_config: "staticClientConfig" if is_none, www_authenticate_params: "wwwAuthenticateParams" if is_none });
+crate::record_serde::wire_record!(McpOauthRequiredData { configured_scope: "configuredScope" if is_none, http_response: "httpResponse" if is_none, reason: "reason", request_id: "requestId", resource_metadata: "resourceMetadata" if is_none, runtime_refresh_supported: "runtimeRefreshSupported" if is_none, server_name: "serverName", server_url: "serverUrl", static_client_config: "staticClientConfig" if is_none, www_authenticate_params: "wwwAuthenticateParams" if is_none });
 
 /// Session event "mcp.oauth_completed". MCP OAuth request completion notification
 #[derive(Debug, Clone, Default)]
@@ -10057,6 +10095,115 @@ pub struct McpAppToolCallCompleteData {
     pub tool_name: String,
 }
 crate::record_serde::wire_record!(McpAppToolCallCompleteData { arguments: "arguments" if is_none, duration_ms: "durationMs", error: "error" if is_none, result: "result" if is_none, server_name: "serverName", success: "success", tool_meta: "toolMeta" if is_none, tool_name: "toolName" });
+
+/// A suggested answer to one question (one page) of a pending request.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionSuggestionAnswerField {
+    /// The form field it answers, absent for a legacy question or a plan review.
+    pub field: Option<String>,
+    /// Options to preselect.
+    pub selected_options: Option<Vec<String>>,
+    /// Ghost text for the question's free-response box.
+    pub text: Option<String>,
+}
+crate::record_serde::wire_record!(NextActionSuggestionAnswerField { field: "field" if is_none, selected_options: "selectedOptions" if is_none, text: "text" if is_none });
+
+/// Suggested answers for a pending question, one per page of the request.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionSuggestionAnswers {
+    /// One per question.
+    pub fields: Vec<NextActionSuggestionAnswerField>,
+    /// As on the request's `.requested` event.
+    pub request_id: RequestId,
+}
+crate::record_serde::wire_record!(NextActionSuggestionAnswers {
+    fields: "fields",
+    request_id: "requestId"
+});
+
+/// The unsent input text a suggestion continues.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionSuggestionContinues {
+    /// As reported with `updateInput`.
+    pub input_id: String,
+    /// The input's `updateInput` version it was made for.
+    pub version: i64,
+}
+crate::record_serde::wire_record!(NextActionSuggestionContinues {
+    input_id: "inputId",
+    version: "version"
+});
+
+/// One open Next Action Prediction suggestion: the user's next message (`reply`) or a correction for the running agent (`steer`).
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionSuggestion {
+    /// For a reply to a pending question, a suggested answer to each of its questions.
+    pub answers: Option<NextActionSuggestionAnswers>,
+    /// True when the runtime already applied it in autopilot mode, so there is nothing to take.
+    pub applied: Option<bool>,
+    /// For a suggestion made while the user typed, the input text it continues.
+    pub continues: Option<NextActionSuggestionContinues>,
+    /// For a steer, true when it relays someone else's instructions; show it with a warning.
+    pub external_instruction: Option<bool>,
+    /// Pass this ID to `nextActionPrediction.reportInteraction`; ordinary send and answer APIs need no prediction fields.
+    pub id: String,
+    /// Whether it is a reply or a steer.
+    pub kind: NextActionSuggestionKind,
+    /// The message exactly as it would be sent.
+    pub text: String,
+}
+crate::record_serde::wire_record!(NextActionSuggestion { answers: "answers" if is_none, applied: "applied" if is_none, continues: "continues" if is_none, external_instruction: "externalInstruction" if is_none, id: "id", kind: "kind", text: "text" });
+
+/// Session event "next_action_prediction.changed". Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionPredictionChangedData {
+    /// Session incarnation; changes when the runtime owner is replaced.
+    pub epoch: i64,
+    /// Monotonic revision within this incarnation.
+    pub revision: i64,
+    /// At most one reply and one steer; empty when disabled or after a cold resume.
+    pub suggestions: Vec<NextActionSuggestion>,
+}
+crate::record_serde::wire_record!(NextActionPredictionChangedData {
+    epoch: "epoch",
+    revision: "revision",
+    suggestions: "suggestions"
+});
 
 /// Session event "session.indexed_search". Transient indexed-search status and diagnostics from the live runtime service. Never persisted or used to infer activation from session history.
 pub type SessionIndexedSearchData = IndexedSearchData;
@@ -17937,6 +18084,43 @@ impl<'de> Deserialize<'de> for ExtensionsLoadedExtensionStatus {
             2 => Self::Disabled,
             3 => Self::Failed,
             4 => Self::Starting,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// What a Next Action Prediction suggestion is for.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum NextActionSuggestionKind {
+    /// The user's next message, for the empty input or a pending question.
+    #[serde(rename = "reply")]
+    Reply,
+    /// A correction for the running agent.
+    #[serde(rename = "steer")]
+    Steer,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for NextActionSuggestionKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "NextActionSuggestionKind",
+            &["reply", "steer", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Reply,
+            1 => Self::Steer,
             _ => Self::Unknown,
         })
     }
