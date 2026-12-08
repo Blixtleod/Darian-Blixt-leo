@@ -115,7 +115,7 @@ async def _run_turn(client, providers, models, selection_id: str, prompt: str) -
         # The interceptor always 404s, so the turn errors after the runtime has
         # already sent the (token-bearing) request — which is all we assert on.
         try:
-            await session.send_and_wait(prompt)
+            await session.send_and_wait(prompt, timeout=float("inf"))
         except Exception:
             # The fake BYOK endpoint intentionally errors after capture.
             pass

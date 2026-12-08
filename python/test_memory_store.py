@@ -332,7 +332,8 @@ async def test_memory_store_is_cleared_on_client_teardown(teardown: str) -> None
         client._client.request = AsyncMock(return_value={"success": True})
         await client.delete_session("session-1")
     else:
-        client._client = Mock(_loop=asyncio.get_running_loop())
+        loop = asyncio.get_running_loop()
+        client._client = Mock(_loop=loop, _call_soon_after_notifications=loop.call_soon_threadsafe)
         client._handle_connection_close()
         await asyncio.sleep(0)
 

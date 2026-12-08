@@ -18,9 +18,9 @@ pub use session_events::{
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
     PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
-    ReasoningSummary, RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode,
-    ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
-    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
+    ReasoningSummary, RemediationAction, SensitivityLabel, ServiceTierOptions, SessionLimitsConfig,
+    SessionMode, ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome,
+    UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use super::api_domain_shared::*;
@@ -84,8 +84,10 @@ pub struct WorkflowAgentOptions {
     pub reasoning_effort: Option<String>,
     /// Optional JSON Schema for structured agent output.
     pub schema: Option<serde_json::Value>,
+    /// Optional service-tier preference for the subagent. When omitted, the parent session's preference is inherited.
+    pub service_tier: Option<ServiceTierOptions>,
 }
-crate::record_serde::wire_record!(WorkflowAgentOptions { agent: "agent" if is_none, context_tier: "contextTier" if is_none, label: "label" if is_none, model: "model" if is_none, reasoning_effort: "reasoningEffort" if is_none, schema: "schema" if is_none });
+crate::record_serde::wire_record!(WorkflowAgentOptions { agent: "agent" if is_none, context_tier: "contextTier" if is_none, label: "label" if is_none, model: "model" if is_none, reasoning_effort: "reasoningEffort" if is_none, schema: "schema" if is_none, service_tier: "serviceTier" if is_none });
 
 /// Parameters for one workflow-scoped subagent call.
 ///

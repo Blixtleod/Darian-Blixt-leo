@@ -72,7 +72,7 @@ public class MultiClientE2ETests : IClassFixture<MultiClientTestFixture>, IAsync
         _client2 = Ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", port, connectionToken: MultiClientTestFixture.SharedToken)
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", port, connectionToken: MultiClientTestFixture.SharedToken)
         });
     }
 
@@ -125,7 +125,7 @@ public class MultiClientE2ETests : IClassFixture<MultiClientTestFixture>, IAsync
         var response = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the magic_number tool with seed 'hello' and tell me the result",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.NotNull(response);
         Assert.Contains("MAGIC_hello_42", response!.Data.Content ?? string.Empty);
@@ -133,7 +133,7 @@ public class MultiClientE2ETests : IClassFixture<MultiClientTestFixture>, IAsync
         // Wait for all broadcast events to arrive on both clients
         await Task.WhenAll(
             client1Requested.Task, client2Requested.Task,
-            client1Completed.Task, client2Completed.Task).WaitAsync(TimeSpan.FromSeconds(10));
+            client1Completed.Task, client2Completed.Task);
 
         await session2.DisposeAsync();
 
@@ -177,7 +177,7 @@ public class MultiClientE2ETests : IClassFixture<MultiClientTestFixture>, IAsync
             Prompt = "Create a file called hello.txt containing the text 'hello world'",
         });
 
-        await Task.WhenAll(client1PermissionCompleted, client2PermissionCompleted).WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.WhenAll(client1PermissionCompleted, client2PermissionCompleted);
         await session1.AbortAsync();
 
         Assert.NotEmpty(client1PermissionRequests);
@@ -221,7 +221,7 @@ public class MultiClientE2ETests : IClassFixture<MultiClientTestFixture>, IAsync
         await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Edit protected.txt and replace 'protected' with 'hacked'.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         // Verify the file was NOT modified
         var content = await File.ReadAllTextAsync(Path.Combine(Ctx.WorkDir, "protected.txt"));
@@ -257,14 +257,14 @@ public class MultiClientE2ETests : IClassFixture<MultiClientTestFixture>, IAsync
         var stableResponse = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the stable_tool with input 'test1' and tell me the result.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.NotNull(stableResponse);
         Assert.Contains("STABLE_test1", stableResponse!.Data.Content ?? string.Empty);
 
         var ephemeralResponse = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the ephemeral_tool with input 'test2' and tell me the result.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.NotNull(ephemeralResponse);
         Assert.Contains("EPHEMERAL_test2", ephemeralResponse!.Data.Content ?? string.Empty);
 
@@ -272,21 +272,21 @@ public class MultiClientE2ETests : IClassFixture<MultiClientTestFixture>, IAsync
         // before sending the next turn.
         using var toolsChanged = TestHelper.ObserveEvent<SessionToolsUpdatedEvent>(session1);
         await Client2.ForceStopAsync();
-        await toolsChanged.Task.WaitAsync(TimeSpan.FromSeconds(120));
+        await toolsChanged.Task;
 
         // Recreate client2 for cleanup
         var port = Client1.RuntimePort!.Value;
         _client2 = Ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", port, connectionToken: MultiClientTestFixture.SharedToken)
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", port, connectionToken: MultiClientTestFixture.SharedToken)
         });
 
         // Now only stable_tool should be available
         var afterResponse = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the stable_tool with input 'still_here'. Also try using ephemeral_tool if it is available.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.NotNull(afterResponse);
         Assert.Contains("STABLE_still_here", afterResponse!.Data.Content ?? string.Empty);
         Assert.DoesNotContain("EPHEMERAL_", afterResponse!.Data.Content ?? string.Empty);

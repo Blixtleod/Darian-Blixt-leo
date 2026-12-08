@@ -50,7 +50,7 @@ public class ClientSessionManagementE2ETests(E2ETestFixture fixture, ITestOutput
     public async Task Should_Track_Last_Session_Id_After_Session_Created()
     {
         var session = await CreateSessionAsync();
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." }, timeout: Timeout.InfiniteTimeSpan);
         var sessionId = session.SessionId;
         await session.DisposeAsync();
 

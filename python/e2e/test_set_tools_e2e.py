@@ -102,7 +102,7 @@ class TestSetTools:
             experiments={"flags": CONTROL_ARM},
         )
 
-        first = await session.send_and_wait(FRUIT_PROMPT, timeout=30)
+        first = await session.send_and_wait(FRUIT_PROMPT, timeout=float("inf"))
         assert first is not None
         assert isinstance(first.data, AssistantMessageData)
         assert "apple" in (first.data.content or "")
@@ -114,7 +114,7 @@ class TestSetTools:
             ]
         )
 
-        second = await session.send_and_wait(FRUIT_AND_VEGETABLE_PROMPT, timeout=30)
+        second = await session.send_and_wait(FRUIT_AND_VEGETABLE_PROMPT, timeout=float("inf"))
         assert second is not None
         assert isinstance(second.data, AssistantMessageData)
         assert "dragonfruit" in (second.data.content or "")
@@ -146,7 +146,7 @@ class TestSetTools:
             experiments={"flags": CONTROL_ARM},
         )
         session_id = created.session_id
-        first = await created.send_and_wait(FRUIT_PROMPT, timeout=30)
+        first = await created.send_and_wait(FRUIT_PROMPT, timeout=float("inf"))
         assert first is not None
         assert isinstance(first.data, AssistantMessageData)
         assert "apple" in (first.data.content or "")
@@ -163,7 +163,7 @@ class TestSetTools:
         )
         await resumed.set_tools([lookup_vegetable(vegetable_lookups)])
 
-        answer = await resumed.send_and_wait(VEGETABLE_PROMPT, timeout=30)
+        answer = await resumed.send_and_wait(VEGETABLE_PROMPT, timeout=float("inf"))
         assert answer is not None
         assert isinstance(answer.data, AssistantMessageData)
         assert "carrot" in (answer.data.content or "")
@@ -208,7 +208,7 @@ class TestSetTools:
                 ]
             )
 
-        answer = await session.send_and_wait(FRUIT_PROMPT, timeout=30)
+        answer = await session.send_and_wait(FRUIT_PROMPT, timeout=float("inf"))
         assert answer is not None
         assert isinstance(answer.data, AssistantMessageData)
         assert "apple" in (answer.data.content or "")

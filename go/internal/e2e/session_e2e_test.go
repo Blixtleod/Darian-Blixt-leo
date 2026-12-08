@@ -95,7 +95,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		assistantMessage, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is your full name?"})
+		assistantMessage, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is your full name?"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -353,7 +353,7 @@ func TestSessionE2E(t *testing.T) {
 		}
 
 		// Can continue the conversation statefully
-		answer3, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Now if you double that, what do you get?"})
+		answer3, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Now if you double that, what do you get?"})
 		if err != nil {
 			t.Fatalf("Failed to send follow-up message: %v", err)
 		}
@@ -432,7 +432,7 @@ func TestSessionE2E(t *testing.T) {
 		}
 
 		// Can continue the conversation statefully
-		answer3, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Now if you double that, what do you get?"})
+		answer3, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Now if you double that, what do you get?"})
 		if err != nil {
 			t.Fatalf("Failed to send follow-up message: %v", err)
 		}
@@ -457,7 +457,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Expected explicit session ID %q, got %q", sessionID, session1.SessionID)
 		}
 
-		answer, err := session1.SendAndWait(t.Context(), copilot.MessageOptions{
+		answer, err := session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: `Please remember this exact secret marker for later - MARKER-7f3ac21e. Reply with only the single word "Acknowledged".`,
 		})
 		if err != nil {
@@ -483,7 +483,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Errorf("Expected resumed session ID to match, got %q vs %q", session2.SessionID, sessionID)
 		}
 
-		answer2, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{
+		answer2, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "What was the exact secret marker I asked you to remember earlier? Reply with only that marker value and nothing else.",
 		})
 		if err != nil {
@@ -503,8 +503,7 @@ func TestSessionE2E(t *testing.T) {
 		}
 
 		// Install subscriptions synchronously; starting a goroutine is not a fence.
-		abortCtx, cancelAbort := context.WithTimeout(t.Context(), 60*time.Second)
-		defer cancelAbort()
+		abortCtx := testDeadlineContext(t)
 		toolStart := testharness.SubscribeToEvent(session, copilot.SessionEventTypeToolExecutionStart)
 		defer toolStart.Close()
 		sessionIdle := testharness.SubscribeToEvent(session, copilot.SessionEventTypeSessionIdle)
@@ -554,8 +553,7 @@ func TestSessionE2E(t *testing.T) {
 		}
 
 		// We should be able to send another message
-		answerCtx, cancelAnswer := context.WithTimeout(t.Context(), 60*time.Second)
-		defer cancelAnswer()
+		answerCtx := testDeadlineContext(t)
 		answerWaiter := testharness.SubscribeToEvent(session, copilot.SessionEventTypeAssistantMessage)
 		defer answerWaiter.Close()
 
@@ -629,8 +627,7 @@ func TestSessionE2E(t *testing.T) {
 			err     error
 		}
 		result := make(chan sendResult, 1)
-		sendCtx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
-		defer cancel()
+		sendCtx := testDeadlineContext(t)
 		go func() {
 			message, err := session.SendAndWait(sendCtx, copilot.MessageOptions{Prompt: "What is 100+200?"})
 			result <- sendResult{message, err}
@@ -724,7 +721,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session1: %v", err)
 		}
 
-		_, err = session1.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say hello"})
+		_, err = session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message to session1: %v", err)
 		}
@@ -734,7 +731,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session2: %v", err)
 		}
 
-		_, err = session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say goodbye"})
+		_, err = session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say goodbye"})
 		if err != nil {
 			t.Fatalf("Failed to send message to session2: %v", err)
 		}
@@ -794,7 +791,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Hello"})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -849,7 +846,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say hello"})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -903,7 +900,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say hello"})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -1135,7 +1132,7 @@ func TestSessionAttachmentsE2E(t *testing.T) {
 
 		displayName := "attached-file.txt"
 		path := filePath
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Read the attached file and reply with its contents.",
 			Attachments: []copilot.Attachment{&copilot.AttachmentFile{
 				DisplayName: displayName,
@@ -1180,7 +1177,7 @@ func TestSessionAttachmentsE2E(t *testing.T) {
 
 		displayName := "attached-directory"
 		path := directoryPath
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "List the attached directory.",
 			Attachments: []copilot.Attachment{&copilot.AttachmentDirectory{
 				DisplayName: displayName,
@@ -1219,7 +1216,7 @@ func TestSessionAttachmentsE2E(t *testing.T) {
 		displayName := "selected-file.cs"
 		filePathCopy := filePath
 		text := `string Value = "SELECTION_SENTINEL";`
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Summarize the selected code.",
 			Attachments: []copilot.Attachment{&copilot.AttachmentSelection{
 				DisplayName: displayName,
@@ -1269,7 +1266,7 @@ func TestSessionAttachmentsE2E(t *testing.T) {
 		state := "open"
 		title := "Add E2E attachment coverage"
 		url := "https://github.com/github/copilot-sdk/issues/1234"
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Using only the GitHub reference metadata in this message, summarize the reference. Do not call any tools.",
 			Attachments: []copilot.Attachment{&copilot.AttachmentGitHubReference{
 				Number:        number,
@@ -1348,7 +1345,7 @@ func TestSessionMessageOptionsE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt:    "Say mode ok.",
 			AgentMode: copilot.AgentModePlan,
 		})
@@ -1444,7 +1441,7 @@ func TestSessionModelSwitchConfirmationE2E(t *testing.T) {
 			return *status
 		}
 
-		answer, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"})
+		answer, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 1+1?"})
 		if err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}

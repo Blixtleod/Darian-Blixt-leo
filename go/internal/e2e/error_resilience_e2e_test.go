@@ -1,9 +1,7 @@
 package e2e
 
 import (
-	"context"
 	"testing"
-	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
@@ -26,10 +24,11 @@ func TestErrorResilienceE2E(t *testing.T) {
 			t.Fatalf("Disconnect failed: %v", err)
 		}
 
-		timeoutCtx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
+		timeoutCtx := testDeadlineContext(t)
 		if _, err := session.SendAndWait(timeoutCtx, copilot.MessageOptions{Prompt: "Hello"}); err == nil {
 			t.Fatal("Expected SendAndWait on disconnected session to fail")
+		} else if timeoutCtx.Err() != nil {
+			t.Fatalf("SendAndWait failed after the test context ended: %v", err)
 		}
 	})
 }

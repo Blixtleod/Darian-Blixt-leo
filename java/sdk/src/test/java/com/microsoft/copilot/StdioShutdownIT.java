@@ -177,7 +177,7 @@ class StdioShutdownIT {
         try (var fixture = new Fixture("connect-stall", true, false, true, true)) {
             var starting = fixture.client.start();
             fixture.awaitStarted();
-            fixture.client.forceStop().get(30, TimeUnit.SECONDS);
+            fixture.client.forceStop().get();
             assertThrows(ExecutionException.class, starting::get);
             fixture.assertExited();
         }

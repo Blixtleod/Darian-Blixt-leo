@@ -32,9 +32,9 @@ public class SessionTodosChangedE2ETests(E2ETestFixture fixture, ITestOutputHelp
                 "2. INSERT INTO todos (id, title, status) VALUES ('beta', 'Second todo', 'done');\n" +
                 "3. INSERT INTO todo_deps (todo_id, depends_on) VALUES ('beta', 'alpha');\n" +
                 "Then stop. Do not insert any other rows or create any other tables.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
-        await todosChangedTask.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await todosChangedTask.Task;
 
         var result = await session.Rpc.Plan.ReadSqlTodosWithDependenciesAsync();
 

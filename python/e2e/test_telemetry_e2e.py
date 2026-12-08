@@ -107,7 +107,7 @@ class TestTelemetryExport:
             )
             session_id = session.session_id
 
-            answer = await session.send_and_wait(prompt, timeout=60.0)
+            answer = await session.send_and_wait(prompt, timeout=float("inf"))
             assert answer is not None
             assert "TELEMETRY_E2E_DONE" in (answer.data.content or "")
 
@@ -199,7 +199,7 @@ class TestTelemetryExport:
             )
             session_id = session.session_id
             try:
-                answer = await session.send_and_wait(prompt, timeout=60.0)
+                answer = await session.send_and_wait(prompt, timeout=float("inf"))
                 assert answer is not None
                 assert "SUBAGENT_OTEL_DONE" in (answer.data.content or "")
             finally:

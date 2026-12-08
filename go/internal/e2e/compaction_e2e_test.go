@@ -76,12 +76,12 @@ func TestCompactionE2E(t *testing.T) {
 		})
 		defer unsubscribe()
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Tell me a story about a dragon. Be detailed."})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Tell me a story about a dragon. Be detailed."})
 		if err != nil {
 			t.Fatalf("Failed to send first message: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Continue the story with more details about the dragon's castle."})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Continue the story with more details about the dragon's castle."})
 		if err != nil {
 			t.Fatalf("Failed to send second message: %v", err)
 		}
@@ -173,13 +173,13 @@ func TestCompactionE2E(t *testing.T) {
 			t.Errorf("Expected summary to contain <checkpoint_title>, got: %q", summary)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Now describe the dragon's treasure in great detail."})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Now describe the dragon's treasure in great detail."})
 		if err != nil {
 			t.Fatalf("Failed to send third message: %v", err)
 		}
 
 		// Verify session still works after compaction
-		answer, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What was the story about?"})
+		answer, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What was the story about?"})
 		if err != nil {
 			t.Fatalf("Failed to send verification message: %v", err)
 		}

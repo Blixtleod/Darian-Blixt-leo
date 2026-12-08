@@ -143,7 +143,7 @@ func TestMultiProviderRegistryE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 5+5?"}); err != nil {
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 5+5?"}); err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}
 

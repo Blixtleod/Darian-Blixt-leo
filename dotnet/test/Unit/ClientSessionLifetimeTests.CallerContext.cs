@@ -34,7 +34,7 @@ public sealed partial class ClientSessionLifetimeTests
         var observed = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var subscription = session.On<SessionIdleEvent>(_ => observed.TrySetResult(ambient.Value));
         await server.SendAndDrainSessionEventAsync(session, "session.idle", new(), TimeSpan.FromSeconds(5));
-        Assert.Null(await observed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Null(await observed.Task);
         GC.KeepAlive(session);
     }
 

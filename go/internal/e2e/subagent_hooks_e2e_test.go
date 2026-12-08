@@ -257,7 +257,7 @@ func TestSubagentHooksE2E(t *testing.T) {
 			}
 		})
 		defer unsubscribe()
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the task tool to spawn an explore agent that reads the file subagent-test.txt in the current directory and reports its contents. You must use the task tool.",
 		})
 		if err != nil {

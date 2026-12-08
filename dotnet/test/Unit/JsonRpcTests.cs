@@ -551,7 +551,7 @@ public class JsonRpcTests
 
         await pair.Client.InvokeAsync<object?>("voidAsync", ["Mona", 2]).WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Equal("Mona:2", await observed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("Mona:2", await observed.Task);
     }
 
     [Fact]

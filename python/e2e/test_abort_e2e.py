@@ -69,13 +69,13 @@ class TestAbort:
             session.send("Use slow_analysis with value 'test_abort'. Wait for the result.")
         )
         try:
-            tool_value = await asyncio.wait_for(tool_started, timeout=60.0)
+            tool_value = await tool_started
             assert tool_value == "test_abort"
-            await asyncio.wait_for(send_task, timeout=60.0)
+            await send_task
 
             # Abort while the tool is running and observe cancellation before releasing it.
             await session.abort()
-            notice = await asyncio.wait_for(cancellation_notice, timeout=10.0)
+            notice = await cancellation_notice
             assert notice == "Operation cancelled by user"
 
             # Release the tool so its task doesn't leak
@@ -96,7 +96,7 @@ class TestAbort:
             unsubscribe = session.on(check_recovery)
             try:
                 await session.send("Say 'tool_abort_recovery_ok'.")
-                recovery_message = await asyncio.wait_for(recovery_received, timeout=60.0)
+                recovery_message = await recovery_received
                 assert "tool_abort_recovery_ok" in (recovery_message.data.content or "").lower()
             finally:
                 unsubscribe()

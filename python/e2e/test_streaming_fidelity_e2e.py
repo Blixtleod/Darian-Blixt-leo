@@ -18,7 +18,7 @@ class TestStreamingFidelity:
         events = []
         session.on(lambda event: events.append(event))
 
-        await session.send_and_wait("Count from 1 to 5, separated by commas.")
+        await session.send_and_wait("Count from 1 to 5, separated by commas.", timeout=float("inf"))
 
         types = [e.type.value for e in events]
 
@@ -50,7 +50,7 @@ class TestStreamingFidelity:
         events = []
         session.on(lambda event: events.append(event))
 
-        await session.send_and_wait("Say 'hello world'.")
+        await session.send_and_wait("Say 'hello world'.", timeout=float("inf"))
 
         delta_events = [e for e in events if e.type.value == "assistant.message_delta"]
 

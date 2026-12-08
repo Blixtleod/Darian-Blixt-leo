@@ -122,6 +122,13 @@ type SessionInferenceOptions struct {
 	// ContextTier pins the session to a context window tier for models that support it.
 	// Use ContextTierDefault or ContextTierLongContext for the currently known tiers.
 	ContextTier ContextTier
+	// ServiceTier sets the session's service tier preference. Nil omits the option,
+	// keeping the session's current preference on resume. Flex applies only to requests
+	// whose resolved model lists "flex" in ModelInfo.SupportedServiceTiers; otherwise
+	// requests use the standard tier.
+	//
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions
 	// DefaultProvider resolves unqualified BYOK selections using a named connection.
 	// Requires GitHub.Capi.Enabled=false. Nil omits the option (preserving it on
 	// resume); a pointer to a nil *string clears it. Does not select the model.
@@ -900,6 +907,7 @@ func (options *CreateSessionOptions) normalize() *sessionOptions {
 		ReasoningEffort:                    options.Inference.ReasoningEffort,
 		ReasoningSummary:                   options.Inference.ReasoningSummary,
 		ContextTier:                        options.Inference.ContextTier,
+		ServiceTier:                        options.Inference.ServiceTier,
 		ConfigDirectory:                    options.ConfigDirectory,
 		EnableConfigDiscovery:              options.EnableConfigDiscovery,
 		ExtensionSources:                   options.ExtensionSources,
@@ -1115,6 +1123,7 @@ func (options *ResumeSessionOptions) normalize() *resumeOptions {
 		ReasoningEffort:                    options.Inference.ReasoningEffort,
 		ReasoningSummary:                   options.Inference.ReasoningSummary,
 		ContextTier:                        options.Inference.ContextTier,
+		ServiceTier:                        options.Inference.ServiceTier,
 		OnPermissionRequest:                options.Permissions.OnRequest,
 		OnPermissionRequestWithPrompt:      options.Permissions.OnRequestWithPrompt,
 		OnMCPAuthRequest:                   options.MCP.OnAuthRequest,
@@ -1233,6 +1242,7 @@ var sessionWireGroups = map[string][]string{
 	"reasoningSummary":                   {"inference", "reasoningSummary"},
 	"enableExperimentalMode":             {"experiments", "enableExperimentalMode"},
 	"contextTier":                        {"inference", "contextTier"},
+	"serviceTier":                        {"inference", "serviceTier"},
 	"modelCapabilities":                  {"inference", "capabilities"},
 	"largeOutput":                        {"tools", "largeOutput"},
 	"tools":                              {"tools", "definitions"},

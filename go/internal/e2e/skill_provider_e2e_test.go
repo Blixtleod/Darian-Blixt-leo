@@ -138,7 +138,7 @@ func TestSkillProviderE2E(t *testing.T) {
 			t.Fatalf("Provider reads before skill load = %v, want []", reads)
 		}
 
-		message, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		message, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the skill tool to load the provider-lookup skill, then reply with its verification word.",
 		})
 		if err != nil {

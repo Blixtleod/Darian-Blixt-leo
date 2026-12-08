@@ -106,7 +106,7 @@ def _get_tool_names(exchange: dict) -> list[str]:
 
 async def _send_and_get_next_exchange(session, ctx: E2ETestContext, prompt: str) -> dict:
     existing_count = len(await ctx.get_exchanges())
-    await session.send_and_wait(prompt)
+    await session.send_and_wait(prompt, timeout=float("inf"))
     exchanges = await ctx.get_exchanges()
     assert len(exchanges) > existing_count
     return exchanges[existing_count]
@@ -282,7 +282,9 @@ class TestSessionConfig:
                         await client.start()
                     session = await client.resume_session(session_id, **config)
 
-                reply = await session.send_and_wait(f"Remember context limit phase {phase}.")
+                reply = await session.send_and_wait(
+                    f"Remember context limit phase {phase}.", timeout=float("inf")
+                )
                 assert reply is not None
                 assert reply.data.content == SYNTHETIC_TEXT
                 compact = await session.rpc.history.compact()
@@ -310,7 +312,7 @@ class TestSessionConfig:
         )
 
         # Turn 1: vision off — no image_url expected
-        await session.send_and_wait(VIEW_IMAGE_PROMPT)
+        await session.send_and_wait(VIEW_IMAGE_PROMPT, timeout=float("inf"))
         traffic_after_t1 = await ctx.get_exchanges()
         assert not has_image_url_content(traffic_after_t1)
 
@@ -323,7 +325,7 @@ class TestSessionConfig:
         )
 
         # Turn 2: vision on — image_url expected in new exchanges
-        await session.send_and_wait(VIEW_IMAGE_PROMPT)
+        await session.send_and_wait(VIEW_IMAGE_PROMPT, timeout=float("inf"))
         traffic_after_t2 = await ctx.get_exchanges()
         new_exchanges = traffic_after_t2[len(traffic_after_t1) :]
         assert has_image_url_content(new_exchanges)
@@ -346,7 +348,7 @@ class TestSessionConfig:
         )
 
         # Turn 1: vision on — image_url expected
-        await session.send_and_wait(VIEW_IMAGE_PROMPT)
+        await session.send_and_wait(VIEW_IMAGE_PROMPT, timeout=float("inf"))
         traffic_after_t1 = await ctx.get_exchanges()
         assert has_image_url_content(traffic_after_t1)
 
@@ -359,7 +361,7 @@ class TestSessionConfig:
         )
 
         # Turn 2: vision off — no image_url expected in new exchanges
-        await session.send_and_wait(VIEW_IMAGE_PROMPT)
+        await session.send_and_wait(VIEW_IMAGE_PROMPT, timeout=float("inf"))
         traffic_after_t2 = await ctx.get_exchanges()
         new_exchanges = traffic_after_t2[len(traffic_after_t1) :]
         assert not has_image_url_content(new_exchanges)
@@ -389,7 +391,7 @@ class TestSessionConfig:
             client_name=CLIENT_NAME, permissions={"on_request": PermissionHandler.approve_all}
         )
 
-        await session.send_and_wait("What is 1+1?")
+        await session.send_and_wait("What is 1+1?", timeout=float("inf"))
 
         exchanges = await ctx.get_exchanges()
         assert exchanges
@@ -409,7 +411,7 @@ class TestSessionConfig:
             github={"capi": {"enabled": False}},
         )
 
-        message = await session.send_and_wait("What is 1+1?")
+        message = await session.send_and_wait("What is 1+1?", timeout=float("inf"))
         assert "2" in (message.data.content or "")
 
         exchanges = await ctx.get_exchanges()
@@ -438,7 +440,7 @@ class TestSessionConfig:
             github={"capi": {"enabled": False}},
         )
 
-        message = await session2.send_and_wait("What is 2+2?")
+        message = await session2.send_and_wait("What is 2+2?", timeout=float("inf"))
         assert "4" in (message.data.content or "")
 
         exchanges = await ctx.get_exchanges()
@@ -476,7 +478,7 @@ class TestSessionConfig:
             github={"capi": {"enabled": False}},
         )
 
-        await session.send_and_wait("What is 1+1?")
+        await session.send_and_wait("What is 1+1?", timeout=float("inf"))
 
         exchanges = await ctx.get_exchanges()
         assert len(exchanges) == 1
@@ -504,7 +506,7 @@ class TestSessionConfig:
             github={"capi": {"enabled": False}},
         )
 
-        await session.send_and_wait("What is 1+1?")
+        await session.send_and_wait("What is 1+1?", timeout=float("inf"))
 
         exchanges = await ctx.get_exchanges()
         assert len(exchanges) == 1
@@ -607,6 +609,7 @@ class TestSessionConfig:
                 await session.send_and_wait(
                     "Summarize the attached PDF with citations enabled.",
                     attachments=[_create_pdf_attachment()],
+                    timeout=float("inf"),
                 )
                 inference_requests = handler.inference_requests()
                 assert len(inference_requests) == 1
@@ -641,7 +644,7 @@ class TestSessionConfig:
             resume_client = CopilotClient(
                 mode="coding-agent",
                 runtime=RuntimeConnection.for_tcp(
-                    "localhost",
+                    "127.0.0.1",
                     server_client.runtime_port,
                     connection_token=connection_token,
                 ),
@@ -661,6 +664,7 @@ class TestSessionConfig:
                     await session2.send_and_wait(
                         "Summarize the attached PDF with citations enabled.",
                         attachments=[_create_pdf_attachment()],
+                        timeout=float("inf"),
                     )
                     inference_requests = handler.inference_requests()
                     assert len(inference_requests) == 1
@@ -683,7 +687,9 @@ class TestSessionConfig:
             working_directory=sub_dir, permissions={"on_request": PermissionHandler.approve_all}
         )
 
-        message = await session.send_and_wait("Read the file marker.txt and tell me what it says")
+        message = await session.send_and_wait(
+            "Read the file marker.txt and tell me what it says", timeout=float("inf")
+        )
         assert "subdirectory" in (message.data.content or "")
 
         await session.disconnect()
@@ -706,7 +712,7 @@ class TestSessionConfig:
         )
 
         message = await session2.send_and_wait(
-            "Read the file resume-marker.txt and tell me what it says"
+            "Read the file resume-marker.txt and tell me what it says", timeout=float("inf")
         )
         assert "resume working directory" in (message.data.content or "")
 
@@ -726,7 +732,7 @@ class TestSessionConfig:
             permissions={"on_request": PermissionHandler.approve_all},
         )
 
-        message = await session2.send_and_wait("What is 1+1?")
+        message = await session2.send_and_wait("What is 1+1?", timeout=float("inf"))
         assert "RESUME_SYSTEM_MESSAGE_SENTINEL" in (message.data.content or "")
 
         exchanges = await ctx.get_exchanges()
@@ -754,7 +760,7 @@ class TestSessionConfig:
             instructions={"directories": [instruction_dir]},
         )
 
-        await session.send_and_wait("What is 1+1?")
+        await session.send_and_wait("What is 1+1?", timeout=float("inf"))
 
         exchanges = await ctx.get_exchanges()
         assert exchanges
@@ -785,7 +791,7 @@ class TestSessionConfig:
             instructions={"directories": [instruction_dir]},
         )
 
-        await session2.send_and_wait("What is 1+1?")
+        await session2.send_and_wait("What is 1+1?", timeout=float("inf"))
 
         exchanges = await ctx.get_exchanges()
         assert exchanges

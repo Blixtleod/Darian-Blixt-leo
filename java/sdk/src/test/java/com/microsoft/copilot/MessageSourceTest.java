@@ -299,8 +299,8 @@ class MessageSourceTest {
         }
 
         CopilotClient createClient() {
-            return new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT)
-                    .setRuntime(RuntimeConnection.forTcp("localhost", listener.getLocalPort())));
+            return new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT).setRuntime(
+                    RuntimeConnection.forTcp(listener.getInetAddress().getHostAddress(), listener.getLocalPort())));
         }
 
         JsonNode takeSendParams() throws InterruptedException {

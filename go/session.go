@@ -3459,6 +3459,36 @@ func (s *Session) SetFusionTier(ctx context.Context, fusionTier FusionTier) (*rp
 	return result, nil
 }
 
+// SetServiceTier changes the service tier preference without changing the selected
+// model or any other model setting.
+//
+// The preference applies from the session's next model request, including tool
+// continuations and retries in a turn already running. Flex is used only while the
+// resolved model lists "flex" in ModelInfo.SupportedServiceTiers; otherwise requests
+// use the standard tier and the session emits a session.warning with warningType
+// "service_tier_unsupported" when the effective tier changes. Pass
+// ServiceTierOptions{Tier: rpc.ServiceTierDefault} to turn flex off.
+//
+// The result confirms the recorded preference, not the tier of any particular request.
+//
+// Experimental: SetServiceTier is part of an experimental service tier surface and
+// may change or be removed.
+//
+// Example:
+//
+//	result, err := session.SetServiceTier(context.Background(), copilot.ServiceTierOptions{Tier: rpc.ServiceTierFlex})
+//	if err != nil {
+//	    log.Printf("Failed to set service tier: %v", err)
+//	}
+func (s *Session) SetServiceTier(ctx context.Context, serviceTier ServiceTierOptions) (*rpc.ModelSetServiceTierResult, error) {
+	result, err := s.RPC.Model.SetServiceTier(ctx, &rpc.ModelSetServiceTierRequest{ServiceTier: serviceTier})
+	if err != nil {
+		return nil, fmt.Errorf("failed to set service tier: %w", err)
+	}
+
+	return result, nil
+}
+
 type LogOptions struct {
 	// Level sets the log severity. Valid values are [rpc.SessionLogLevelInfo] (default),
 	// [rpc.SessionLogLevelWarning], and [rpc.SessionLogLevelError].

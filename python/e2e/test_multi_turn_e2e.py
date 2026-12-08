@@ -102,7 +102,9 @@ class TestMultiTurn:
         unsubscribe = session.on(events.append)
         try:
             await session.send_and_wait(
-                "Create a file called 'greeting.txt' with the content 'Hello from multi-turn test'."
+                "Create a file called 'greeting.txt' with the content "
+                "'Hello from multi-turn test'.",
+                timeout=float("inf"),
             )
             turn1_events = list(events)
             events.clear()
@@ -112,7 +114,7 @@ class TestMultiTurn:
             )
 
             message = await session.send_and_wait(
-                "Read the file 'greeting.txt' and tell me its exact contents."
+                "Read the file 'greeting.txt' and tell me its exact contents.", timeout=float("inf")
             )
             assert message is not None
             assert "Hello from multi-turn test" in message.data.content

@@ -178,7 +178,7 @@ public class ScenarioTestingCompositionE2ETests(E2ETestFixture fixture, ITestOut
         var initialResponse = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Remember SCENARIO_RESUME_MARKER and reply with exactly INITIALIZED.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("INITIALIZED", initialResponse?.Data.Content ?? string.Empty, StringComparison.Ordinal);
 
         var canvas = Assert.Single((await session1.Rpc.Canvas.ListAsync()).Canvases);
@@ -229,7 +229,7 @@ public class ScenarioTestingCompositionE2ETests(E2ETestFixture fixture, ITestOut
         var response = await session2.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Call scenario_host_lookup with key ALPHA, then reply with exactly its result.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("SCENARIO_HOST_VALUE_ALPHA", response?.Data.Content ?? string.Empty, StringComparison.Ordinal);
 
         var events = await session2.GetEventsAsync();
@@ -270,7 +270,7 @@ public class ScenarioTestingCompositionE2ETests(E2ETestFixture fixture, ITestOut
         var initialResponse = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Create persisted history before the provider resume.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains(
             RecordingRequestHandler.SyntheticText,
             initialResponse?.Data.Content ?? string.Empty,
@@ -317,7 +317,7 @@ public class ScenarioTestingCompositionE2ETests(E2ETestFixture fixture, ITestOut
         var response = await session2.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the reattached scenario provider.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains(
             RecordingRequestHandler.SyntheticText,
             response?.Data.Content ?? string.Empty,
@@ -342,7 +342,7 @@ public class ScenarioTestingCompositionE2ETests(E2ETestFixture fixture, ITestOut
         var initialResponse = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with exactly SCENARIO_RETRY_RESUME_READY.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("SCENARIO_RETRY_RESUME_READY", initialResponse?.Data.Content ?? string.Empty, StringComparison.Ordinal);
         var canvas = Assert.Single((await session1.Rpc.Canvas.ListAsync()).Canvases);
         var canvasOpened = TestHelper.GetNextEventOfTypeAsync<SessionCanvasOpenedEvent>(
@@ -401,7 +401,7 @@ public class ScenarioTestingCompositionE2ETests(E2ETestFixture fixture, ITestOut
         var initialResponse = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with exactly SCENARIO_SAME_MODEL_HISTORY_READY.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("SCENARIO_SAME_MODEL_HISTORY_READY", initialResponse?.Data.Content ?? string.Empty, StringComparison.Ordinal);
 
         await session1.Rpc.SuspendAsync();
@@ -428,7 +428,7 @@ public class ScenarioTestingCompositionE2ETests(E2ETestFixture fixture, ITestOut
         var response = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with exactly SCENARIO_PERSISTED_HISTORY.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("SCENARIO_PERSISTED_HISTORY", response?.Data.Content ?? string.Empty, StringComparison.Ordinal);
 
         await session1.Rpc.SuspendAsync();

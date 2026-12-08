@@ -193,7 +193,7 @@ async def test_rejected_controller_admission_fails_client_start_and_releases_nat
 
 
 @pytest.mark.asyncio
-async def test_graceful_stop_settles_pending_rpc():
+async def test_graceful_stop_settles_pending_rpc(monkeypatch):
     written = threading.Event()
 
     class Library(_OpeningLibrary):
@@ -221,15 +221,25 @@ async def test_graceful_stop_settles_pending_rpc():
         client._rpc = Mock(runtime=runtime)
         client._state = "connected"
         pending = asyncio.create_task(rpc.request("test.pending"))
-        assert await asyncio.to_thread(written.wait, 5), "Request was not written to the host"
+        await asyncio.to_thread(written.wait)
         assert not pending.done()
 
+        reader = rpc._read_thread
+        assert reader is not None
+        join_reader = reader.join
+
+        def join_after_transport_close(timeout: float | None = None) -> None:
+            assert host._receive_buffer._closed, "Joined the reader before delivering transport EOF"
+            join_reader(timeout)
+
+        monkeypatch.setattr(reader, "join", join_after_transport_close)
         await client.stop()
         settled = asyncio.Event()
         asyncio.get_running_loop().call_soon(settled.set)
         await settled.wait()
 
         assert client._state == "disconnected"
+        assert not reader.is_alive(), "Client stopped without joining its reader"
         assert library.shutdown_calls == 1
         runtime.shutdown.assert_awaited_once()
         assert pending.done(), "Client stopped its native host but left the RPC request pending"
@@ -244,6 +254,104 @@ async def test_graceful_stop_settles_pending_rpc():
             await asyncio.gather(pending, return_exceptions=True)
         await asyncio.to_thread(host.dispose)
         await rpc.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_stop", [False, True])
+async def test_graceful_stop_keeps_runtime_owned_until_native_cleanup_finishes(
+    monkeypatch, cancel_stop
+):
+    loop = asyncio.get_running_loop()
+    shutdown_started = asyncio.Event()
+    disposed = asyncio.Event()
+    release_shutdown = threading.Event()
+
+    class Library(_OpeningLibrary):
+        def host_shutdown(self, server_id: int) -> bool:
+            loop.call_soon_threadsafe(shutdown_started.set)
+            release_shutdown.wait()
+            return super().host_shutdown(server_id)
+
+    library = Library(connection_id=21)
+    library.allow_close = True
+    with (
+        patch("copilot._ffi_runtime_host._load_library", return_value=library),
+        patch.object(CopilotClient, "_resolve_inprocess_runtime", return_value="test-runtime"),
+    ):
+        host = FfiRuntimeHost("test-runtime", None)
+        replacement_host = FfiRuntimeHost("test-runtime", None)
+        client = CopilotClient(mode="coding-agent", runtime=RuntimeConnection.for_inprocess())
+    rpc = JsonRpcClient(host.process)
+    dispose = host.dispose
+
+    def dispose_and_signal():
+        try:
+            dispose()
+        finally:
+            loop.call_soon_threadsafe(disposed.set)
+
+    monkeypatch.setattr(host, "dispose", dispose_and_signal)
+
+    async def reject_replacement():
+        # Failed startup also disposes the old host, so unblock its cleanup first.
+        release_shutdown.set()
+        raise AssertionError("Started a replacement runtime before native cleanup finished")
+
+    start_runtime = AsyncMock(side_effect=reject_replacement)
+    start_cli_server = client._start_cli_server
+    monkeypatch.setattr(client, "_start_cli_server", start_runtime)
+    monkeypatch.setattr(FfiRuntimeHost, "create", Mock(return_value=replacement_host))
+    monkeypatch.setattr(client, "_initialize_connection", AsyncMock())
+    stopping = None
+    try:
+        host.start_blocking()
+        client._ffi_host = host
+        client._process = host.process
+        client._client = rpc
+        client._rpc = Mock(runtime=Mock(shutdown=AsyncMock()))
+        client._state = "connected"
+        rpc.on_close = client._handle_connection_close
+        rpc.start()
+
+        stopping = asyncio.create_task(client.stop())
+        await shutdown_started.wait()
+        reader = rpc._read_thread
+        assert reader is not None
+        await asyncio.to_thread(reader.join)
+
+        with pytest.raises(RuntimeError, match="Client disconnected during session initialization"):
+            await client.start()
+        start_runtime.assert_not_awaited()
+        assert client._ffi_host is host
+        assert client._process is host.process
+        assert client._client is rpc
+        if cancel_stop:
+            stopping.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await stopping
+        release_shutdown.set()
+        await disposed.wait()
+        if not cancel_stop:
+            await stopping
+            assert client._ffi_host is None
+            assert client._process is None
+            assert client._client is None
+
+        assert library.shutdown_calls == 1
+        assert host._server_id == 0
+        assert host._connection_id == 0
+        monkeypatch.setattr(client, "_start_cli_server", start_cli_server)
+        await client.start()
+        assert client._ffi_host is replacement_host
+        assert client._process is replacement_host.process
+        assert client._client is not None and client._client is not rpc
+        assert not client._client.is_closed
+        assert client._state == "connected"
+    finally:
+        release_shutdown.set()
+        if stopping is not None:
+            await asyncio.gather(stopping, return_exceptions=True)
+        await client.force_stop()
 
 
 @pytest.mark.asyncio

@@ -10,6 +10,27 @@ use copilot_sdk::session::Session;
 use copilot_sdk::{Client, Error};
 use serde_json::json;
 
+#[cfg(feature = "local-runtime")]
+#[test]
+fn provider_context_request_preserves_exhaustive_literals_and_wire() {
+    let request = copilot_sdk::cli_host::ProviderContextResolveRequest {
+        cli_model: None,
+        is_explicit_source: true,
+        path: "/providers.json".to_owned(),
+    };
+    assert_eq!(
+        serde_json::to_value(&request).unwrap(),
+        json!({"isExplicitSource": true, "path": "/providers.json"}),
+    );
+    let copilot_sdk::cli_host::ProviderContextResolveRequest {
+        cli_model: _,
+        is_explicit_source,
+        path,
+    } = request;
+    assert!(is_explicit_source);
+    assert_eq!(path, "/providers.json");
+}
+
 async fn _legacy_discover(
     client: &Client,
     params: McpDiscoverRequest,

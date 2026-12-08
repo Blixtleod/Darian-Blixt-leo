@@ -47,7 +47,7 @@ func TestAskUserE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Ask me to choose between 'Option A' and 'Option B' using the ask_user tool. Wait for my response before continuing.",
 		})
 		if err != nil {
@@ -100,7 +100,7 @@ func TestAskUserE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the ask_user tool to ask me to pick between exactly two options: 'Red' and 'Blue'. These should be provided as choices. Wait for my answer.",
 		})
 		if err != nil {
@@ -149,7 +149,7 @@ func TestAskUserE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Ask me a question using ask_user and then include my answer in your response. The question should be 'What is your favorite color?'",
 		})
 		if err != nil {

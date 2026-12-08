@@ -51,6 +51,9 @@ import com.microsoft.copilot.generated.rpc.ModelCapabilitiesOverrideSupports;
 import com.microsoft.copilot.generated.rpc.FusionTier;
 import com.microsoft.copilot.generated.rpc.SessionModelSwitchAutoTierParams;
 import com.microsoft.copilot.generated.rpc.SessionModelSwitchFusionTierParams;
+import com.microsoft.copilot.generated.rpc.SessionModelSetServiceTierParams;
+import com.microsoft.copilot.generated.rpc.SessionModelSetServiceTierResult;
+import com.microsoft.copilot.generated.rpc.ServiceTierOptions;
 import com.microsoft.copilot.generated.rpc.SessionModelSwitchAutoTierResult;
 import com.microsoft.copilot.generated.rpc.SessionModelSwitchToParams;
 import com.microsoft.copilot.generated.rpc.SessionModelSwitchToResult;
@@ -3689,6 +3692,41 @@ public final class CopilotSession implements AutoCloseable {
         }
         var params = SessionModelSwitchFusionTierParams.builder().sessionId(sessionId).fusionTier(fusionTier).build();
         return getRpc().model.switchFusionTier(params);
+    }
+
+    /**
+     * Changes the service tier preference without changing the selected model or
+     * any other model setting.
+     * <p>
+     * The preference applies from the session's next model request, including tool
+     * continuations and retries in a turn already running. Flex is used only while
+     * the resolved model lists {@code "flex"} in {@code supportedServiceTiers};
+     * otherwise requests use the standard tier and the session emits a
+     * {@code session.warning} with warning type {@code service_tier_unsupported}
+     * when the effective tier changes. Pass a {@code ServiceTier.DEFAULT} tier to
+     * turn flex off.
+     *
+     * <pre>{@code
+     * session.setServiceTier(ServiceTierOptions.builder().tier(ServiceTier.FLEX).build()).get();
+     * }</pre>
+     *
+     * @param serviceTier
+     *            the service tier preference to record
+     * @return a future completing with the preference recorded on the session; this
+     *         confirms the preference, not the tier of any particular request
+     * @throws IllegalArgumentException
+     *             if {@code serviceTier} is {@code null}
+     * @throws IllegalStateException
+     *             if this session has been terminated
+     */
+    @CopilotExperimental
+    public CompletableFuture<SessionModelSetServiceTierResult> setServiceTier(ServiceTierOptions serviceTier) {
+        ensureNotTerminated();
+        if (serviceTier == null) {
+            throw new IllegalArgumentException("serviceTier must not be null");
+        }
+        var params = SessionModelSetServiceTierParams.builder().sessionId(sessionId).serviceTier(serviceTier).build();
+        return getRpc().model.setServiceTier(params);
     }
 
     /**

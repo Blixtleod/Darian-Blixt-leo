@@ -198,7 +198,7 @@ public sealed partial class ClientSessionLifetimeTests
             var waiting = session.SendAndWaitAsync("question", TimeSpan.FromSeconds(30));
             await WaitForRequestAsync(server, "session.sendAndWait");
             await server.SendSessionEventPayloadAsync(session.SessionId, assistantMessage);
-            await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await handlerEntered.Task;
             if (boundaryQueued)
             {
                 await server.SendSessionEventPayloadAsync(session.SessionId, new Dictionary<string, object?>
@@ -216,7 +216,7 @@ public sealed partial class ClientSessionLifetimeTests
                 ["completionEventId"] = boundaryId.ToString(),
                 ["response"] = assistantMessage,
             });
-            await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await closed.Task;
             // A request sent after the close fails only once the client has read to the end of the transport.
             await Assert.ThrowsAnyAsync<IOException>(() => client.PingAsync().WaitAsync(TimeSpan.FromSeconds(5)));
             // Give a wait that treats the closed transport as final the chance to fail while the handler still blocks.

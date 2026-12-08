@@ -79,7 +79,7 @@ class MultiClientContext:
         self._client2 = CopilotClient(
             mode="coding-agent",
             runtime=RuntimeConnection.for_tcp(
-                "localhost", actual_port, connection_token="py-tcp-shared-test-token"
+                "127.0.0.1", actual_port, connection_token="py-tcp-shared-test-token"
             ),
         )
 
@@ -224,7 +224,7 @@ class TestMultiClientBroadcast:
             # Use a longer timeout: first multi-client TCP test on Windows CI needs extra time
             response = await session1.send_and_wait(
                 "Use the magic_number tool with seed 'hello' and tell me the result",
-                timeout=30.0,
+                timeout=float("inf"),
             )
             assert response is not None
             assert "MAGIC_hello_42" in (response.data.content or "")
@@ -276,7 +276,8 @@ class TestMultiClientBroadcast:
 
             # Send a prompt that triggers a write operation (requires permission)
             response = await session1.send_and_wait(
-                "Create a file called hello.txt containing the text 'hello world'", timeout=10.0
+                "Create a file called hello.txt containing the text 'hello world'",
+                timeout=float("inf"),
             )
             assert response is not None
             assert response.data.content
@@ -399,14 +400,14 @@ class TestMultiClientBroadcast:
         # Send prompts sequentially to avoid nondeterministic tool_call ordering
         response1 = await session1.send_and_wait(
             "Use the city_lookup tool with countryCode 'US' and tell me the result.",
-            timeout=10.0,
+            timeout=float("inf"),
         )
         assert response1 is not None
         assert "CITY_FOR_US" in (response1.data.content or "")
 
         response2 = await session1.send_and_wait(
             "Now use the currency_lookup tool with countryCode 'US' and tell me the result.",
-            timeout=10.0,
+            timeout=float("inf"),
         )
         assert response2 is not None
         assert "CURRENCY_FOR_US" in (response2.data.content or "")

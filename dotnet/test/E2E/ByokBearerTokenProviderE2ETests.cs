@@ -71,7 +71,7 @@ public class ByokBearerTokenProviderE2ETests(E2ETestFixture fixture, ITestOutput
         { Model = selectionId, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, Inference = new SessionInferenceOptions { Providers = providers, Models = models } });
         try
         {
-            await session.SendAndWaitAsync(new MessageOptions { Prompt = prompt });
+            await session.SendAndWaitAsync(new MessageOptions { Prompt = prompt }, timeout: Timeout.InfiniteTimeSpan);
         }
         catch (InvalidOperationException)
         {

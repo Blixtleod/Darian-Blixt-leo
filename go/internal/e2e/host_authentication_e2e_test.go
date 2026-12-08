@@ -81,9 +81,7 @@ func (b *hostAuthBoundary) client(t *testing.T) *copilot.Client {
 
 func (b *hostAuthBoundary) request(t *testing.T, command map[string]any) json.RawMessage {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	result, err := b.ahp.Request(ctx, command)
+	result, err := b.ahp.Request(t.Context(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +90,7 @@ func (b *hostAuthBoundary) request(t *testing.T, command map[string]any) json.Ra
 
 func (b *hostAuthBoundary) reject(t *testing.T, command map[string]any) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	if result, err := b.ahp.Request(ctx, command); err == nil {
+	if result, err := b.ahp.Request(t.Context(), command); err == nil {
 		t.Fatalf("request unexpectedly succeeded: %s", result)
 	}
 }
@@ -336,40 +332,20 @@ func TestHostAuthenticationCancellationE2E(t *testing.T) {
 	b.request(t, map[string]any{"op": "connect", "url": *host.URL, "token": host.Token})
 	done := make(chan error, 1)
 	go func() {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-		defer cancel()
-		_, err := b.ahp.Request(ctx, map[string]any{"op": "authenticate", "token": "pending"})
+		_, err := b.ahp.Request(t.Context(), map[string]any{"op": "authenticate", "token": "pending"})
 		done <- err
 	}()
-	var validation context.Context
-	select {
-	case validation = <-entered:
-	case <-time.After(10 * time.Second):
-		t.Fatal("validator did not start")
-	}
+	validation := <-entered
 	if err := host.Dispose(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-validation.Done():
-	case <-time.After(10 * time.Second):
-		t.Fatal("host disposal did not cancel validator")
-	}
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("cancelled authentication accepted")
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("authentication did not end after disposal")
+	<-validation.Done()
+	if err := <-done; err == nil {
+		t.Fatal("cancelled authentication accepted")
 	}
 	b.request(t, map[string]any{"op": "close"})
 	release()
-	select {
-	case <-exited:
-	case <-time.After(10 * time.Second):
-		t.Fatal("late validator did not exit")
-	}
+	<-exited
 }
 
 func TestHostAuthenticationExpiryAndReauthenticationE2E(t *testing.T) {

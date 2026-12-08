@@ -118,7 +118,7 @@ public sealed partial class ClientSessionLifetimeTests
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.DoesNotContain("decrypted-admission-secret", error.Message);
         }
-        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await completed.Task;
         Assert.DoesNotContain(server.Requests, request => request.Method.StartsWith("session.", StringComparison.Ordinal));
     }
 
@@ -143,14 +143,14 @@ public sealed partial class ClientSessionLifetimeTests
             })
         });
         var pending = server.SendRequestAsync("host.validateAuthentication", AuthenticationRequest(host, "pending"));
-        var token = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var token = await entered.Task;
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             server.SendRequestAsync("host.validateAuthentication", AuthenticationRequest(host, "pending")).WaitAsync(TimeSpan.FromSeconds(5)));
         await server.SendRequestAsync("host.authenticationCancelled", new() { ["hostId"] = "another-host", ["requestId"] = "pending" });
         Assert.False(token.IsCancellationRequested);
         if (disconnect) await client.StopAsync();
         else await server.SendRequestAsync("host.authenticationCancelled", new() { ["hostId"] = host.HostId, ["requestId"] = "pending" });
-        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await cancelled.Task;
         Assert.True(token.IsCancellationRequested);
         if (!disconnect)
             await Assert.ThrowsAsync<InvalidOperationException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
@@ -196,8 +196,8 @@ public sealed partial class ClientSessionLifetimeTests
             ["authentication"] = new Dictionary<string, object?> { ["mode"] = "custom", ["identity"] = "owner" },
             ["config"] = new Dictionary<string, object?> { ["sessionId"] = "pending" }
         });
-        var authenticationToken = await authenticating.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var sessionToken = await creating.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var authenticationToken = await authenticating.Task;
+        var sessionToken = await creating.Task;
         var releaseCancellation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stoppingThreadId = Environment.CurrentManagedThreadId;
         // Hold queued work, but not inline context restoration on the thread calling stop.

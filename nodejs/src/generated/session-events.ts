@@ -31,6 +31,7 @@ export type SessionEvent =
   | IndexedSearchEvent
   | WarningEvent
   | ModelChangeEvent
+  | ServiceTierChangedEvent
   | ModelDeselectedEvent
   | AutoTierRecommendationEvent
   | FeedbackNudgeEvent
@@ -65,6 +66,7 @@ export type SessionEvent =
   | UserMessageEvent
   | PendingMessagesModifiedEvent
   | AssistantTurnStartEvent
+  | AssistantServiceTierWaitEvent
   | AssistantIntentEvent
   | AssistantFusionPhaseStartedEvent
   | AssistantFusionPhaseActivityEvent
@@ -209,6 +211,15 @@ export type ReasoningSummary =
   | "concise"
   /** Request a detailed summary of the model's reasoning. */
   | "detailed";
+/**
+ * Extensible model service tier. A tier the runtime does not recognize is kept as the session preference, but requests use the standard tier and the session emits a `service_tier_unsupported` warning.
+ */
+export type ServiceTier =
+  /** The standard service tier. */
+  | "default"
+  /** Lower-priority processing that can take longer to start and complete. Used only when the resolved model advertises `flex` in `supportedServiceTiers`. */
+  | "flex"
+  | (string & {});
 /**
  * Output verbosity level used for supported model calls (e.g. "low", "medium", "high")
  */
@@ -2660,6 +2671,12 @@ export interface StartData {
    */
   selectedModel?: string;
   /**
+   * Service tier preference selected at session creation time. Omitted when no preference is set.
+   *
+   * @experimental
+   */
+  serviceTier?: ServiceTierOptions;
+  /**
    * Unique identifier for the session
    */
   sessionId: string;
@@ -2741,6 +2758,20 @@ export interface GitHubMcpToolConfig {
    * Whether to request the GitHub MCP insiders build
    */
   enableInsidersMode?: boolean;
+}
+/**
+ * Service tier preference for the session's model requests. The preference persists across model switches and resume. `flex` applies only to requests whose resolved model advertises it in `supportedServiceTiers`; other requests use the standard tier and the session emits a `service_tier_unsupported` warning when the effective tier changes. Auxiliary requests such as compaction and title generation always use the standard tier.
+ */
+/** @experimental */
+export interface ServiceTierOptions {
+  /**
+   * Requested service tier. `default` turns flex processing off.
+   */
+  tier: ServiceTier;
+  /**
+   * Maximum time, in seconds, a request may keep retrying while flex capacity is unavailable, measured from the first refusal and including the refused requests as well as the waits between them; it restarts after any other outcome. Defaults to 300 when omitted. Ignored for the standard tier. A flex turn can run far longer than the 60-second default `sendAndWait` timeout; that timeout only stops waiting and does not abort the turn, so pass a longer timeout or listen for `session.idle`.
+   */
+  timeoutSeconds?: number;
 }
 /**
  * Optional session limits.
@@ -2881,6 +2912,12 @@ export interface ResumeData {
    */
   selectedModel?: string;
   /**
+   * Service tier preference in effect at resume time. Omitted when no preference is set or in older session histories.
+   *
+   * @experimental
+   */
+  serviceTier?: ServiceTierOptions;
+  /**
    * Session limits currently configured at resume time; null when no limits are active
    */
   sessionLimits?: SessionLimitsConfig | null;
@@ -2997,11 +3034,11 @@ export interface ErrorData {
    */
   eligibleForAutoSwitch?: boolean;
   /**
-   * Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.
+   * Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. `flex_capacity_unavailable` (`errorType: "capacity"`) means the flex service tier had no capacity within the session's wait budget; the service-tier preference is unchanged. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.
    */
   errorCode?: string;
   /**
-   * Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "context_limit", "query")
+   * Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "capacity", "context_limit", "query")
    */
   errorType: string;
   /**
@@ -3032,6 +3069,10 @@ export interface ErrorData {
    * What the user must do to recover, when the runtime knows of an action. The `message` never names a client affordance, so a client that offers one — a slash command, a settings pane, a link — renders it from this value.
    */
   remediation?: RemediationAction;
+  /**
+   * Seconds the provider suggested waiting before retrying, when it supplied one. Set on `errorCode: "flex_capacity_unavailable"` when the flex service tier had no capacity within the wait budget.
+   */
+  retryAfterSeconds?: number;
   /**
    * Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation
    */
@@ -3779,6 +3820,12 @@ export interface ModelChangeData {
    */
   reasoningSummary?: ReasoningSummary;
   /**
+   * Service tier preference after the model configuration change. Omitted when the session has no preference or in older session histories.
+   *
+   * @experimental
+   */
+  serviceTier?: ServiceTierOptions;
+  /**
    * Origin of the effective model change, when known.
    */
   source?: ModelChangeSource;
@@ -3786,6 +3833,58 @@ export interface ModelChangeData {
    * Output verbosity level after the model change, if applicable
    */
   verbosity?: Verbosity;
+}
+/**
+ * Session event "session.service_tier_changed". The session service-tier preference changed. This durable event restores the preference on resume.
+ */
+/** @experimental */
+export interface ServiceTierChangedEvent {
+  /**
+   * Sub-agent instance identifier. Absent for events from the root/main agent and session-level events.
+   */
+  agentId?: string;
+  /**
+   * Whether this physical journal record belongs to a replay checkpoint rather than original session history.
+   */
+  checkpoint?: boolean;
+  /**
+   * The session service-tier preference changed. This durable event restores the preference on resume.
+   */
+  data: ServiceTierChangedData;
+  /**
+   * When true, the event is transient and not persisted to the session event log on disk
+   */
+  ephemeral?: boolean;
+  /**
+   * Unique event identifier (UUID v4), generated when the event is emitted
+   */
+  id: string;
+  /**
+   * ISO 8601 time the event happened, when it was recorded elsewhere and copied into this session later, such as a sub-agent's event forwarded to its parent. The envelope `timestamp` is when this copy was recorded.
+   */
+  occurredAt?: string;
+  /**
+   * ID of the chronologically preceding event in the session, forming a linked chain. Null for the first event.
+   */
+  parentId: string | null;
+  /**
+   * ISO 8601 timestamp when the event was created
+   */
+  timestamp: string;
+  /**
+   * Type discriminator. Always "session.service_tier_changed".
+   */
+  type: "session.service_tier_changed";
+}
+/**
+ * The session service-tier preference changed. This durable event restores the preference on resume.
+ */
+/** @experimental */
+export interface ServiceTierChangedData {
+  /**
+   * The new service-tier preference.
+   */
+  serviceTier: ServiceTierOptions;
 }
 /**
  * Session event "session.model_deselected". The model the user had explicitly selected is no longer available, because the host that published it withdrew it, so the session no longer has an explicit selection. The next turn resolves a default as though the user had never chosen a model. Clients should stop presenting the previous model as selected. This event is durable because resume rebuilds the selected model from the event log; without it a resumed session would restore a model its provider no longer serves. Reasoning effort, verbosity, and other session-level preferences are deliberately unchanged, because they belong to the session rather than to the model.
@@ -8373,6 +8472,85 @@ export interface ToolTurnBudget {
   used: number;
 }
 /**
+ * Session event "assistant.service_tier_wait". An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.
+ */
+/** @experimental */
+export interface AssistantServiceTierWaitEvent {
+  /**
+   * Sub-agent instance identifier. Absent for events from the root/main agent and session-level events.
+   */
+  agentId?: string;
+  /**
+   * Whether this physical journal record belongs to a replay checkpoint rather than original session history.
+   */
+  checkpoint?: boolean;
+  /**
+   * An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.
+   */
+  data: AssistantServiceTierWaitData;
+  /**
+   * Always true for events that are transient and not persisted to the session event log on disk.
+   */
+  ephemeral: true;
+  /**
+   * Unique event identifier (UUID v4), generated when the event is emitted
+   */
+  id: string;
+  /**
+   * ISO 8601 time the event happened, when it was recorded elsewhere and copied into this session later, such as a sub-agent's event forwarded to its parent. The envelope `timestamp` is when this copy was recorded.
+   */
+  occurredAt?: string;
+  /**
+   * ID of the chronologically preceding event in the session, forming a linked chain. Null for the first event.
+   */
+  parentId: string | null;
+  /**
+   * ISO 8601 timestamp when the event was created
+   */
+  timestamp: string;
+  /**
+   * Type discriminator. Always "assistant.service_tier_wait".
+   */
+  type: "assistant.service_tier_wait";
+}
+/**
+ * An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.
+ */
+export interface AssistantServiceTierWaitData {
+  /**
+   * One-based number of this capacity wait within the model request
+   */
+  attempt: number;
+  /**
+   * Message ids of output from the refused attempt that clients should discard
+   */
+  discardedMessageIds?: string[];
+  /**
+   * Reasoning ids from the refused attempt that clients should discard
+   */
+  discardedReasoningIds?: string[];
+  /**
+   * Model identifier used for the refused request
+   */
+  model?: string;
+  /**
+   * Seconds of the service-tier wait budget left after this wait
+   */
+  remainingBudgetSeconds: number;
+  /**
+   * Seconds the runtime waits before retrying
+   */
+  retryAfterSeconds: number;
+  /**
+   * Service tier the runtime will retry
+   */
+  serviceTier: string;
+  /**
+   * Identifier of the turn whose model request is waiting
+   */
+  turnId: string;
+}
+/**
  * Session event "assistant.intent". Agent intent description for current activity or plan
  */
 export interface AssistantIntentEvent {
@@ -10922,8 +11100,6 @@ export interface ToolExecutionStartData {
   model?: string;
   /**
    * Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.
-   *
-   * @experimental
    */
   programToolCallId?: string;
   /**
@@ -11230,8 +11406,6 @@ export interface ToolExecutionCompleteData {
   model?: string;
   /**
    * Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.
-   *
-   * @experimental
    */
   programToolCallId?: string;
   /**
@@ -13534,6 +13708,10 @@ export interface PermissionSandboxPathGrant {
    * readonlyPaths entries the grant removes, exactly as written in the policy, because a read-only entry for the same location would otherwise keep the path read-only. A host that persists the path must remove these entries from its stored readonlyPaths too.
    */
   removedReadonlyPaths?: string[];
+  /**
+   * True when the blocked operation is a shell command that is not proven read-only, so re-running it after the grant could repeat steps it already completed. Hosts can then also offer to accept the grant without re-running, with session.sandbox.grantPathWithoutRerunForRequest. Absent when re-running is safe or the operation is not a shell command.
+   */
+  rerunMayRepeatSideEffects?: boolean;
 }
 /**
  * File write permission request

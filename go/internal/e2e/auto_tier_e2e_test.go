@@ -175,12 +175,12 @@ func TestAutoTierE2E(t *testing.T) {
 		fastSessionID := fastSession.SessionID
 		tierlessSessionID := tierlessSession.SessionID
 
-		if _, err := fastSession.SendAndWait(t.Context(), copilot.MessageOptions{
+		if _, err := fastSession.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Reply with exactly AUTO_TIER_COLD_RESUME_READY.",
 		}); err != nil {
 			t.Fatalf("Fast session turn failed: %v", err)
 		}
-		if _, err := tierlessSession.SendAndWait(t.Context(), copilot.MessageOptions{
+		if _, err := tierlessSession.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Reply with exactly AUTO_TIER_TIERLESS_READY.",
 		}); err != nil {
 			t.Fatalf("Tierless session turn failed: %v", err)
@@ -306,7 +306,7 @@ func TestAutoTierE2E(t *testing.T) {
 			t.Fatalf("Unexpected state before turn: %+v", beforeTurn)
 		}
 
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Reply with exactly AUTO_TIER_FAST_COMMITTED.",
 		}); err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
@@ -344,7 +344,7 @@ func TestAutoTierE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 		sessionID := session.SessionID
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Reply with exactly AUTO_TIER_INITIAL_READY.",
 		}); err != nil {
 			t.Fatalf("Initial SendAndWait failed: %v", err)
@@ -382,7 +382,7 @@ func TestAutoTierE2E(t *testing.T) {
 			t.Fatalf("Unexpected staged result: %+v", staged)
 		}
 
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Reply with exactly AUTO_TIER_FAILURE_RECOVERED.",
 		}); err != nil {
 			t.Fatalf("Failure-path SendAndWait failed: %v", err)

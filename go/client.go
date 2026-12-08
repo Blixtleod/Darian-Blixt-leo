@@ -1448,6 +1448,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 	req.AllowMultipleToolCalls = config.AllowMultipleToolCalls
 	req.ReasoningSummary = config.ReasoningSummary
 	req.ContextTier = config.ContextTier
+	req.ServiceTier = config.ServiceTier
 	req.ConfigDir = config.ConfigDirectory
 	req.EnableConfigDiscovery = config.EnableConfigDiscovery
 	req.ExtensionSources = config.ExtensionSources
@@ -2012,6 +2013,7 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 	req.AllowMultipleToolCalls = config.AllowMultipleToolCalls
 	req.ReasoningSummary = config.ReasoningSummary
 	req.ContextTier = config.ContextTier
+	req.ServiceTier = config.ServiceTier
 	systemMessage := c.systemMessageForMode(config.SystemMessage)
 	wireSystemMessage, transformCallbacks := extractTransformCallbacks(systemMessage)
 	req.SystemMessage = wireSystemMessage

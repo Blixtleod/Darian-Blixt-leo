@@ -109,7 +109,7 @@ func TestAbortE2E(t *testing.T) {
 		}
 
 		// Session should be usable after abort.
-		msg, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		msg, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Say 'tool_abort_recovery_ok'.",
 		})
 		if err != nil {

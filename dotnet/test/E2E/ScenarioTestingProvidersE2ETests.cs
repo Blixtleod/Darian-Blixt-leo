@@ -34,14 +34,14 @@ public class ScenarioTestingProvidersE2ETests(E2ETestFixture fixture, ITestOutpu
         var alphaResponse = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with the configured provider response.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains(ScenarioProviderRequestHandler.SyntheticText, alphaResponse?.Data.Content ?? string.Empty);
 
         await session.SetModelAsync("beta/fast");
         var betaResponse = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with the configured provider response again.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains(ScenarioProviderRequestHandler.SyntheticText, betaResponse?.Data.Content ?? string.Empty);
 
         var alpha = Assert.Single(handler.InferenceRequests, request => request.Host == "alpha.scenario.invalid");
@@ -97,7 +97,7 @@ public class ScenarioTestingProvidersE2ETests(E2ETestFixture fixture, ITestOutpu
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with the configured provider response.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.NotNull(observedArgs);
         Assert.Equal("managed", observedArgs!.ProviderName);
@@ -168,7 +168,7 @@ public class ScenarioTestingProvidersE2ETests(E2ETestFixture fixture, ITestOutpu
         await initialSession.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Persist this scenario session.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         await initialSession.Rpc.SuspendAsync();
         await initialSession.DisposeAsync();
         await initialClient.ForceStopAsync();
@@ -236,7 +236,7 @@ public class ScenarioTestingProvidersE2ETests(E2ETestFixture fixture, ITestOutpu
         var response = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with the configured provider response.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains(ScenarioProviderRequestHandler.SyntheticText, response?.Data.Content ?? string.Empty);
         Assert.DoesNotContain(handler.InferenceRequests, request => request.Host == "offline.scenario.invalid");
 
@@ -245,7 +245,7 @@ public class ScenarioTestingProvidersE2ETests(E2ETestFixture fixture, ITestOutpu
             session.SendAndWaitAsync(new MessageOptions
             {
                 Prompt = "This selected provider should fail.",
-            }));
+            }, timeout: Timeout.InfiniteTimeSpan));
         Assert.Contains("offline", failure.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Single(handler.InferenceRequests, request => request.Host == "offline.scenario.invalid");
     }

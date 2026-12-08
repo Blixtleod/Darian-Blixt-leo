@@ -158,6 +158,7 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         "session.model.getSelectionPolicy",
         &["model", "getSelectionPolicy"],
     ),
+    ("session.model.setServiceTier", &["model", "setServiceTier"]),
     (
         "session.model.getRepositoryPolicy",
         &["model", "getRepositoryPolicy"],
@@ -429,6 +430,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     (
         "session.sandbox.grantPathForRequest",
         &["sandbox", "grantPathForRequest"],
+    ),
+    (
+        "session.sandbox.grantPathWithoutRerunForRequest",
+        &["sandbox", "grantPathWithoutRerunForRequest"],
     ),
     (
         "session.sandbox.ensureEnforcementAvailable",
@@ -26728,6 +26733,37 @@ impl<'a> SessionRpcModel<'a> {
             .await
     }
 
+    /// Updates the session's service tier preference without changing the selected model or its other settings.
+    ///
+    /// Wire method: `session.model.setServiceTier`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Service tier preference to apply to the session's model requests.
+    ///
+    /// # Returns
+    ///
+    /// The service tier preference recorded on the session. The runtime applies it from the next model request, including tool continuations and retries in the current turn.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn set_service_tier(
+        &self,
+        params: ModelSetServiceTierRequest,
+    ) -> Result<ModelSetServiceTierResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(rpc_methods::SESSION_MODEL_SETSERVICETIER, Some(wire_params))
+            .await
+    }
+
     /// Reads canonical repository model restrictions and fallback choice for a directory supplied by the session's host. SDK applications use this to present repository restrictions separately from catalog pricing and host allowlists. The runtime inspects the supplied directory on this host, even for a relay session; it never substitutes the session directory. Missing or empty cwd returns a deny-all policy and a notice only once per runtime process. This read does not change model selection or host restrictions. Policy load errors reject the request.
     ///
     /// Wire method: `session.model.getRepositoryPolicy`.
@@ -31038,7 +31074,7 @@ impl<'a> SessionRpcSandbox<'a> {
             .await
     }
 
-    /// Adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, so the blocked operation re-runs inside the sandbox rather than outside it. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves.
+    /// Adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, so the blocked operation re-runs inside the sandbox rather than outside it. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves. To accept the grant without re-running a blocked shell command, use session.sandbox.grantPathWithoutRerunForRequest.
     ///
     /// Wire method: `session.sandbox.grantPathForRequest`.
     ///
@@ -31067,6 +31103,40 @@ impl<'a> SessionRpcSandbox<'a> {
             .client()
             .call_typed(
                 rpc_methods::SESSION_SANDBOX_GRANTPATHFORREQUEST,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Like session.sandbox.grantPathForRequest, adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, but does not re-run the blocked shell command: the tool returns the blocked run's result to the agent with a note saying what was granted, so steps that run already completed are not repeated. Offer it when the request's sandboxPathGrant has rerunMayRepeatSideEffects. Only shell command requests are accepted. Runtimes that predate this method reject it as method-not-found and leave the request pending, so a host never gets a re-run it did not ask for. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves.
+    ///
+    /// Wire method: `session.sandbox.grantPathWithoutRerunForRequest`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Request to accept the sandbox path grant offered on an active sandbox escalation permission prompt.
+    ///
+    /// # Returns
+    ///
+    /// Result of accepting a sandbox path grant.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn grant_path_without_rerun_for_request(
+        &self,
+        params: SandboxGrantPathForRequestRequest,
+    ) -> Result<SandboxGrantPathForRequestResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_SANDBOX_GRANTPATHWITHOUTRERUNFORREQUEST,
                 Some(wire_params),
             )
             .await

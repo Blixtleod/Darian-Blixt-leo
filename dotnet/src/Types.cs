@@ -1073,7 +1073,6 @@ public sealed class PermissionInvocation
     /// <summary>
     /// Program invocation owning this permission request; absent for ordinary requests.
     /// </summary>
-    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
     public string? ProgramToolCallId { get; set; }
 
     /// <summary>
@@ -5749,6 +5748,18 @@ public class SessionInferenceOptions
     [JsonPropertyName("contextTier")]
     public ContextTier? ContextTier { get; set; }
 
+    /// <summary>
+    /// Service tier preference for the session's model requests.
+    /// </summary>
+    /// <remarks>
+    /// Leave unset to keep the session's current preference on resume. Flex applies only to
+    /// requests whose resolved model lists <c>flex</c> in
+    /// <see cref="Microsoft.Copilot.Rpc.Model.SupportedServiceTiers"/>; other requests use the standard tier.
+    /// </remarks>
+    [Experimental(Diagnostics.Experimental)]
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions? ServiceTier { get; set; }
+
     /// <summary>Per-property overrides for model capabilities, deep-merged over runtime defaults.</summary>
     [JsonPropertyName("capabilities")]
     public ModelCapabilitiesOverride? Capabilities { get; set; }
@@ -5818,6 +5829,9 @@ public class SessionInferenceOptions
         copy.ReasoningEffort = this.ReasoningEffort;
         copy.ReasoningSummary = this.ReasoningSummary;
         copy.ContextTier = this.ContextTier;
+        copy.ServiceTier = this.ServiceTier is not null
+            ? new ServiceTierOptions { Tier = this.ServiceTier.Tier, TimeoutSeconds = this.ServiceTier.TimeoutSeconds }
+            : null;
         copy.Capabilities = this.Capabilities;
         copy.EnableCitations = this.EnableCitations;
         copy.Providers = this.Providers is not null ? [.. this.Providers] : null;

@@ -288,6 +288,22 @@ public final class SessionModelApi {
     }
 
     /**
+     * Updates the session's service tier preference without changing the selected model or its other settings.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    public CompletableFuture<SessionModelSetServiceTierResult> setServiceTier(SessionModelSetServiceTierParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.model.setServiceTier", _p, SessionModelSetServiceTierResult.class);
+    }
+
+    /**
      * Reads canonical repository model restrictions and fallback choice for a directory supplied by the session's host. SDK applications use this to present repository restrictions separately from catalog pricing and host allowlists. The runtime inspects the supplied directory on this host, even for a relay session; it never substitutes the session directory. Missing or empty cwd returns a deny-all policy and a notice only once per runtime process. This read does not change model selection or host restrictions. Policy load errors reject the request.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

@@ -10,6 +10,7 @@ package com.microsoft.copilot.generated.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.microsoft.copilot.CopilotExperimental;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.processing.Generated;
@@ -44,6 +45,9 @@ public record Model(
     @JsonProperty("defaultReasoningEffort") String defaultReasoningEffort,
     /** Context-window tiers this model offers, when the provider advertises them independently of tiered token pricing. Copilot models carry their tiers in `billing.tokenPrices`; a provider that has no pricing to publish (an agent host reached over AHP, for example) declares them here instead, so the model picker can still offer the tier toggle. */
     @JsonProperty("supportedContextTiers") List<String> supportedContextTiers,
+    /** Service tiers this model accepts in addition to the standard tier, for example `flex`. Absent when the model advertises none. */
+    @CopilotExperimental
+    @JsonProperty("supportedServiceTiers") List<String> supportedServiceTiers,
     /** Model capability category for grouping in the model picker */
     @JsonProperty("modelPickerCategory") ModelPickerCategory modelPickerCategory,
     /** Relative cost tier for token-based billing users */
@@ -93,6 +97,7 @@ public record Model(
         private List<String> supportedReasoningEfforts;
         private String defaultReasoningEffort;
         private List<String> supportedContextTiers;
+        private List<String> supportedServiceTiers;
         private ModelPickerCategory modelPickerCategory;
         private ModelPickerPriceCategory modelPickerPriceCategory;
         private ModelWarningText warningText;
@@ -214,6 +219,18 @@ public record Model(
         }
 
         /**
+         * Sets the {@code supportedServiceTiers} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder supportedServiceTiers(List<String> value) {
+            this.supportedServiceTiers = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code modelPickerCategory} property.
          * @param value the property value
          * @return this builder
@@ -322,7 +339,7 @@ public record Model(
             if (id == null) throw new IllegalStateException("Missing required property: id");
             if (name == null) throw new IllegalStateException("Missing required property: name");
             if (capabilities == null) throw new IllegalStateException("Missing required property: capabilities");
-            return new Model(id, name, capabilities, metadata, vendor, policy, billing, supportedReasoningEfforts, defaultReasoningEffort, supportedContextTiers, modelPickerCategory, modelPickerPriceCategory, warningText, infoMessages, warningMessages, provider, customModel, utility, issues);
+            return new Model(id, name, capabilities, metadata, vendor, policy, billing, supportedReasoningEfforts, defaultReasoningEffort, supportedContextTiers, supportedServiceTiers, modelPickerCategory, modelPickerPriceCategory, warningText, infoMessages, warningMessages, provider, customModel, utility, issues);
         }
     }
 }

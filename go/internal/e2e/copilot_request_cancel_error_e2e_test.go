@@ -73,7 +73,7 @@ func TestCopilotRequestError(t *testing.T) {
 
 	// The transport throws on inference; the agent layer surfaces it as an
 	// error or an event rather than hanging.
-	_, sendErr := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say OK."})
+	_, sendErr := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say OK."})
 	_ = session.Disconnect()
 
 	transport.mu.Lock()

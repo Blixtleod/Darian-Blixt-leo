@@ -550,8 +550,6 @@ type PermissionInvocation struct {
 	ManagedSettingsEnabled bool
 	// ProgramToolCallID identifies the owning program invocation, or is nil for
 	// ordinary requests.
-	//
-	// Experimental: this API may change or be removed.
 	ProgramToolCallID *string
 }
 
@@ -2023,6 +2021,13 @@ type sessionOptions struct {
 	// ContextTier pins the session to a context window tier for models that support it.
 	// Use ContextTierDefault or ContextTierLongContext for the currently known tiers.
 	ContextTier ContextTier
+	// ServiceTier sets the session's service tier preference. Nil omits the option,
+	// keeping the session's current preference on resume. Flex applies only to requests
+	// whose resolved model lists "flex" in ModelInfo.SupportedServiceTiers; otherwise
+	// requests use the standard tier.
+	//
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions
 	// ConfigDirectory overrides the default configuration directory location.
 	// When specified, the session will use this directory for storing config and state.
 	ConfigDirectory string
@@ -3103,6 +3108,13 @@ type resumeOptions struct {
 	// ContextTier pins the session to a context window tier for models that support it.
 	// Use ContextTierDefault or ContextTierLongContext for the currently known tiers.
 	ContextTier ContextTier
+	// ServiceTier sets the session's service tier preference. Nil omits the option,
+	// keeping the session's current preference on resume. Flex applies only to requests
+	// whose resolved model lists "flex" in ModelInfo.SupportedServiceTiers; otherwise
+	// requests use the standard tier.
+	//
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions
 	// OnPermissionRequest is an optional handler for permission requests from the server.
 	// When nil, permission requests are surfaced as events and left pending for the
 	// consumer to resolve via pending permission RPCs.
@@ -3930,6 +3942,7 @@ type createSessionRequest struct {
 	ReasoningEffort                    string                         `json:"reasoningEffort,omitempty"`
 	ReasoningSummary                   ReasoningSummary               `json:"reasoningSummary,omitempty"`
 	ContextTier                        ContextTier                    `json:"contextTier,omitempty"`
+	ServiceTier                        *ServiceTierOptions            `json:"serviceTier,omitempty"`
 	Tools                              []sdkToolDefinition            `json:"tools,omitzero"`
 	SystemMessage                      *SystemMessageConfig           `json:"systemMessage,omitempty"`
 	AvailableTools                     []string                       `json:"availableTools"`
@@ -4054,6 +4067,7 @@ type resumeSessionRequest struct {
 	ReasoningEffort                    string                         `json:"reasoningEffort,omitempty"`
 	ReasoningSummary                   ReasoningSummary               `json:"reasoningSummary,omitempty"`
 	ContextTier                        ContextTier                    `json:"contextTier,omitempty"`
+	ServiceTier                        *ServiceTierOptions            `json:"serviceTier,omitempty"`
 	Tools                              []sdkToolDefinition            `json:"tools,omitzero"`
 	SystemMessage                      *SystemMessageConfig           `json:"systemMessage,omitempty"`
 	AvailableTools                     []string                       `json:"availableTools"`

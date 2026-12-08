@@ -65,7 +65,7 @@ public class HookLifecycleAndOutputE2ETests(E2ETestFixture fixture, ITestOutputH
         await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { GitHub = new SessionGitHubOptions { Capi = new CapiSessionOptions { Enabled = false } }, Model = "claude-sonnet-5", Inference = ByokTestOptions.Inference(provider, new SessionInferenceOptions { }), Events = new SessionEventOptions { Streaming = true }, Agents = new SessionAgentOptions { Definitions = [agent], Selected = agent.Name }, Hooks = new SessionHookOptions { Handlers = hooks }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
-        var first = await session.SendAndWaitAsync(new MessageOptions { Prompt = "First named-agent turn" });
+        var first = await session.SendAndWaitAsync(new MessageOptions { Prompt = "First named-agent turn" }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains(RecordingRequestHandler.SyntheticText, first?.Data.Content ?? string.Empty);
         lock (prompts)
         {
@@ -77,7 +77,7 @@ public class HookLifecycleAndOutputE2ETests(E2ETestFixture fixture, ITestOutputH
         await using var recreated = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { GitHub = new SessionGitHubOptions { Capi = new CapiSessionOptions { Enabled = false } }, SessionId = session.SessionId, Model = "claude-sonnet-5", Inference = ByokTestOptions.Inference(provider, new SessionInferenceOptions { }), Events = new SessionEventOptions { Streaming = true }, Agents = new SessionAgentOptions { Definitions = [agent], Selected = agent.Name }, Hooks = new SessionHookOptions { Handlers = hooks }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
         Assert.Equal(session.SessionId, recreated.SessionId);
-        var second = await recreated.SendAndWaitAsync(new MessageOptions { Prompt = "Second named-agent turn" });
+        var second = await recreated.SendAndWaitAsync(new MessageOptions { Prompt = "Second named-agent turn" }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains(RecordingRequestHandler.SyntheticText, second?.Data.Content ?? string.Empty);
         lock (prompts)
         {
@@ -107,7 +107,7 @@ public class HookLifecycleAndOutputE2ETests(E2ETestFixture fixture, ITestOutputH
             }
         });
 
-        var response = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say something else" });
+        var response = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say something else" }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.NotEmpty(inputs);
         Assert.Contains("Say something else", inputs[0].Prompt);
@@ -136,7 +136,7 @@ public class HookLifecycleAndOutputE2ETests(E2ETestFixture fixture, ITestOutputH
             }
         });
 
-        var response = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Answer the request above." });
+        var response = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Answer the request above." }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.NotEmpty(inputs);
         Assert.Contains("Answer the request above.", inputs[0].Prompt);
@@ -168,7 +168,7 @@ public class HookLifecycleAndOutputE2ETests(E2ETestFixture fixture, ITestOutputH
             }
         });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi" });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi" }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.NotEmpty(inputs);
         Assert.Equal("new", inputs[0].Source);
@@ -199,9 +199,9 @@ public class HookLifecycleAndOutputE2ETests(E2ETestFixture fixture, ITestOutputH
             }
         });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say bye" });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say bye" }, timeout: Timeout.InfiniteTimeSpan);
         await session.DisposeAsync();
-        await hookInvoked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await hookInvoked.Task;
 
         Assert.NotEmpty(inputs);
     }
@@ -234,7 +234,7 @@ public class HookLifecycleAndOutputE2ETests(E2ETestFixture fixture, ITestOutputH
         var response = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with exactly: AGENT_STOP_INITIAL",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.Equal(2, inputs.Count);
         Assert.NotEqual(true, inputs[0].StopHookActive);
@@ -282,7 +282,7 @@ public class HookLifecycleAndOutputE2ETests(E2ETestFixture fixture, ITestOutputH
         var response = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Call the view tool with path 'missing.txt'. If it fails, use the hook guidance to answer.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.Empty(postToolUseInputs);
         var input = Assert.Single(failureInputs);

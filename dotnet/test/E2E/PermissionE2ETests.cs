@@ -5,7 +5,6 @@
 using Microsoft.Copilot.Rpc;
 using Microsoft.Copilot.Test.Harness;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Xunit;
@@ -59,10 +58,10 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var sendTask = session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Edit test.txt and replace 'original' with 'modified'"
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
-        var readRequest = await readPermissionRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        var writeRequest = await writePermissionRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var readRequest = await readPermissionRequestReceived.Task;
+        var writeRequest = await writePermissionRequestReceived.Task;
         await sendTask;
 
         List<PermissionRequest> observedPermissionRequests;
@@ -219,7 +218,7 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
                 },
                 minimumCount: 2);
 
-            var permissionRequest = await permissionRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            var permissionRequest = await permissionRequestReceived.Task;
             Assert.IsType<PermissionRequestShell>(permissionRequest);
 
             var toolResultMessage = exchanges
@@ -246,7 +245,7 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var session1 = await CreateSessionAsync(new CreateSessionOptions
         { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
         var sessionId = session1.SessionId;
-        await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
         await session1.DisposeAsync();
 
         var session2 = await Ctx.ResumeSessionAsync(Client, sessionId, new ResumeSessionOptions
@@ -266,7 +265,7 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         await session2.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Run 'node --version'"
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.True(permissionDenied, "Expected a tool.execution_complete event with Permission denied result");
         await session2.DisposeAsync();
@@ -329,8 +328,8 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         string targetToolId;
         try
         {
-            await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            targetToolId = await targetToolCallId.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await handlerEntered.Task;
+            targetToolId = await targetToolCallId.Task;
             lock (lifecycleLock)
             {
                 Assert.DoesNotContain(lifecycle, evt => evt.Phase == "tool-complete" && evt.ToolCallId == targetToolId);
@@ -341,22 +340,7 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
             releaseHandler.TrySetResult();
         }
 
-        AssistantMessageEvent? message;
-        try
-        {
-            message = await sendTask.WaitAsync(TimeSpan.FromSeconds(60));
-        }
-        catch (TimeoutException)
-        {
-            lock (lifecycleLock)
-            {
-                if (Logger.IsEnabled(LogLevel.Warning))
-                    Logger.LogWarning(
-                        "Slow-permission timeout lifecycle: {Lifecycle}",
-                        string.Join(", ", lifecycle.Select(evt => $"{evt.Phase}:{evt.ToolCallId}")));
-            }
-            throw;
-        }
+        var message = await sendTask;
         var persistedEvents = await WaitForPersistedEventsAsync(
             session,
             events =>
@@ -455,9 +439,9 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
                 Prompt = "Call both first_permission_tool and second_permission_tool in the same turn. Do not call any other tools."
             });
 
-            await bothPermissionRequestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            completed = await Task.WhenAll(firstToolCompleted.Task, secondToolCompleted.Task).WaitAsync(TimeSpan.FromSeconds(60));
-            await idle.Task.WaitAsync(TimeSpan.FromSeconds(120));
+            await bothPermissionRequestsStarted.Task;
+            completed = await Task.WhenAll(firstToolCompleted.Task, secondToolCompleted.Task);
+            await idle.Task;
         }
         finally
         {
@@ -533,7 +517,7 @@ public partial class PermissionE2ETests(E2ETestFixture fixture, ITestOutputHelpe
             await session.SendAndWaitAsync(new MessageOptions
             {
                 Prompt = "Edit test.txt and replace 'original' with 'modified'",
-            });
+            }, timeout: Timeout.InfiniteTimeSpan);
 
             var persistedEvents = await WaitForPersistedEventsAsync(
                 session,

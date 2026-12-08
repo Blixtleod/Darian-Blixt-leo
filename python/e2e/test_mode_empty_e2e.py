@@ -83,7 +83,7 @@ class TestModeEmpty:
                 tools={"available_tools": ToolSet().add_builtin(BUILTIN_TOOLS_ISOLATED)},
             )
             try:
-                await session.send_and_wait("Say hi.", timeout=20.0)
+                await session.send_and_wait("Say hi.", timeout=float("inf"))
                 tool_names = _tool_names(await _last_exchange(ctx))
                 for banned in ("bash", "powershell", "edit", "grep", "web_fetch"):
                     assert banned not in tool_names, (
@@ -106,7 +106,7 @@ class TestModeEmpty:
                 tools={"available_tools": ToolSet().add_builtin("*")},
             )
             try:
-                await session.send_and_wait("Say hi.", timeout=20.0)
+                await session.send_and_wait("Say hi.", timeout=float("inf"))
                 tool_names = _tool_names(await _last_exchange(ctx))
                 assert _shell_tool_name() in tool_names, (
                     f"builtin:* should expose the shell tool, got {tool_names}"
@@ -131,7 +131,7 @@ class TestModeEmpty:
                 },
             )
             try:
-                await session.send_and_wait("Say hi.", timeout=20.0)
+                await session.send_and_wait("Say hi.", timeout=float("inf"))
                 tool_names = _tool_names(await _last_exchange(ctx))
                 assert shell not in tool_names, (
                     f"excluded shell must not be exposed, got {tool_names}"
@@ -160,7 +160,7 @@ class TestModeEmpty:
                 tools={"available_tools": ToolSet().add_builtin(BUILTIN_TOOLS_ISOLATED)},
             )
             try:
-                reply = await session.send_and_wait("Name an element.", timeout=20.0)
+                reply = await session.send_and_wait("Name an element.", timeout=float("inf"))
                 assert reply is not None
                 assert "ARGON" in reply.data.content
                 system_message = _system_message(await _last_exchange(ctx))

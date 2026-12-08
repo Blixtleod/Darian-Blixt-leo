@@ -2467,7 +2467,8 @@ class TestClientShutdown:
         client._sessions["session-1"] = session
         await asyncio.wait_for(started.wait(), timeout=1)
 
-        client._client = Mock(_loop=asyncio.get_running_loop())
+        client._client = JsonRpcClient(Mock())
+        client._client._loop = asyncio.get_running_loop()
         await asyncio.to_thread(client._handle_connection_close)
 
         await asyncio.wait_for(cancelled.wait(), timeout=1)
@@ -2482,7 +2483,8 @@ class TestClientShutdown:
         loop = Mock()
         loop.is_closed.return_value = False
         loop.call_soon_threadsafe.side_effect = RuntimeError("Event loop is closed")
-        client._client = Mock(_loop=loop)
+        client._client = JsonRpcClient(Mock())
+        client._client._loop = loop
         client._sessions["session-1"] = session
         client._github_token_providers["registration-1"] = Mock()
 
@@ -2490,6 +2492,52 @@ class TestClientShutdown:
 
         assert client._sessions == {"session-1": session}
         assert client._github_token_providers == {}
+
+    @pytest.mark.parametrize("network", [False, True])
+    def test_connection_close_waits_for_interrupted_notification_delivery(
+        self, monkeypatch, network
+    ):
+        client = CopilotClient(
+            mode="coding-agent",
+            runtime=RuntimeConnection.for_tcp("localhost", 1234),
+            network={"resolve_proxy": lambda request: None} if network else None,
+        )
+        rpc = client._client = JsonRpcClient(Mock())
+        loop = rpc._loop = asyncio.new_event_loop()
+        session = CopilotSession("session-1", Mock())
+        client._sessions["session-1"] = session
+        events = []
+
+        async def register():
+            client._register_client_global_handlers()
+
+        def notify(method, params):
+            events.append(method)
+            if method == "interrupt":
+                raise KeyboardInterrupt
+
+        try:
+            loop.run_until_complete(register())
+            if network:
+                monkeypatch.setattr(
+                    client._network_adapter, "cancel_pending", lambda: events.append("network")
+                )
+            monkeypatch.setattr(
+                session, "_cancel_pending_external_tools", lambda: events.append("tools")
+            )
+            rpc.set_notification_handler(notify)
+            rpc._handle_message({"method": "interrupt"})
+            rpc._handle_message({"method": "remaining"})
+            rpc.on_close()
+            with pytest.raises(KeyboardInterrupt):
+                loop.run_forever()
+            loop.run_until_complete(asyncio.sleep(0))
+        finally:
+            loop.close()
+
+        # Close cleanup must not overtake notifications received before the connection closed.
+        assert events[:2] == ["interrupt", "remaining"]
+        assert sorted(events[2:]) == (["network", "tools"] if network else ["tools"])
 
 
 class TestPermissionHandlerOptional:
@@ -3853,6 +3901,48 @@ class TestCreateSessionConfig:
             await client.create_session(permissions={"on_request": PermissionHandler.approve_all})
             assert "managedSettings" not in captured["session.create"].get("policy", {})
             assert "interactiveUser" not in captured["session.create"].get("github", {})
+        finally:
+            await client.force_stop()
+
+    @pytest.mark.asyncio
+    async def test_create_and_resume_session_forward_service_tier(self):
+        from copilot import ServiceTier, ServiceTierOptions
+
+        client = CopilotClient(
+            mode="coding-agent", runtime=RuntimeConnection.for_spawned_stdio(path=CLI_PATH)
+        )
+        await client.start()
+        try:
+            captured = {}
+
+            async def mock_request(method, params, **kwargs):
+                captured[method] = params
+                if method in ("session.create", "session.resume"):
+                    result = {"sessionId": params.get("sessionId") or "session-1"}
+                    callback = kwargs.get("on_response_inline")
+                    if callback is not None:
+                        callback(result)
+                    return result
+                return {}
+
+            client._client.request = mock_request
+            session = await client.create_session(
+                permissions={"on_request": PermissionHandler.approve_all},
+                inference={
+                    "service_tier": ServiceTierOptions(tier=ServiceTier.FLEX, timeout_seconds=120)
+                },
+            )
+            await client.resume_session(
+                session.session_id,
+                permissions={"on_request": PermissionHandler.approve_all},
+                inference={"service_tier": ServiceTierOptions(tier=ServiceTier.DEFAULT)},
+            )
+
+            assert captured["session.create"]["inference"]["serviceTier"] == {
+                "tier": "flex",
+                "timeoutSeconds": 120,
+            }
+            assert captured["session.resume"]["inference"]["serviceTier"] == {"tier": "default"}
         finally:
             await client.force_stop()
 

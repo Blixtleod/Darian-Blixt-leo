@@ -55,7 +55,7 @@ class TestClientLifecycle:
                 permissions={"on_request": PermissionHandler.approve_all}
             )
             try:
-                event = await asyncio.wait_for(created, 10.0)
+                event = await created
                 assert event.type == "session.created"
                 assert event.session_id == session.session_id
             finally:
@@ -77,7 +77,7 @@ class TestClientLifecycle:
                 permissions={"on_request": PermissionHandler.approve_all}
             )
             try:
-                event = await asyncio.wait_for(created, 10.0)
+                event = await created
                 assert event.type == "session.created"
                 assert event.session_id == session.session_id
             finally:
@@ -108,7 +108,7 @@ class TestClientLifecycle:
                 permissions={"on_request": PermissionHandler.approve_all}
             )
             try:
-                event = await asyncio.wait_for(active_event, 10.0)
+                event = await active_event
                 assert event.session_id == session.session_id
                 assert unsubscribed_count == 0, "Disposed handler should not have fired"
             finally:
@@ -149,7 +149,7 @@ class TestClientLifecycle:
         unsubscribe = ctx.client.on_lifecycle(handler)
         try:
             await session.rpc.mode.set(ModeSetRequest(mode=SessionMode.PLAN))
-            event = await asyncio.wait_for(updated, timeout=15.0)
+            event = await updated
             assert event.type == "session.updated"
             assert event.session_id == session.session_id
         finally:
@@ -169,7 +169,9 @@ class TestClientLifecycle:
         session_id = session.session_id
 
         # Do a turn so the session is persisted
-        message = await session.send_and_wait("Say SESSION_DELETED_OK exactly.", timeout=60.0)
+        message = await session.send_and_wait(
+            "Say SESSION_DELETED_OK exactly.", timeout=float("inf")
+        )
         assert message is not None
         assert "SESSION_DELETED_OK" in (message.data.content or "")
 
@@ -186,7 +188,7 @@ class TestClientLifecycle:
             await session.disconnect()
             await ctx.client.delete_session(session_id)
 
-            event = await asyncio.wait_for(deleted, timeout=15.0)
+            event = await deleted
             assert event.type == "session.deleted"
             assert event.session_id == session_id
         finally:

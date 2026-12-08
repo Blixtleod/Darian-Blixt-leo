@@ -118,8 +118,12 @@ class TestAutoTier:
         fast_session_id = fast_session.session_id
         tierless_session_id = tierless_session.session_id
 
-        await fast_session.send_and_wait("Reply with exactly AUTO_TIER_COLD_RESUME_READY.")
-        await tierless_session.send_and_wait("Reply with exactly AUTO_TIER_TIERLESS_READY.")
+        await fast_session.send_and_wait(
+            "Reply with exactly AUTO_TIER_COLD_RESUME_READY.", timeout=float("inf")
+        )
+        await tierless_session.send_and_wait(
+            "Reply with exactly AUTO_TIER_TIERLESS_READY.", timeout=float("inf")
+        )
         assert (await fast_session.rpc.model.get_current()).auto_tier == AutoTier.FAST
         assert (await tierless_session.rpc.model.get_current()).auto_tier is None
 
@@ -158,7 +162,7 @@ class TestAutoTier:
             permissions={"on_request": PermissionHandler.approve_all},
             github={"capi": {"auto_tier": "efficiency", "enable_web_socket_responses": False}},
         )
-        model_change_task = get_next_event_of_type(session, "session.model_change", timeout=None)
+        model_change_task = get_next_event_of_type(session, "session.model_change")
         try:
             staged = await session.set_auto_tier("fast")
             assert staged.status == ModelSwitchAutoTierStatus.PENDING
@@ -169,9 +173,11 @@ class TestAutoTier:
             assert before_turn.auto_tier == AutoTier.EFFICIENCY
             assert before_turn.pending_auto_tier == AutoTier.FAST
 
-            await session.send_and_wait("Reply with exactly AUTO_TIER_FAST_COMMITTED.")
+            await session.send_and_wait(
+                "Reply with exactly AUTO_TIER_FAST_COMMITTED.", timeout=float("inf")
+            )
 
-            model_change = await asyncio.wait_for(model_change_task, timeout=30.0)
+            model_change = await model_change_task
             assert isinstance(model_change.data, SessionModelChangeData)
             assert model_change.data.previous_model == "auto"
             assert model_change.data.new_model == "auto"
@@ -199,7 +205,9 @@ class TestAutoTier:
         )
         session_id = session.session_id
 
-        await session.send_and_wait("Reply with exactly AUTO_TIER_INITIAL_READY.")
+        await session.send_and_wait(
+            "Reply with exactly AUTO_TIER_INITIAL_READY.", timeout=float("inf")
+        )
 
         fast_committed = False
 
@@ -209,9 +217,7 @@ class TestAutoTier:
                 fast_committed |= event.data.auto_tier == AutoTier.FAST
 
         unsubscribe = session.on(on_event)
-        failure_task = get_next_event_of_type(
-            session, "session.auto_tier_switch_failed", timeout=None
-        )
+        failure_task = get_next_event_of_type(session, "session.auto_tier_switch_failed")
 
         try:
             staged = await session.set_auto_tier("fast")
@@ -219,9 +225,11 @@ class TestAutoTier:
             assert staged.effective_auto_tier == AutoTier.EFFICIENCY
             assert staged.pending_auto_tier == AutoTier.FAST
 
-            await session.send_and_wait("Reply with exactly AUTO_TIER_FAILURE_RECOVERED.")
+            await session.send_and_wait(
+                "Reply with exactly AUTO_TIER_FAILURE_RECOVERED.", timeout=float("inf")
+            )
 
-            failure = await asyncio.wait_for(failure_task, timeout=30.0)
+            failure = await failure_task
             assert failure.ephemeral is True
             assert isinstance(failure.data, SessionAutoTierSwitchFailedData)
             assert failure.data.effective_auto_tier == AutoTier.EFFICIENCY

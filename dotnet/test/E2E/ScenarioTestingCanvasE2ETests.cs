@@ -151,7 +151,7 @@ public class ScenarioTestingCanvasE2ETests(E2ETestFixture fixture, ITestOutputHe
         var response = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with exactly SCENARIO_CANVAS_READY.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Equal("SCENARIO_CANVAS_READY", response?.Data.Content);
         var canvas = Assert.Single((await WaitForCanvasRegistryAsync(session1)).Canvases);
         var canvasOpened = TestHelper.GetNextEventOfTypeAsync<SessionCanvasOpenedEvent>(

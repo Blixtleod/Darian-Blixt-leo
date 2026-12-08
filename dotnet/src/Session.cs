@@ -3254,6 +3254,37 @@ public sealed partial class CopilotSession : IAsyncDisposable
     }
 
     /// <summary>
+    /// Changes the service tier preference without changing the selected model or any other
+    /// model setting.
+    /// </summary>
+    /// <remarks>
+    /// The preference applies from the session's next model request, including tool
+    /// continuations and retries in a turn already running. Flex is used only while the
+    /// resolved model lists <c>flex</c> in <see cref="Microsoft.Copilot.Rpc.Model.SupportedServiceTiers"/>;
+    /// otherwise requests use the standard tier and the session emits a
+    /// <c>session.warning</c> with warning type <c>service_tier_unsupported</c> when the
+    /// effective tier changes. Pass a <see cref="ServiceTier.Default"/> tier to turn flex off.
+    /// </remarks>
+    /// <param name="serviceTier">Service tier preference to record.</param>
+    /// <param name="cancellationToken">Optional cancellation token.</param>
+    /// <returns>
+    /// The preference recorded on the session. This confirms the preference, not the tier of
+    /// any particular request.
+    /// </returns>
+    /// <example>
+    /// <code>
+    /// await session.SetServiceTierAsync(new ServiceTierOptions { Tier = ServiceTier.Flex });
+    /// </code>
+    /// </example>
+    [Experimental(Diagnostics.Experimental)]
+    public async Task<ModelSetServiceTierResult> SetServiceTierAsync(ServiceTierOptions serviceTier, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(serviceTier);
+        ThrowIfDisposed();
+        return await Rpc.Model.SetServiceTierAsync(serviceTier, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
     /// Serializes a generated request and restores the <c>autoTier</c> property as an explicit null.
     /// </summary>
     /// <remarks>

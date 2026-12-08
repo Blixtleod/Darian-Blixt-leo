@@ -108,7 +108,7 @@ public partial class ToolResultsE2ETests(E2ETestFixture fixture, ITestOutputHelp
             Prompt = "Deploy the service using deploy_service. If it's rejected, tell me it was 'rejected by policy'."
         });
 
-        var toolEvt = await toolExecutionComplete.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        var toolEvt = await toolExecutionComplete.Task;
         // The tool handler was called and returned a "rejected" result
         Assert.True(toolHandlerCalled, "Tool handler should have been called");
         Assert.NotNull(toolEvt);

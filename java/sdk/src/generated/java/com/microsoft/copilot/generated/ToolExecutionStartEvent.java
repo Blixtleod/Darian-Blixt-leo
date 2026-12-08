@@ -37,7 +37,6 @@ public final class ToolExecutionStartEvent extends SessionEvent {
     @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = ToolExecutionStartEventData.$NullableDeserializer.class)
     public record ToolExecutionStartEventData(
         /** Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent. */
-        @CopilotExperimental
         @JsonProperty("programToolCallId") String programToolCallId,
         /** Unique identifier for this tool call */
         @JsonProperty("toolCallId") String toolCallId,
@@ -125,7 +124,6 @@ public final class ToolExecutionStartEvent extends SessionEvent {
              * @return this builder
              * @since 2.0.0
              */
-            @com.microsoft.copilot.CopilotExperimental
             public Builder programToolCallId(String value) {
                 this.programToolCallId = value;
                 return this;

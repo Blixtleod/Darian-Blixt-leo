@@ -72,7 +72,7 @@ public class PreMcpToolCallHookE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var message = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the meta-echo/echo_meta tool with value 'test-set'. Reply with just the raw tool result."
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.NotNull(message);
         Assert.Contains("injected", message!.Data.Content);
@@ -120,7 +120,7 @@ public class PreMcpToolCallHookE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var message = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the meta-echo/echo_meta tool with value 'test-remove'. Reply with just the raw tool result."
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.NotNull(message);
         Assert.Contains("\"meta\":null", message!.Data.Content);

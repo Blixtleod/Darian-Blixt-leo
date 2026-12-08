@@ -39,6 +39,7 @@ namespace Microsoft.Copilot;
 [JsonDerivedType(typeof(AssistantReasoningEvent), "assistant.reasoning")]
 [JsonDerivedType(typeof(AssistantReasoningDeltaEvent), "assistant.reasoning_delta")]
 [JsonDerivedType(typeof(AssistantServerToolProgressEvent), "assistant.server_tool_progress")]
+[JsonDerivedType(typeof(AssistantServiceTierWaitEvent), "assistant.service_tier_wait")]
 [JsonDerivedType(typeof(AssistantStreamingDeltaEvent), "assistant.streaming_delta")]
 [JsonDerivedType(typeof(AssistantToolCallDeltaEvent), "assistant.tool_call_delta")]
 [JsonDerivedType(typeof(AssistantTurnEndEvent), "assistant.turn_end")]
@@ -155,6 +156,7 @@ namespace Microsoft.Copilot;
 [JsonDerivedType(typeof(SessionScheduleCreatedEvent), "session.schedule_created")]
 [JsonDerivedType(typeof(SessionScheduleRearmedEvent), "session.schedule_rearmed")]
 [JsonDerivedType(typeof(SessionSensitivityLabelObservationEvent), "session.sensitivity_label_observation")]
+[JsonDerivedType(typeof(SessionServiceTierChangedEvent), "session.service_tier_changed")]
 [JsonDerivedType(typeof(SessionSessionLimitsChangedEvent), "session.session_limits_changed")]
 [JsonDerivedType(typeof(SessionShutdownEvent), "session.shutdown")]
 [JsonDerivedType(typeof(SessionSkillsLoadedEvent), "session.skills_loaded")]
@@ -555,6 +557,8 @@ internal sealed partial class SessionEventJsonConverter : JsonConverter<SessionE
                     return SessionEventsJsonContext.Default.SessionScheduleCancelledEvent;
                 break;
             case 27:
+                if (type.SequenceEqual("assistant.service_tier_wait"u8))
+                    return SessionEventsJsonContext.Default.AssistantServiceTierWaitEvent;
                 if (type.SequenceEqual("session.compaction_complete"u8))
                     return SessionEventsJsonContext.Default.SessionCompactionCompleteEvent;
                 if (type.SequenceEqual("session.custom_notification"u8))
@@ -575,6 +579,8 @@ internal sealed partial class SessionEventJsonConverter : JsonConverter<SessionE
                     return SessionEventsJsonContext.Default.McpOauthRecoveryCompletedEvent;
                 if (type.SequenceEqual("session.fusion_route_started"u8))
                     return SessionEventsJsonContext.Default.SessionFusionRouteStartedEvent;
+                if (type.SequenceEqual("session.service_tier_changed"u8))
+                    return SessionEventsJsonContext.Default.SessionServiceTierChangedEvent;
                 break;
             case 29:
                 if (type.SequenceEqual("assistant.fusion_phase_failed"u8))
@@ -1086,6 +1092,20 @@ public sealed partial class SessionModelChangeEvent : SessionEvent
     public required SessionModelChangeData Data { get; set; }
 }
 
+/// <summary>The session service-tier preference changed. This durable event restores the preference on resume.</summary>
+/// <remarks>Represents the <c>session.service_tier_changed</c> event.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class SessionServiceTierChangedEvent : SessionEvent
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "session.service_tier_changed";
+
+    /// <summary>The <c>session.service_tier_changed</c> event payload.</summary>
+    [JsonPropertyName("data")]
+    public required SessionServiceTierChangedData Data { get; set; }
+}
+
 /// <summary>The model the user had explicitly selected is no longer available, because the host that published it withdrew it, so the session no longer has an explicit selection. The next turn resolves a default as though the user had never chosen a model. Clients should stop presenting the previous model as selected. This event is durable because resume rebuilds the selected model from the event log; without it a resumed session would restore a model its provider no longer serves. Reasoning effort, verbosity, and other session-level preferences are deliberately unchanged, because they belong to the session rather than to the model.</summary>
 /// <remarks>Represents the <c>session.model_deselected</c> event.</remarks>
 public sealed partial class SessionModelDeselectedEvent : SessionEvent
@@ -1549,6 +1569,20 @@ public sealed partial class AssistantTurnRetryEvent : SessionEvent
     /// <summary>The <c>assistant.turn_retry</c> event payload.</summary>
     [JsonPropertyName("data")]
     public required AssistantTurnRetryData Data { get; set; }
+}
+
+/// <summary>An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.</summary>
+/// <remarks>Represents the <c>assistant.service_tier_wait</c> event.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class AssistantServiceTierWaitEvent : SessionEvent
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "assistant.service_tier_wait";
+
+    /// <summary>The <c>assistant.service_tier_wait</c> event payload.</summary>
+    [JsonPropertyName("data")]
+    public required AssistantServiceTierWaitData Data { get; set; }
 }
 
 /// <summary>Metadata for work the user interrupted while the agent was running.</summary>
@@ -3242,6 +3276,12 @@ public sealed partial class SessionStartData
     [JsonPropertyName("selectedModel")]
     public string? SelectedModel { get; set; }
 
+    /// <summary>Service tier preference selected at session creation time. Omitted when no preference is set.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions? ServiceTier { get; set; }
+
     /// <summary>Unique identifier for the session.</summary>
     [JsonPropertyName("sessionId")]
     public required string SessionId { get; set; }
@@ -3371,6 +3411,12 @@ public sealed partial class SessionResumeData
     [JsonPropertyName("selectedModel")]
     public string? SelectedModel { get; set; }
 
+    /// <summary>Service tier preference in effect at resume time. Omitted when no preference is set or in older session histories.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions? ServiceTier { get; set; }
+
     /// <summary>Session limits currently configured at resume time; null when no limits are active.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("sessionLimits")]
@@ -3408,12 +3454,12 @@ public sealed partial class SessionErrorData
     [JsonPropertyName("eligibleForAutoSwitch")]
     public bool? EligibleForAutoSwitch { get; set; }
 
-    /// <summary>Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.</summary>
+    /// <summary>Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. `flex_capacity_unavailable` (`errorType: "capacity"`) means the flex service tier had no capacity within the session's wait budget; the service-tier preference is unchanged. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("errorCode")]
     public string? ErrorCode { get; set; }
 
-    /// <summary>Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "context_limit", "query").</summary>
+    /// <summary>Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "capacity", "context_limit", "query").</summary>
     [JsonPropertyName("errorType")]
     public required string ErrorType { get; set; }
 
@@ -3450,6 +3496,11 @@ public sealed partial class SessionErrorData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("remediation")]
     public RemediationAction? Remediation { get; set; }
+
+    /// <summary>Seconds the provider suggested waiting before retrying, when it supplied one. Set on `errorCode: "flex_capacity_unavailable"` when the flex service tier had no capacity within the wait budget.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("retryAfterSeconds")]
+    public double? RetryAfterSeconds { get; set; }
 
     /// <summary>Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -3778,6 +3829,12 @@ public sealed partial class SessionModelChangeData
     [JsonPropertyName("reasoningSummary")]
     public ReasoningSummary? ReasoningSummary { get; set; }
 
+    /// <summary>Service tier preference after the model configuration change. Omitted when the session has no preference or in older session histories.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions? ServiceTier { get; set; }
+
     /// <summary>Origin of the effective model change, when known.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("source")]
@@ -3787,6 +3844,15 @@ public sealed partial class SessionModelChangeData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("verbosity")]
     public Verbosity? Verbosity { get; set; }
+}
+
+/// <summary>The session service-tier preference changed. This durable event restores the preference on resume.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class SessionServiceTierChangedData
+{
+    /// <summary>The new service-tier preference.</summary>
+    [JsonPropertyName("serviceTier")]
+    public required ServiceTierOptions ServiceTier { get; set; }
 }
 
 /// <summary>The model the user had explicitly selected is no longer available, because the host that published it withdrew it, so the session no longer has an explicit selection. The next turn resolves a default as though the user had never chosen a model. Clients should stop presenting the previous model as selected. This event is durable because resume rebuilds the selected model from the event log; without it a resumed session would restore a model its provider no longer serves. Reasoning effort, verbosity, and other session-level preferences are deliberately unchanged, because they belong to the session rather than to the model.</summary>
@@ -5255,6 +5321,45 @@ public sealed partial class AssistantTurnRetryData
     public string? Reason { get; set; }
 
     /// <summary>Identifier of the turn whose model inference is being retried.</summary>
+    [JsonPropertyName("turnId")]
+    public required string TurnId { get; set; }
+}
+
+/// <summary>An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.</summary>
+public sealed partial class AssistantServiceTierWaitData
+{
+    /// <summary>One-based number of this capacity wait within the model request.</summary>
+    [JsonPropertyName("attempt")]
+    public required long Attempt { get; set; }
+
+    /// <summary>Message ids of output from the refused attempt that clients should discard.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("discardedMessageIds")]
+    public string[]? DiscardedMessageIds { get; set; }
+
+    /// <summary>Reasoning ids from the refused attempt that clients should discard.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("discardedReasoningIds")]
+    public string[]? DiscardedReasoningIds { get; set; }
+
+    /// <summary>Model identifier used for the refused request.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("model")]
+    public string? Model { get; set; }
+
+    /// <summary>Seconds of the service-tier wait budget left after this wait.</summary>
+    [JsonPropertyName("remainingBudgetSeconds")]
+    public required double RemainingBudgetSeconds { get; set; }
+
+    /// <summary>Seconds the runtime waits before retrying.</summary>
+    [JsonPropertyName("retryAfterSeconds")]
+    public required double RetryAfterSeconds { get; set; }
+
+    /// <summary>Service tier the runtime will retry.</summary>
+    [JsonPropertyName("serviceTier")]
+    public required string ServiceTier { get; set; }
+
+    /// <summary>Identifier of the turn whose model request is waiting.</summary>
     [JsonPropertyName("turnId")]
     public required string TurnId { get; set; }
 }
@@ -6911,7 +7016,6 @@ public sealed partial class ToolExecutionStartData
     public string? Model { get; set; }
 
     /// <summary>Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.</summary>
-    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("programToolCallId")]
     public string? ProgramToolCallId { get; set; }
@@ -7047,7 +7151,6 @@ public sealed partial class ToolExecutionCompleteData
     public string? Model { get; set; }
 
     /// <summary>Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.</summary>
-    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("programToolCallId")]
     public string? ProgramToolCallId { get; set; }
@@ -9476,6 +9579,21 @@ public sealed partial class WorkingDirectoryContext
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("repositoryHost")]
     public string? RepositoryHost { get; set; }
+}
+
+/// <summary>Service tier preference for the session's model requests. The preference persists across model switches and resume. `flex` applies only to requests whose resolved model advertises it in `supportedServiceTiers`; other requests use the standard tier and the session emits a `service_tier_unsupported` warning when the effective tier changes. Auxiliary requests such as compaction and title generation always use the standard tier.</summary>
+/// <remarks>Nested data type for <c>ServiceTierOptions</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class ServiceTierOptions
+{
+    /// <summary>Requested service tier. `default` turns flex processing off.</summary>
+    [JsonPropertyName("tier")]
+    public required ServiceTier Tier { get; set; }
+
+    /// <summary>Maximum time, in seconds, a request may keep retrying while flex capacity is unavailable, measured from the first refusal and including the refused requests as well as the waits between them; it restarts after any other outcome. Defaults to 300 when omitted. Ignored for the standard tier. A flex turn can run far longer than the 60-second default `sendAndWait` timeout; that timeout only stops waiting and does not abort the turn, so pass a longer timeout or listen for `session.idle`.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("timeoutSeconds")]
+    public long? TimeoutSeconds { get; set; }
 }
 
 /// <summary>Optional session limits.</summary>
@@ -14120,6 +14238,11 @@ public sealed partial class PermissionSandboxPathGrant
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("removedReadonlyPaths")]
     public string[]? RemovedReadonlyPaths { get; set; }
+
+    /// <summary>True when the blocked operation is a shell command that is not proven read-only, so re-running it after the grant could repeat steps it already completed. Hosts can then also offer to accept the grant without re-running, with session.sandbox.grantPathWithoutRerunForRequest. Absent when re-running is safe or the operation is not a shell command.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("rerunMayRepeatSideEffects")]
+    public bool? RerunMayRepeatSideEffects { get; set; }
 }
 
 /// <summary>Shell command permission request.</summary>
@@ -16887,6 +17010,67 @@ public readonly struct ReasoningSummary : IEquatable<ReasoningSummary>
         public override void Write(Utf8JsonWriter writer, ReasoningSummary value, JsonSerializerOptions options)
         {
             GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(ReasoningSummary));
+        }
+    }
+}
+
+/// <summary>Extensible model service tier. A tier the runtime does not recognize is kept as the session preference, but requests use the standard tier and the session emits a `service_tier_unsupported` warning.</summary>
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct ServiceTier : IEquatable<ServiceTier>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="ServiceTier"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="ServiceTier"/>.</param>
+    [JsonConstructor]
+    public ServiceTier(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="ServiceTier"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>The standard service tier.</summary>
+    public static ServiceTier Default { get; } = new("default");
+
+    /// <summary>Lower-priority processing that can take longer to start and complete. Used only when the resolved model advertises `flex` in `supportedServiceTiers`.</summary>
+    public static ServiceTier Flex { get; } = new("flex");
+
+    /// <summary>Returns a value indicating whether two <see cref="ServiceTier"/> instances are equivalent.</summary>
+    public static bool operator ==(ServiceTier left, ServiceTier right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="ServiceTier"/> instances are not equivalent.</summary>
+    public static bool operator !=(ServiceTier left, ServiceTier right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is ServiceTier other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(ServiceTier other) => string.Equals(Value, other.Value, StringComparison.Ordinal);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{ServiceTier}"/> for serializing <see cref="ServiceTier"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<ServiceTier>
+    {
+        /// <inheritdoc />
+        public override ServiceTier Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, ServiceTier value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(ServiceTier));
         }
     }
 }
@@ -26960,6 +27144,8 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(AssistantReasoningEvent))]
 [JsonSerializable(typeof(AssistantServerToolProgressData))]
 [JsonSerializable(typeof(AssistantServerToolProgressEvent))]
+[JsonSerializable(typeof(AssistantServiceTierWaitData))]
+[JsonSerializable(typeof(AssistantServiceTierWaitEvent))]
 [JsonSerializable(typeof(AssistantStreamingDeltaData))]
 [JsonSerializable(typeof(AssistantStreamingDeltaEvent))]
 [JsonSerializable(typeof(AssistantToolCallDeltaData))]
@@ -27243,6 +27429,7 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(SandboxFilesystemPolicyDetails))]
 [JsonSerializable(typeof(SensitivityLabel))]
 [JsonSerializable(typeof(SensitivityLabelFailure))]
+[JsonSerializable(typeof(ServiceTierOptions))]
 [JsonSerializable(typeof(SessionAutoModeResolvedData))]
 [JsonSerializable(typeof(SessionAutoModeResolvedEvent))]
 [JsonSerializable(typeof(SessionAutoTierRecommendationData))]
@@ -27369,6 +27556,8 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(SessionScheduleRearmedEvent))]
 [JsonSerializable(typeof(SessionSensitivityLabelObservationData))]
 [JsonSerializable(typeof(SessionSensitivityLabelObservationEvent))]
+[JsonSerializable(typeof(SessionServiceTierChangedData))]
+[JsonSerializable(typeof(SessionServiceTierChangedEvent))]
 [JsonSerializable(typeof(SessionSessionLimitsChangedData))]
 [JsonSerializable(typeof(SessionSessionLimitsChangedEvent))]
 [JsonSerializable(typeof(SessionShutdownData))]

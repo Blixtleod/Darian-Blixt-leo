@@ -322,15 +322,8 @@ async fn listener_startup_failure_recovers_and_preserves_owner_session() {
                     .is_err()
             );
             sdk.get_events().await.unwrap();
-            drop(blocker);
             // Listener recovery is not process isolation: it runs inside the runtime.
-            let host = owner
-                .start_ahp_host(options.with_local_server(HostLocalServerOptions {
-                    port: Some(port.into()),
-                    ..Default::default()
-                }))
-                .await
-                .unwrap();
+            let host = owner.start_ahp_host(options).await.unwrap();
             let ahp = connect(&host).await;
             topology(&host, &owner, &home(ctx));
             host.dispose().await.unwrap();

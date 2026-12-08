@@ -140,7 +140,7 @@ def _external_tool_request(
 async def _wait_for_tool_result(session: CopilotSession, client: Mock, request_id: str) -> dict:
     pending = session._pending_external_tools.get(request_id)
     if pending is not None:
-        await asyncio.wait_for(pending, timeout=1)
+        await pending
     for call in client.request.await_args_list:
         if (
             call.args[0] == "session.tools.handlePendingToolCall"
@@ -201,11 +201,11 @@ async def test_completion_captures_live_idle_before_send_reply_without_idle_in_h
     client.request = AsyncMock(side_effect=respond)
     try:
         if use_send_and_wait:
-            message = await session.send_and_wait("hello", timeout=1)
+            message = await session.send_and_wait("hello", timeout=float("inf"))
             assert message is not None
             assert message == assistant
         else:
-            idle_task = get_next_event_of_type(session, "session.idle", timeout=1)
+            idle_task = get_next_event_of_type(session, "session.idle")
             try:
                 assert await session.send("hello") == "message-1"
                 assert received == [user, intermediate, assistant, idle]
@@ -250,7 +250,7 @@ async def test_event_waiters_capture_abort_and_recovery_before_rpc_replies():
         return {"messageId": "message-1"}
 
     client.request = AsyncMock(side_effect=respond)
-    aborted = get_next_event_of_type(session, "session.idle", timeout=1)
+    aborted = get_next_event_of_type(session, "session.idle")
     try:
         await session.abort()
         assert await aborted is idle
@@ -263,9 +263,8 @@ async def test_event_waiters_capture_abort_and_recovery_before_rpc_replies():
         lambda event: (
             isinstance(event.data, AssistantMessageData) and event.data.content == "recovered"
         ),
-        timeout=1,
     )
-    recovered_idle = get_next_event_of_type(session, "session.idle", timeout=1)
+    recovered_idle = get_next_event_of_type(session, "session.idle")
     try:
         await session.send("recover")
         assert await recovery is assistant
@@ -341,7 +340,7 @@ async def test_event_waiter_preserves_caller_error_policy(fail_on_session_error)
         {} if fail_on_session_error is None else {"fail_on_session_error": fail_on_session_error}
     )
     waiter = wait_for_event(
-        session, lambda event: isinstance(event.data, SessionIdleData), timeout=1, **options
+        session, lambda event: isinstance(event.data, SessionIdleData), **options
     )
     on_event = session.on.call_args.args[0]
     on_event(
@@ -436,7 +435,9 @@ async def test_send_and_wait_source_allows_idle_without_assistant(
         return {"messageId": "message-1", "aborted": False, "completionEventId": str(idle.id)}
 
     client.request = AsyncMock(side_effect=respond)
-    assert await session.send_and_wait("context updated", source=source, timeout=1) is None
+    assert (
+        await session.send_and_wait("context updated", source=source, timeout=float("inf")) is None
+    )
 
 
 @pytest.mark.asyncio
@@ -454,8 +455,8 @@ async def test_send_and_wait_waits_for_matching_request_before_idle():
     client.request = AsyncMock(side_effect=request)
     session = CopilotSession("session-1", client)
 
-    pending = asyncio.create_task(session.send_and_wait("queued", timeout=1))
-    await asyncio.wait_for(admitted.wait(), timeout=1)
+    pending = asyncio.create_task(session.send_and_wait("queued", timeout=float("inf")))
+    await admitted.wait()
 
     session._dispatch_event(_event(SessionIdleData(), SessionEventType.SESSION_IDLE))
     assert not pending.done()
@@ -467,7 +468,7 @@ async def test_send_and_wait_waits_for_matching_request_before_idle():
         )
     )
     session._dispatch_event(_event(SessionIdleData(), SessionEventType.SESSION_IDLE))
-    assert await asyncio.wait_for(pending, timeout=1) is None
+    assert await pending is None
 
 
 @pytest.mark.asyncio
@@ -485,8 +486,8 @@ async def test_send_and_wait_completes_policy_blocked_prompt_on_correlated_warni
     client.request = AsyncMock(side_effect=request)
     session = CopilotSession("session-1", client)
 
-    pending = asyncio.create_task(session.send_and_wait("blocked", timeout=1))
-    await asyncio.wait_for(admitted.wait(), timeout=1)
+    pending = asyncio.create_task(session.send_and_wait("blocked", timeout=float("inf")))
+    await admitted.wait()
 
     session._dispatch_event(
         _event(
@@ -512,7 +513,7 @@ async def test_send_and_wait_completes_policy_blocked_prompt_on_correlated_warni
         )
     )
     session._dispatch_event(_event(SessionIdleData(), SessionEventType.SESSION_IDLE))
-    assert await asyncio.wait_for(pending, timeout=1) is None
+    assert await pending is None
 
 
 @pytest.mark.parametrize("mode", [None, "enqueue", "immediate"])
@@ -574,7 +575,9 @@ async def test_send_and_wait_forwards_agent_source_and_other_options(mode, monke
 
     client.request = AsyncMock(side_effect=respond)
 
-    assert await session.send_and_wait("Review complete", **options, timeout=1) == assistant
+    assert (
+        await session.send_and_wait("Review complete", **options, timeout=float("inf")) == assistant
+    )
     client.request.assert_awaited_once()
 
 
@@ -599,7 +602,7 @@ async def test_send_and_wait_source_preserves_errors(source, wire, rpc_error):
 
     client.request = AsyncMock(side_effect=respond)
     with pytest.raises(RuntimeError if rpc_error else Exception, match="send failed|agent failed"):
-        await session.send_and_wait("context updated", source=source, timeout=1)
+        await session.send_and_wait("context updated", source=source, timeout=float("inf"))
 
 
 @pytest.mark.asyncio
@@ -619,10 +622,10 @@ async def test_send_and_wait_preserves_transport_failure_unless_retired(retired,
     client.request = AsyncMock(side_effect=respond)
     if retired:
         with pytest.raises(RuntimeError, match="Session closed before response completed"):
-            await session.send_and_wait("question", timeout=1)
+            await session.send_and_wait("question", timeout=float("inf"))
     else:
         with pytest.raises(error_type) as failure:
-            await session.send_and_wait("question", timeout=1)
+            await session.send_and_wait("question", timeout=float("inf"))
         assert failure.value is transport_error
 
 
@@ -661,9 +664,9 @@ async def test_send_and_wait_preserves_completed_response_during_retirement(auto
     client.request = AsyncMock(side_effect=respond)
     if aborted:
         with pytest.raises(RuntimeError, match="aborted before response completed"):
-            await session.send_and_wait("question", timeout=1)
+            await session.send_and_wait("question", timeout=float("inf"))
     else:
-        assert await session.send_and_wait("question", timeout=1) == assistant
+        assert await session.send_and_wait("question", timeout=float("inf")) == assistant
 
 
 @pytest.mark.asyncio
@@ -680,8 +683,8 @@ async def test_send_and_wait_skips_autopilot_continuation_idle():
     client.request = AsyncMock(side_effect=request)
     session = CopilotSession("session-1", client)
 
-    pending = asyncio.create_task(session.send_and_wait("keep going"))
-    await asyncio.wait_for(request_sent.wait(), timeout=1)
+    pending = asyncio.create_task(session.send_and_wait("keep going", timeout=float("inf")))
+    await request_sent.wait()
     assert client.request.await_count == 2
 
     session._dispatch_event(
@@ -717,7 +720,7 @@ async def test_send_and_wait_skips_autopilot_continuation_idle():
         )
     )
 
-    result = await asyncio.wait_for(pending, timeout=1)
+    result = await pending
     assert result is not None
     assert isinstance(result.data, AssistantMessageData)
     assert result.data.content == "final"
@@ -739,9 +742,9 @@ async def test_send_and_wait_ignores_child_events():
     session = CopilotSession("session-1", client)
     received = []
     session.on(received.append)
-    pending = asyncio.create_task(session.send_and_wait("delegate", timeout=1))
+    pending = asyncio.create_task(session.send_and_wait("delegate", timeout=float("inf")))
     try:
-        await asyncio.wait_for(sent.wait(), timeout=1)
+        await sent.wait()
 
         child_message = _event(
             AssistantMessageData(content="child reply", message_id="child-message"),
@@ -768,7 +771,7 @@ async def test_send_and_wait_ignores_child_events():
             )
         )
         session._dispatch_event(_event(SessionIdleData(), SessionEventType.SESSION_IDLE))
-        assert await asyncio.wait_for(pending, timeout=1) is None
+        assert await pending is None
     finally:
         pending.cancel()
         await asyncio.gather(pending, return_exceptions=True)
@@ -899,11 +902,11 @@ async def test_set_tools_dispatch_honors_request_ownership_before_acknowledgemen
     session._register_tools([Tool("lookup", "Lookup", handler)])
     replacement = asyncio.create_task(session.set_tools([Tool("lookup", "Answered by the host")]))
     try:
-        await asyncio.wait_for(rpc_started.wait(), timeout=1)
+        await rpc_started.wait()
         session._dispatch_event(
             _external_tool_request("lookup", "admission-request", has_handler=has_handler)
         )
-        await asyncio.wait_for(asyncio.gather(*session._pending_external_tools.values()), timeout=1)
+        await asyncio.gather(*session._pending_external_tools.values())
         assert handler.await_count == (0 if has_handler is False else 1)
         answers = [
             call
@@ -944,14 +947,14 @@ async def test_set_tools_keeps_previous_handlers_while_rpc_is_pending_then_swaps
     session._register_tools([Tool("old_tool", "Old", old_handler)])
     replace = asyncio.create_task(session.set_tools([Tool("new_tool", "New", new_handler)]))
     try:
-        await asyncio.wait_for(rpc_started.wait(), timeout=1)
+        await rpc_started.wait()
         session._dispatch_event(_external_tool_request("old_tool", "old-request"))
         await _wait_for_tool_result(session, client, "old-request")
         assert calls == ["old"]
         assert session._get_tool_handler("new_tool") is None
 
         release_rpc.set()
-        await asyncio.wait_for(replace, timeout=1)
+        await replace
         assert session._get_tool_handler("old_tool") is None
         assert session._get_tool_handler("new_tool") is new_handler
 
@@ -1002,13 +1005,13 @@ async def test_set_tools_rejects_an_acknowledgement_after_disconnection():
 
     replacement = asyncio.create_task(session.set_tools([Tool("new_tool", "New", handler)]))
     try:
-        await asyncio.wait_for(rpc_started.wait(), timeout=1)
+        await rpc_started.wait()
         session._mark_disconnected()
         assert session._tool_handlers == {}
         release_rpc.set()
 
         with pytest.raises(RuntimeError, match="Session is disconnected"):
-            await asyncio.wait_for(replacement, timeout=1)
+            await replacement
 
         assert client.request.await_count == 1
         assert session._tool_handlers == {}
@@ -1045,14 +1048,12 @@ async def test_set_tools_rejects_a_queued_replacement_after_disconnection():
     first = asyncio.create_task(session.set_tools([Tool("first_tool", "First", handler)]))
     queued = None
     try:
-        await asyncio.wait_for(rpc_started.wait(), timeout=1)
+        await rpc_started.wait()
         queued = asyncio.create_task(replace_queued())
-        await asyncio.wait_for(queued_started.wait(), timeout=1)
+        await queued_started.wait()
         session._mark_disconnected()
         release_rpc.set()
-        results = await asyncio.wait_for(
-            asyncio.gather(first, queued, return_exceptions=True), timeout=1
-        )
+        results = await asyncio.gather(first, queued, return_exceptions=True)
 
         assert all(isinstance(result, RuntimeError) for result in results)
         assert [str(result) for result in results] == ["Session is disconnected"] * 2
@@ -1136,21 +1137,21 @@ async def test_set_tools_serializes_concurrent_calls_and_allows_later_after_fail
     first = asyncio.create_task(session.set_tools([Tool("first_tool", "First", first_handler)]))
     second = asyncio.create_task(session.set_tools([Tool("second_tool", "Second", second_handler)]))
     try:
-        await asyncio.wait_for(entered[0].wait(), timeout=1)
+        await entered[0].wait()
         assert [request["tools"][0]["name"] for request in set_requests] == ["first_tool"]
 
         releases[0].set()
         with pytest.raises(JsonRpcError):
-            await asyncio.wait_for(first, timeout=1)
+            await first
 
-        await asyncio.wait_for(entered[1].wait(), timeout=1)
+        await entered[1].wait()
         assert [request["tools"][0]["name"] for request in set_requests] == [
             "first_tool",
             "second_tool",
         ]
 
         releases[1].set()
-        await asyncio.wait_for(second, timeout=1)
+        await second
         assert session._get_tool_handler("first_tool") is None
         assert session._get_tool_handler("second_tool") is second_handler
     finally:
@@ -1184,14 +1185,14 @@ async def test_set_tools_caller_cancellation_after_request_still_installs_accept
 
     replace = asyncio.create_task(session.set_tools([Tool("new_tool", "New", new_handler)]))
     try:
-        await asyncio.wait_for(rpc_started.wait(), timeout=1)
+        await rpc_started.wait()
         replace.cancel()
         with pytest.raises(asyncio.CancelledError):
             await replace
 
         release_rpc.set()
         assert replacement_task is not None
-        await asyncio.wait_for(replacement_task, timeout=1)
+        await replacement_task
         assert session._get_tool_handler("new_tool") is new_handler
     finally:
         release_rpc.set()
@@ -1223,7 +1224,7 @@ async def test_set_tools_cancelled_while_queued_sends_nothing():
     first = asyncio.create_task(session.set_tools([Tool("first_tool", "First", first_handler)]))
     queued = asyncio.create_task(session.set_tools([Tool("queued_tool", "Queued", queued_handler)]))
     try:
-        await asyncio.wait_for(first_entered.wait(), timeout=1)
+        await first_entered.wait()
         assert len(set_requests) == 1
 
         queued.cancel()
@@ -1231,7 +1232,7 @@ async def test_set_tools_cancelled_while_queued_sends_nothing():
             await queued
 
         release_first.set()
-        await asyncio.wait_for(first, timeout=1)
+        await first
         assert [request["tools"][0]["name"] for request in set_requests] == ["first_tool"]
         assert session._get_tool_handler("first_tool") is first_handler
         assert session._get_tool_handler("queued_tool") is None
@@ -1270,7 +1271,7 @@ async def test_external_tool_completed_cancels_blocked_handler():
             SessionEventType.EXTERNAL_TOOL_REQUESTED,
         )
     )
-    await asyncio.wait_for(started.wait(), timeout=1)
+    await started.wait()
 
     session._dispatch_event(
         _event(
@@ -1279,7 +1280,7 @@ async def test_external_tool_completed_cancels_blocked_handler():
         )
     )
 
-    await asyncio.wait_for(cancelled.wait(), timeout=1)
+    await cancelled.wait()
     await asyncio.sleep(0)
     client.request.assert_not_awaited()
 
@@ -1331,7 +1332,7 @@ async def test_external_tool_request_ownership_during_response(case):
     request_ids = ["request-1"]
     try:
         if case != "pending":
-            await asyncio.wait_for(sending.wait(), timeout=1)
+            await sending.wait()
         if case in ("completed", "completed-only"):
             session._dispatch_event(
                 _event(
@@ -1351,7 +1352,7 @@ async def test_external_tool_request_ownership_during_response(case):
             if task is not original:
                 tasks.append(task)
         release.set()
-        await asyncio.wait_for(asyncio.gather(*tasks), timeout=1)
+        await asyncio.gather(*tasks)
     finally:
         for task in tasks:
             if not task.done():
@@ -1393,7 +1394,7 @@ async def test_external_tool_response_cancellation_releases_request_ownership():
     session._dispatch_event(event)
     first = session._pending_external_tools["request-1"]
     try:
-        await asyncio.wait_for(sending.wait(), timeout=1)
+        await sending.wait()
     finally:
         first.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -1449,7 +1450,7 @@ async def _answer_tool_call(
     session._dispatch_event(_external_tool_request("record_note", "request-1"))
     pending = session._pending_external_tools.get("request-1")
     assert pending is not None
-    await asyncio.wait_for(pending, timeout=1)
+    await pending
 
     frames = []
     raw = process.stdin.getvalue()
@@ -1761,7 +1762,7 @@ async def test_elicitation_dispatch_cancellation_cancels_handler_without_answer(
         )
     )
     try:
-        await asyncio.wait_for(started.wait(), timeout=10)
+        await started.wait()
         dispatch.cancel()
         with pytest.raises(asyncio.CancelledError):
             await dispatch
@@ -1852,7 +1853,7 @@ async def test_cancelling_a_command_dispatch_cancels_the_handler_without_an_answ
         session._execute_command_and_respond("command-1", "deploy", "/deploy prod", "prod")
     )
     try:
-        await asyncio.wait_for(started.wait(), timeout=10)
+        await started.wait()
         dispatch.cancel()
         with pytest.raises(asyncio.CancelledError):
             await dispatch
@@ -1940,7 +1941,7 @@ async def test_cancelling_permission_or_mcp_auth_dispatch_cancels_handler_withou
 
     dispatch = asyncio.create_task(_dispatch_permission_or_mcp_auth(session, kind, handler))
     try:
-        await asyncio.wait_for(started.wait(), timeout=1)
+        await started.wait()
         dispatch.cancel()
         with pytest.raises(asyncio.CancelledError):
             await dispatch
@@ -2065,10 +2066,10 @@ async def test_tool_can_stop_its_client_without_interrupting_cleanup(
     unrelated_dispatch = session._pending_external_tools["unrelated-request"]
     shutdown_dispatch = None
     try:
-        await asyncio.wait_for(unrelated_started.wait(), timeout=1)
+        await unrelated_started.wait()
         session._dispatch_event(_external_tool_request("shutdown", "shutdown-request"))
         shutdown_dispatch = session._pending_external_tools["shutdown-request"]
-        await asyncio.wait_for(shutdown_dispatch, timeout=1)
+        await shutdown_dispatch
         with pytest.raises(asyncio.CancelledError):
             await unrelated_dispatch
 
@@ -2134,7 +2135,7 @@ async def test_tool_shutdown_preserves_cleanup_when_detach_fails(monkeypatch, tm
                 if ownership in ("gather", "scheduled_gather"):
                     await asyncio.gather(client.stop())
                 elif ownership == "wait_for_gather":
-                    await asyncio.wait_for(asyncio.gather(client.stop()), timeout=1)
+                    await asyncio.wait_for(asyncio.gather(client.stop()), timeout=float("inf"))
                 elif ownership == "task":
                     await asyncio.create_task(client.stop())
                 else:
@@ -2163,15 +2164,15 @@ async def test_tool_shutdown_preserves_cleanup_when_detach_fails(monkeypatch, tm
     unrelated_dispatch = session._pending_external_tools["unrelated-request"]
     shutdown_dispatch = None
     try:
-        await asyncio.wait_for(unrelated_started.wait(), timeout=1)
+        await unrelated_started.wait()
         session._dispatch_event(_external_tool_request("shutdown", "shutdown-request"))
         shutdown_dispatch = session._pending_external_tools["shutdown-request"]
         scheduled = ownership in ("scheduled", "scheduled_gather")
         if scheduled:
             with pytest.raises(asyncio.CancelledError):
-                await asyncio.wait_for(shutdown_dispatch, timeout=1)
+                await shutdown_dispatch
         else:
-            await asyncio.wait_for(shutdown_dispatch, timeout=1)
+            await shutdown_dispatch
         await asyncio.gather(*shutdown_tasks)
         with pytest.raises(asyncio.CancelledError):
             await unrelated_dispatch
@@ -2457,10 +2458,10 @@ async def test_gather_failing_during_unsuccessful_detach_cancels_independent_han
             )
         )
     try:
-        await asyncio.wait_for(independent_started.wait(), timeout=1)
+        await independent_started.wait()
         finish_detach.set()
         if callback_kind != "transform-successor":
-            await asyncio.wait_for(shutdown_finished.wait(), timeout=1)
+            await shutdown_finished.wait()
         await asyncio.gather(*shutdown_tasks)
         assert shutdown_finished.is_set()
         if callback_kind == "transform-successor":

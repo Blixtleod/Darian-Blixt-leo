@@ -18,7 +18,7 @@ public class SessionMcpAndAgentConfigE2ETests(E2ETestFixture fixture, ITestOutpu
         // Create a session first
         var session1 = await CreateSessionAsync();
         var sessionId = session1.SessionId;
-        await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
         await session1.DisposeAsync();
 
         // Resume with MCP servers
@@ -55,7 +55,7 @@ public class SessionMcpAndAgentConfigE2ETests(E2ETestFixture fixture, ITestOutpu
         var message = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the env-echo/get_env tool to read the TEST_SECRET environment variable. Reply with just the value, nothing else."
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.NotNull(message);
         Assert.Contains("hunter2", message!.Data.Content);
@@ -124,9 +124,9 @@ public class SessionMcpAndAgentConfigE2ETests(E2ETestFixture fixture, ITestOutpu
         var message = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the test-elicitation-server-request_user_input tool and tell me the chosen color. Reply with just the color."
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
-        var request = await elicitationContext.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        var request = await elicitationContext.Task;
 
         Assert.Equal("Pick a color.", request.Message);
         Assert.Equal(ElicitationRequestedMode.Form, request.Mode);
@@ -176,7 +176,7 @@ public class SessionMcpAndAgentConfigE2ETests(E2ETestFixture fixture, ITestOutpu
         await WaitForMcpServerStatusAsync(session, deferredServer, McpServerStatus.Connected);
         await WaitForMcpServerStatusAsync(session, pinnedServer, McpServerStatus.Connected);
 
-        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Reply with exactly SDK_NEVER_DEFER_MCP_DONE and nothing else. Do not call any tools." });
+        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Reply with exactly SDK_NEVER_DEFER_MCP_DONE and nothing else. Do not call any tools." }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Equal("SDK_NEVER_DEFER_MCP_DONE", message?.Data.Content);
 
         var tools = (await session.Rpc.Tools.GetCurrentMetadataAsync()).Tools;

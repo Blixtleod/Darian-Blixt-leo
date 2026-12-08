@@ -31,7 +31,6 @@ public final class PermissionInvocation {
      * @return the owning program tool call ID, or {@code null} for ordinary
      *         requests
      */
-    @CopilotExperimental
     public String getProgramToolCallId() {
         return programToolCallId;
     }
@@ -43,7 +42,6 @@ public final class PermissionInvocation {
      *            the owning program tool call ID, or {@code null}
      * @return this invocation for method chaining
      */
-    @CopilotExperimental
     public PermissionInvocation setProgramToolCallId(String programToolCallId) {
         this.programToolCallId = programToolCallId;
         return this;

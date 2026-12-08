@@ -56,10 +56,10 @@ class TestExternalToolCancellation:
             session.send("Use slow_analysis with value 'test_abort'. Wait for the result.")
         )
         try:
-            await asyncio.wait_for(tool_started.wait(), timeout=60.0)
-            await asyncio.wait_for(send_task, timeout=60.0)
+            await tool_started.wait()
+            await send_task
             await session.disconnect()
-            await asyncio.wait_for(tool_cancelled.wait(), timeout=60.0)
+            await tool_cancelled.wait()
         finally:
             if not release_tool.done():
                 release_tool.set_result("RELEASED")

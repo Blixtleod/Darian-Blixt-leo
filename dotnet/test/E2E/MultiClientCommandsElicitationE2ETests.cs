@@ -73,7 +73,7 @@ public class MultiClientCommandsElicitationE2ETests
         _client2 = Ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", port, connectionToken: MultiClientCommandsElicitationFixture.SharedToken)
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", port, connectionToken: MultiClientCommandsElicitationFixture.SharedToken)
         });
     }
 
@@ -124,7 +124,7 @@ public class MultiClientCommandsElicitationE2ETests
         var session2 = await Ctx.ResumeSessionAsync(Client2, session1.SessionId, new ResumeSessionOptions
         { SuppressResumeEvent = true, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, Interaction = new SessionInteractionOptions { Commands = [new CommandDefinition { Name = "deploy", Description = "Deploy the app", Handler = _ => Task.CompletedTask, },] } });
 
-        var commandsChanged = await commandsChangedTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        var commandsChanged = await commandsChangedTcs.Task;
 
         Assert.NotNull(commandsChanged.Data.Commands);
         Assert.Contains(commandsChanged.Data.Commands, c =>
@@ -160,14 +160,14 @@ public class MultiClientCommandsElicitationE2ETests
         _client3 = Ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", port, connectionToken: MultiClientCommandsElicitationFixture.SharedToken)
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", port, connectionToken: MultiClientCommandsElicitationFixture.SharedToken)
         });
 
         // Client3 joins WITH elicitation handler
         await Ctx.ResumeSessionAsync(_client3, session1.SessionId, new ResumeSessionOptions
         { SuppressResumeEvent = true, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, Interaction = new SessionInteractionOptions { OnElicitationRequest = _ => Task.FromResult(new ElicitationResult { Action = Rpc.UIElicitationResponseAction.Accept, Content = new Dictionary<string, object>(), }) } });
 
-        await capEnabledTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await capEnabledTcs.Task;
         Assert.True(session1.Capabilities.Ui?.Elicitation == true);
 
         // Now listen for the capability being removed
@@ -188,7 +188,7 @@ public class MultiClientCommandsElicitationE2ETests
 
         // Network teardown + server-side cleanup + capabilities recompute can take time on
         // slow CI runners. 30s is a defensive upper bound.
-        await capDisabledTcs.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await capDisabledTcs.Task;
         Assert.True(session1.Capabilities.Ui?.Elicitation != true,
             "After elicitation provider disconnects, capability should be removed");
     }

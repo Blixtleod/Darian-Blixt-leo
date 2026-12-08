@@ -70,15 +70,18 @@ const (
 	SessionEventTypeAssistantFusionPhaseFailed SessionEventType = "assistant.fusion_phase_failed"
 	// Experimental: SessionEventTypeAssistantFusionPhaseStarted identifies an experimental
 	// event that may change or be removed.
-	SessionEventTypeAssistantFusionPhaseStarted      SessionEventType = "assistant.fusion_phase_started"
-	SessionEventTypeAssistantIdle                    SessionEventType = "assistant.idle"
-	SessionEventTypeAssistantIntent                  SessionEventType = "assistant.intent"
-	SessionEventTypeAssistantMessage                 SessionEventType = "assistant.message"
-	SessionEventTypeAssistantMessageDelta            SessionEventType = "assistant.message_delta"
-	SessionEventTypeAssistantMessageStart            SessionEventType = "assistant.message_start"
-	SessionEventTypeAssistantReasoning               SessionEventType = "assistant.reasoning"
-	SessionEventTypeAssistantReasoningDelta          SessionEventType = "assistant.reasoning_delta"
-	SessionEventTypeAssistantServerToolProgress      SessionEventType = "assistant.server_tool_progress"
+	SessionEventTypeAssistantFusionPhaseStarted SessionEventType = "assistant.fusion_phase_started"
+	SessionEventTypeAssistantIdle               SessionEventType = "assistant.idle"
+	SessionEventTypeAssistantIntent             SessionEventType = "assistant.intent"
+	SessionEventTypeAssistantMessage            SessionEventType = "assistant.message"
+	SessionEventTypeAssistantMessageDelta       SessionEventType = "assistant.message_delta"
+	SessionEventTypeAssistantMessageStart       SessionEventType = "assistant.message_start"
+	SessionEventTypeAssistantReasoning          SessionEventType = "assistant.reasoning"
+	SessionEventTypeAssistantReasoningDelta     SessionEventType = "assistant.reasoning_delta"
+	SessionEventTypeAssistantServerToolProgress SessionEventType = "assistant.server_tool_progress"
+	// Experimental: SessionEventTypeAssistantServiceTierWait identifies an experimental event
+	// that may change or be removed.
+	SessionEventTypeAssistantServiceTierWait         SessionEventType = "assistant.service_tier_wait"
 	SessionEventTypeAssistantStreamingDelta          SessionEventType = "assistant.streaming_delta"
 	SessionEventTypeAssistantToolCallDelta           SessionEventType = "assistant.tool_call_delta"
 	SessionEventTypeAssistantTurnEnd                 SessionEventType = "assistant.turn_end"
@@ -249,20 +252,23 @@ const (
 	// Experimental: SessionEventTypeSessionSensitivityLabelObservation identifies an
 	// experimental event that may change or be removed.
 	SessionEventTypeSessionSensitivityLabelObservation SessionEventType = "session.sensitivity_label_observation"
-	SessionEventTypeSessionSessionLimitsChanged        SessionEventType = "session.session_limits_changed"
-	SessionEventTypeSessionShutdown                    SessionEventType = "session.shutdown"
-	SessionEventTypeSessionSkillsLoaded                SessionEventType = "session.skills_loaded"
-	SessionEventTypeSessionSnapshotRewind              SessionEventType = "session.snapshot_rewind"
-	SessionEventTypeSessionStart                       SessionEventType = "session.start"
-	SessionEventTypeSessionTaskComplete                SessionEventType = "session.task_complete"
-	SessionEventTypeSessionTitleChanged                SessionEventType = "session.title_changed"
-	SessionEventTypeSessionTodosChanged                SessionEventType = "session.todos_changed"
-	SessionEventTypeSessionToolsUpdated                SessionEventType = "session.tools_updated"
-	SessionEventTypeSessionTruncation                  SessionEventType = "session.truncation"
-	SessionEventTypeSessionUsageCheckpoint             SessionEventType = "session.usage_checkpoint"
-	SessionEventTypeSessionUsageInfo                   SessionEventType = "session.usage_info"
-	SessionEventTypeSessionWarning                     SessionEventType = "session.warning"
-	SessionEventTypeSessionWorkspaceFileChanged        SessionEventType = "session.workspace_file_changed"
+	// Experimental: SessionEventTypeSessionServiceTierChanged identifies an experimental event
+	// that may change or be removed.
+	SessionEventTypeSessionServiceTierChanged   SessionEventType = "session.service_tier_changed"
+	SessionEventTypeSessionSessionLimitsChanged SessionEventType = "session.session_limits_changed"
+	SessionEventTypeSessionShutdown             SessionEventType = "session.shutdown"
+	SessionEventTypeSessionSkillsLoaded         SessionEventType = "session.skills_loaded"
+	SessionEventTypeSessionSnapshotRewind       SessionEventType = "session.snapshot_rewind"
+	SessionEventTypeSessionStart                SessionEventType = "session.start"
+	SessionEventTypeSessionTaskComplete         SessionEventType = "session.task_complete"
+	SessionEventTypeSessionTitleChanged         SessionEventType = "session.title_changed"
+	SessionEventTypeSessionTodosChanged         SessionEventType = "session.todos_changed"
+	SessionEventTypeSessionToolsUpdated         SessionEventType = "session.tools_updated"
+	SessionEventTypeSessionTruncation           SessionEventType = "session.truncation"
+	SessionEventTypeSessionUsageCheckpoint      SessionEventType = "session.usage_checkpoint"
+	SessionEventTypeSessionUsageInfo            SessionEventType = "session.usage_info"
+	SessionEventTypeSessionWarning              SessionEventType = "session.warning"
+	SessionEventTypeSessionWorkspaceFileChanged SessionEventType = "session.workspace_file_changed"
 	// Experimental: SessionEventTypeSkillContextDelivered identifies an experimental event that
 	// may change or be removed.
 	SessionEventTypeSkillContextDelivered SessionEventType = "skill.context_delivered"
@@ -551,6 +557,31 @@ type InstructionUpdateData struct {
 
 func (*InstructionUpdateData) sessionEventData()      {}
 func (*InstructionUpdateData) Type() SessionEventType { return SessionEventTypeInstructionUpdate }
+
+// An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.
+type AssistantServiceTierWaitData struct {
+	// One-based number of this capacity wait within the model request
+	Attempt int64 `json:"attempt"`
+	// Message ids of output from the refused attempt that clients should discard
+	DiscardedMessageIDs []string `json:"discardedMessageIds,omitzero"`
+	// Reasoning ids from the refused attempt that clients should discard
+	DiscardedReasoningIDs []string `json:"discardedReasoningIds,omitzero"`
+	// Model identifier used for the refused request
+	Model *string `json:"model,omitempty"`
+	// Seconds of the service-tier wait budget left after this wait
+	RemainingBudgetSeconds float64 `json:"remainingBudgetSeconds"`
+	// Seconds the runtime waits before retrying
+	RetryAfterSeconds float64 `json:"retryAfterSeconds"`
+	// Service tier the runtime will retry
+	ServiceTier string `json:"serviceTier"`
+	// Identifier of the turn whose model request is waiting
+	TurnID string `json:"turnId"`
+}
+
+func (*AssistantServiceTierWaitData) sessionEventData() {}
+func (*AssistantServiceTierWaitData) Type() SessionEventType {
+	return SessionEventTypeAssistantServiceTierWait
+}
 
 // Assistant reasoning content for timeline display with complete thinking text
 type AssistantReasoningData struct {
@@ -2497,6 +2528,9 @@ type SessionModelChangeData struct {
 	ReasoningInvalidated *bool `json:"reasoningInvalidated,omitempty"`
 	// Reasoning summary mode after the model change, if applicable
 	ReasoningSummary *ReasoningSummary `json:"reasoningSummary,omitempty"`
+	// Service tier preference after the model configuration change. Omitted when the session has no preference or in older session histories.
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions `json:"serviceTier,omitempty"`
 	// Origin of the effective model change, when known.
 	Source *ModelChangeSource `json:"source,omitempty"`
 	// Output verbosity level after the model change, if applicable
@@ -3249,9 +3283,9 @@ type SessionErrorData struct {
 	DlpBlock *DlpBlockKind `json:"dlpBlock,omitempty"`
 	// Only set on `errorType: "rate_limit"`. When `true`, the runtime will follow this error with an `auto_mode_switch.requested` event (or silently switch if `continueOnAutoMode` is enabled). UI clients can use this flag to suppress duplicate rendering of the rate-limit error when they show their own auto-mode-switch prompt.
 	EligibleForAutoSwitch *bool `json:"eligibleForAutoSwitch,omitempty"`
-	// Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.
+	// Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. `flex_capacity_unavailable` (`errorType: "capacity"`) means the flex service tier had no capacity within the session's wait budget; the service-tier preference is unchanged. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.
 	ErrorCode *string `json:"errorCode,omitempty"`
-	// Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "context_limit", "query")
+	// Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "capacity", "context_limit", "query")
 	ErrorType string `json:"errorType"`
 	// Human-readable error message
 	Message string `json:"message"`
@@ -3267,6 +3301,8 @@ type SessionErrorData struct {
 	ProviderErrorType *string `json:"providerErrorType,omitempty"`
 	// What the user must do to recover, when the runtime knows of an action. The `message` never names a client affordance, so a client that offers one — a slash command, a settings pane, a link — renders it from this value.
 	Remediation *RemediationAction `json:"remediation,omitempty"`
+	// Seconds the provider suggested waiting before retrying, when it supplied one. Set on `errorCode: "flex_capacity_unavailable"` when the flex service tier had no capacity within the wait budget.
+	RetryAfterSeconds *float64 `json:"retryAfterSeconds,omitempty"`
 	// Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation
 	ServiceRequestID *string `json:"serviceRequestId,omitempty"`
 	// Error stack trace, when available
@@ -3343,6 +3379,9 @@ type SessionStartData struct {
 	RemoteSteerable *bool `json:"remoteSteerable,omitempty"`
 	// Model selected at session creation time, if any
 	SelectedModel *string `json:"selectedModel,omitempty"`
+	// Service tier preference selected at session creation time. Omitted when no preference is set.
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions `json:"serviceTier,omitempty"`
 	// Unique identifier for the session
 	SessionID string `json:"sessionId"`
 	// Session limits configured at session creation time, if any
@@ -3441,6 +3480,9 @@ type SessionResumeData struct {
 	ResumeTime time.Time `json:"resumeTime"`
 	// Model currently selected at resume time
 	SelectedModel *string `json:"selectedModel,omitempty"`
+	// Service tier preference in effect at resume time. Omitted when no preference is set or in older session histories.
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions `json:"serviceTier,omitempty"`
 	// Session limits currently configured at resume time; null when no limits are active
 	SessionLimits *SessionLimitsConfig `json:"sessionLimits,omitempty"`
 	// True when this resume passively joined a session that already had live work running in the runtime - an agent turn, a native queue run, a queued resume continuation, or an in-flight send (for example, an extension joining a session another client was actively driving). False (or omitted) when the session had no live work or when the resume explicitly abandoned pending work, including cold resumes and suspended sessions that remain resident in memory.
@@ -3862,6 +3904,18 @@ func (*SessionAutopilotStoppedData) Type() SessionEventType {
 	return SessionEventTypeSessionAutopilotStopped
 }
 
+// The session service-tier preference changed. This durable event restores the preference on resume.
+// Experimental: SessionServiceTierChangedData is part of an experimental API and may change or be removed.
+type SessionServiceTierChangedData struct {
+	// The new service-tier preference.
+	ServiceTier ServiceTierOptions `json:"serviceTier"`
+}
+
+func (*SessionServiceTierChangedData) sessionEventData() {}
+func (*SessionServiceTierChangedData) Type() SessionEventType {
+	return SessionEventTypeSessionServiceTierChanged
+}
+
 // Tool execution completion results including success status, detailed output, and error information
 type ToolExecutionCompleteData struct {
 	// IDs of accepted assistant messages whose output this tool result consumed, referring to assistant.message.data.messageId across the agent tree. Captured from the returned snapshot, including partial agent reads. An empty list means no model-produced dependency; absence means provenance is unavailable.
@@ -3884,7 +3938,6 @@ type ToolExecutionCompleteData struct {
 	// Model identifier that generated this tool call
 	Model *string `json:"model,omitempty"`
 	// Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.
-	// Experimental: ProgramToolCallID is part of an experimental API and may change or be removed.
 	ProgramToolCallID *string `json:"programToolCallId,omitempty"`
 	// Tool execution result on success
 	Result *ToolExecutionCompleteResult `json:"result,omitempty"`
@@ -3955,7 +4008,6 @@ type ToolExecutionStartData struct {
 	// Model identifier that generated this tool call
 	Model *string `json:"model,omitempty"`
 	// Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.
-	// Experimental: ProgramToolCallID is part of an experimental API and may change or be removed.
 	ProgramToolCallID *string `json:"programToolCallId,omitempty"`
 	// Whether the selected tool descriptor explicitly classifies this call as read-only.
 	ReadOnly *bool `json:"readOnly,omitempty"`

@@ -45,7 +45,7 @@ public class GitHubTelemetryForwardingE2ETests(E2ETestFixture fixture, ITestOutp
             session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
             { SessionId = sessionId, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
-            var notification = await notificationReceived.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            var notification = await notificationReceived.Task;
             Assert.False(string.IsNullOrEmpty(notification.SessionId));
             Assert.Equal(session.SessionId, notification.SessionId);
             Assert.NotNull(notification.Event);

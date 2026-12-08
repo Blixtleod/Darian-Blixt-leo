@@ -1366,6 +1366,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                     AllowMultipleToolCalls = config.Inference.AllowMultipleToolCalls,
                     ReasoningSummary = config.Inference.ReasoningSummary,
                     ContextTier = config.Inference.ContextTier,
+                    ServiceTier = config.Inference.ServiceTier,
                     EnableCitations = config.Inference.EnableCitations,
                     DefaultProvider = config.Inference.DefaultProviderForWire,
                     Capabilities = config.Inference.Capabilities,
@@ -1757,6 +1758,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                     AllowMultipleToolCalls = config.Inference.AllowMultipleToolCalls,
                     ReasoningSummary = config.Inference.ReasoningSummary,
                     ContextTier = config.Inference.ContextTier,
+                    ServiceTier = config.Inference.ServiceTier,
                     EnableCitations = config.Inference.EnableCitations,
                     DefaultProvider = config.Inference.DefaultProviderForWire,
                     Capabilities = config.Inference.Capabilities,
@@ -4729,6 +4731,9 @@ internal sealed class SessionInferenceRequest
 
     [JsonPropertyName("contextTier")]
     public ContextTier? ContextTier { get; init; }
+
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions? ServiceTier { get; init; }
 
     [JsonPropertyName("enableCitations")]
     public bool? EnableCitations { get; init; }

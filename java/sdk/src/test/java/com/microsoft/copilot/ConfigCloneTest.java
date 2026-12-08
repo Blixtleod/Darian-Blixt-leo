@@ -110,6 +110,8 @@ class ConfigCloneTest {
         original.setModel("gpt-4o");
         original.setInference(original.getInference().setReasoningSummary("detailed"));
         original.setInference(original.getInference().setContextTier("long_context"));
+        original.getInference().setServiceTier(com.microsoft.copilot.generated.rpc.ServiceTierOptions.builder()
+                .tier(com.microsoft.copilot.generated.rpc.ServiceTier.FLEX).build());
         original.setInteraction(original.getInteraction().setAskUserVariant(AskUserVariant.ELICITATION));
         original.setPlugins(original.getPlugins().setDirectories(List.of("/plugins/a", "/plugins/b")));
         original.setMcp(original.getMcp().setDisabledServers(List.of("local-files", "remote-github")));
@@ -133,6 +135,7 @@ class ConfigCloneTest {
         assertEquals(original.getModel(), cloned.getModel());
         assertEquals(original.getInference().getReasoningSummary(), cloned.getInference().getReasoningSummary());
         assertEquals(original.getInference().getContextTier(), cloned.getInference().getContextTier());
+        assertEquals(original.getInference().getServiceTier(), cloned.getInference().getServiceTier());
         assertEquals(original.getInteraction().getAskUserVariant(), cloned.getInteraction().getAskUserVariant());
         assertEquals(original.getPlugins().getDirectories(), cloned.getPlugins().getDirectories());
         assertEquals(original.getMcp().getDisabledServers(), cloned.getMcp().getDisabledServers());
@@ -242,6 +245,8 @@ class ConfigCloneTest {
         original.setModel("o1");
         original.setInference(original.getInference().setReasoningSummary("none"));
         original.setInference(original.getInference().setContextTier("long_context"));
+        original.getInference().setServiceTier(com.microsoft.copilot.generated.rpc.ServiceTierOptions.builder()
+                .tier(com.microsoft.copilot.generated.rpc.ServiceTier.FLEX).build());
         original.setInteraction(original.getInteraction().setAskUserVariant(AskUserVariant.LEGACY));
         original.setPlugins(original.getPlugins().setDirectories(List.of("/plugins/r")));
         original.setMcp(original.getMcp().setDisabledServers(List.of("local-files-r")));
@@ -255,6 +260,7 @@ class ConfigCloneTest {
         assertEquals(original.getModel(), cloned.getModel());
         assertEquals(original.getInference().getReasoningSummary(), cloned.getInference().getReasoningSummary());
         assertEquals(original.getInference().getContextTier(), cloned.getInference().getContextTier());
+        assertEquals(original.getInference().getServiceTier(), cloned.getInference().getServiceTier());
         assertEquals(original.getInteraction().getAskUserVariant(), cloned.getInteraction().getAskUserVariant());
         assertEquals(original.getPlugins().getDirectories(), cloned.getPlugins().getDirectories());
         assertEquals(original.getMcp().getDisabledServers(), cloned.getMcp().getDisabledServers());

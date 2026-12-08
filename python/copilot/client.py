@@ -86,6 +86,7 @@ from ._generated.rpc import (
 from ._generated.rpc import FusionTier as _RpcFusionTier
 from ._generated.session_events import (
     PermissionMode,
+    ServiceTierOptions,
     SessionEvent,
     UserInputImageAttachmentConstraints,
     session_event_from_dict,
@@ -1819,6 +1820,7 @@ _SESSION_WIRE_GROUPS: dict[str, tuple[str, ...]] = {
     "reasoningSummary": ("inference", "reasoningSummary"),
     "enableExperimentalMode": ("experiments", "enableExperimentalMode"),
     "contextTier": ("inference", "contextTier"),
+    "serviceTier": ("inference", "serviceTier"),
     "modelCapabilities": ("inference", "capabilities"),
     "largeOutput": ("tools", "largeOutput"),
     "tools": ("tools", "definitions"),
@@ -2035,6 +2037,7 @@ class SessionInferenceOptions(TypedDict, total=False):
     allow_multiple_tool_calls: bool | None
     reasoning_summary: ReasoningSummary | None
     context_tier: ContextTier | None
+    service_tier: ServiceTierOptions | None
     providers: list[NamedProviderConfig] | None
     models: list[ProviderModelConfig] | None
     # Omit to create without a default or preserve it on resume; None clears it.
@@ -2887,7 +2890,8 @@ class CopilotClient:
         callers do not need to call it explicitly.
 
         Raises:
-            RuntimeError: If the server fails to start or the connection fails.
+            RuntimeError: If shutdown is in progress, the server fails to start,
+                or the connection fails.
 
         Example:
             >>> client = CopilotClient(mode="coding-agent")
@@ -2988,6 +2992,8 @@ class CopilotClient:
                 self._handle_connection_close()
 
         with self._sessions_lock:
+            # EOF can publish disconnected before an active stop releases its handles.
+            self._assert_not_stopping()
             if self._state == "connected":
                 return
             connection_lost = self._connection_lost
@@ -3261,6 +3267,16 @@ class CopilotClient:
         # route or authenticate requests while it shuts down.
         if self._network_adapter is not None:
             self._network_adapter.cancel_pending()
+
+        # Close the receive buffer before JSON-RPC joins its blocked reader.
+        if self._ffi_host is not None:
+            try:
+                await asyncio.to_thread(self._ffi_host.dispose)
+            except Exception:
+                logger.debug("Error while disposing in-process FFI host", exc_info=True)
+            self._ffi_host = None
+            self._process = None
+
         if self._client:
             rpc_client = self._client
             await rpc_client.stop()
@@ -3272,15 +3288,6 @@ class CopilotClient:
 
         # Clear models cache
         self._clear_models_cache()
-
-        # Dispose the in-process FFI host and release the loaded native library.
-        if self._ffi_host is not None:
-            try:
-                await asyncio.to_thread(self._ffi_host.dispose)
-            except Exception:
-                logger.debug("Error while disposing in-process FFI host", exc_info=True)
-            self._ffi_host = None
-            self._process = None
 
         # Close TCP socket wrappers without treating them as owned processes.
         if self._process is not None and self._process is not self._cli_process:
@@ -3564,6 +3571,10 @@ class CopilotClient:
                 runtime decides when omitted.
             inference.context_tier: Context window tier for models that support it. Use
                 ``"long_context"`` to pin the session to the long-context tier.
+            inference.service_tier: Service tier preference, such as
+                ``ServiceTierOptions(tier=ServiceTier.FLEX)``. Flex applies only to
+                requests whose model lists ``"flex"`` in ``supported_service_tiers``;
+                omit on resume to keep the session's preference.
             tools.definitions: Custom tools to register with the session.
             system_message: System message configuration.
             tools.available_tools: Allowlist of tools to enable. When specified, only
@@ -3874,6 +3885,7 @@ class CopilotClient:
         reasoning_summary = (inference or {}).get("reasoning_summary", None)
         enable_experimental_mode = (experiments or {}).get("enable_experimental_mode", None)
         context_tier = (inference or {}).get("context_tier", None)
+        service_tier = (inference or {}).get("service_tier", None)
         tool_definitions = (tools or {}).get("definitions", None)
         tool_search = (tools or {}).get("search", None)
         image_generation = (tools or {}).get("image_generation", None)
@@ -4029,6 +4041,8 @@ class CopilotClient:
             payload["isExperimentalMode"] = enable_experimental_mode
         if context_tier:
             payload["contextTier"] = context_tier
+        if service_tier is not None:
+            payload["serviceTier"] = service_tier.to_dict()
         if tool_definitions is not None:
             payload["tools"] = tool_defs
 
@@ -4726,6 +4740,10 @@ class CopilotClient:
                 runtime decides when omitted.
             inference.context_tier: Context window tier for models that support it. Use
                 ``"long_context"`` to pin the session to the long-context tier.
+            inference.service_tier: Service tier preference, such as
+                ``ServiceTierOptions(tier=ServiceTier.FLEX)``. Flex applies only to
+                requests whose model lists ``"flex"`` in ``supported_service_tiers``;
+                omit on resume to keep the session's preference.
             tools.definitions: Custom tools to register with the session. An empty list
                 replaces the tools previously registered for this session with
                 none; ``None`` leaves them unchanged.
@@ -5038,6 +5056,7 @@ class CopilotClient:
         reasoning_summary = (inference or {}).get("reasoning_summary", None)
         enable_experimental_mode = (experiments or {}).get("enable_experimental_mode", None)
         context_tier = (inference or {}).get("context_tier", None)
+        service_tier = (inference or {}).get("service_tier", None)
         tool_definitions = (tools or {}).get("definitions", None)
         tool_search = (tools or {}).get("search", None)
         image_generation = (tools or {}).get("image_generation", None)
@@ -5186,6 +5205,8 @@ class CopilotClient:
             payload["isExperimentalMode"] = enable_experimental_mode
         if context_tier:
             payload["contextTier"] = context_tier
+        if service_tier is not None:
+            payload["serviceTier"] = service_tier.to_dict()
         if tool_definitions is not None:
             payload["tools"] = tool_defs
         wire_system_message, transform_callbacks = _extract_transform_callbacks(system_message)
@@ -7189,7 +7210,7 @@ class CopilotClient:
                 loop = client._loop
                 if loop is not None and not loop.is_closed():
                     try:
-                        loop.call_soon_threadsafe(network_adapter.cancel_pending)
+                        client._call_soon_after_notifications(network_adapter.cancel_pending)
                     except RuntimeError:
                         logger.debug("Event loop closed while handling connection loss")
             if self._client is client:
@@ -7242,7 +7263,7 @@ class CopilotClient:
         client = self._client
         llm_inference_adapter = self._llm_inference_adapter
         loop = client._loop if client is not None else None
-        if loop is not None and not loop.is_closed():
+        if client is not None and loop is not None and not loop.is_closed():
 
             def cancel_pending_external_tools() -> None:
                 self._ahp_hosts.disconnect()
@@ -7253,7 +7274,7 @@ class CopilotClient:
                 self._cancel_pending_shell_authentication_requests()
 
             try:
-                loop.call_soon_threadsafe(cancel_pending_external_tools)
+                client._call_soon_after_notifications(cancel_pending_external_tools)
             except RuntimeError:
                 logger.debug("Event loop closed while handling connection loss")
 

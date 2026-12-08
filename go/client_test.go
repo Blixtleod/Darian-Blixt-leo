@@ -5195,11 +5195,13 @@ func TestSessionRequests_FieldWireFormat(t *testing.T) {
 	}
 
 	t.Run("create", func(t *testing.T) {
+		flexTimeout := int64(120)
 		check(t, createSessionRequest{
 			ClientName:                         "my-app",
 			Name:                               "named at create",
 			ReasoningSummary:                   ReasoningSummaryConcise,
 			ContextTier:                        ContextTierLongContext,
+			ServiceTier:                        &ServiceTierOptions{Tier: rpc.ServiceTierFlex, TimeoutSeconds: &flexTimeout},
 			EnableConfigDiscovery:              Bool(false),
 			Memory:                             &MemoryConfiguration{Enabled: true, Mode: MemoryModeUserPrompt},
 			Agent:                              "test-agent",
@@ -5217,6 +5219,7 @@ func TestSessionRequests_FieldWireFormat(t *testing.T) {
 			{[]string{"name"}, "named at create"},
 			{[]string{"inference", "reasoningSummary"}, "concise"},
 			{[]string{"inference", "contextTier"}, "long_context"},
+			{[]string{"inference", "serviceTier"}, map[string]any{"tier": "flex", "timeoutSeconds": float64(120)}},
 			{[]string{"enableConfigDiscovery"}, false},
 			{[]string{"state", "memory"}, map[string]any{"enabled": true, "mode": "user-prompt"}},
 			{[]string{"agents", "selected"}, "test-agent"},
@@ -5238,6 +5241,7 @@ func TestSessionRequests_FieldWireFormat(t *testing.T) {
 			ClientName:                         "my-app",
 			ReasoningSummary:                   ReasoningSummaryNone,
 			ContextTier:                        ContextTierDefault,
+			ServiceTier:                        &ServiceTierOptions{Tier: rpc.ServiceTierDefault},
 			EnableConfigDiscovery:              Bool(false),
 			Memory:                             &MemoryConfiguration{Enabled: false, Mode: MemoryModeSystemPrompt},
 			Agent:                              "test-agent",
@@ -5255,6 +5259,7 @@ func TestSessionRequests_FieldWireFormat(t *testing.T) {
 			{[]string{"clientName"}, "my-app"},
 			{[]string{"inference", "reasoningSummary"}, "none"},
 			{[]string{"inference", "contextTier"}, "default"},
+			{[]string{"inference", "serviceTier"}, map[string]any{"tier": "default"}},
 			{[]string{"enableConfigDiscovery"}, false},
 			{[]string{"state", "memory"}, map[string]any{"enabled": false, "mode": "system-prompt"}},
 			{[]string{"agents", "selected"}, "test-agent"},

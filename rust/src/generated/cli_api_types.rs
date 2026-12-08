@@ -1952,7 +1952,7 @@ pub struct ProviderContextResolveRequest {
     pub cli_model: Option<String>,
     /// Whether the host selected the path explicitly.
     pub is_explicit_source: bool,
-    /// Path to the host's provider configuration file.
+    /// Path to the host's provider configuration file. Native wire requests can omit this path for environment-only resolution.
     pub path: String,
 }
 crate::record_serde::wire_record!(ProviderContextResolveRequest { cli_model: "cliModel" if is_none, is_explicit_source: "isExplicitSource", path: "path" });

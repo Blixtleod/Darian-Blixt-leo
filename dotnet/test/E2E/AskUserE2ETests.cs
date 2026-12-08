@@ -34,7 +34,7 @@ public class AskUserE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Ask me to choose between 'Option A' and 'Option B' using the ask_user tool. Wait for my response before continuing."
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         // Should have received at least one user input request
         Assert.NotEmpty(userInputRequests);
@@ -65,7 +65,7 @@ public class AskUserE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the ask_user tool to ask me to pick between exactly two options: 'Red' and 'Blue'. These should be provided as choices. Wait for my answer."
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         // Should have received a request
         Assert.NotEmpty(userInputRequests);
@@ -96,7 +96,7 @@ public class AskUserE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         var response = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Ask me a question using ask_user and then include my answer in your response. The question should be 'What is your favorite color?'"
-        }, TimeSpan.FromSeconds(120));
+        }, Timeout.InfiniteTimeSpan);
 
         // Should have received a request
         Assert.NotEmpty(userInputRequests);

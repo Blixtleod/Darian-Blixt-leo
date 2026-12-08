@@ -173,7 +173,7 @@ public class ElicitationE2ETests(E2ETestFixture fixture, ITestOutputHelper outpu
                     ["name"] = new Dictionary<string, object> { ["type"] = "string" },
                 },
             },
-        }).WaitAsync(TimeSpan.FromSeconds(30));
+        });
 
         Assert.Equal(UIElicitationResponseAction.Cancel, result.Action);
     }
@@ -200,7 +200,7 @@ public class ElicitationE2ETests(E2ETestFixture fixture, ITestOutputHelper outpu
                     ["price"] = new Dictionary<string, object> { ["type"] = "number" },
                 },
             },
-        }).WaitAsync(TimeSpan.FromSeconds(30));
+        });
 
         Assert.Equal(UIElicitationResponseAction.Accept, result.Action);
         var tags = Assert.IsType<JsonElement>(result.Content!["tags"]);

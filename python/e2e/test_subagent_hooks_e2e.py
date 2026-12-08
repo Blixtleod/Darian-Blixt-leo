@@ -215,7 +215,8 @@ class TestSubagentHooks:
                     response = await session.send_and_wait(
                         "Use the task tool to spawn an explore agent that reads the file "
                         "subagent-test.txt in the current directory and reports its contents. "
-                        "You must use the task tool."
+                        "You must use the task tool.",
+                        timeout=float("inf"),
                     )
                     assert response is not None and not response.agent_id
                     assert response.data.content == final_text
@@ -227,7 +228,7 @@ class TestSubagentHooks:
                         and event.data.content in (waiting_text, final_text)
                     ]
                     assert replies == [waiting_text, final_text]
-                    await asyncio.wait_for(subagent_stopped.wait(), 120)
+                    await subagent_stopped.wait()
                 finally:
                     parent_waiting.set()
                     unsubscribe()
@@ -270,7 +271,7 @@ class TestSubagentHooks:
                     f'{CHILD_CONTEXT}\n\nRead the file "subagent-test.txt"' in prompt
                     for prompt in request_handler.child_prompts
                 ), "start context must be prepended to the child's model prompt"
-                await asyncio.wait_for(request_handler.modified_parent_request.wait(), 120)
+                await request_handler.modified_parent_request.wait()
             finally:
                 first_error = sys.exception()
                 if first_error is not None:

@@ -136,7 +136,7 @@ func TestSessionFSE2E(t *testing.T) {
 			t.Fatalf("Image unexpectedly exists on the runtime filesystem: %v", err)
 		}
 
-		msg, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		msg, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the view tool to view /sdk-provider-image.png, then reply with exactly SDK_PROVIDER_IMAGE_DONE.",
 		})
 		if err != nil {
@@ -195,7 +195,7 @@ func TestSessionFSE2E(t *testing.T) {
 		}
 		sessionID := session1.SessionID
 
-		msg, err := session1.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 50 + 50?"})
+		msg, err := session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 50 + 50?"})
 		if err != nil {
 			t.Fatalf("Failed to send first message: %v", err)
 		}
@@ -225,7 +225,7 @@ func TestSessionFSE2E(t *testing.T) {
 			t.Fatalf("Failed to resume session: %v", err)
 		}
 
-		msg2, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is that times 3?"})
+		msg2, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is that times 3?"})
 		if err != nil {
 			t.Fatalf("Failed to send second message: %v", err)
 		}
@@ -261,7 +261,7 @@ func TestSessionFSE2E(t *testing.T) {
 		}
 
 		client2 := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent,
-			Runtime:   copilot.TCPConnection{Host: "localhost", Port: runtimePort},
+			Runtime:   copilot.TCPConnection{Host: "127.0.0.1", Port: runtimePort},
 			SessionFS: sessionFSConfig,
 		})
 		t.Cleanup(func() { client2.ForceStop() })

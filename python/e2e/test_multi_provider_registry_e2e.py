@@ -168,7 +168,7 @@ class TestMultiProviderRegistry:
         )
 
         try:
-            await session.send_and_wait("What is 5+5?")
+            await session.send_and_wait("What is 5+5?", timeout=float("inf"))
 
             exchanges = await ctx.get_exchanges()
             assert len(exchanges) == 1

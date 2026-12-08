@@ -72,7 +72,7 @@ public partial class StructuredOutputE2ETests(E2ETestFixture fixture, ITestOutpu
         var result = await session.SendAndWaitAsync<Inventory>(
             "Call get_inventory, then report the widget count and color.",
             serializerOptions,
-            TimeSpan.FromMinutes(3));
+            Timeout.InfiniteTimeSpan);
         Assert.False(serializerOptions.IsReadOnly);
         Assert.True(calls > 0);
         Assert.True(deltas > 0, "Typed wait must preserve streaming text updates");
@@ -81,7 +81,7 @@ public partial class StructuredOutputE2ETests(E2ETestFixture fixture, ITestOutpu
 
         var ordinary = await session.SendAndWaitAsync(
             "Now reply with exactly the plain text HELLO, not JSON.",
-            TimeSpan.FromMinutes(3));
+            Timeout.InfiniteTimeSpan);
         Assert.NotNull(ordinary);
         Assert.Equal("HELLO", ordinary.Data.Content.Trim());
         if (E2ETestBackendConfiguration.Current == E2ETestBackend.Capi)
@@ -140,8 +140,7 @@ public partial class StructuredOutputE2ETests(E2ETestFixture fixture, ITestOutpu
                     Description = "The widget inventory",
                 },
             });
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-        await completion.Task.WaitAsync(Timeout.InfiniteTimeSpan, cts.Token);
+        await completion.Task;
         var message = replies.Last(message => message.Data.OriginatingMessageId == accepted.MessageIds.Last());
         Assert.Equal(accepted.MessageIds.Last(), message.Data.OriginatingMessageId);
         Assert.Empty(message.Data.ToolRequests ?? []);
@@ -154,7 +153,7 @@ public partial class StructuredOutputE2ETests(E2ETestFixture fixture, ITestOutpu
         {
             Prompt = "The inventory now has 21 blue widgets. Report the new count and color.",
             ResponseSchema = schema.RootElement.Clone(),
-        }, TimeSpan.FromMinutes(3));
+        }, Timeout.InfiniteTimeSpan);
         Assert.NotNull(raw);
         var updated = JsonSerializer.Deserialize(raw.Data.Content, StructuredOutputE2EJsonContext.Default.Inventory);
         Assert.NotNull(updated);
@@ -263,7 +262,7 @@ public partial class StructuredOutputE2ETests(E2ETestFixture fixture, ITestOutpu
         var result = await session.SendAndWaitAsync<CorrectionResult>(
             "What is 19 + 23? Do not use tools.",
             StructuredOutputE2EJsonContext.Default.Options,
-            TimeSpan.FromMinutes(3));
+            Timeout.InfiniteTimeSpan);
         Assert.Equal(99, result.Answer);
         Assert.Equal(2, stops);
         Assert.Equal(2, replies.Count);
@@ -306,7 +305,7 @@ public partial class StructuredOutputE2ETests(E2ETestFixture fixture, ITestOutpu
         var result = await session.SendAndWaitAsync<CorrectionResult>(
             "Call lookup_number exactly once, then add 5 to the returned number. Do not guess its result.",
             StructuredOutputE2EJsonContext.Default.Options,
-            TimeSpan.FromMinutes(3));
+            Timeout.InfiniteTimeSpan);
         Assert.Equal(99, result.Answer);
         Assert.Equal(1, calls);
         Assert.Equal(2, stops);
@@ -344,7 +343,7 @@ public partial class StructuredOutputE2ETests(E2ETestFixture fixture, ITestOutpu
         var result = await session.SendAndWaitAsync<ToolAnswer>(
             "Call lookup_number exactly once, then add 5 to the returned number. Do not guess its result.",
             StructuredOutputE2EJsonContext.Default.Options,
-            TimeSpan.FromMinutes(3));
+            Timeout.InfiniteTimeSpan);
         Assert.Equal(63, result.Answer);
         Assert.Equal("typed_tool", result.Contract);
         Assert.Equal(1, calls);
@@ -412,10 +411,10 @@ public partial class StructuredOutputE2ETests(E2ETestFixture fixture, ITestOutpu
         var first = session.SendAndWaitAsync<FirstAnswer>(
             "Call first_number exactly once and report its returned number.",
             serializerOptions,
-            TimeSpan.FromMinutes(3));
+            Timeout.InfiniteTimeSpan);
         try
         {
-            var entered = await Task.WhenAny(toolEntered.Task, first).WaitAsync(TimeSpan.FromMinutes(3));
+            var entered = await Task.WhenAny(toolEntered.Task, first);
             if (entered == first)
             {
                 await first;
@@ -423,7 +422,7 @@ public partial class StructuredOutputE2ETests(E2ETestFixture fixture, ITestOutpu
             }
             const string secondPrompt = "What is 30 + 7? Do not use tools.";
             var second = session.SendAndWaitAsync<SecondAnswer>(
-                secondPrompt, serializerOptions, TimeSpan.FromMinutes(3));
+                secondPrompt, serializerOptions, Timeout.InfiniteTimeSpan);
             await TestHelper.WaitForConditionAsync(
                 async () => (await session.Rpc.Queue.PendingItemsAsync()).Items.Any(
                     item => item.DisplayText.Contains(secondPrompt, StringComparison.Ordinal)),

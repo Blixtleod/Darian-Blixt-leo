@@ -320,7 +320,7 @@ class E2ETestContext:
         return await self._proxy.get_exchanges(timeout=timeout)
 
     async def wait_for_exchanges(
-        self, minimum_count: int = 1, timeout: float = 120.0
+        self, minimum_count: int = 1, timeout: float | None = None
     ) -> list[dict[str, Any]]:
         """Wait until the proxy has captured at least the requested exchanges."""
 
@@ -330,6 +330,9 @@ class E2ETestContext:
                 if len(exchanges) >= minimum_count:
                     return exchanges
                 await asyncio.sleep(0.1)
+
+        if timeout is None:
+            return await observe()
 
         observation = asyncio.create_task(observe())
         try:

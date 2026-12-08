@@ -15,7 +15,7 @@ import type {
 } from "./generated/rpc.js";
 import type { ContextTier } from "./generated/session-events.js";
 import type { CopilotSession } from "./session.js";
-import type { CustomAgentConfig } from "./types.js";
+import type { CustomAgentConfig, ServiceTierOptions } from "./types.js";
 
 export type { WorkflowRunResult };
 /** A value that can be represented losslessly on the SDK JSON wire. */
@@ -200,6 +200,7 @@ export interface WorkflowAgentOptions {
     model?: string;
     reasoningEffort?: string;
     contextTier?: ContextTier;
+    serviceTier?: ServiceTierOptions;
     /**
      * Absolute, normalized, existing directory already authorized by the parent.
      * Selecting it does not grant filesystem access.
@@ -234,6 +235,7 @@ export const WORKFLOW_AGENT_OPTION_KEYS = [
     "model",
     "reasoningEffort",
     "contextTier",
+    "serviceTier",
     "agent",
     "timeoutSeconds",
 ] as const;

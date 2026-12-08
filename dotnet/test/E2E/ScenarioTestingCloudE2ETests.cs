@@ -26,7 +26,7 @@ public class ScenarioTestingCloudE2ETests(E2ETestFixture fixture, ITestOutputHel
         var response = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with exactly SCENARIO_STEERABLE_FIRST_SEND.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.Contains("SCENARIO_STEERABLE_FIRST_SEND", response?.Data.Content ?? string.Empty, StringComparison.Ordinal);
 

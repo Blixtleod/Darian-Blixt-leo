@@ -418,7 +418,7 @@ func TestToolsE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		answer, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		answer, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use lookup_city with 'Paris' and lookup_country with 'France' at the same time, then combine both results in your reply.",
 		})
 		if err != nil {

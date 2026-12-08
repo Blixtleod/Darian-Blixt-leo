@@ -152,6 +152,9 @@ interface ExtensionOrchestrationContributions {
  */
 const MIN_PROTOCOL_VERSION = 4;
 const RUNTIME_SHUTDOWN_TIMEOUT_MS = 10_000;
+// A CLI that exits right after announcing its TCP port can refuse the connection before
+// Node observes its exit; a live runtime that refuses must not delay startup failure long.
+const REFUSED_CONNECTION_EXIT_GRACE_MS = 1_000;
 const CLOUD_SESSION_CLEANUP_TIMEOUT_MS = 10_000;
 const AUTO_MODE_RECOVERY_CLEANUP_TIMEOUT_MS = 10_000;
 
@@ -998,6 +1001,7 @@ export class CopilotClient {
     private messageWriter: TeardownResilientStreamMessageWriter | null = null;
     private runtimeShutdownComplete: Promise<void> | null = null;
     private connectionClosed: boolean = false;
+    private connectionRefused: boolean = false;
     // Disconnects the current connection without waiting for its reader to reach EOF.
     private retireClosedConnection: (() => Promise<void>) | null = null;
     private connectionEpoch = 0;
@@ -1099,6 +1103,7 @@ export class CopilotClient {
     };
     private isExternalServer: boolean = false;
     private forceStopping: boolean = false;
+    private endStartupDiagnosticWait: (() => void) | null = null;
     /** Token sent in `connect`; auto-generated when the SDK spawns its own CLI in TCP mode. */
     private effectiveConnectionToken?: string;
     private onListModels?: () => Promise<Model[]> | Model[];
@@ -1118,6 +1123,7 @@ export class CopilotClient {
     private _rpc: ReturnType<typeof createServerRpc> | null = null;
     private _internalRpc: ReturnType<typeof createInternalServerRpc> | null = null;
     private processExitPromise: Promise<never> | null = null; // Rejects when CLI process exits
+    private processClosePromise: Promise<Error> | null = null;
     private processTransportError: Error | null = null;
     private negotiatedProtocolVersion: number | null = null;
     /** Connection-level session filesystem config, set via constructor option. */
@@ -1660,6 +1666,7 @@ export class CopilotClient {
         this.forceStopping = false;
         this.connectionEpoch++;
         this.connectionClosed = false;
+        this.connectionRefused = false;
         this.processTransportError = null;
         this.state = "connecting";
 
@@ -1736,8 +1743,60 @@ export class CopilotClient {
             signal.throwIfAborted();
             this.state = "connected";
         } catch (error) {
-            const startupError =
+            let startupError =
                 this.processTransportError ?? (signal.aborted ? signal.reason : error);
+            const child = this.cliProcess;
+            const childExited = () => child?.exitCode !== null || child?.signalCode !== null;
+            if (
+                child &&
+                this.processClosePromise &&
+                (this.connectionClosed || this.connectionRefused) &&
+                !this.stopPromise &&
+                !this.forceStopping
+            ) {
+                // Connection close (pipe EOF or TCP socket close) can beat both process exit
+                // and the last stderr chunk. Use the existing shutdown budget to collect the
+                // child's failure; a child that stays alive keeps the original error.
+                // stop() and forceStop() end the wait so shutdown never waits on inherited pipes.
+                const shutdownRequested = new Promise<undefined>((resolve) => {
+                    this.endStartupDiagnosticWait = () => resolve(undefined);
+                });
+                const processClosed = this.processClosePromise;
+                let closeError: Error | undefined;
+                try {
+                    let childFailed = this.connectionClosed || childExited();
+                    if (!childFailed && this.processExitPromise) {
+                        // A refused TCP connection only means the child failed if it exits.
+                        const exited = this.processExitPromise.then(
+                            () => true,
+                            () => true
+                        );
+                        childFailed =
+                            (await withTimeout(
+                                Promise.race([exited, shutdownRequested.then(() => false)]),
+                                REFUSED_CONNECTION_EXIT_GRACE_MS,
+                                "timed out waiting for CLI process exit"
+                            ).catch(() => false)) === true;
+                    }
+                    if (childFailed && !this.stopPromise && !this.forceStopping) {
+                        closeError = await withTimeout(
+                            Promise.race([processClosed, shutdownRequested]),
+                            RUNTIME_SHUTDOWN_TIMEOUT_MS,
+                            "timed out waiting for CLI process output"
+                        ).catch(() => undefined);
+                    }
+                } finally {
+                    this.endStartupDiagnosticWait = null;
+                }
+                if (this.stopPromise || this.forceStopping) {
+                    startupError = signal.reason;
+                } else if (closeError) {
+                    startupError = closeError;
+                } else if (childExited()) {
+                    // A descendant can hold the output pipes open after the child exits.
+                    startupError = this.describeCliExit(child.exitCode, child.signalCode);
+                }
+            }
             if (!signal.aborted) {
                 this.invalidateSessionInitializations();
             }
@@ -1789,6 +1848,7 @@ export class CopilotClient {
         }
         this.invalidateSessionInitializations();
         this.stopPromise = this.doStop(this.startPromise);
+        this.endStartupDiagnosticWait?.();
         try {
             return await this.stopPromise;
         } finally {
@@ -2063,6 +2123,7 @@ export class CopilotClient {
         this.runtimePort = null;
         this.stderrBuffer = "";
         this.processExitPromise = null;
+        this.processClosePromise = null;
         this.disconnectHosts();
         this.connectionClosed = false;
 
@@ -2126,6 +2187,7 @@ export class CopilotClient {
         }
         this.invalidateSessionInitializations();
         this.forceStopPromise = this.doForceStop();
+        this.endStartupDiagnosticWait?.();
         try {
             await this.forceStopPromise;
         } finally {
@@ -2196,6 +2258,7 @@ export class CopilotClient {
         this.runtimePort = null;
         this.stderrBuffer = "";
         this.processExitPromise = null;
+        this.processClosePromise = null;
         await this.killCliProcess();
         this.connectionClosed = false;
     }
@@ -2747,6 +2810,7 @@ export class CopilotClient {
                     allowMultipleToolCalls: config.inference?.allowMultipleToolCalls,
                     reasoningSummary: config.inference?.reasoningSummary,
                     contextTier: config.inference?.contextTier,
+                    serviceTier: config.inference?.serviceTier,
                     defaultProvider: config.inference?.defaultProvider,
                     providers: bearerWireProviders,
                     models: config.inference?.models,
@@ -3283,6 +3347,7 @@ export class CopilotClient {
                     allowMultipleToolCalls: config.inference?.allowMultipleToolCalls,
                     reasoningSummary: config.inference?.reasoningSummary,
                     contextTier: config.inference?.contextTier,
+                    serviceTier: config.inference?.serviceTier,
                     enableCitations: config.inference?.enableCitations,
                     defaultProvider: config.inference?.defaultProvider,
                     providers: bearerWireProviders,
@@ -4728,6 +4793,14 @@ export class CopilotClient {
         return env;
     }
 
+    private describeCliExit(code: number | null, signal: NodeJS.Signals | null): Error {
+        const stderrOutput = this.stderrBuffer.trim();
+        return new Error(
+            `CLI server exited with ${signal ? `signal ${signal}` : `code ${code}`}` +
+                (stderrOutput ? `\nstderr: ${stderrOutput}` : "")
+        );
+    }
+
     /**
      * Start the CLI server process
      */
@@ -4882,7 +4955,7 @@ export class CopilotClient {
 
             this.cliProcess.stderr?.on("data", (data: Buffer) => {
                 // Capture stderr for error messages
-                this.stderrBuffer += data.toString();
+                this.stderrBuffer = (this.stderrBuffer + data.toString()).slice(-8192);
                 // Forward CLI stderr to parent's stderr so debug logs are visible
                 const lines = data.toString().split("\n");
                 for (const line of lines) {
@@ -4915,21 +4988,20 @@ export class CopilotClient {
                         this.messageWriter.suppressWriteErrors = true;
                     }
                     const stderrOutput = this.stderrBuffer.trim();
-                    if (stderrOutput) {
-                        rejectProcessExit(
-                            new Error(
-                                `CLI server exited with code ${code}\nstderr: ${stderrOutput}`
-                            )
-                        );
-                    } else {
-                        rejectProcessExit(
-                            new Error(`CLI server exited unexpectedly with code ${code}`)
-                        );
-                    }
+                    const error = new Error(
+                        `CLI server exited with code ${code}${stderrOutput ? `\nstderr: ${stderrOutput}` : ""}`
+                    );
+                    rejectProcessExit(error);
                 });
             });
             // Prevent unhandled rejection when process exits normally (we only use this in Promise.race)
             this.processExitPromise.catch(() => {});
+
+            this.processClosePromise = new Promise((resolve) => {
+                this.cliProcess!.once("close", (code, signal) => {
+                    resolve(this.describeCliExit(code, signal));
+                });
+            });
 
             this.cliProcess.on("close", (code) => {
                 if (!resolved) {
@@ -5189,6 +5261,11 @@ export class CopilotClient {
 
             socket.on("error", (error) => {
                 settle();
+                if (!this.connection) {
+                    // A CLI that announced its port and then exited refuses the connection;
+                    // startup collects its exit diagnostic if the child is exiting.
+                    this.connectionRefused = true;
+                }
                 reject(new Error(`Failed to connect to CLI server: ${error.message}`));
             });
         });

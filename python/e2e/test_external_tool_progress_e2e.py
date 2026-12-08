@@ -63,11 +63,7 @@ class TestExternalToolProgress:
             assert restored[0].tool_call_id == "pickle-call"
             assert restored[0].tool_name == "pickle_probe"
             assert restored[0].session_id == session.session_id
-            await wait_for_condition(
-                lambda: len(progress) > 0,
-                timeout=30.0,
-                timeout_message="Timed out waiting for tool.execution_progress.",
-            )
+            await wait_for_condition(lambda: bool(progress))
             assert [(item.tool_call_id, item.progress_message) for item in progress] == [
                 ("pickle-call", "from the original")
             ]

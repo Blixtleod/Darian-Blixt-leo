@@ -17,10 +17,10 @@ use tracing::{Instrument, error, warn};
 
 use crate::canvas::CanvasHandler;
 use crate::generated::api_types::{
-    LogRequest, ModelSwitchAutoTierRequest, ModelSwitchAutoTierResult,
-    ModelSwitchFusionTierRequest, ModelSwitchToRequest, ModelSwitchToResult, OpenCanvasInstance,
-    PermissionDecisionRequest, RegisterEventInterestParams, ToolsGetCurrentMetadataResult,
-    rpc_methods,
+    LogRequest, ModelSetServiceTierRequest, ModelSetServiceTierResult, ModelSwitchAutoTierRequest,
+    ModelSwitchAutoTierResult, ModelSwitchFusionTierRequest, ModelSwitchToRequest,
+    ModelSwitchToResult, OpenCanvasInstance, PermissionDecisionRequest,
+    RegisterEventInterestParams, ToolsGetCurrentMetadataResult, rpc_methods,
 };
 use crate::generated::session_events::{
     CommandExecuteData, ElicitationRequestedData, ExternalToolRequestedData, McpOauthRequiredData,
@@ -2167,6 +2167,37 @@ impl Session {
                 fusion_tier,
                 source: None,
             })
+            .await
+    }
+
+    /// Change the service tier preference without changing the selected
+    /// model or any other model setting.
+    ///
+    /// The preference applies from the session's next model request,
+    /// including tool continuations and retries in a turn already running.
+    /// Flex is used only while the resolved model lists `"flex"` in
+    /// `supported_service_tiers`; otherwise requests use the standard tier and
+    /// the session emits a `session.warning` with warning type
+    /// `service_tier_unsupported` when the effective tier changes. Pass
+    /// [`ServiceTier::Default`](crate::types::ServiceTier::Default) to turn
+    /// flex off. The result confirms the recorded preference, not the tier of
+    /// any particular request.
+    ///
+    /// **Experimental.** Part of an experimental service tier surface and may
+    /// change or be removed in a future release.
+    ///
+    /// # Cancel safety
+    ///
+    /// **Cancel-safe.** Single `session.model.setServiceTier` RPC; the
+    /// underlying [`Client::call`](crate::Client::call) is cancel-safe via the
+    /// writer-actor.
+    pub async fn set_service_tier(
+        &self,
+        service_tier: crate::types::ServiceTierOptions,
+    ) -> Result<ModelSetServiceTierResult, Error> {
+        self.rpc()
+            .model()
+            .set_service_tier(ModelSetServiceTierRequest { service_tier })
             .await
     }
 

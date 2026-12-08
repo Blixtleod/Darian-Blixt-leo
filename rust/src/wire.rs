@@ -173,6 +173,8 @@ pub(crate) struct SessionInferenceWire {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_tier: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<crate::generated::session_events::ServiceTierOptions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub default_provider: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub providers: Option<Vec<NamedProviderConfig>>,

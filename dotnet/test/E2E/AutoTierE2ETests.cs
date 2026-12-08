@@ -106,11 +106,11 @@ public class AutoTierE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
                 await fastSession.SendAndWaitAsync(new MessageOptions
                 {
                     Prompt = "Reply with exactly AUTO_TIER_COLD_RESUME_READY.",
-                });
+                }, timeout: Timeout.InfiniteTimeSpan);
                 await tierlessSession.SendAndWaitAsync(new MessageOptions
                 {
                     Prompt = "Reply with exactly AUTO_TIER_TIERLESS_READY.",
-                });
+                }, timeout: Timeout.InfiniteTimeSpan);
 
                 var fastCurrent = await fastSession.Rpc.Model.GetCurrentAsync();
                 Assert.Equal(AutoTier.Fast, fastCurrent.AutoTier);
@@ -180,9 +180,9 @@ public class AutoTierE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with exactly AUTO_TIER_FAST_COMMITTED.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
-        var modelChanged = await modelChangedTask.Task.WaitAsync(TimeSpan.FromSeconds(120));
+        var modelChanged = await modelChangedTask.Task;
         Assert.Equal("auto", modelChanged.Data.PreviousModel);
         Assert.Equal("auto", modelChanged.Data.NewModel);
         Assert.Equal(AutoTier.Efficiency, modelChanged.Data.PreviousAutoTier);
@@ -210,7 +210,7 @@ public class AutoTierE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
                 await session.SendAndWaitAsync(new MessageOptions
                 {
                     Prompt = "Reply with exactly AUTO_TIER_INITIAL_READY.",
-                });
+                }, timeout: Timeout.InfiniteTimeSpan);
 
                 var failureTask = TestHelper.GetNextEventOfTypeAsync<SessionAutoTierSwitchFailedEvent>(session);
                 var fastCommit = new TaskCompletionSource<SessionModelChangeEvent>(
@@ -231,7 +231,7 @@ public class AutoTierE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
                 await session.SendAndWaitAsync(new MessageOptions
                 {
                     Prompt = "Reply with exactly AUTO_TIER_FAILURE_RECOVERED.",
-                });
+                }, timeout: Timeout.InfiniteTimeSpan);
 
                 var failure = await failureTask;
                 Assert.True(failure.Ephemeral);

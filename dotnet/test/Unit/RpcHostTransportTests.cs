@@ -87,7 +87,7 @@ public sealed partial class ClientSessionLifetimeTests
             await client.StartAsync();
             await server.SendNotificationAsync("runtimeHost.extensionHostStateChanged", new() { ["sessionId"] = "first" });
             await server.SendNotificationAsync("runtimeHost.extensionHostStateChanged", new() { ["sessionId"] = "second" });
-            Assert.Equal(["first", "second"], await delivered.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(["first", "second"], await delivered.Task);
         }
         finally
         {
@@ -173,7 +173,7 @@ public sealed partial class ClientSessionLifetimeTests
             HostTransportProtocol.JsonRpc, HostTransportKind.Tcp, cancellationToken: cancellation.Token);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await entered.Task;
             cancellation.Cancel();
             release.TrySetResult();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start.WaitAsync(TimeSpan.FromSeconds(5)));

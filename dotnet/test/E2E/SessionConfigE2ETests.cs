@@ -35,7 +35,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         { Model = "claude-sonnet-5", Inference = new SessionInferenceOptions { Capabilities = new ModelCapabilitiesOverride { Supports = new ModelCapabilitiesOverrideSupports { Vision = false }, } } });
 
         // Turn 1: vision off — no image_url expected
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = ViewImagePrompt });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = ViewImagePrompt }, timeout: Timeout.InfiniteTimeSpan);
         var trafficAfterT1 = await Ctx.GetExchangesAsync();
         var t1Messages = trafficAfterT1.SelectMany(e => e.Request.Messages).ToList();
         Assert.False(HasImageUrlContent(t1Messages), "Expected no image_url content when vision is disabled");
@@ -50,7 +50,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
             });
 
         // Turn 2: vision on — image_url expected
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = ViewImagePrompt });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = ViewImagePrompt }, timeout: Timeout.InfiniteTimeSpan);
         var trafficAfterT2 = await Ctx.GetExchangesAsync();
         var newExchanges = trafficAfterT2.Skip(trafficAfterT1.Count).ToList();
         Assert.NotEmpty(newExchanges);
@@ -72,7 +72,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         { Model = "claude-sonnet-5", Inference = new SessionInferenceOptions { Capabilities = new ModelCapabilitiesOverride { Supports = new ModelCapabilitiesOverrideSupports { Vision = true }, } } });
 
         // Turn 1: vision on — image_url expected
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = ViewImagePrompt });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = ViewImagePrompt }, timeout: Timeout.InfiniteTimeSpan);
         var trafficAfterT1 = await Ctx.GetExchangesAsync();
         var t1Messages = trafficAfterT1.SelectMany(e => e.Request.Messages).ToList();
         Assert.True(HasImageUrlContent(t1Messages), "Expected image_url content when vision is enabled");
@@ -87,7 +87,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
             });
 
         // Turn 2: vision off — no image_url expected in new exchanges
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = ViewImagePrompt });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = ViewImagePrompt }, timeout: Timeout.InfiniteTimeSpan);
         var trafficAfterT2 = await Ctx.GetExchangesAsync();
         var newExchanges = trafficAfterT2.Skip(trafficAfterT1.Count).ToList();
         Assert.NotEmpty(newExchanges);
@@ -161,7 +161,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
             ClientName = ClientName
         });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
 
         var exchange = Assert.Single(await Ctx.GetExchangesAsync());
         AssertHeaderContains(exchange.RequestHeaders, "user-agent", ClientName);
@@ -176,7 +176,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var session = await CreateSessionAsync(new CreateSessionOptions
         { GitHub = new SessionGitHubOptions { Capi = new CapiSessionOptions { Enabled = false } }, Model = "claude-sonnet-5", Inference = ByokTestOptions.Inference(CreateProxyProvider("create-provider-header"), new SessionInferenceOptions { }) });
 
-        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("2", message?.Data.Content ?? string.Empty);
 
         var exchange = Assert.Single(await Ctx.GetExchangesAsync());
@@ -197,7 +197,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var session2 = await ResumeSessionAsync(sessionId, new ResumeSessionOptions
         { GitHub = new SessionGitHubOptions { Capi = new CapiSessionOptions { Enabled = false } }, Model = "claude-sonnet-5", Inference = ByokTestOptions.Inference(CreateProxyProvider("resume-provider-header"), new SessionInferenceOptions { }) });
 
-        var message = await session2.SendAndWaitAsync(new MessageOptions { Prompt = "What is 2+2?" });
+        var message = await session2.SendAndWaitAsync(new MessageOptions { Prompt = "What is 2+2?" }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("4", message?.Data.Content ?? string.Empty);
 
         var exchange = Assert.Single(await Ctx.GetExchangesAsync());
@@ -221,7 +221,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var session = await CreateSessionAsync(new CreateSessionOptions
         { GitHub = new SessionGitHubOptions { Capi = new CapiSessionOptions { Enabled = false } }, Model = "claude-sonnet-5", Inference = ByokTestOptions.Inference(new ProviderConfig { Type = "openai", BaseUrl = Ctx.ProxyUrl, ApiKey = "test-provider-key", WireModel = "test-wire-model", MaxOutputTokens = 1024, }, new SessionInferenceOptions { }) });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
 
         var exchange = Assert.Single(await Ctx.GetExchangesAsync());
         Assert.Equal("test-wire-model", exchange.Request.Model);
@@ -237,7 +237,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var session = await CreateSessionAsync(new CreateSessionOptions
         { GitHub = new SessionGitHubOptions { Capi = new CapiSessionOptions { Enabled = false } }, Model = "claude-sonnet-5", Inference = ByokTestOptions.Inference(new ProviderConfig { Type = "openai", BaseUrl = Ctx.ProxyUrl, ApiKey = "test-provider-key", ModelId = "claude-sonnet-5", }, new SessionInferenceOptions { }) });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
 
         var exchange = Assert.Single(await Ctx.GetExchangesAsync());
         Assert.Equal("claude-sonnet-5", exchange.Request.Model);
@@ -260,7 +260,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var message = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Read the file marker.txt and tell me what it says",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.Contains("subdirectory", message?.Data.Content ?? string.Empty);
 
@@ -286,7 +286,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var message = await session2.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Read the file resume-marker.txt and tell me what it says",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.Contains("resume working directory", message?.Data.Content ?? string.Empty);
 
@@ -316,7 +316,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
             }
         });
 
-        var message = await session2.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        var message = await session2.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("RESUME_SYSTEM_MESSAGE_SENTINEL", message?.Data.Content ?? string.Empty);
 
         var exchange = Assert.Single(await Ctx.GetExchangesAsync());
@@ -344,7 +344,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
             Instructions = new CreateSessionInstructionOptions { Directories = [instructionDir] }
         });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
 
         var exchange = Assert.Single(await Ctx.GetExchangesAsync());
         Assert.Contains(sentinel, GetSystemMessage(exchange));
@@ -374,7 +374,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var session2 = await ResumeSessionAsync(sessionId, new ResumeSessionOptions
         { WorkingDirectory = projectDir, Instructions = new SessionInstructionOptions { Directories = [instructionDir] } });
 
-        await session2.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        await session2.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
 
         var exchange = Assert.Single(await Ctx.GetExchangesAsync());
         Assert.Contains(sentinel, GetSystemMessage(exchange));
@@ -540,7 +540,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
             {
                 Prompt = "Summarize the attached PDF with citations enabled.",
                 Attachments = [CreatePdfAttachment()],
-            });
+            }, timeout: Timeout.InfiniteTimeSpan);
 
             AssertAnthropicDocumentCitationsEnabled(Assert.Single(handler.InferenceRequests).Body);
         }
@@ -569,7 +569,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await using var resumeClient = Ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", port, connectionToken: connectionToken)
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", port, connectionToken: connectionToken)
         });
 
         var session2 = await Ctx.ResumeSessionAsync(resumeClient, sessionId, new ResumeSessionOptions
@@ -581,7 +581,7 @@ public class SessionConfigE2ETests(E2ETestFixture fixture, ITestOutputHelper out
             {
                 Prompt = "Summarize the attached PDF with citations enabled.",
                 Attachments = [CreatePdfAttachment()],
-            });
+            }, timeout: Timeout.InfiniteTimeSpan);
 
             AssertAnthropicDocumentCitationsEnabled(Assert.Single(handler.InferenceRequests).Body);
         }

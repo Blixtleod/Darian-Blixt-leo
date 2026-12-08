@@ -68,7 +68,7 @@ func TestMCPServersE2E(t *testing.T) {
 		}
 		waitForMCPServerStatus(t, session, "env-echo", rpc.MCPServerStatusConnected)
 
-		message, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		message, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the env-echo/get_env tool to read the TEST_SECRET environment variable. Reply with just the value, nothing else.",
 		})
 		if err != nil {

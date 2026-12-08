@@ -235,6 +235,7 @@ final class SessionRequestBuilder {
         config.getInference().getAllowMultipleToolCalls().ifPresent(request.getInference()::setAllowMultipleToolCalls);
         request.setInference(request.getInference().setReasoningSummary(config.getInference().getReasoningSummary()));
         request.setInference(request.getInference().setContextTier(config.getInference().getContextTier()));
+        request.setInference(request.getInference().setServiceTier(config.getInference().getServiceTier()));
         request.setInteraction(request.getInteraction().setAskUserVariant(config.getInteraction().getAskUserVariant()));
         request.setTools(request.getTools().setDefinitions(config.getTools().getDefinitions()));
         request.setSystemMessage(config.getSystemMessage());
@@ -403,6 +404,7 @@ final class SessionRequestBuilder {
         config.getInference().getAllowMultipleToolCalls().ifPresent(request.getInference()::setAllowMultipleToolCalls);
         request.setInference(request.getInference().setReasoningSummary(config.getInference().getReasoningSummary()));
         request.setInference(request.getInference().setContextTier(config.getInference().getContextTier()));
+        request.setInference(request.getInference().setServiceTier(config.getInference().getServiceTier()));
         request.setInteraction(request.getInteraction().setAskUserVariant(config.getInteraction().getAskUserVariant()));
         request.setTools(request.getTools().setDefinitions(config.getTools().getDefinitions()));
         request.setSystemMessage(config.getSystemMessage());

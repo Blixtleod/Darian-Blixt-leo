@@ -18,9 +18,9 @@ pub use session_events::{
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
     PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
-    ReasoningSummary, RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode,
-    ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
-    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
+    ReasoningSummary, RemediationAction, SensitivityLabel, ServiceTierOptions, SessionLimitsConfig,
+    SessionMode, ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome,
+    UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use super::api_domain_shared::*;
@@ -8373,6 +8373,16 @@ pub struct SessionUpdateInferenceOptions {
     /// Reasoning summary mode for supported model clients.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_summary: Option<OptionsUpdateReasoningSummary>,
+    /// Service tier preference for model requests. Pass `{ tier: "default" }` to turn flex processing off.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<ServiceTierOptions>,
     /// Output verbosity level for supported models.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verbosity: Option<Verbosity>,
@@ -11383,8 +11393,17 @@ pub struct SessionModelGetCurrentResult {
     pub provider_id: Option<String>,
     /// Reasoning effort level currently applied to the active model, when one is set. Reads `Session.getReasoningEffort()` synchronously after `getSelectedModel()` resolves so the two values are reported as a snapshot.
     pub reasoning_effort: Option<String>,
+    /// Service tier preference recorded on the session. Omitted when no preference was set. This is the preference, not the tier of any particular request: a request uses the standard tier when its resolved model does not advertise the preferred tier.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub service_tier: Option<ServiceTierOptions>,
 }
-crate::record_serde::wire_record!(SessionModelGetCurrentResult { activating_auto_tier: "activatingAutoTier" if is_none, auto_tier: "autoTier" if is_none, context_tier: "contextTier" if is_none, fusion_tier: "fusionTier" if is_none, model_id: "modelId" if is_none, pending_auto_tier: "pendingAutoTier" if is_none, plan_base_model_id: "planBaseModelId" if is_none, plan_base_provider_id: "planBaseProviderId" if is_none, provider_id: "providerId" if is_none, reasoning_effort: "reasoningEffort" if is_none });
+crate::record_serde::wire_record!(SessionModelGetCurrentResult { activating_auto_tier: "activatingAutoTier" if is_none, auto_tier: "autoTier" if is_none, context_tier: "contextTier" if is_none, fusion_tier: "fusionTier" if is_none, model_id: "modelId" if is_none, pending_auto_tier: "pendingAutoTier" if is_none, plan_base_model_id: "planBaseModelId" if is_none, plan_base_provider_id: "planBaseProviderId" if is_none, provider_id: "providerId" if is_none, reasoning_effort: "reasoningEffort" if is_none, service_tier: "serviceTier" if is_none });
 
 /// Host inputs for resolving the default model without retaining an agent's selection.
 ///
@@ -11838,6 +11857,23 @@ pub(crate) struct SessionModelGetSelectionPolicyWireParams {
     pub(crate) snapshot: Option<ModelSelectionSnapshot>,
 }
 crate::record_serde::wire_record!(SessionModelGetSelectionPolicyWireParams { session_id: "sessionId", snapshot: "snapshot" if is_none });
+
+/// The service tier preference recorded on the session. The runtime applies it from the next model request, including tool continuations and retries in the current turn.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionModelSetServiceTierResult {
+    /// Service tier preference recorded on the session after the update.
+    pub service_tier: ServiceTierOptions,
+}
+crate::record_serde::wire_record!(SessionModelSetServiceTierResult {
+    service_tier: "serviceTier"
+});
 
 /// The provider's initial reasoning effort, when applicable.
 ///
@@ -14240,6 +14276,23 @@ pub struct SessionSandboxGrantPathForRequestResult {
     pub success: bool,
 }
 crate::record_serde::wire_record!(SessionSandboxGrantPathForRequestResult { success: "success" });
+
+/// Result of accepting a sandbox path grant.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionSandboxGrantPathWithoutRerunForRequestResult {
+    /// Whether this call resolved the pending request and added the path to the session's sandbox policy.
+    pub success: bool,
+}
+crate::record_serde::wire_record!(SessionSandboxGrantPathWithoutRerunForRequestResult {
+    success: "success"
+});
 
 /// Identifies the target session.
 ///

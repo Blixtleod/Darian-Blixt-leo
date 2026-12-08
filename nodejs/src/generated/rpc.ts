@@ -9,7 +9,7 @@ import { sendCancellableRequest } from "../rpcCancellation.js";
 import { sendRequestWithSignal } from "../jsonrpcTypes.js";
 import { assertStrictJson, validateMaxToolTurns } from "../jsonValue.js";
 import { settingsResponseParams, type SettingsResponse, type SettingsResponseOptions } from "../settingsJson.js";
-import type { AbortReason, AgentModelPolicy, AssistedApprovalAssessment, Attachment, AutoTier, ContextTier, EmbeddedBlobResourceContents, EmbeddedTextResourceContents, IdeConnectionState, IndexedSearchState, ManagedPermissionsContext, ManagedSettingsResolvedData, McpOauthHttpResponse, McpOauthWWWAuthenticateParams, McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource, ModelProviderKind, ModelProviderRef, PermissionDecisionSource, PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary, RemediationAction, SensitivityLabel, SessionEvent, SessionLimitsConfig, SessionMode, ShutdownType, SkillSource, TaskCompleteData, TaskCompletionOutcome, UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity } from "./session-events.js";
+import type { AbortReason, AgentModelPolicy, AssistedApprovalAssessment, Attachment, AutoTier, ContextTier, EmbeddedBlobResourceContents, EmbeddedTextResourceContents, IdeConnectionState, IndexedSearchState, ManagedPermissionsContext, ManagedSettingsResolvedData, McpOauthHttpResponse, McpOauthWWWAuthenticateParams, McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource, ModelProviderKind, ModelProviderRef, PermissionDecisionSource, PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary, RemediationAction, SensitivityLabel, ServiceTierOptions, SessionEvent, SessionLimitsConfig, SessionMode, ShutdownType, SkillSource, TaskCompleteData, TaskCompletionOutcome, UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity } from "./session-events.js";
 import type { LifecycleDiagnosticEvent } from "./lifecycle-diagnostics.js";
 
 import type { PermissionRequest } from "./session-events.js";
@@ -21444,6 +21444,14 @@ export interface CurrentModel {
    * Auto preference currently claimed by an in-progress activation. Null means the activation is returning to provider-default routing.
    */
   activatingAutoTier?: AutoTier | null;
+  /**
+   * Service tier preference recorded on the session. Omitted when no preference was set. This is the preference, not the tier of any particular request: a request uses the standard tier when its resolved model does not advertise the preferred tier.
+   *
+   * @experimental
+   *
+   * @experimental
+   */
+  serviceTier?: ServiceTierOptions;
 }
 /**
  * Lightweight metadata for a currently initialized session tool
@@ -39004,6 +39012,12 @@ export interface Model {
    */
   supportedContextTiers?: string[];
   /**
+   * Service tiers this model accepts in addition to the standard tier, for example `flex`. Absent when the model advertises none.
+   *
+   * @experimental
+   */
+  supportedServiceTiers?: string[];
+  /**
    * Model capability category for grouping in the model picker
    */
   modelPickerCategory?: ModelPickerCategory;
@@ -40746,6 +40760,32 @@ export interface ModelSetReasoningEffortResult {
    * Reasoning effort level recorded on the session after the update
    */
   reasoningEffort: string;
+}
+/**
+ * Service tier preference to apply to the session's model requests.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelSetServiceTierRequest".
+ */
+/** @experimental */
+export interface ModelSetServiceTierRequest {
+  /**
+   * Service tier preference to record. Pass `{ tier: "default" }` to turn flex processing off.
+   */
+  serviceTier: ServiceTierOptions;
+}
+/**
+ * The service tier preference recorded on the session. The runtime applies it from the next model request, including tool continuations and retries in the current turn.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ModelSetServiceTierResult".
+ */
+/** @experimental */
+export interface ModelSetServiceTierResult {
+  /**
+   * Service tier preference recorded on the session after the update.
+   */
+  serviceTier: ServiceTierOptions;
 }
 /**
  * A message the host shows before its first turn.
@@ -45477,7 +45517,6 @@ export interface ProtocolImageGenerationOptions {
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "ProtocolProgrammaticToolCallingOptions".
  */
-/** @experimental */
 export interface ProtocolProgrammaticToolCallingOptions {
   /**
    * Opt in to programmatic tool calling, which exposes the `run_program` tool so the model
@@ -45547,9 +45586,9 @@ export interface ProviderAddResult {
 /** @internal */
 export interface ProviderContextResolveRequest {
   /**
-   * Path to the host's provider configuration file.
+   * Path to the host's provider configuration file. Native wire requests can omit this path for environment-only resolution.
    */
-  path: string;
+  path?: string;
   /**
    * Whether the host selected the path explicitly.
    */
@@ -45558,6 +45597,16 @@ export interface ProviderContextResolveRequest {
    * Model selected by the host, when present.
    */
   cliModel?: string;
+  /**
+   * Exact environment snapshot. Omit to read the process environment; an empty map disables ambient discovery.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  environment?: {
+    [k: string]: string | undefined;
+  };
 }
 /**
  * Provider context and diagnostics for the host.
@@ -55719,6 +55768,12 @@ export interface SessionUpdateInferenceOptions {
    * Context tier for models with tiered pricing. The session uses this to derive effective `modelCapabilitiesOverrides` so compaction, truncation, token display, and request limits honor the selected tier.
    */
   contextTier?: OptionsUpdateContextTier;
+  /**
+   * Service tier preference for model requests. Pass `{ tier: "default" }` to turn flex processing off.
+   *
+   * @experimental
+   */
+  serviceTier?: ServiceTierOptions;
 }
 /**
  * Instruction sources and discovery.
@@ -61769,6 +61824,10 @@ export interface WorkflowAgentOptions {
    */
   contextTier?: ContextTier;
   /**
+   * Optional service-tier preference for the subagent. When omitted, the parent session's preference is inherited.
+   */
+  serviceTier?: ServiceTierOptions;
+  /**
    * Optional built-in or custom agent name whose definition configures the subagent.
    */
   agent?: string;
@@ -64823,9 +64882,9 @@ export interface ProvidersResolveContextResult {
 /** @internal */
 export interface ProvidersResolveContextRequest {
   /**
-   * Path to the host's provider configuration file.
+   * Path to the host's provider configuration file. Native wire requests can omit this path for environment-only resolution.
    */
-  path: string;
+  path?: string;
   /**
    * Whether the host selected the path explicitly.
    */
@@ -64834,6 +64893,16 @@ export interface ProvidersResolveContextRequest {
    * Model selected by the host, when present.
    */
   cliModel?: string;
+  /**
+   * Exact environment snapshot. Omit to read the process environment; an empty map disables ambient discovery.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  environment?: {
+    [k: string]: string | undefined;
+  };
 }
 /**
  * Saved configuration. Reading does not activate, select, or load a model.
@@ -75370,6 +75439,15 @@ export function createSessionRpc(connection: MessageConnection, sessionId: strin
             getSelectionPolicy: async (): Promise<SessionModelGetSelectionPolicyResult> =>
                 connection.sendRequest("session.model.getSelectionPolicy", { sessionId }),
             /**
+             * Updates the session's service tier preference without changing the selected model or its other settings.
+             *
+             * @param params Service tier preference to apply to the session's model requests.
+             *
+             * @returns The service tier preference recorded on the session. The runtime applies it from the next model request, including tool continuations and retries in the current turn.
+             */
+            setServiceTier: async (params: ModelSetServiceTierRequest): Promise<ModelSetServiceTierResult> =>
+                connection.sendRequest("session.model.setServiceTier", { ...params, sessionId }),
+            /**
              * Computes whether the session's current model shows reasoning summaries and how a host should present them: the default Ctrl+T visibility, reasoning headers, the hidden-summaries hint, and whether a persisted `showReasoning` setting is redundant. The runtime folds in the session's model catalog, selection and reasoning-summaries experiment assignment; the host supplies only its own persisted setting and current visibility. This method reads the session's resolved model catalog rather than resolving it, so call `session.model.list` first on a session that has not listed models or run a turn; until then the result is `ready: false`. A session that resolves models without a Copilot catalog, that is a BYOK registry or an alternate provider, never caches one and stays `ready: false`.
              *
              * @param params Host presentation state the reasoning-summaries policy depends on.
@@ -75989,7 +76067,7 @@ export function createSessionRpc(connection: MessageConnection, sessionId: strin
             disableForSession: async (params: SandboxDisableForSessionRequest): Promise<SandboxDisableForSessionResult> =>
                 connection.sendRequest("session.sandbox.disableForSession", { ...params, sessionId }),
             /**
-             * Adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, so the blocked operation re-runs inside the sandbox rather than outside it. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves.
+             * Adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, so the blocked operation re-runs inside the sandbox rather than outside it. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves. To accept the grant without re-running a blocked shell command, use session.sandbox.grantPathWithoutRerunForRequest.
              *
              * @param params Request to accept the sandbox path grant offered on an active sandbox escalation permission prompt.
              *
@@ -75997,6 +76075,15 @@ export function createSessionRpc(connection: MessageConnection, sessionId: strin
              */
             grantPathForRequest: async (params: SandboxGrantPathForRequestRequest): Promise<SandboxGrantPathForRequestResult> =>
                 connection.sendRequest("session.sandbox.grantPathForRequest", { ...params, sessionId }),
+            /**
+             * Like session.sandbox.grantPathForRequest, adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, but does not re-run the blocked shell command: the tool returns the blocked run's result to the agent with a note saying what was granted, so steps that run already completed are not repeated. Offer it when the request's sandboxPathGrant has rerunMayRepeatSideEffects. Only shell command requests are accepted. Runtimes that predate this method reject it as method-not-found and leave the request pending, so a host never gets a re-run it did not ask for. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves.
+             *
+             * @param params Request to accept the sandbox path grant offered on an active sandbox escalation permission prompt.
+             *
+             * @returns Result of accepting a sandbox path grant.
+             */
+            grantPathWithoutRerunForRequest: async (params: SandboxGrantPathForRequestRequest): Promise<SandboxGrantPathForRequestResult> =>
+                connection.sendRequest("session.sandbox.grantPathWithoutRerunForRequest", { ...params, sessionId }),
             /**
              * Checks fresh sandbox admission against the session's existing enforcement owner.
              */

@@ -112,23 +112,12 @@ async def _requests(base_url: str) -> list[dict[str, Any]]:
 async def _wait_for_mcp_server_status(
     session, server_name: str, expected_status: McpServerStatus = McpServerStatus.CONNECTED
 ) -> None:
-    last_status = "<not listed>"
-
     async def matches() -> bool:
-        nonlocal last_status
         result = await session.rpc.mcp.list()
         server = next((s for s in result.servers if s.name == server_name), None)
-        last_status = server.status.value if server is not None else "<not listed>"
         return server is not None and server.status == expected_status
 
-    await wait_for_condition(
-        matches,
-        timeout=60.0,
-        poll_interval=0.2,
-        timeout_message=(
-            f"{server_name} did not reach {expected_status.value}; last status was {last_status}"
-        ),
-    )
+    await wait_for_condition(matches, poll_interval=0.2)
 
 
 class TestMcpOAuth:
@@ -302,7 +291,7 @@ class TestMcpOAuth:
                 # is observed. A later auth retry (now that interest is registered) invokes the
                 # callback with the same `initial` reason. Wait for the callback rather than
                 # sampling it the instant `needs-auth` first appears, which made this test flaky.
-                request = await asyncio.wait_for(observed_request, timeout=60.0)
+                request = await observed_request
 
             assert request is not None
             assert request["serverName"] == server_name

@@ -496,6 +496,40 @@ const fusionTiers = new Set(
 > [!NOTE]
 > The routing identifiers that the Fusion tiers replace are deprecated: `autoTier` values `balance`, `hydrafusion`, and `hydrafusion-max`, and `model: "hydrafusion"` or `model: "hydrafusion-max"`. They remain accepted and behave as before. Use `model: "fusion"` with `fusionTier` instead.
 
+### Flex service tier
+
+Some models accept the `flex` service tier for lower-priority, best-effort processing. Copilot pilot pricing is unchanged. Models that support it list `flex` in `supportedServiceTiers` from `listModels`.
+
+Pass `inference.serviceTier` on create or resume, or change it on a live session with the service tier setter. The option is `{ tier, timeoutSeconds? }`; `tier` is `default` or `flex`. Omitting the option on resume keeps the session's current preference, and `{ tier: "default" }` turns flex off. `model.getCurrent` reports the preference as `serviceTier`, and the session persists it across model switches and resume.
+
+<!-- docs-validate: strict -->
+```typescript
+import { approveAll } from "@microsoft/copilot-sdk";
+
+const session = await client.createSession({
+    model: "gpt-6.1-sol",
+    inference: { serviceTier: { tier: "flex" } },
+    permissions: { onRequest: approveAll },
+});
+await session.setServiceTier({ tier: "default" });
+```
+
+The setter records the preference; it applies from the session's next model request, including tool continuations and retries in a turn already running. A request uses flex only while its resolved model lists `flex`; otherwise it uses the standard tier and the session emits a `session.warning` with `warningType: "service_tier_unsupported"` when the effective tier changes. Flex resumes automatically on a later request to a model that supports it. Tier values the runtime does not recognize are kept but behave like an unsupported tier. Auxiliary requests such as compaction and title generation always use the standard tier, and flex requests use the HTTP Responses transport.
+
+| SDK | Create or resume | Change the tier |
+|-----|------------------|-----------------|
+| Node.js | `inference: { serviceTier: { tier: "flex" } }` | `session.setServiceTier({ tier: "flex" })` |
+| Python | `inference={"service_tier": ServiceTierOptions(tier=ServiceTier.FLEX)}` | `session.set_service_tier(ServiceTierOptions(tier=ServiceTier.FLEX))` |
+| Go | `Inference: SessionInferenceOptions{ServiceTier: &ServiceTierOptions{Tier: rpc.ServiceTierFlex}}` | `session.SetServiceTier(ctx, ServiceTierOptions{Tier: rpc.ServiceTierFlex})` |
+| .NET | `Inference = new SessionInferenceOptions { ServiceTier = new ServiceTierOptions { Tier = ServiceTier.Flex } }` | `session.SetServiceTierAsync(new ServiceTierOptions { Tier = ServiceTier.Flex })` |
+| Rust | `SessionInferenceOptions::default().with_service_tier(options)` | `session.set_service_tier(options)` |
+| Java | `new SessionInferenceOptions().setServiceTier(ServiceTierOptions.builder().tier(ServiceTier.FLEX).build())` | `session.setServiceTier(options)` |
+
+When flex has no capacity, the provider refuses the request with `flex_capacity_unavailable`, before or during the response, and suggests a delay. The runtime waits that delay and retries the request on flex, until `timeoutSeconds` (default 300) of waiting is used up. These waits don't count against the rate-limit retry limit and don't trigger an Auto model switch. Each wait emits an ephemeral `assistant.turn_retry` event with `reason: "flex_capacity"`, followed by the experimental, ephemeral `assistant.service_tier_wait` event with `serviceTier`, `retryAfterSeconds`, `remainingBudgetSeconds` and `attempt`. If the refused attempt had already streamed output, `assistant.service_tier_wait` lists it in `discardedMessageIds` and `discardedReasoningIds`; discard that output, because the retry replaces it. Turning flex off with `{ tier: "default" }` during a wait ends the wait and retries at once on the standard tier, and aborting the session ends the wait. When the next suggested delay would exceed the remaining budget, the turn fails with a `session.error` whose `errorType` is `capacity`, `errorCode` is `flex_capacity_unavailable` and `retryAfterSeconds` is the last suggested delay; the flex preference stays on.
+
+> [!IMPORTANT]
+> A flex turn can take much longer than a standard one: up to `timeoutSeconds` of capacity waits plus slower responses. `sendAndWait` gives up after 60 seconds by default, and its timeout only stops waiting; it doesn't abort the turn, which keeps running. Pass a longer timeout to `sendAndWait` for flex sessions, or use `send` and listen for `session.idle` and `session.error`. Call `abort` to stop the turn.
+
 ### Responses transport on resume
 
 The optional `github.capi.enableWebSocketResponses` setting chooses the transport for the CAPI Responses API. It defaults to `true`, so the WebSocket transport is used whenever the selected model advertises the `ws:/responses` endpoint. Setting it to `false` falls back to the HTTP transport. In Python, use `github={"capi": {"enable_web_socket_responses": False}}`.

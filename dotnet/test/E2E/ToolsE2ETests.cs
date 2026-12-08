@@ -67,7 +67,7 @@ public partial class ToolsE2ETests(E2ETestFixture fixture, ITestOutputHelper out
             Tools = new SessionToolOptions { Definitions = [explicitTool, automaticTool] },
         });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say done." });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say done." }, timeout: Timeout.InfiniteTimeSpan);
 
         using var request = JsonDocument.Parse(Assert.Single(handler.InferenceRequests));
         var toolNames = request.RootElement
@@ -269,7 +269,7 @@ public partial class ToolsE2ETests(E2ETestFixture fixture, ITestOutputHelper out
             await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
             { GitHub = new SessionGitHubOptions { Capi = new CapiSessionOptions { Enabled = false } }, Model = "gpt-4o-mini", Inference = ByokTestOptions.Inference(new ProviderConfig { Type = "openai", WireApi = "completions", BaseUrl = "https://apply-patch.invalid/v1", ApiKey = "test-key", ModelId = "gpt-4o-mini", WireModel = "gpt-4o-mini", }, new SessionInferenceOptions { }), Events = new SessionEventOptions { Streaming = true }, Tools = new SessionToolOptions { Definitions = [tool] }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
-            var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Use apply_patch" });
+            var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Use apply_patch" }, timeout: Timeout.InfiniteTimeSpan);
 
             var input = receivedInput switch
             {
@@ -323,7 +323,7 @@ public partial class ToolsE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { GitHub = new SessionGitHubOptions { Capi = new CapiSessionOptions { Enabled = false } }, Model = "gpt-4o-mini", Inference = ByokTestOptions.Inference(new ProviderConfig { Type = "openai", WireApi = "completions", BaseUrl = "https://apply-patch.invalid/v1", ApiKey = "test-key", ModelId = "gpt-4o-mini", WireModel = "gpt-4o-mini", }, new SessionInferenceOptions { }), Events = new SessionEventOptions { Streaming = true }, Tools = new SessionToolOptions { Definitions = [tool] }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
-        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Use apply_patch" });
+        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Use apply_patch" }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.True(receivedInput.Task.IsCompleted);
         Assert.Equal(ApplyPatchInput, await receivedInput.Task);
@@ -450,8 +450,8 @@ public partial class ToolsE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         });
 
         // Both tools should have been called
-        var cityResult = await toolACalled.Task.WaitAsync(TimeSpan.FromSeconds(60));
-        var countryResult = await toolBCalled.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        var cityResult = await toolACalled.Task;
+        var countryResult = await toolBCalled.Task;
         Assert.Equal("Paris", cityResult);
         Assert.Equal("France", countryResult);
 

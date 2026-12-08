@@ -82,6 +82,26 @@ func TestInstalledPluginSourceLegacyLiterals(t *testing.T) {
 	}
 }
 
+func TestProviderContextLegacyRequestWire(t *testing.T) {
+	for _, request := range []ProviderContextResolveRequest{
+		{IsExplicitSource: true, Path: "/providers.json"},
+		{nil, false, ""},
+	} {
+		raw := captureParams(t, "providers.resolveContext", func(ctx context.Context, srv *serverAPI, _ *sessionAPI) error {
+			_, err := (*InternalServerProvidersAPI)(srv).ResolveContext(ctx, &request)
+			return err
+		})
+		var got map[string]any
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]any{"isExplicitSource": request.IsExplicitSource, "path": request.Path}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("provider context params = %#v, want %#v", got, want)
+		}
+	}
+}
+
 func TestGeneratedRPCAPIShape(t *testing.T) {
 	file, fileSet := parseGeneratedRPC(t)
 

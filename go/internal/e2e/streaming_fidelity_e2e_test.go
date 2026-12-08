@@ -30,7 +30,7 @@ func TestStreamingFidelityE2E(t *testing.T) {
 			mu.Unlock()
 		})
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Count from 1 to 5, separated by commas."})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Count from 1 to 5, separated by commas."})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -102,7 +102,7 @@ func TestStreamingFidelityE2E(t *testing.T) {
 			mu.Unlock()
 		})
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say 'hello world'."})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say 'hello world'."})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}

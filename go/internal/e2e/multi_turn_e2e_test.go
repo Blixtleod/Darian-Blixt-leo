@@ -34,7 +34,7 @@ func TestMultiTurnE2E(t *testing.T) {
 			mu.Unlock()
 		})
 
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Create a file called 'greeting.txt' with the content 'Hello from multi-turn test'.",
 		}); err != nil {
 			t.Fatalf("First SendAndWait failed: %v", err)
@@ -49,7 +49,7 @@ func TestMultiTurnE2E(t *testing.T) {
 		}
 		assertToolTurnOrdering(t, snapshotAndClearMultiTurnEvents(&mu, &events), "file creation turn")
 
-		msg, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		msg, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Read the file 'greeting.txt' and tell me its exact contents.",
 		})
 		if err != nil {

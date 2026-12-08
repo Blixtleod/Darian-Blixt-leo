@@ -15059,6 +15059,7 @@ func (r *SessionUpdateInferenceOptions) UnmarshalJSON(data []byte) error {
 		EnableReasoningSummaries *bool                          `json:"enableReasoningSummaries,omitempty"`
 		ReasoningEffort          *string                        `json:"reasoningEffort,omitempty"`
 		ReasoningSummary         *OptionsUpdateReasoningSummary `json:"reasoningSummary,omitempty"`
+		ServiceTier              *ServiceTierOptions            `json:"serviceTier,omitempty"`
 		Verbosity                *Verbosity                     `json:"verbosity,omitempty"`
 	}
 	var raw rawSessionUpdateInferenceOptions
@@ -15067,6 +15068,7 @@ func (r *SessionUpdateInferenceOptions) UnmarshalJSON(data []byte) error {
 	raw.EnableReasoningSummaries = r.EnableReasoningSummaries
 	raw.ReasoningEffort = r.ReasoningEffort
 	raw.ReasoningSummary = r.ReasoningSummary
+	raw.ServiceTier = r.ServiceTier
 	raw.Verbosity = r.Verbosity
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -15083,6 +15085,7 @@ func (r *SessionUpdateInferenceOptions) UnmarshalJSON(data []byte) error {
 	r.EnableReasoningSummaries = raw.EnableReasoningSummaries
 	r.ReasoningEffort = raw.ReasoningEffort
 	r.ReasoningSummary = raw.ReasoningSummary
+	r.ServiceTier = raw.ServiceTier
 	r.Verbosity = raw.Verbosity
 	return nil
 }

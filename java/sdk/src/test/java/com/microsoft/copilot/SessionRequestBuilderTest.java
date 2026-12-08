@@ -44,6 +44,8 @@ import com.microsoft.copilot.generated.rpc.ProtocolExternalToolExposure;
 import com.microsoft.copilot.generated.rpc.SessionPermissionsSetModeResult;
 import com.microsoft.copilot.generated.rpc.SessionOpenOptions;
 import com.microsoft.copilot.generated.rpc.SandboxConfig;
+import com.microsoft.copilot.generated.rpc.ServiceTier;
+import com.microsoft.copilot.generated.rpc.ServiceTierOptions;
 import com.microsoft.copilot.generated.rpc.SessionLimitsConfig;
 import com.microsoft.copilot.generated.rpc.AutopilotOptions;
 import com.microsoft.copilot.rpc.AskUserVariant;
@@ -825,6 +827,27 @@ public class SessionRequestBuilderTest {
         var config = new ResumeSessionOptions().setInference(new SessionInferenceOptions().setContextTier("default"));
         ResumeSessionRequest request = SessionRequestBuilder.buildResumeRequest("sid-15", config);
         assertEquals("default", request.getInference().getContextTier());
+    }
+
+    @Test
+    void testBuildRequestsForwardServiceTierAndOmitWhenUnset() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var flex = ServiceTierOptions.builder().tier(ServiceTier.FLEX).timeoutSeconds(120L).build();
+        CreateSessionRequest create = SessionRequestBuilder.buildCreateRequest(
+                new CreateSessionOptions().setInference(new SessionInferenceOptions().setServiceTier(flex)), "sid-st");
+        var createJson = mapper.valueToTree(create).path("inference").path("serviceTier");
+        assertEquals("flex", createJson.path("tier").asText());
+        assertEquals(120, createJson.path("timeoutSeconds").asInt());
+
+        var off = ServiceTierOptions.builder().tier(ServiceTier.DEFAULT).build();
+        ResumeSessionRequest resume = SessionRequestBuilder.buildResumeRequest("sid-st",
+                new ResumeSessionOptions().setInference(new SessionInferenceOptions().setServiceTier(off)));
+        var resumeJson = mapper.valueToTree(resume).path("inference").path("serviceTier");
+        assertEquals("default", resumeJson.path("tier").asText());
+        assertTrue(resumeJson.path("timeoutSeconds").isMissingNode());
+
+        ResumeSessionRequest unset = SessionRequestBuilder.buildResumeRequest("sid-st", new ResumeSessionOptions());
+        assertTrue(mapper.valueToTree(unset).path("inference").path("serviceTier").isMissingNode());
     }
 
     @Test

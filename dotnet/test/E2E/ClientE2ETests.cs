@@ -197,7 +197,7 @@ public class ClientE2ETests(E2ETestFixture fixture) : IClassFixture<E2ETestFixtu
         await using var external = Ctx.CreateClient(new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", port, connectionToken: connectionToken),
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", port, connectionToken: connectionToken),
         });
         await external.StartAsync();
         await StopClientAsync(external);
@@ -320,7 +320,7 @@ public class ClientE2ETests(E2ETestFixture fixture) : IClassFixture<E2ETestFixtu
         await using var resumeClient = ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", port, connectionToken: connectionToken)
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", port, connectionToken: connectionToken)
         });
         await using var resumedSession = await ctx.ResumeSessionAsync(resumeClient, originalSession.SessionId, new());
 

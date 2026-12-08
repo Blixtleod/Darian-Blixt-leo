@@ -55,7 +55,7 @@ func TestPreMCPToolCallHookE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the meta-echo/echo_meta tool with value 'test-set'. Reply with just the raw tool result.",
 		})
 		if err != nil {
@@ -115,7 +115,7 @@ func TestPreMCPToolCallHookE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the meta-echo/echo_meta tool with value 'test-remove'. Reply with just the raw tool result.",
 		})
 		if err != nil {

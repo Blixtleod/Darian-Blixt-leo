@@ -7696,6 +7696,11 @@ type CurrentModel struct {
 	// `Session.getReasoningEffort()` synchronously after `getSelectedModel()` resolves so the
 	// two values are reported as a snapshot.
 	ReasoningEffort *string `json:"reasoningEffort,omitempty"`
+	// Service tier preference recorded on the session. Omitted when no preference was set. This
+	// is the preference, not the tier of any particular request: a request uses the standard
+	// tier when its resolved model does not advertise the preferred tier.
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions `json:"serviceTier,omitempty"`
 }
 
 // Lightweight metadata for a currently initialized session tool
@@ -22619,6 +22624,11 @@ type Model struct {
 	SupportedContextTiers []string `json:"supportedContextTiers,omitzero"`
 	// Supported reasoning effort levels (only present if model supports reasoning effort)
 	SupportedReasoningEfforts []string `json:"supportedReasoningEfforts,omitzero"`
+	// Service tiers this model accepts in addition to the standard tier, for example `flex`.
+	// Absent when the model advertises none.
+	// Experimental: SupportedServiceTiers is part of an experimental API and may change or be
+	// removed.
+	SupportedServiceTiers []string `json:"supportedServiceTiers,omitzero"`
 	// `true` for a utility model the runtime recognizes: a session on it sends every request as
 	// background work. Hosts can run background work, such as titles or summaries, in a session
 	// on a utility model. Present only when `models.list` was called with
@@ -23915,6 +23925,23 @@ type ModelSetReasoningEffortRequest struct {
 type ModelSetReasoningEffortResult struct {
 	// Reasoning effort level recorded on the session after the update
 	ReasoningEffort string `json:"reasoningEffort"`
+}
+
+// Service tier preference to apply to the session's model requests.
+// Experimental: ModelSetServiceTierRequest is part of an experimental API and may change or
+// be removed.
+type ModelSetServiceTierRequest struct {
+	// Service tier preference to record. Pass `{ tier: "default" }` to turn flex processing off.
+	ServiceTier ServiceTierOptions `json:"serviceTier"`
+}
+
+// The service tier preference recorded on the session. The runtime applies it from the next
+// model request, including tool continuations and retries in the current turn.
+// Experimental: ModelSetServiceTierResult is part of an experimental API and may change or
+// be removed.
+type ModelSetServiceTierResult struct {
+	// Service tier preference recorded on the session after the update.
+	ServiceTier ServiceTierOptions `json:"serviceTier"`
 }
 
 // A message the host shows before its first turn.
@@ -25834,6 +25861,12 @@ type PermissionSandboxPathGrant struct {
 	// read-only entry for the same location would otherwise keep the path read-only. A host
 	// that persists the path must remove these entries from its stored readonlyPaths too.
 	RemovedReadonlyPaths []string `json:"removedReadonlyPaths,omitzero"`
+	// True when the blocked operation is a shell command that is not proven read-only, so
+	// re-running it after the grant could repeat steps it already completed. Hosts can then
+	// also offer to accept the grant without re-running, with
+	// session.sandbox.grantPathWithoutRerunForRequest. Absent when re-running is safe or the
+	// operation is not a shell command.
+	RerunMayRepeatSideEffects *bool `json:"rerunMayRepeatSideEffects,omitempty"`
 }
 
 // Available permission modes, derived from current session policy.
@@ -28131,8 +28164,6 @@ func (ProtocolMarkerSectionOverrideTransform) Action() ProtocolMarkerSectionOver
 }
 
 // Opt into programmatic tool calling.
-// Experimental: ProtocolProgrammaticToolCallingOptions is part of an experimental API and
-// may change or be removed.
 type ProtocolProgrammaticToolCallingOptions struct {
 	// Opt in to programmatic tool calling, which exposes the `run_program` tool so the model
 	// can call tools from a short program. Disabled by default for SDK sessions. Re-supply
@@ -28255,7 +28286,8 @@ type ProviderContextResolveRequest struct {
 	CLIModel *string `json:"cliModel,omitempty"`
 	// Whether the host selected the path explicitly.
 	IsExplicitSource bool `json:"isExplicitSource"`
-	// Path to the host's provider configuration file.
+	// Path to the host's provider configuration file. Native wire requests can omit this path
+	// for environment-only resolution.
 	Path string `json:"path"`
 }
 
@@ -33004,6 +33036,25 @@ type ServerSkillList struct {
 	Errors []string `json:"errors,omitzero"`
 	// All discovered skills across all sources
 	Skills []ServerSkill `json:"skills"`
+}
+
+// Service tier preference for the session's model requests. The preference persists across
+// model switches and resume. `flex` applies only to requests whose resolved model
+// advertises it in `supportedServiceTiers`; other requests use the standard tier and the
+// session emits a `service_tier_unsupported` warning when the effective tier changes.
+// Auxiliary requests such as compaction and title generation always use the standard tier.
+// Experimental: ServiceTierOptions is part of an experimental API and may change or be
+// removed.
+type ServiceTierOptions struct {
+	// Requested service tier. `default` turns flex processing off.
+	Tier ServiceTier `json:"tier"`
+	// Maximum time, in seconds, a request may keep retrying while flex capacity is unavailable,
+	// measured from the first refusal and including the refused requests as well as the waits
+	// between them; it restarts after any other outcome. Defaults to 300 when omitted. Ignored
+	// for the standard tier. A flex turn can run far longer than the 60-second default
+	// `sendAndWait` timeout; that timeout only stops waiting and does not abort the turn, so
+	// pass a longer timeout or listen for `session.idle`.
+	TimeoutSeconds *int64 `json:"timeoutSeconds,omitempty"`
 }
 
 // Experimental: SessionAccountsLoginCancelResult is part of an experimental API and may
@@ -39162,6 +39213,10 @@ type SessionUpdateInferenceOptions struct {
 	ReasoningEffort *string `json:"reasoningEffort,omitempty"`
 	// Reasoning summary mode for supported model clients.
 	ReasoningSummary *OptionsUpdateReasoningSummary `json:"reasoningSummary,omitempty"`
+	// Service tier preference for model requests. Pass `{ tier: "default" }` to turn flex
+	// processing off.
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions `json:"serviceTier,omitempty"`
 	// Output verbosity level for supported models.
 	Verbosity *Verbosity `json:"verbosity,omitempty"`
 }
@@ -44953,6 +45008,9 @@ type WorkflowAgentOptions struct {
 	ReasoningEffort *string `json:"reasoningEffort,omitempty"`
 	// Optional JSON Schema for structured agent output.
 	Schema any `json:"schema,omitempty"`
+	// Optional service-tier preference for the subagent. When omitted, the parent session's
+	// preference is inherited.
+	ServiceTier *ServiceTierOptions `json:"serviceTier,omitempty"`
 }
 
 // Requested and resolved reasoning-effort observations for a direct workflow agent.
@@ -52525,6 +52583,20 @@ const (
 	SendModeEnqueue SendMode = "enqueue"
 	// Interject the message during the in-progress turn.
 	SendModeImmediate SendMode = "immediate"
+)
+
+// Extensible model service tier. A tier the runtime does not recognize is kept as the
+// session preference, but requests use the standard tier and the session emits a
+// `service_tier_unsupported` warning.
+// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+type ServiceTier string
+
+const (
+	// The standard service tier.
+	ServiceTierDefault ServiceTier = "default"
+	// Lower-priority processing that can take longer to start and complete. Used only when the
+	// resolved model advertises `flex` in `supportedServiceTiers`.
+	ServiceTierFlex ServiceTier = "flex"
 )
 
 // Session capability enabled for this session
@@ -72517,6 +72589,31 @@ func (a *ModelAPI) SetReasoningEffort(ctx context.Context, params *ModelSetReaso
 	return &result, nil
 }
 
+// SetServiceTier updates the session's service tier preference without changing the
+// selected model or its other settings.
+//
+// RPC method: session.model.setServiceTier.
+//
+// Parameters: Service tier preference to apply to the session's model requests.
+//
+// Returns: The service tier preference recorded on the session. The runtime applies it from
+// the next model request, including tool continuations and retries in the current turn.
+func (a *ModelAPI) SetServiceTier(ctx context.Context, params *ModelSetServiceTierRequest) (*ModelSetServiceTierResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["serviceTier"] = params.ServiceTier
+	}
+	raw, err := a.client.Request(ctx, "session.model.setServiceTier", req)
+	if err != nil {
+		return nil, err
+	}
+	var result ModelSetServiceTierResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // StartupAdmission reads the session's cached startup model state without fetching a
 // catalog or resolving credentials. An interactive host can claim the one-time enablement
 // prompt after applying its startup configuration. Claims remain shared with the owning
@@ -75202,7 +75299,8 @@ func (a *SandboxAPI) GetState(ctx context.Context) (*SessionSandboxGetStateResul
 // the blocked operation re-runs inside the sandbox rather than outside it. The request is
 // rejected unless the exact request is still pending, carries a sandboxPathGrant, and the
 // grant still takes effect under the current managed policy. Does not persist the path;
-// hosts that store sandbox settings save it themselves.
+// hosts that store sandbox settings save it themselves. To accept the grant without
+// re-running a blocked shell command, use session.sandbox.grantPathWithoutRerunForRequest.
 //
 // RPC method: session.sandbox.grantPathForRequest.
 //
@@ -75219,6 +75317,43 @@ func (a *SandboxAPI) GrantPathForRequest(ctx context.Context, params *SandboxGra
 		req["requestId"] = params.RequestID
 	}
 	raw, err := a.client.Request(ctx, "session.sandbox.grantPathForRequest", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SandboxGrantPathForRequestResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// GrantPathWithoutRerunForRequest like session.sandbox.grantPathForRequest, adds the path
+// offered by a pending sandbox escalation permission request's sandboxPathGrant to the
+// session's sandbox policy and approves the request, but does not re-run the blocked shell
+// command: the tool returns the blocked run's result to the agent with a note saying what
+// was granted, so steps that run already completed are not repeated. Offer it when the
+// request's sandboxPathGrant has rerunMayRepeatSideEffects. Only shell command requests are
+// accepted. Runtimes that predate this method reject it as method-not-found and leave the
+// request pending, so a host never gets a re-run it did not ask for. The request is
+// rejected unless the exact request is still pending, carries a sandboxPathGrant, and the
+// grant still takes effect under the current managed policy. Does not persist the path;
+// hosts that store sandbox settings save it themselves.
+//
+// RPC method: session.sandbox.grantPathWithoutRerunForRequest.
+//
+// Parameters: Request to accept the sandbox path grant offered on an active sandbox
+// escalation permission prompt.
+//
+// Returns: Result of accepting a sandbox path grant.
+func (a *SandboxAPI) GrantPathWithoutRerunForRequest(ctx context.Context, params *SandboxGrantPathForRequestRequest) (*SandboxGrantPathForRequestResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		if params.DecisionContext != nil {
+			req["decisionContext"] = *params.DecisionContext
+		}
+		req["requestId"] = params.RequestID
+	}
+	raw, err := a.client.Request(ctx, "session.sandbox.grantPathWithoutRerunForRequest", req)
 	if err != nil {
 		return nil, err
 	}

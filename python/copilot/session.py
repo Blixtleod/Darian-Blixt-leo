@@ -58,6 +58,8 @@ from ._generated.rpc import (
     MCPOauthPendingRequestResponse,
     MCPServerConfigDeferTools,
     ModelCapabilitiesOverride,
+    ModelSetServiceTierRequest,
+    ModelSetServiceTierResult,
     ModelSwitchAutoTierResult,
     ModelSwitchFusionTierRequest,
     ModelSwitchToRequest,
@@ -72,6 +74,7 @@ from ._generated.rpc import (
     ProtocolExternalToolExposure,
     ProviderTokenAcquireRequest,
     ProviderTokenAcquireResult,
+    ServiceTierOptions,
     SessionLogLevel,
     SessionRpc,
     SkillProviderDescriptor,
@@ -734,7 +737,7 @@ class PermissionInvocation(TypedDict, total=False):
     session_id: Required[str]
     request_id: NotRequired[str]
     managed_settings_enabled: NotRequired[bool]
-    # Experimental: owning program invocation, absent for ordinary requests.
+    # Owning program invocation, absent for ordinary requests.
     program_tool_call_id: NotRequired[str]
     assisted_approval_assessment: NotRequired[AssistedApprovalAssessment]
     # Only standard prompt kinds can clear a raw managed-approval requirement.
@@ -4980,6 +4983,37 @@ class CopilotSession:
         """
         return await self.rpc.model.switch_fusion_tier(
             ModelSwitchFusionTierRequest(fusion_tier=_fusion_tier_to_rpc(fusion_tier))
+        )
+
+    async def set_service_tier(self, service_tier: ServiceTierOptions) -> ModelSetServiceTierResult:
+        """
+        Change the service tier preference without changing the selected model
+        or any other model setting.
+
+        **Experimental.** Part of an experimental service tier surface and may
+        change or be removed in a future release.
+
+        The preference applies from the session's next model request, including
+        tool continuations and retries in a turn already running. ``flex`` is
+        used only while the resolved model lists ``"flex"`` in
+        ``ModelInfo.supported_service_tiers``; otherwise requests use the
+        standard tier and the session emits a ``session.warning`` with
+        ``warning_type`` ``service_tier_unsupported`` when the effective tier
+        changes. Pass ``ServiceTierOptions(tier=ServiceTier.DEFAULT)`` to turn
+        flex off.
+
+        Args:
+            service_tier: Service tier preference to record.
+
+        Returns:
+            The preference recorded on the session. This confirms the
+            preference, not the tier of any particular request.
+
+        Example:
+            >>> await session.set_service_tier(ServiceTierOptions(tier=ServiceTier.FLEX))
+        """
+        return await self.rpc.model.set_service_tier(
+            ModelSetServiceTierRequest(service_tier=service_tier)
         )
 
     async def log(

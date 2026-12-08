@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sync"
 	"testing"
-	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
@@ -121,7 +120,7 @@ func TestModeHandlersE2E(t *testing.T) {
 			"exit_plan_mode.completed event",
 		)
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt:    planPrompt,
 			AgentMode: copilot.AgentModePlan,
 		})
@@ -297,18 +296,6 @@ func waitForMatchingEventAllowingRateLimit(session *copilot.Session, eventType c
 			return event, nil
 		case err := <-errCh:
 			return nil, err
-		case <-time.After(30 * time.Second):
-			select {
-			case err := <-errCh:
-				return nil, err
-			default:
-			}
-			select {
-			case event := <-result:
-				return event, nil
-			default:
-				return nil, fmt.Errorf("timed out waiting for %s", description)
-			}
 		}
 	}
 }

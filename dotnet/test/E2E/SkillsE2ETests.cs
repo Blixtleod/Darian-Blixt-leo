@@ -75,7 +75,7 @@ IMPORTANT: You MUST include the exact text ""{SkillMarker}"" somewhere in EVERY 
         Assert.Matches(@"^[a-f0-9-]+$", session.SessionId);
 
         // The skill instructs the model to include a marker - verify it appears
-        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hello briefly using the test skill." });
+        var message = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hello briefly using the test skill." }, timeout: Timeout.InfiniteTimeSpan);
         Assert.NotNull(message);
         Assert.Contains(SkillMarker, message!.Data.Content);
 

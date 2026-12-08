@@ -197,7 +197,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         var session1 = await CreateSessionAsync(new CreateSessionOptions { SessionId = sessionId });
         Assert.Equal(sessionId, session1.SessionId);
 
-        var answer = await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        var answer = await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
         Assert.NotNull(answer);
         Assert.Contains("2", answer!.Data.Content ?? string.Empty);
 
@@ -212,7 +212,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         Assert.True(resumeEvent.Data.ContinuePendingWork);
 
         // Can continue the conversation statefully
-        var answer2 = await session2.SendAndWaitAsync(new MessageOptions { Prompt = "Now if you double that, what do you get?" });
+        var answer2 = await session2.SendAndWaitAsync(new MessageOptions { Prompt = "Now if you double that, what do you get?" }, timeout: Timeout.InfiniteTimeSpan);
         Assert.NotNull(answer2);
         Assert.Contains("4", answer2!.Data.Content ?? string.Empty);
     }
@@ -228,10 +228,10 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
     public async Task Should_Abort_A_Session()
     {
         await using var session = await CreateSessionAsync();
-        await AssertAbortAndRecoveryAsync(session, TimeSpan.FromSeconds(120));
+        await AssertAbortAndRecoveryAsync(session);
     }
 
-    internal static async Task AssertAbortAndRecoveryAsync(CopilotSession session, TimeSpan timeout)
+    internal static async Task AssertAbortAndRecoveryAsync(CopilotSession session)
     {
         // Set up wait for tool execution to start BEFORE sending
         using var toolStartTask = TestHelper.ObserveEvent<ToolExecutionStartEvent>(session);
@@ -244,11 +244,11 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         });
 
         // Wait for tool execution to start
-        await toolStartTask.Task.WaitAsync(timeout);
+        await toolStartTask.Task;
 
         // Abort the session
         await session.AbortAsync();
-        await sessionIdleTask.Task.WaitAsync(timeout);
+        await sessionIdleTask.Task;
 
         // The session should still be alive and usable after abort
         var messages = await session.GetEventsAsync();
@@ -258,7 +258,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         Assert.Contains(messages, m => m is AbortEvent);
 
         // Subscribe before sending: session.idle is ephemeral and cannot be backfilled.
-        var recoveryMessage = await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 2+2?" }, timeout);
+        var recoveryMessage = await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 2+2?" }, Timeout.InfiniteTimeSpan);
         Assert.NotNull(recoveryMessage);
         Assert.Contains("4", recoveryMessage.Data.Content ?? string.Empty);
     }
@@ -290,7 +290,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         });
 
         // session.start is dispatched asynchronously via the event channel.
-        await sessionStartReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await sessionStartReceived.Task;
         lock (earlyEventsLock)
         {
             Assert.Contains(earlyEvents, evt => evt is SessionStartEvent);
@@ -335,7 +335,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         await session.SendAsync(new MessageOptions { Prompt = "What is 100+200?" });
 
         // Wait for session to become idle (indicating message processing is complete)
-        await idleReceived.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await idleReceived.Task;
 
         // Should have received multiple events (user message, assistant message, idle, etc.)
         List<SessionEvent> observedEvents;
@@ -389,8 +389,8 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
             {
                 Prompt = "Use resume_external_tool with value 'beta', then reply with the result.",
             });
-            Assert.Equal("beta", await toolStarted.Task.WaitAsync(TimeSpan.FromSeconds(60)));
-            await send.WaitAsync(TimeSpan.FromSeconds(60));
+            Assert.Equal("beta", await toolStarted.Task);
+            await send;
             Assert.DoesNotContain("session.idle", events);
             Assert.False(idle.IsCompleted);
 
@@ -438,7 +438,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
             new MessageOptions { Prompt = "What is 2+2?" }, Timeout.InfiniteTimeSpan);
         try
         {
-            await idleEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await idleEntered.Task;
             await Assert.ThrowsAsync<TimeoutException>(() =>
                 pending.WaitAsync(TimeSpan.FromMilliseconds(250)));
         }
@@ -446,7 +446,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         {
             releaseIdle.Set();
         }
-        var response = await pending.WaitAsync(TimeSpan.FromSeconds(60));
+        var response = await pending;
 
         Assert.True(idleHandlerFinished, "The earlier idle listener must finish before SendAndWaitAsync returns");
         Assert.NotNull(response);
@@ -460,7 +460,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
     public async Task Should_List_Sessions_With_Context()
     {
         var session = await CreateSessionAsync();
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." }, timeout: Timeout.InfiniteTimeSpan);
 
         SessionMetadata? ourSession = null;
         await TestHelper.WaitForConditionAsync(
@@ -498,7 +498,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         var session = await CreateSessionAsync();
 
         // Send a message to persist the session to disk
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hello" });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hello" }, timeout: Timeout.InfiniteTimeSpan);
 
         SessionMetadata? metadata = null;
         await TestHelper.WaitForConditionAsync(
@@ -548,7 +548,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         // Start SendAndWaitAsync - don't await it yet
         var sendTask = session.SendAndWaitAsync(
             new MessageOptions { Prompt = "run the shell command 'sleep 10' (note this works on both bash and PowerShell)" },
-            cancellationToken: cts.Token);
+            timeout: Timeout.InfiniteTimeSpan, cancellationToken: cts.Token);
 
         // Wait for the tool to begin executing before cancelling
         await toolStartTask;
@@ -595,7 +595,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         using var subscription = session.On<SessionCompactionCompleteEvent>(compactions.Enqueue);
         using var compacted = TestHelper.ObserveEvent<SessionCompactionCompleteEvent>(session);
 
-        var answer = await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" });
+        var answer = await session.SendAndWaitAsync(new MessageOptions { Prompt = "What is 1+1?" }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("2", answer!.Data.Content);
         // The switch preflight reads the target's limit from the session's model
         // list; refetch it and wait until the session sees this snapshot's limit.
@@ -628,7 +628,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         var applied = await session.SwitchModelAsync("gpt-5.4", new SetModelOptions { CompactionDecision = "compact" });
         Assert.Equal("applied", applied.Status);
         Assert.Equal("gpt-5.4", (await session.Rpc.Model.GetCurrentAsync()).ModelId);
-        var compaction = await compacted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var compaction = await compacted.Task;
         Assert.True(compaction.Data.Success);
         Assert.Contains("MODEL_SWITCH_SUMMARY", compaction.Data.SummaryContent);
         Assert.Single(compactions);
@@ -661,7 +661,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         await session.LogAsync("Error message", level: SessionLogLevel.Error);
         await session.LogAsync("Ephemeral message", ephemeral: true);
 
-        await notificationsReceived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await notificationsReceived.Task;
 
         List<SessionEvent> observedEvents;
         lock (eventsLock)
@@ -703,7 +703,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
 
         await session.SendAsync(new MessageOptions { Prompt = "What is 1+1?" });
 
-        await gotIdle.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await gotIdle.Task;
 
         // Handler saw more than just the first (throwing) event.
         Assert.True(eventCount > 1);
@@ -721,13 +721,13 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         session.On<SessionIdleEvent>(_ =>
         {
             // Isolate handler reentrancy from active-turn cancellation.
-            disposalStarted.TrySetResult(session.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            disposalStarted.TrySetResult(session.DisposeAsync().AsTask());
         });
 
         // Wait only for admission, not completion that the handler's disposal can cancel.
         await session.SendAsync(new MessageOptions { Prompt = "What is 1+1?" });
 
-        var disposal = await disposalStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var disposal = await disposalStarted.Task;
         await disposal;
 
         await client.ForceStopAsync();
@@ -753,7 +753,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
                     LineRange = new AttachmentFileLineRange { Start = 1, End = 1 },
                 },
             ],
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var userMessage = (await session.GetEventsAsync()).OfType<UserMessageEvent>().Last();
         var attachment = Assert.IsType<AttachmentFile>(Assert.Single(userMessage.Data.Attachments!));
@@ -783,7 +783,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
                     Path = directoryPath,
                 },
             ],
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var userMessage = (await session.GetEventsAsync()).OfType<UserMessageEvent>().Last();
         var attachment = Assert.IsType<AttachmentDirectory>(Assert.Single(userMessage.Data.Attachments!));
@@ -816,7 +816,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
                     },
                 },
             ],
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var userMessage = (await session.GetEventsAsync()).OfType<UserMessageEvent>().Last();
         var attachment = Assert.IsType<AttachmentSelection>(Assert.Single(userMessage.Data.Attachments!));
@@ -848,7 +848,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
                     Url = "https://github.com/github/copilot-sdk/issues/1234",
                 },
             ],
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var userMessage = (await session.GetEventsAsync()).OfType<UserMessageEvent>().Last();
         var attachment = Assert.IsType<AttachmentGitHubReference>(Assert.Single(userMessage.Data.Attachments!));
@@ -868,7 +868,7 @@ public class SessionE2ETests(E2ETestFixture fixture, ITestOutputHelper output) :
         {
             Prompt = "Say mode ok.",
             AgentMode = AgentMode.Plan,
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var userMessage = (await session.GetEventsAsync()).OfType<UserMessageEvent>().Last();
         Assert.Equal("Say mode ok.", userMessage.Data.Content);

@@ -6,6 +6,7 @@ of large payloads and short reads from pipes.
 """
 
 import asyncio
+import contextvars
 import io
 import json
 import logging
@@ -69,6 +70,216 @@ class MockProcess:
 
     def poll(self):
         return self.returncode
+
+
+@pytest.mark.asyncio
+async def test_notification_burst_shares_wakeup_and_preserves_delivery(monkeypatch):
+    client = JsonRpcClient(MockProcess())
+    loop = client._loop = asyncio.get_running_loop()
+    value = contextvars.ContextVar("notification_value")
+    events = []
+    errors = []
+    delivered = asyncio.Event()
+    wakeups = []
+    call_soon_threadsafe = loop.call_soon_threadsafe
+
+    def schedule(callback, *args, **kwargs):
+        wakeups.append(callback)
+        return call_soon_threadsafe(callback, *args, **kwargs)
+
+    def notify(method, params):
+        assert threading.get_ident() == event_loop_thread
+        events.append((method, value.get()))
+        if method == "first":
+            client._handle_message({"method": "later", "params": {}})
+        elif method == "fails":
+            raise ValueError("notification failed")
+        elif method == "later":
+            delivered.set()
+
+    def receive():
+        for index, method in enumerate(("first", "fails", "last")):
+            value.set(index)
+            client._handle_message({"method": method, "params": {}})
+
+    monkeypatch.setattr(loop, "call_soon_threadsafe", schedule)
+    monkeypatch.setattr(loop, "call_exception_handler", errors.append)
+    client.set_notification_handler(notify)
+    event_loop_thread = threading.get_ident()
+    reader = threading.Thread(target=receive)
+    try:
+        reader.start()
+        reader.join()
+        burst_wakeups = len(wakeups)
+        loop.call_soon(lambda: events.append(("yield", None)))
+        await delivered.wait()
+        assert events == [
+            ("first", 0),
+            ("fails", 1),
+            ("last", 2),
+            ("yield", None),
+            ("later", 0),
+        ]
+        assert len(errors) == 1
+        assert isinstance(errors[0]["exception"], ValueError)
+        assert str(errors[0]["exception"]) == "notification failed"
+        assert burst_wakeups == 1, "A pending burst should not wake the loop for every notification"
+    finally:
+        await client.stop()
+
+
+@pytest.mark.asyncio
+async def test_notification_arriving_during_delivery_gets_a_later_callback():
+    client = JsonRpcClient(MockProcess())
+    loop = client._loop = asyncio.get_running_loop()
+    initial_queued = threading.Event()
+    delivery_started = threading.Event()
+    later_queued = threading.Event()
+    delivered = asyncio.Event()
+    events = []
+
+    def notify(method, params):
+        events.append(method)
+        if method == "first":
+            delivery_started.set()
+            later_queued.wait()
+        else:
+            delivered.set()
+
+    def receive():
+        client._handle_message({"method": "first"})
+        initial_queued.set()
+        delivery_started.wait()
+        client._handle_message({"method": "later"})
+        later_queued.set()
+
+    client.set_notification_handler(notify)
+    reader = threading.Thread(target=receive)
+    try:
+        reader.start()
+        initial_queued.wait()
+        loop.call_soon(events.append, "yield")
+        await delivered.wait()
+        assert events == ["first", "yield", "later"]
+    finally:
+        delivery_started.set()
+        later_queued.set()
+        reader.join()
+        await client.stop()
+
+
+def test_interrupted_notification_delivery_keeps_remaining_notifications_queued(monkeypatch):
+    client = JsonRpcClient(MockProcess())
+    loop = client._loop = asyncio.new_event_loop()
+    answered = loop.create_future()
+    events = []
+
+    def notify(method, params):
+        events.append(method)
+        if method == "interrupt":
+            client._handle_message({"method": "later"})
+            raise KeyboardInterrupt
+
+    def ordered(params):
+        events.append("request")
+        return {}
+
+    async def answer(request_id, result):
+        answered.set_result(request_id)
+
+    client.set_notification_handler(notify)
+    client.set_request_handler("ordered", ordered, ordered=True)
+    monkeypatch.setattr(client, "_send_response", answer)
+    client._handle_message({"method": "interrupt"})
+    client._handle_message({"method": "remaining"})
+    # A request and close cleanup queued behind the batch must still follow its remainder.
+    client._handle_message({"id": 1, "method": "ordered"})
+    client._call_soon_after_notifications(events.append, "close")
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            loop.run_forever()
+        assert loop.run_until_complete(answered) == 1
+    finally:
+        loop.close()
+
+    assert events == ["interrupt", "remaining", "request", "close", "later"]
+
+
+def test_notification_after_loop_close_is_not_queued_into_discarded_batch():
+    client = JsonRpcClient(MockProcess())
+    loop = client._loop = asyncio.new_event_loop()
+    client.set_notification_handler(lambda method, params: None)
+    client._handle_message({"method": "scheduled"})
+    loop.close()
+
+    with pytest.raises(RuntimeError, match="closed"):
+        client._handle_message({"method": "after-close"})
+
+
+@pytest.mark.asyncio
+async def test_notification_batches_preserve_rpc_and_close_order(monkeypatch):
+    client = JsonRpcClient(MockProcess())
+    loop = client._loop = asyncio.get_running_loop()
+    client._running = True
+    response = loop.create_future()
+    client.pending_requests["response"] = response
+    closed = asyncio.Event()
+    answered = asyncio.Event()
+    events = []
+    answers = []
+
+    def notify(method, params):
+        events.append((method, response.done()))
+
+    def ordered(params):
+        events.append(("request", response.done()))
+        return {"ok": True}
+
+    async def answer(request_id, result):
+        answers.append((request_id, result))
+        answered.set()
+
+    def close_on_loop():
+        events.append(("close", response.done()))
+        closed.set()
+
+    def receive():
+        for message in (
+            {"method": "before"},
+            {"id": "response", "result": "result"},
+            {"method": "after-response"},
+            {"id": 1, "method": "ordered"},
+            {"method": "after-request"},
+            {"method": "specific"},
+            {"method": "after-specific"},
+        ):
+            client._handle_message(message)
+        client._report_close()
+
+    client.set_notification_handler(notify)
+    client.set_request_handler("ordered", ordered, ordered=True)
+    client.set_notification_method_handler("specific", lambda params: notify("specific", params))
+    client.on_close = lambda: loop.call_soon_threadsafe(close_on_loop)
+    monkeypatch.setattr(client, "_send_response", answer)
+    reader = threading.Thread(target=receive)
+    try:
+        reader.start()
+        reader.join()
+        await closed.wait()
+        await answered.wait()
+        assert response.result() == "result"
+        assert answers == [(1, {"ok": True})]
+        assert events == [
+            ("before", False),
+            ("after-response", True),
+            ("request", True),
+            ("after-request", True),
+            ("specific", True),
+            ("after-specific", True),
+            ("close", True),
+        ]
+    finally:
+        await client.stop()
 
 
 @pytest.mark.asyncio

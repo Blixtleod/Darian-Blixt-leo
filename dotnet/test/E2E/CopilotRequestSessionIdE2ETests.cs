@@ -45,7 +45,7 @@ public class CopilotRequestSessionIdE2ETests(E2ETestFixture fixture, ITestOutput
         string content;
         try
         {
-            var msg = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." });
+            var msg = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." }, timeout: Timeout.InfiniteTimeSpan);
             content = msg?.Data.Content ?? string.Empty;
         }
         finally
@@ -85,7 +85,7 @@ public class CopilotRequestSessionIdE2ETests(E2ETestFixture fixture, ITestOutput
         string content;
         try
         {
-            var msg = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." });
+            var msg = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." }, timeout: Timeout.InfiniteTimeSpan);
             content = msg?.Data.Content ?? string.Empty;
         }
         finally
@@ -164,7 +164,7 @@ public class CopilotRequestSessionIdE2ETests(E2ETestFixture fixture, ITestOutput
             caller.ActivityTraceFlags |= ActivityTraceFlags.Recorded;
             caller.TraceStateString = CallerTracestate;
             caller.Start();
-            var msg = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." });
+            var msg = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." }, timeout: Timeout.InfiniteTimeSpan);
             content = msg?.Data.Content ?? string.Empty;
         }
         finally

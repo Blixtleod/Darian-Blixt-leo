@@ -18,9 +18,9 @@ pub use session_events::{
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
     PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
-    ReasoningSummary, RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode,
-    ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
-    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
+    ReasoningSummary, RemediationAction, SensitivityLabel, ServiceTierOptions, SessionLimitsConfig,
+    SessionMode, ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome,
+    UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use super::api_domain_shared::*;
@@ -1016,6 +1016,40 @@ crate::record_serde::wire_record!(ModelSetReasoningEffortResult {
     reasoning_effort: "reasoningEffort"
 });
 
+/// Service tier preference to apply to the session's model requests.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelSetServiceTierRequest {
+    /// Service tier preference to record. Pass `{ tier: "default" }` to turn flex processing off.
+    pub service_tier: ServiceTierOptions,
+}
+crate::record_serde::wire_record!(ModelSetServiceTierRequest {
+    service_tier: "serviceTier"
+});
+
+/// The service tier preference recorded on the session. The runtime applies it from the next model request, including tool continuations and retries in the current turn.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelSetServiceTierResult {
+    /// Service tier preference recorded on the session after the update.
+    pub service_tier: ServiceTierOptions,
+}
+crate::record_serde::wire_record!(ModelSetServiceTierResult {
+    service_tier: "serviceTier"
+});
+
 /// A message the host shows before its first turn.
 ///
 /// <div class="warning">
@@ -1468,12 +1502,15 @@ crate::record_serde::wire_record!(ProviderAddResult { models: "models" });
 pub(crate) struct ProviderContextResolveRequest {
     /// Model selected by the host, when present.
     pub cli_model: Option<String>,
+    /// Exact environment snapshot. Omit to read the process environment; an empty map disables ambient discovery.
+    #[doc(hidden)]
+    pub(crate) environment: Option<HashMap<String, String>>,
     /// Whether the host selected the path explicitly.
     pub is_explicit_source: bool,
-    /// Path to the host's provider configuration file.
-    pub path: String,
+    /// Path to the host's provider configuration file. Native wire requests can omit this path for environment-only resolution.
+    pub path: Option<String>,
 }
-crate::record_serde::wire_record!(ProviderContextResolveRequest { cli_model: "cliModel" if is_none, is_explicit_source: "isExplicitSource", path: "path" });
+crate::record_serde::wire_record!(ProviderContextResolveRequest { cli_model: "cliModel" if is_none, environment: "environment" if is_none, is_explicit_source: "isExplicitSource", path: "path" if is_none });
 
 /// Provider context and diagnostics for the host.
 ///

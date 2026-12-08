@@ -13558,13 +13558,20 @@ internal sealed class ProvidersResolveContextRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CliModel { get; set; }
 
+    /// <summary>Exact environment snapshot. Omit to read the process environment; an empty map disables ambient discovery.</summary>
+    [JsonInclude]
+    [JsonPropertyName("environment")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal IDictionary<string, string>? Environment { get; set; }
+
     /// <summary>Whether the host selected the path explicitly.</summary>
     [JsonPropertyName("isExplicitSource")]
     public bool IsExplicitSource { get; set; }
 
-    /// <summary>Path to the host's provider configuration file.</summary>
+    /// <summary>Path to the host's provider configuration file. Native wire requests can omit this path for environment-only resolution.</summary>
     [JsonPropertyName("path")]
-    public string Path { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Path { get; set; }
 }
 
 /// <summary>Editable provider settings, without credential values or custom headers.</summary>
@@ -19383,6 +19390,12 @@ public sealed class Model
     [JsonPropertyName("supportedReasoningEfforts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IList<string>? SupportedReasoningEfforts { get; set; }
+
+    /// <summary>Service tiers this model accepts in addition to the standard tier, for example `flex`. Absent when the model advertises none.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonPropertyName("supportedServiceTiers")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? SupportedServiceTiers { get; set; }
 
     /// <summary>`true` for a utility model the runtime recognizes: a session on it sends every request as background work. Hosts can run background work, such as titles or summaries, in a session on a utility model. Present only when `models.list` was called with `includeUtilityModels: true`.</summary>
     [JsonPropertyName("utility")]
@@ -33824,6 +33837,12 @@ public sealed class CurrentModel
     [JsonPropertyName("reasoningEffort")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReasoningEffort { get; set; }
+
+    /// <summary>Service tier preference recorded on the session. Omitted when no preference was set. This is the preference, not the tier of any particular request: a request uses the standard tier when its resolved model does not advertise the preferred tier.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonPropertyName("serviceTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ServiceTierOptions? ServiceTier { get; set; }
 }
 
 /// <summary>Optional caller inputs for the current model snapshot.</summary>
@@ -34791,6 +34810,28 @@ internal sealed class SessionModelGetSelectionPolicyRequestWithSession
     [JsonPropertyName("snapshot")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal ModelSelectionSnapshot? Snapshot { get; set; }
+}
+
+/// <summary>The service tier preference recorded on the session. The runtime applies it from the next model request, including tool continuations and retries in the current turn.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ModelSetServiceTierResult
+{
+    /// <summary>Service tier preference recorded on the session after the update.</summary>
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions ServiceTier { get; set; } = null!;
+}
+
+/// <summary>Service tier preference to apply to the session's model requests.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class ModelSetServiceTierRequest
+{
+    /// <summary>Service tier preference to record. Pass `{ tier: "default" }` to turn flex processing off.</summary>
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions ServiceTier { get; set; } = null!;
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
 }
 
 /// <summary>Repository restrictions without the session's separate host allowlist.</summary>
@@ -42273,6 +42314,11 @@ public sealed class WorkflowAgentOptions
     [JsonPropertyName("schema")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? Schema { get; set; }
+
+    /// <summary>Optional service-tier preference for the subagent. When omitted, the parent session's preference is inherited.</summary>
+    [JsonPropertyName("serviceTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ServiceTierOptions? ServiceTier { get; set; }
 }
 
 /// <summary>Parameters for one workflow-scoped subagent call.</summary>
@@ -46979,6 +47025,12 @@ public sealed class SessionUpdateInferenceOptions
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OptionsUpdateReasoningSummary? ReasoningSummary { get; set; }
 
+    /// <summary>Service tier preference for model requests. Pass `{ tier: "default" }` to turn flex processing off.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonPropertyName("serviceTier")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ServiceTierOptions? ServiceTier { get; set; }
+
     /// <summary>Output verbosity level for supported models.</summary>
     [JsonPropertyName("verbosity")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -47310,7 +47362,6 @@ public sealed class ProtocolImageGenerationOptions
 }
 
 /// <summary>Opt into programmatic tool calling.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class ProtocolProgrammaticToolCallingOptions
 {
     /// <summary>
@@ -85349,16 +85400,15 @@ public sealed class ServerProvidersApi
     }
 
     /// <summary>Resolves the host provider context and its diagnostics before creating a session.</summary>
-    /// <param name="path">Path to the host's provider configuration file.</param>
     /// <param name="isExplicitSource">Whether the host selected the path explicitly.</param>
+    /// <param name="path">Path to the host's provider configuration file. Native wire requests can omit this path for environment-only resolution.</param>
     /// <param name="cliModel">Model selected by the host, when present.</param>
+    /// <param name="environment">Exact environment snapshot. Omit to read the process environment; an empty map disables ambient discovery.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Provider context and diagnostics for the host.</returns>
-    internal async Task<ProvidersResolveContextResult> ResolveContextAsync(string path, bool isExplicitSource, string? cliModel = null, CancellationToken cancellationToken = default)
+    internal async Task<ProvidersResolveContextResult> ResolveContextAsync(bool isExplicitSource, string? path = null, string? cliModel = null, IDictionary<string, string>? environment = null, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(path);
-
-        var request = new ProvidersResolveContextRequest { Path = path, IsExplicitSource = isExplicitSource, CliModel = cliModel };
+        var request = new ProvidersResolveContextRequest { IsExplicitSource = isExplicitSource, Path = path, CliModel = cliModel, Environment = environment };
         return await CopilotClient.InvokeRpcAsync<ProvidersResolveContextResult>(_rpc, "providers.resolveContext", [request], cancellationToken);
     }
 
@@ -92281,6 +92331,19 @@ public sealed class ModelApi
         return await CopilotClient.InvokeRpcAsync<SessionModelGetSelectionPolicyResult>(_session.Rpc, "session.model.getSelectionPolicy", [wireRequest], cancellationToken);
     }
 
+    /// <summary>Updates the session's service tier preference without changing the selected model or its other settings.</summary>
+    /// <param name="serviceTier">Service tier preference to record. Pass `{ tier: "default" }` to turn flex processing off.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>The service tier preference recorded on the session. The runtime applies it from the next model request, including tool continuations and retries in the current turn.</returns>
+    public async Task<ModelSetServiceTierResult> SetServiceTierAsync(ServiceTierOptions serviceTier, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(serviceTier);
+        _session.ThrowIfDisposed();
+
+        var request = new ModelSetServiceTierRequest { SessionId = _session.SessionId, ServiceTier = serviceTier };
+        return await CopilotClient.InvokeRpcAsync<ModelSetServiceTierResult>(_session.Rpc, "session.model.setServiceTier", [request], cancellationToken);
+    }
+
     /// <summary>Reads canonical repository model restrictions and fallback choice for a directory supplied by the session's host. SDK applications use this to present repository restrictions separately from catalog pricing and host allowlists. The runtime inspects the supplied directory on this host, even for a relay session; it never substitutes the session directory. Missing or empty cwd returns a deny-all policy and a notice only once per runtime process. This read does not change model selection or host restrictions. Policy load errors reject the request.</summary>
     /// <param name="cwd">Host directory to inspect. Missing or empty means deny all, not the session directory.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
@@ -93912,7 +93975,7 @@ public sealed class SandboxApi
         return await CopilotClient.InvokeRpcAsync<SandboxDisableForSessionResult>(_session.Rpc, "session.sandbox.disableForSession", [request], cancellationToken);
     }
 
-    /// <summary>Adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, so the blocked operation re-runs inside the sandbox rather than outside it. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves.</summary>
+    /// <summary>Adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, so the blocked operation re-runs inside the sandbox rather than outside it. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves. To accept the grant without re-running a blocked shell command, use session.sandbox.grantPathWithoutRerunForRequest.</summary>
     /// <param name="requestId">Identifier of the exact pending sandbox escalation permission request whose sandboxPathGrant to accept.</param>
     /// <param name="decisionContext">Optional attribution for the permission decision. A claim that a person decided (`source` `human_response`) counts only from the session's authenticated owning connection or the in-process host.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
@@ -93924,6 +93987,20 @@ public sealed class SandboxApi
 
         var request = new SandboxGrantPathForRequestRequest { SessionId = _session.SessionId, RequestId = requestId, DecisionContext = decisionContext };
         return await CopilotClient.InvokeRpcAsync<SandboxGrantPathForRequestResult>(_session.Rpc, "session.sandbox.grantPathForRequest", [request], cancellationToken);
+    }
+
+    /// <summary>Like session.sandbox.grantPathForRequest, adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, but does not re-run the blocked shell command: the tool returns the blocked run's result to the agent with a note saying what was granted, so steps that run already completed are not repeated. Offer it when the request's sandboxPathGrant has rerunMayRepeatSideEffects. Only shell command requests are accepted. Runtimes that predate this method reject it as method-not-found and leave the request pending, so a host never gets a re-run it did not ask for. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves.</summary>
+    /// <param name="requestId">Identifier of the exact pending sandbox escalation permission request whose sandboxPathGrant to accept.</param>
+    /// <param name="decisionContext">Optional attribution for the permission decision. A claim that a person decided (`source` `human_response`) counts only from the session's authenticated owning connection or the in-process host.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Result of accepting a sandbox path grant.</returns>
+    public async Task<SandboxGrantPathForRequestResult> GrantPathWithoutRerunForRequestAsync(string requestId, PermissionDecisionContext? decisionContext = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(requestId);
+        _session.ThrowIfDisposed();
+
+        var request = new SandboxGrantPathForRequestRequest { SessionId = _session.SessionId, RequestId = requestId, DecisionContext = decisionContext };
+        return await CopilotClient.InvokeRpcAsync<SandboxGrantPathForRequestResult>(_session.Rpc, "session.sandbox.grantPathWithoutRerunForRequest", [request], cancellationToken);
     }
 
     /// <summary>Checks fresh sandbox admission against the session's existing enforcement owner.</summary>
@@ -99537,6 +99614,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(Microsoft.Copilot.AssistantReasoningEvent), TypeInfoPropertyName = "SessionEventsAssistantReasoningEvent")]
 [JsonSerializable(typeof(Microsoft.Copilot.AssistantServerToolProgressData), TypeInfoPropertyName = "SessionEventsAssistantServerToolProgressData")]
 [JsonSerializable(typeof(Microsoft.Copilot.AssistantServerToolProgressEvent), TypeInfoPropertyName = "SessionEventsAssistantServerToolProgressEvent")]
+[JsonSerializable(typeof(Microsoft.Copilot.AssistantServiceTierWaitData), TypeInfoPropertyName = "SessionEventsAssistantServiceTierWaitData")]
+[JsonSerializable(typeof(Microsoft.Copilot.AssistantServiceTierWaitEvent), TypeInfoPropertyName = "SessionEventsAssistantServiceTierWaitEvent")]
 [JsonSerializable(typeof(Microsoft.Copilot.AssistantStreamingDeltaData), TypeInfoPropertyName = "SessionEventsAssistantStreamingDeltaData")]
 [JsonSerializable(typeof(Microsoft.Copilot.AssistantStreamingDeltaEvent), TypeInfoPropertyName = "SessionEventsAssistantStreamingDeltaEvent")]
 [JsonSerializable(typeof(Microsoft.Copilot.AssistantToolCallDeltaData), TypeInfoPropertyName = "SessionEventsAssistantToolCallDeltaData")]
@@ -99900,6 +99979,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(Microsoft.Copilot.SensitivityLabel), TypeInfoPropertyName = "SessionEventsSensitivityLabel")]
 [JsonSerializable(typeof(Microsoft.Copilot.SensitivityLabelFailure), TypeInfoPropertyName = "SessionEventsSensitivityLabelFailure")]
 [JsonSerializable(typeof(Microsoft.Copilot.SensitivityLabelOutcome), TypeInfoPropertyName = "SessionEventsSensitivityLabelOutcome")]
+[JsonSerializable(typeof(Microsoft.Copilot.ServiceTier), TypeInfoPropertyName = "SessionEventsServiceTier")]
+[JsonSerializable(typeof(Microsoft.Copilot.ServiceTierOptions), TypeInfoPropertyName = "SessionEventsServiceTierOptions")]
 [JsonSerializable(typeof(Microsoft.Copilot.SessionEvent), TypeInfoPropertyName = "SessionEventsSessionEvent")]
 [JsonSerializable(typeof(Microsoft.Copilot.SessionLimitsConfig), TypeInfoPropertyName = "SessionEventsSessionLimitsConfig")]
 [JsonSerializable(typeof(Microsoft.Copilot.SessionLimitsExhaustedCompletedData), TypeInfoPropertyName = "SessionEventsSessionLimitsExhaustedCompletedData")]
@@ -101134,6 +101215,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(ModelSetAllowedModelsResult))]
 [JsonSerializable(typeof(ModelSetReasoningEffortRequest))]
 [JsonSerializable(typeof(ModelSetReasoningEffortResult))]
+[JsonSerializable(typeof(ModelSetServiceTierRequest))]
+[JsonSerializable(typeof(ModelSetServiceTierResult))]
 [JsonSerializable(typeof(ModelStartupAdmissionRequest))]
 [JsonSerializable(typeof(ModelStartupAdmissionResult))]
 [JsonSerializable(typeof(ModelSwitchAutoTierRequest))]

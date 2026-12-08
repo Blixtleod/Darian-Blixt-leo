@@ -1,11 +1,9 @@
 package e2e
 
 import (
-	"context"
 	"slices"
 	"sort"
 	"testing"
-	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
@@ -33,8 +31,7 @@ func TestFiresSessionTodosChangedAndExposesRowsAndDependencies(t *testing.T) {
 			"session.todos_changed event",
 		)
 
-		sendCtx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
-		defer cancel()
+		sendCtx := testDeadlineContext(t)
 		_, err = session.SendAndWait(sendCtx, copilot.MessageOptions{
 			Prompt: "Use the sql tool exactly once to execute all three of the following statements " +
 				"together, in this exact order, in a single sql tool call (a single query string " +

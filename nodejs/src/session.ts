@@ -28,6 +28,7 @@ import type {
     WorkflowAgentOptions as WireWorkflowAgentOptions,
     WorkflowLogLine,
     WorkflowRunResult as WireWorkflowRunResult,
+    ModelSetServiceTierResult,
     ModelSwitchAutoTierResult,
     ModelSwitchToResult,
     PermissionsSetModeResult,
@@ -71,6 +72,7 @@ import type {
     ReasoningSummary,
     AutoTier,
     FusionTier,
+    ServiceTierOptions,
     ModelCapabilitiesOverride,
     ModelSwitchCompactionDecision,
     SectionTransformFn,
@@ -126,6 +128,7 @@ import {
 
 type PrivateWorkflowAgentTransportOptions = WireWorkflowAgentOptions & {
     role?: string;
+    serviceTier?: WorkflowAgentOptions["serviceTier"];
     timeoutSeconds?: number;
     workingDirectory?: string;
 };
@@ -3656,6 +3659,34 @@ export class CopilotSession {
      */
     async setFusionTier(fusionTier: FusionTier): Promise<ModelSwitchAutoTierResult> {
         return await this.rpc.model.switchFusionTier({ fusionTier });
+    }
+
+    /**
+     * Change the service tier preference without changing the selected model
+     * or any other model setting.
+     *
+     * The preference applies from the session's next model request, including
+     * tool continuations and retries in a turn already running. `flex` is used
+     * only while the resolved model lists `"flex"` in
+     * `ModelInfo.supportedServiceTiers`; otherwise requests use the standard
+     * tier and the session emits a `session.warning` with `warningType`
+     * `service_tier_unsupported` when the effective tier changes. Pass
+     * `{ tier: "default" }` to turn flex off.
+     *
+     * @param serviceTier - Service tier preference to record
+     * @returns The preference recorded on the session. This confirms the
+     *   preference, not the tier of any particular request.
+     *
+     * @experimental Part of an experimental service tier surface and may change
+     * or be removed in a future release.
+     *
+     * @example
+     * ```typescript
+     * await session.setServiceTier({ tier: "flex" });
+     * ```
+     */
+    async setServiceTier(serviceTier: ServiceTierOptions): Promise<ModelSetServiceTierResult> {
+        return await this.rpc.model.setServiceTier({ serviceTier });
     }
 
     /**

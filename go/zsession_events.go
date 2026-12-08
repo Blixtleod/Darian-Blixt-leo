@@ -32,6 +32,7 @@ type (
 	AssistantReasoningData                                         = rpc.AssistantReasoningData
 	AssistantReasoningDeltaData                                    = rpc.AssistantReasoningDeltaData
 	AssistantServerToolProgressData                                = rpc.AssistantServerToolProgressData
+	AssistantServiceTierWaitData                                   = rpc.AssistantServiceTierWaitData
 	AssistantStreamingDeltaData                                    = rpc.AssistantStreamingDeltaData
 	AssistantToolCallDeltaData                                     = rpc.AssistantToolCallDeltaData
 	AssistantTurnEndData                                           = rpc.AssistantTurnEndData
@@ -366,6 +367,8 @@ type (
 	SensitivityLabel                                               = rpc.SensitivityLabel
 	SensitivityLabelFailure                                        = rpc.SensitivityLabelFailure
 	SensitivityLabelOutcome                                        = rpc.SensitivityLabelOutcome
+	ServiceTier                                                    = rpc.ServiceTier
+	ServiceTierOptions                                             = rpc.ServiceTierOptions
 	SessionAutoModeResolvedData                                    = rpc.SessionAutoModeResolvedData
 	SessionAutopilotObjectiveChangedData                           = rpc.SessionAutopilotObjectiveChangedData
 	SessionAutopilotStoppedData                                    = rpc.SessionAutopilotStoppedData
@@ -432,6 +435,7 @@ type (
 	SessionScheduleCreatedData                                     = rpc.SessionScheduleCreatedData
 	SessionScheduleRearmedData                                     = rpc.SessionScheduleRearmedData
 	SessionSensitivityLabelObservationData                         = rpc.SessionSensitivityLabelObservationData
+	SessionServiceTierChangedData                                  = rpc.SessionServiceTierChangedData
 	SessionSessionLimitsChangedData                                = rpc.SessionSessionLimitsChangedData
 	SessionShutdownData                                            = rpc.SessionShutdownData
 	SessionSkillsLoadedData                                        = rpc.SessionSkillsLoadedData
@@ -1074,6 +1078,7 @@ const (
 	SessionEventTypeAssistantReasoning                                   = rpc.SessionEventTypeAssistantReasoning
 	SessionEventTypeAssistantReasoningDelta                              = rpc.SessionEventTypeAssistantReasoningDelta
 	SessionEventTypeAssistantServerToolProgress                          = rpc.SessionEventTypeAssistantServerToolProgress
+	SessionEventTypeAssistantServiceTierWait                             = rpc.SessionEventTypeAssistantServiceTierWait
 	SessionEventTypeAssistantStreamingDelta                              = rpc.SessionEventTypeAssistantStreamingDelta
 	SessionEventTypeAssistantToolCallDelta                               = rpc.SessionEventTypeAssistantToolCallDelta
 	SessionEventTypeAssistantTurnEnd                                     = rpc.SessionEventTypeAssistantTurnEnd
@@ -1190,6 +1195,7 @@ const (
 	SessionEventTypeSessionScheduleCreated                               = rpc.SessionEventTypeSessionScheduleCreated
 	SessionEventTypeSessionScheduleRearmed                               = rpc.SessionEventTypeSessionScheduleRearmed
 	SessionEventTypeSessionSensitivityLabelObservation                   = rpc.SessionEventTypeSessionSensitivityLabelObservation
+	SessionEventTypeSessionServiceTierChanged                            = rpc.SessionEventTypeSessionServiceTierChanged
 	SessionEventTypeSessionSessionLimitsChanged                          = rpc.SessionEventTypeSessionSessionLimitsChanged
 	SessionEventTypeSessionShutdown                                      = rpc.SessionEventTypeSessionShutdown
 	SessionEventTypeSessionSkillsLoaded                                  = rpc.SessionEventTypeSessionSkillsLoaded

@@ -754,6 +754,35 @@ public class SerializationTests
     }
 
     [Fact]
+    public void SessionRequests_CanSerializeServiceTier_WithSdkOptions()
+    {
+        var options = GetSerializerOptions();
+        var createRequestType = GetNestedType(typeof(CopilotClient), "CreateSessionRequest");
+        var createRequest = CreateInternalRequest(
+            createRequestType,
+            ("SessionId", "session-id"),
+            ("Inference.ServiceTier", new ServiceTierOptions { Tier = ServiceTier.Flex, TimeoutSeconds = 120 }));
+
+        var createJson = JsonSerializer.Serialize(createRequest, createRequestType, options);
+        using var createDocument = JsonDocument.Parse(createJson);
+        var createTier = createDocument.RootElement.GetProperty("inference").GetProperty("serviceTier");
+        Assert.Equal("flex", createTier.GetProperty("tier").GetString());
+        Assert.Equal(120, createTier.GetProperty("timeoutSeconds").GetInt64());
+
+        var resumeRequestType = GetNestedType(typeof(CopilotClient), "ResumeSessionRequest");
+        var resumeRequest = CreateInternalRequest(
+            resumeRequestType,
+            ("SessionId", "session-id"),
+            ("Inference.ServiceTier", new ServiceTierOptions { Tier = ServiceTier.Default }));
+
+        var resumeJson = JsonSerializer.Serialize(resumeRequest, resumeRequestType, options);
+        using var resumeDocument = JsonDocument.Parse(resumeJson);
+        var resumeTier = resumeDocument.RootElement.GetProperty("inference").GetProperty("serviceTier");
+        Assert.Equal("default", resumeTier.GetProperty("tier").GetString());
+        Assert.False(resumeTier.TryGetProperty("timeoutSeconds", out _));
+    }
+
+    [Fact]
     public void SessionRequests_CanSerializePluginDirectoriesAndLargeOutput_WithSdkOptions()
     {
         var options = GetSerializerOptions();

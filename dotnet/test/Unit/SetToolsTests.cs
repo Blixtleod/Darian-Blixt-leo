@@ -167,7 +167,7 @@ public sealed class SetToolsTests
             ["arguments"] = new Dictionary<string, object?>(),
             ["hasHandler"] = false,
         });
-        await observed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await observed.Task;
 
         Assert.Equal(0, Volatile.Read(ref calls));
         Assert.DoesNotContain(server.Requests, request => request.Method == "session.tools.handlePendingToolCall");

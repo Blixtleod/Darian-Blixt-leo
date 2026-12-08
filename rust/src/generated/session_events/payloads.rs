@@ -53,6 +53,15 @@ pub enum SessionEventType {
     SessionWarning,
     #[serde(rename = "session.model_change")]
     SessionModelChange,
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    #[serde(rename = "session.service_tier_changed")]
+    SessionServiceTierChanged,
     #[serde(rename = "session.model_deselected")]
     SessionModelDeselected,
     ///
@@ -193,6 +202,15 @@ pub enum SessionEventType {
     AssistantTurnStart,
     #[serde(rename = "assistant.turn_retry")]
     AssistantTurnRetry,
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    #[serde(rename = "assistant.service_tier_wait")]
+    AssistantServiceTierWait,
     #[serde(rename = "agent.interrupted")]
     AgentInterrupted,
     #[serde(rename = "assistant.intent")]
@@ -669,6 +687,15 @@ pub enum SessionEventData {
     SessionWarning(SessionWarningData),
     #[serde(rename = "session.model_change")]
     SessionModelChange(SessionModelChangeData),
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    #[serde(rename = "session.service_tier_changed")]
+    SessionServiceTierChanged(SessionServiceTierChangedData),
     #[serde(rename = "session.model_deselected")]
     SessionModelDeselected(SessionModelDeselectedData),
     ///
@@ -809,6 +836,8 @@ pub enum SessionEventData {
     AssistantTurnStart(AssistantTurnStartData),
     #[serde(rename = "assistant.turn_retry")]
     AssistantTurnRetry(AssistantTurnRetryData),
+    #[serde(rename = "assistant.service_tier_wait")]
+    AssistantServiceTierWait(AssistantServiceTierWaitData),
     #[serde(rename = "agent.interrupted")]
     AgentInterrupted(AgentInterruptedData),
     #[serde(rename = "assistant.intent")]
@@ -1480,6 +1509,23 @@ pub struct GitHubMcpToolConfig {
 }
 crate::record_serde::wire_record!(GitHubMcpToolConfig { additional_tools: "additionalTools" if is_none, additional_toolsets: "additionalToolsets" if is_none, enable_all_tools: "enableAllTools" if is_none, enable_insiders_mode: "enableInsidersMode" if is_none });
 
+/// Service tier preference for the session's model requests. The preference persists across model switches and resume. `flex` applies only to requests whose resolved model advertises it in `supportedServiceTiers`; other requests use the standard tier and the session emits a `service_tier_unsupported` warning when the effective tier changes. Auxiliary requests such as compaction and title generation always use the standard tier.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ServiceTierOptions {
+    /// Requested service tier. `default` turns flex processing off.
+    pub tier: ServiceTier,
+    /// Maximum time, in seconds, a request may keep retrying while flex capacity is unavailable, measured from the first refusal and including the refused requests as well as the waits between them; it restarts after any other outcome. Defaults to 300 when omitted. Ignored for the standard tier. A flex turn can run far longer than the 60-second default `sendAndWait` timeout; that timeout only stops waiting and does not abort the turn, so pass a longer timeout or listen for `session.idle`.
+    pub timeout_seconds: Option<i64>,
+}
+crate::record_serde::wire_record!(ServiceTierOptions { tier: "tier", timeout_seconds: "timeoutSeconds" if is_none });
+
 /// Optional session limits.
 #[derive(Debug, Clone, Default)]
 pub struct SessionLimitsConfig {
@@ -1529,6 +1575,15 @@ pub struct SessionStartData {
     pub remote_steerable: Option<bool>,
     /// Model selected at session creation time, if any
     pub selected_model: Option<String>,
+    /// Service tier preference selected at session creation time. Omitted when no preference is set.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub service_tier: Option<ServiceTierOptions>,
     /// Unique identifier for the session
     pub session_id: SessionId,
     /// Session limits configured at session creation time, if any
@@ -1540,7 +1595,7 @@ pub struct SessionStartData {
     /// Schema version number for the session event format
     pub version: i64,
 }
-crate::record_serde::wire_record!(SessionStartData { already_in_use: "alreadyInUse" if is_none, auto_tier: "autoTier" if is_none, auto_tier_managed: "autoTierManaged" if is_none, context: "context" if is_none, context_tier: "contextTier" if is_none, context_tier_managed: "contextTierManaged" if is_none, copilot_version: "copilotVersion", detached_from_spawning_parent_session_id: "detachedFromSpawningParentSessionId" if is_none, github_mcp_tool_config: "githubMcpToolConfig" if is_none, max_tool_turns: "maxToolTurns" if is_none, producer: "producer", provider_id: "providerId" if is_none, provider_routing: "providerRouting" if is_none, reasoning_effort: "reasoningEffort" if is_none, reasoning_effort_managed: "reasoningEffortManaged" if is_none, reasoning_effort_model: "reasoningEffortModel" if is_none, reasoning_summary: "reasoningSummary" if is_none, remote_steerable: "remoteSteerable" if is_none, selected_model: "selectedModel" if is_none, session_id: "sessionId", session_limits: "sessionLimits" if is_none, start_time: "startTime", verbosity: "verbosity" if is_none, version: "version" });
+crate::record_serde::wire_record!(SessionStartData { already_in_use: "alreadyInUse" if is_none, auto_tier: "autoTier" if is_none, auto_tier_managed: "autoTierManaged" if is_none, context: "context" if is_none, context_tier: "contextTier" if is_none, context_tier_managed: "contextTierManaged" if is_none, copilot_version: "copilotVersion", detached_from_spawning_parent_session_id: "detachedFromSpawningParentSessionId" if is_none, github_mcp_tool_config: "githubMcpToolConfig" if is_none, max_tool_turns: "maxToolTurns" if is_none, producer: "producer", provider_id: "providerId" if is_none, provider_routing: "providerRouting" if is_none, reasoning_effort: "reasoningEffort" if is_none, reasoning_effort_managed: "reasoningEffortManaged" if is_none, reasoning_effort_model: "reasoningEffortModel" if is_none, reasoning_summary: "reasoningSummary" if is_none, remote_steerable: "remoteSteerable" if is_none, selected_model: "selectedModel" if is_none, service_tier: "serviceTier" if is_none, session_id: "sessionId", session_limits: "sessionLimits" if is_none, start_time: "startTime", verbosity: "verbosity" if is_none, version: "version" });
 
 /// Session event "session.resume". Session resume metadata including current context and event count
 #[derive(Debug, Clone, Default)]
@@ -1587,6 +1642,15 @@ pub struct SessionResumeData {
     pub resume_time: String,
     /// Model currently selected at resume time
     pub selected_model: Option<String>,
+    /// Service tier preference in effect at resume time. Omitted when no preference is set or in older session histories.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub service_tier: Option<ServiceTierOptions>,
     /// Session limits currently configured at resume time; null when no limits are active
     pub session_limits: Option<SessionLimitsConfig>,
     /// True when this resume passively joined a session that already had live work running in the runtime - an agent turn, a native queue run, a queued resume continuation, or an in-flight send (for example, an extension joining a session another client was actively driving). False (or omitted) when the session had no live work or when the resume explicitly abandoned pending work, including cold resumes and suspended sessions that remain resident in memory.
@@ -1594,7 +1658,7 @@ pub struct SessionResumeData {
     /// Output verbosity level used for model calls, if applicable (e.g. "low", "medium", "high")
     pub verbosity: Option<Verbosity>,
 }
-crate::record_serde::wire_record!(SessionResumeData { already_in_use: "alreadyInUse" if is_none, auto_tier: "autoTier" if is_none, auto_tier_managed: "autoTierManaged" if is_none, context: "context" if is_none, context_tier: "contextTier" if is_none, context_tier_managed: "contextTierManaged" if is_none, continue_pending_work: "continuePendingWork" if is_none, event_count: "eventCount", events_file_size_bytes: "eventsFileSizeBytes" if is_none, max_tool_turns: "maxToolTurns" if is_none, provider_id: "providerId" if is_none, provider_routing: "providerRouting" if is_none, reasoning_effort: "reasoningEffort" if is_none, reasoning_effort_managed: "reasoningEffortManaged" if is_none, reasoning_effort_model: "reasoningEffortModel" if is_none, reasoning_summary: "reasoningSummary" if is_none, remote_steerable: "remoteSteerable" if is_none, responses_reasoning_kept: "responsesReasoningKept" if is_none, responses_reasoning_overridden: "responsesReasoningOverridden" if is_none, resume_time: "resumeTime", selected_model: "selectedModel" if is_none, session_limits: "sessionLimits" if is_none, session_was_active: "sessionWasActive" if is_none, verbosity: "verbosity" if is_none });
+crate::record_serde::wire_record!(SessionResumeData { already_in_use: "alreadyInUse" if is_none, auto_tier: "autoTier" if is_none, auto_tier_managed: "autoTierManaged" if is_none, context: "context" if is_none, context_tier: "contextTier" if is_none, context_tier_managed: "contextTierManaged" if is_none, continue_pending_work: "continuePendingWork" if is_none, event_count: "eventCount", events_file_size_bytes: "eventsFileSizeBytes" if is_none, max_tool_turns: "maxToolTurns" if is_none, provider_id: "providerId" if is_none, provider_routing: "providerRouting" if is_none, reasoning_effort: "reasoningEffort" if is_none, reasoning_effort_managed: "reasoningEffortManaged" if is_none, reasoning_effort_model: "reasoningEffortModel" if is_none, reasoning_summary: "reasoningSummary" if is_none, remote_steerable: "remoteSteerable" if is_none, responses_reasoning_kept: "responsesReasoningKept" if is_none, responses_reasoning_overridden: "responsesReasoningOverridden" if is_none, resume_time: "resumeTime", selected_model: "selectedModel" if is_none, service_tier: "serviceTier" if is_none, session_limits: "sessionLimits" if is_none, session_was_active: "sessionWasActive" if is_none, verbosity: "verbosity" if is_none });
 
 /// Session event "session.remote_steerable_changed". Notifies that the session's remote steering capability has changed
 #[derive(Debug, Clone, Default)]
@@ -1613,9 +1677,9 @@ pub struct SessionErrorData {
     pub dlp_block: Option<DlpBlockKind>,
     /// Only set on `errorType: "rate_limit"`. When `true`, the runtime will follow this error with an `auto_mode_switch.requested` event (or silently switch if `continueOnAutoMode` is enabled). UI clients can use this flag to suppress duplicate rendering of the rate-limit error when they show their own auto-mode-switch prompt.
     pub eligible_for_auto_switch: Option<bool>,
-    /// Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.
+    /// Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. `flex_capacity_unavailable` (`errorType: "capacity"`) means the flex service tier had no capacity within the session's wait budget; the service-tier preference is unchanged. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.
     pub error_code: Option<String>,
-    /// Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "context_limit", "query")
+    /// Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "capacity", "context_limit", "query")
     pub error_type: String,
     /// Human-readable error message
     pub message: String,
@@ -1631,6 +1695,8 @@ pub struct SessionErrorData {
     pub provider_error_type: Option<String>,
     /// What the user must do to recover, when the runtime knows of an action. The `message` never names a client affordance, so a client that offers one — a slash command, a settings pane, a link — renders it from this value.
     pub remediation: Option<RemediationAction>,
+    /// Seconds the provider suggested waiting before retrying, when it supplied one. Set on `errorCode: "flex_capacity_unavailable"` when the flex service tier had no capacity within the wait budget.
+    pub retry_after_seconds: Option<f64>,
     /// Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation
     pub service_request_id: Option<String>,
     /// Error stack trace, when available
@@ -1642,7 +1708,7 @@ pub struct SessionErrorData {
     /// Optional URL associated with this error that the user can open in a browser
     pub url: Option<String>,
 }
-crate::record_serde::wire_record!(SessionErrorData { dlp_block: "dlpBlock" if is_none, eligible_for_auto_switch: "eligibleForAutoSwitch" if is_none, error_code: "errorCode" if is_none, error_type: "errorType", message: "message", originating_message_id: "originatingMessageId" if is_none, provider_call_id: "providerCallId" if is_none, provider_error_code: "providerErrorCode" if is_none, provider_error_param: "providerErrorParam" if is_none, provider_error_type: "providerErrorType" if is_none, remediation: "remediation" if is_none, service_request_id: "serviceRequestId" if is_none, stack: "stack" if is_none, status_code: "statusCode" if is_none, turn_id: "turnId" if is_none, url: "url" if is_none });
+crate::record_serde::wire_record!(SessionErrorData { dlp_block: "dlpBlock" if is_none, eligible_for_auto_switch: "eligibleForAutoSwitch" if is_none, error_code: "errorCode" if is_none, error_type: "errorType", message: "message", originating_message_id: "originatingMessageId" if is_none, provider_call_id: "providerCallId" if is_none, provider_error_code: "providerErrorCode" if is_none, provider_error_param: "providerErrorParam" if is_none, provider_error_type: "providerErrorType" if is_none, remediation: "remediation" if is_none, retry_after_seconds: "retryAfterSeconds" if is_none, service_request_id: "serviceRequestId" if is_none, stack: "stack" if is_none, status_code: "statusCode" if is_none, turn_id: "turnId" if is_none, url: "url" if is_none });
 
 /// Session event "session.idle". Payload indicating the session is idle with no background agents or attached shell commands in flight
 #[derive(Debug, Clone, Default)]
@@ -1895,12 +1961,38 @@ pub struct SessionModelChangeData {
     pub reasoning_invalidated: Option<bool>,
     /// Reasoning summary mode after the model change, if applicable
     pub reasoning_summary: Option<ReasoningSummary>,
+    /// Service tier preference after the model configuration change. Omitted when the session has no preference or in older session histories.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub service_tier: Option<ServiceTierOptions>,
     /// Origin of the effective model change, when known.
     pub source: Option<ModelChangeSource>,
     /// Output verbosity level after the model change, if applicable
     pub verbosity: Option<Verbosity>,
 }
-crate::record_serde::wire_record!(SessionModelChangeData { auto_tier: "autoTier" if is_none, auto_tier_managed: "autoTierManaged" if is_none, cause: "cause" if is_none, context_tier: "contextTier" if is_none, context_tier_managed: "contextTierManaged" if is_none, new_model: "newModel", previous_auto_tier: "previousAutoTier" if is_none, previous_model: "previousModel" if is_none, previous_provider_id: "previousProviderId" if is_none, previous_reasoning_effort: "previousReasoningEffort" if is_none, previous_reasoning_summary: "previousReasoningSummary" if is_none, previous_verbosity: "previousVerbosity" if is_none, provider_id: "providerId" if is_none, provider_routing: "providerRouting" if is_none, reasoning_effort: "reasoningEffort" if is_none, reasoning_effort_managed: "reasoningEffortManaged" if is_none, reasoning_effort_model: "reasoningEffortModel" if is_none, reasoning_invalidated: "reasoningInvalidated" if is_none, reasoning_summary: "reasoningSummary" if is_none, source: "source" if is_none, verbosity: "verbosity" if is_none });
+crate::record_serde::wire_record!(SessionModelChangeData { auto_tier: "autoTier" if is_none, auto_tier_managed: "autoTierManaged" if is_none, cause: "cause" if is_none, context_tier: "contextTier" if is_none, context_tier_managed: "contextTierManaged" if is_none, new_model: "newModel", previous_auto_tier: "previousAutoTier" if is_none, previous_model: "previousModel" if is_none, previous_provider_id: "previousProviderId" if is_none, previous_reasoning_effort: "previousReasoningEffort" if is_none, previous_reasoning_summary: "previousReasoningSummary" if is_none, previous_verbosity: "previousVerbosity" if is_none, provider_id: "providerId" if is_none, provider_routing: "providerRouting" if is_none, reasoning_effort: "reasoningEffort" if is_none, reasoning_effort_managed: "reasoningEffortManaged" if is_none, reasoning_effort_model: "reasoningEffortModel" if is_none, reasoning_invalidated: "reasoningInvalidated" if is_none, reasoning_summary: "reasoningSummary" if is_none, service_tier: "serviceTier" if is_none, source: "source" if is_none, verbosity: "verbosity" if is_none });
+
+/// Session event "session.service_tier_changed". The session service-tier preference changed. This durable event restores the preference on resume.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionServiceTierChangedData {
+    /// The new service-tier preference.
+    pub service_tier: ServiceTierOptions,
+}
+crate::record_serde::wire_record!(SessionServiceTierChangedData {
+    service_tier: "serviceTier"
+});
 
 /// Session event "session.model_deselected". The model the user had explicitly selected is no longer available, because the host that published it withdrew it, so the session no longer has an explicit selection. The next turn resolves a default as though the user had never chosen a model. Clients should stop presenting the previous model as selected. This event is durable because resume rebuilds the selected model from the event log; without it a resumed session would restore a model its provider no longer serves. Reasoning effort, verbosity, and other session-level preferences are deliberately unchanged, because they belong to the session rather than to the model.
 #[derive(Debug, Clone, Default)]
@@ -3957,6 +4049,28 @@ pub struct AssistantTurnRetryData {
     pub turn_id: String,
 }
 crate::record_serde::wire_record!(AssistantTurnRetryData { model: "model" if is_none, reason: "reason" if is_none, turn_id: "turnId" });
+
+/// Session event "assistant.service_tier_wait". An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.
+#[derive(Debug, Clone, Default)]
+pub struct AssistantServiceTierWaitData {
+    /// One-based number of this capacity wait within the model request
+    pub attempt: i64,
+    /// Message ids of output from the refused attempt that clients should discard
+    pub discarded_message_ids: Option<Vec<String>>,
+    /// Reasoning ids from the refused attempt that clients should discard
+    pub discarded_reasoning_ids: Option<Vec<String>>,
+    /// Model identifier used for the refused request
+    pub model: Option<String>,
+    /// Seconds of the service-tier wait budget left after this wait
+    pub remaining_budget_seconds: f64,
+    /// Seconds the runtime waits before retrying
+    pub retry_after_seconds: f64,
+    /// Service tier the runtime will retry
+    pub service_tier: String,
+    /// Identifier of the turn whose model request is waiting
+    pub turn_id: String,
+}
+crate::record_serde::wire_record!(AssistantServiceTierWaitData { attempt: "attempt", discarded_message_ids: "discardedMessageIds" if is_none, discarded_reasoning_ids: "discardedReasoningIds" if is_none, model: "model" if is_none, remaining_budget_seconds: "remainingBudgetSeconds", retry_after_seconds: "retryAfterSeconds", service_tier: "serviceTier", turn_id: "turnId" });
 
 /// Session event "agent.interrupted". Metadata for work the user interrupted while the agent was running
 #[derive(Debug, Clone, Default)]
@@ -6899,8 +7013,10 @@ pub struct PermissionSandboxPathGrant {
     pub persisted_path: Option<String>,
     /// readonlyPaths entries the grant removes, exactly as written in the policy, because a read-only entry for the same location would otherwise keep the path read-only. A host that persists the path must remove these entries from its stored readonlyPaths too.
     pub removed_readonly_paths: Option<Vec<String>>,
+    /// True when the blocked operation is a shell command that is not proven read-only, so re-running it after the grant could repeat steps it already completed. Hosts can then also offer to accept the grant without re-running, with session.sandbox.grantPathWithoutRerunForRequest. Absent when re-running is safe or the operation is not a shell command.
+    pub rerun_may_repeat_side_effects: Option<bool>,
 }
-crate::record_serde::wire_record!(PermissionSandboxPathGrant { access: "access", denied_path: "deniedPath" if is_none, path: "path", persisted_path: "persistedPath" if is_none, removed_readonly_paths: "removedReadonlyPaths" if is_none });
+crate::record_serde::wire_record!(PermissionSandboxPathGrant { access: "access", denied_path: "deniedPath" if is_none, path: "path", persisted_path: "persistedPath" if is_none, removed_readonly_paths: "removedReadonlyPaths" if is_none, rerun_may_repeat_side_effects: "rerunMayRepeatSideEffects" if is_none });
 
 /// Shell command permission request
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -10083,6 +10199,46 @@ impl<'de> Deserialize<'de> for ReasoningSummary {
             1 => Self::Concise,
             2 => Self::Detailed,
             _ => Self::Unknown,
+        })
+    }
+}
+
+/// Extensible model service tier. A tier the runtime does not recognize is kept as the session preference, but requests use the standard tier and the session emits a `service_tier_unsupported` warning.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ServiceTier {
+    /// The standard service tier.
+    Default,
+    /// Lower-priority processing that can take longer to start and complete. Used only when the resolved model advertises `flex` in `supportedServiceTiers`.
+    Flex,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    Unknown,
+    /// Provider-advertised identifier, retained verbatim.
+    Custom(String),
+}
+impl ServiceTier {
+    /// Returns the wire value without losing unknown values.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Default => "default",
+            Self::Flex => "flex",
+            Self::Unknown => "Unknown",
+            Self::Custom(value) => value,
+        }
+    }
+}
+impl Serialize for ServiceTier {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+impl<'de> Deserialize<'de> for ServiceTier {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            "default" => Self::Default,
+            "flex" => Self::Flex,
+            _ => Self::Custom(value),
         })
     }
 }

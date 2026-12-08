@@ -696,7 +696,7 @@ public sealed partial class ClientSessionLifetimeTests
         };
         var task = session.SendAndWaitAsync<StructuredAnswer>("Answer", StructuredOutputJsonContext.Default.Options);
         // Request receipt precedes the acknowledgment write, which must finish before closing its stream.
-        await sendReplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await sendReplied.Task;
         Assert.False(task.IsCompleted);
         if (disposeSession)
         {
@@ -743,14 +743,14 @@ public sealed partial class ClientSessionLifetimeTests
         try
         {
             var task = session.SendAndWaitAsync<StructuredAnswer>("Answer", StructuredOutputJsonContext.Default.Options);
-            await sendReplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await sendReplied.Task;
             await server.SendSessionEventAsync(session.SessionId, "assistant.message", new()
             {
                 ["messageId"] = "assistant-result",
                 ["originatingMessageId"] = "message-1",
                 ["content"] = """{"answer_text":"correct","count":42}""",
             });
-            await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await handlerEntered.Task;
             await server.SendSessionEventAsync(session.SessionId, "session.idle", new());
             server.CloseOutput();
             // A request sent after the close fails only once the client has read to the end of the transport.

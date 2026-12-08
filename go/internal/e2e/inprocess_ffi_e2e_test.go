@@ -1,12 +1,10 @@
 package e2e
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
@@ -54,8 +52,7 @@ func TestInProcessFfiE2E(t *testing.T) {
 	})
 
 	t.Run("should overlap independent hosts and preserve the survivor", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		defer cancel()
+		ctx := testDeadlineContext(t)
 
 		type result struct {
 			session *copilot.Session

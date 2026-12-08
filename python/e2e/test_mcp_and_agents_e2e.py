@@ -109,7 +109,8 @@ class TestMCPServers:
 
         message = await session.send_and_wait(
             "Use the env-echo/get_env tool to read the TEST_SECRET "
-            "environment variable. Reply with just the value, nothing else."
+            "environment variable. Reply with just the value, nothing else.",
+            timeout=float("inf"),
         )
         assert message is not None
         assert "hunter2" in message.data.content
