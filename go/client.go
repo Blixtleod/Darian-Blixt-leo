@@ -1901,17 +1901,18 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 	session.setWorkspacePath(response.WorkspacePath)
 	session.setPermissionModeResult(response.PermissionModeResult)
 
-	if err := c.updateSessionOptionsForMode(ctx, session, optBackInFields{
+	appliedOptions, err := c.updateSessionOptionsForMode(ctx, session, optBackInFields{
 		SkipCustomInstructions: config.SkipCustomInstructions,
 		CustomAgentsLocalOnly:  config.CustomAgentsLocalOnly,
 		CoauthorEnabled:        config.CoauthorEnabled,
 		ManageScheduleEnabled:  config.ManageScheduleEnabled,
 		IncludedBuiltinSkills:  config.IncludedBuiltinSkills,
-	}, useServerGeneratedID && recovery); err != nil {
+	}, useServerGeneratedID && recovery)
+	if err != nil {
 		return failSetup(err)
 	}
 
-	if err := c.captureAhpSession(session, req); err != nil {
+	if err := c.captureAhpSession(session, req, appliedOptions); err != nil {
 		return failSetup(err)
 	}
 	if registrationID != "" {
@@ -2388,18 +2389,19 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 		}
 	}
 
-	if err := c.updateSessionOptionsForMode(ctx, session, optBackInFields{
+	appliedOptions, err := c.updateSessionOptionsForMode(ctx, session, optBackInFields{
 		SkipCustomInstructions: config.SkipCustomInstructions,
 		CustomAgentsLocalOnly:  config.CustomAgentsLocalOnly,
 		CoauthorEnabled:        config.CoauthorEnabled,
 		ManageScheduleEnabled:  config.ManageScheduleEnabled,
 		IncludedBuiltinSkills:  config.IncludedBuiltinSkills,
-	}, false); err != nil {
+	}, false)
+	if err != nil {
 		restoreReplacedSession()
 		return nil, err
 	}
 
-	if err := c.captureAhpSession(session, req); err != nil {
+	if err := c.captureAhpSession(session, req, appliedOptions); err != nil {
 		restoreReplacedSession()
 		return nil, err
 	}

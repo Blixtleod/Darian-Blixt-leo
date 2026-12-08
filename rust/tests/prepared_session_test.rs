@@ -929,14 +929,14 @@ async fn prepared_resume_delivers_pre_response_burst() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Lag is observable, never silent
+// 3. Startup bursts remain lossless without concurrent draining
 // ---------------------------------------------------------------------------
 
-/// An undersized buffer with a consumer that does not drain surfaces
-/// `Lagged` rather than silently losing events, and the live tail stays
-/// consumable afterwards.
+/// A consumer that does not drain a startup burst far past the configured
+/// capacity still receives every event, in order, with no `Lagged`: session
+/// queues are unbounded, so `buffer_capacity` no longer limits delivery.
 #[tokio::test]
-async fn undersized_buffer_reports_lag_and_keeps_live_tail() {
+async fn undersized_buffer_still_delivers_the_whole_burst_in_order() {
     let (client, mut server) = make_client();
     let session_id = SessionId::new("prepared-lag");
     let published = Arc::new(tokio::sync::Notify::new());
@@ -956,8 +956,7 @@ async fn undersized_buffer_reports_lag_and_keeps_live_tail() {
 
     let create_req = server.read_request().await;
     server.send_startup_burst(session_id.as_str()).await;
-    // The whole burst is published before anything is read, so the lag and
-    // the retained tail below are exact.
+    // The whole burst is published before anything is read.
     server
         .await_publication(session_id.as_str(), &published)
         .await;
@@ -966,23 +965,13 @@ async fn undersized_buffer_reports_lag_and_keeps_live_tail() {
         .await;
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap();
 
-    // The loss is explicit rather than silent.
-    let error = timeout(TIMEOUT, events.recv()).await.unwrap().unwrap_err();
-    let RecvErrorKind::Lagged(lag) = error.kind() else {
-        panic!("expected lag, got {error:?}");
-    };
-    let skipped = usize::try_from(lag.skipped()).unwrap();
-    assert!(skipped > 0, "lag must report the skipped count");
-
-    // The retained tail resumes exactly where the skipped count says, stays
-    // in order without gaps, and ends with the burst's idle and the fence.
-    for index in skipped..BURST {
+    for index in 0..BURST {
         expect_event_id(&mut events, &format!("evt-{index}")).await;
     }
     expect_event_id(&mut events, "evt-idle").await;
     expect_event_id(&mut events, "publication-fence").await;
 
-    // The live tail is still consumable after a lag.
+    // Live delivery continues after the burst.
     server
         .send_event(session_id.as_str(), "evt-live", "assistant.message", false)
         .await;
@@ -1878,9 +1867,9 @@ async fn check_stopping_resume_bootstrap(claim: bool) {
 }
 
 #[tokio::test]
-async fn active_prepared_resume_subscription_remains_bounded() {
+async fn active_prepared_resume_subscription_keeps_every_event() {
     let (client, mut server) = make_client();
-    let session_id = SessionId::new("prepared-resume-bounded");
+    let session_id = SessionId::new("prepared-resume-unbounded");
     let published = Arc::new(tokio::sync::Notify::new());
     let prepared = client
         .prepare_resume_session(
@@ -1903,11 +1892,10 @@ async fn active_prepared_resume_subscription_remains_bounded() {
         .await;
     server.answer_skills_reload().await;
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap();
-    let error = timeout(TIMEOUT, events.recv()).await.unwrap().unwrap_err();
-    let RecvErrorKind::Lagged(lag) = error.kind() else {
-        panic!("expected bounded prepared delivery to lag, got {error:?}");
-    };
-    assert_eq!(lag.skipped(), (BURST + 1) as u64);
+    for index in 0..BURST {
+        expect_event_id(&mut events, &format!("evt-{index}")).await;
+    }
+    expect_event_id(&mut events, "evt-idle").await;
     expect_event_id(&mut events, "publication-fence").await;
     let mut late = session.subscribe();
     server

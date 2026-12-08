@@ -13,7 +13,7 @@ import com.microsoft.copilot.rpc.SessionPermissionOptions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
@@ -63,11 +63,13 @@ import com.microsoft.copilot.rpc.TcpRuntimeConnection;
  * protocol-version admission.
  */
 @AllowCopilotExperimental
+@CaptureExpectedExceptions
 class CopilotClientTransportTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void asyncExtensionObserverAwaitsRefreshAndIsolatesFailure(boolean failRefresh) throws Exception {
+        var refreshFailure = new IllegalStateException("controlled asynchronous refresh failure");
         var executor = Executors.newSingleThreadExecutor();
         var entered = new CompletableFuture<Void>();
         var release = new CompletableFuture<Void>();
@@ -83,7 +85,7 @@ class CopilotClientTransportTest {
                 var result = ready.thenCompose(ignored -> client.ping(sessionId)).thenAccept(ignored -> {
                     observed.add("refresh:" + sessionId);
                     if (failRefresh && "first".equals(sessionId)) {
-                        throw new IllegalStateException("controlled asynchronous refresh failure");
+                        throw refreshFailure;
                     }
                 });
                 entered.complete(null);
@@ -114,6 +116,9 @@ class CopilotClientTransportTest {
                     release.complete(null);
                     assertEquals(List.of("start:first", "refresh:first", "sync:first", "start:second", "refresh:second",
                             "sync:second"), delivered.get());
+                    if (failRefresh) {
+                        ExpectedExceptionLogs.verify(refreshFailure, () -> assertEquals(6, observed.size()));
+                    }
                 } finally {
                     release.complete(null);
                 }
@@ -245,13 +250,14 @@ class CopilotClientTransportTest {
 
     @Test
     void extensionObserverRecoversAfterExecutorRejection() throws Exception {
+        var rejection = new RejectedExecutionException("controlled observer rejection");
         var rejectNext = new AtomicBoolean();
         var rejected = new CompletableFuture<Void>();
         var options = new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT)
                 .setRuntime(RuntimeConnection.forInProcess()).setExecutor(command -> {
                     if (rejectNext.compareAndSet(true, false)) {
                         rejected.complete(null);
-                        throw new RejectedExecutionException("controlled observer rejection");
+                        throw rejection;
                     }
                     command.run();
                 });
@@ -276,9 +282,10 @@ class CopilotClientTransportTest {
                             client.ping("reader-barrier").get(5, TimeUnit.SECONDS);
                         }
                     }
-                    assertEquals("recovered", observed.poll(5, TimeUnit.SECONDS));
+                    ExpectedExceptionLogs.verify(rejection,
+                            () -> assertEquals("recovered", observed.poll(5, TimeUnit.SECONDS)));
                 } finally {
-                    runtime.close();
+                    client.stop().get(5, TimeUnit.SECONDS);
                 }
             }
         }
@@ -330,7 +337,7 @@ class CopilotClientTransportTest {
                     assertEquals("first", observed.poll(5, TimeUnit.SECONDS));
                     assertEquals("second", observed.poll(5, TimeUnit.SECONDS));
                 } finally {
-                    runtime.close();
+                    client.stop().get(5, TimeUnit.SECONDS);
                 }
             }
         } finally {
@@ -457,7 +464,7 @@ class CopilotClientTransportTest {
             options.setEntra(EntraAuthConfig.builder().clientId("host-entra-client").build());
         }
         try (var runtime = new FakeInProcessRuntime(); var client = new CopilotClient(options)) {
-            runtime.rejectConnect = true;
+            runtime.connectRejection = ExpectedExceptionLogs.remoteFailure("connect", -32601);
             client.setInProcessTransportFactory(runtime::open);
             if (entra) {
                 var failure = assertThrows(java.util.concurrent.ExecutionException.class,
@@ -468,6 +475,7 @@ class CopilotClientTransportTest {
                 client.start().get(10, TimeUnit.SECONDS);
                 assertTrue(runtime.pingReceived.get());
             }
+            runtime.connectRejection.verify(() -> assertEquals(!entra, runtime.pingReceived.get()));
         }
     }
 
@@ -569,12 +577,19 @@ class CopilotClientTransportTest {
             request.put("id", 17);
             request.put("method", "uiThread.run");
             request.putObject("params").put("actionId", actionId);
-            FakeInProcessRuntime.writeMessage(runtime.runtimeOutput, request);
-            var response = runtime.callbackResponse.get(5, TimeUnit.SECONDS);
-            assertEquals(17, response.path("id").asInt());
-            assertEquals(-32603, response.path("error").path("code").asInt(), response.toString());
-            assertFalse(scheduled.get(), "Invalid action ID reached the UI scheduler");
-            verify(nativeHost, never()).runUiAction(anyInt());
+            var rejected = new java.util.concurrent.atomic.AtomicReference<JsonNode>();
+            ExpectedExceptionLogs.verifyThreadDiagnostic(
+                    java.util.logging.Logger.getLogger(JsonRpcClient.class.getName()), runtime.readerThread.join(),
+                    IllegalArgumentException.class, () -> {
+                        FakeInProcessRuntime.writeMessage(runtime.runtimeOutput, request);
+                        var response = runtime.callbackResponse.get(5, TimeUnit.SECONDS);
+                        assertEquals(17, response.path("id").asInt());
+                        assertEquals(-32603, response.path("error").path("code").asInt(), response.toString());
+                        assertFalse(scheduled.get(), "Invalid action ID reached the UI scheduler");
+                        verify(nativeHost, never()).runUiAction(anyInt());
+                        rejected.set(response);
+                    }, failure -> assertEquals(failure.getMessage(),
+                            rejected.get().path("error").path("message").asText()));
         }
     }
 
@@ -733,12 +748,13 @@ class CopilotClientTransportTest {
         private final AtomicBoolean closed = new AtomicBoolean();
         private final AtomicBoolean pingReceived = new AtomicBoolean();
         private final AtomicBoolean connectionTokenReceived = new AtomicBoolean();
-        private volatile boolean rejectConnect;
+        private volatile ExpectedExceptionLogs.RemoteFailure connectRejection;
         private volatile boolean rejectApplicationRegistration;
         private final LinkedBlockingQueue<JsonNode> applicationRegistrations = new LinkedBlockingQueue<>();
         private volatile int protocolVersion = SdkProtocolVersion.get();
         private final AtomicBoolean sessionRequested = new AtomicBoolean();
         private final CompletableFuture<JsonNode> callbackResponse = new CompletableFuture<>();
+        private final CompletableFuture<Thread> readerThread = new CompletableFuture<>();
         private final BytePipe toClient;
         private final BytePipe toRuntime;
         private final InputStream runtimeInput;
@@ -757,7 +773,14 @@ class CopilotClientTransportTest {
 
         CopilotClient.InProcessTransport open(CopilotClientOptions options) {
             opened.set(true);
-            return new CopilotClient.InProcessTransport(toClient.inputStream(), toRuntime.outputStream(), this::close);
+            var receive = new java.io.FilterInputStream(toClient.inputStream()) {
+                @Override
+                public int read(byte[] bytes, int offset, int length) throws IOException {
+                    readerThread.complete(Thread.currentThread());
+                    return super.read(bytes, offset, length);
+                }
+            };
+            return new CopilotClient.InProcessTransport(receive, toRuntime.outputStream(), this::close);
         }
 
         @Override
@@ -767,6 +790,18 @@ class CopilotClientTransportTest {
             }
             toRuntime.close();
             toClient.close();
+            try {
+                if (!opened.get()) {
+                    toClient.pipe.source().close();
+                }
+                responder.join();
+                runtimeInput.close();
+            } catch (IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while stopping fake runtime", failure);
+            }
         }
 
         private void respondToRequests() {
@@ -797,8 +832,12 @@ class CopilotClientTransportTest {
                     }
                     if ("host.callbacks.registerApplication".equals(method) && rejectApplicationRegistration) {
                         response.putObject("error").put("code", -32000).put("message", "original controller required");
-                    } else if ("connect".equals(method) && rejectConnect) {
-                        response.putObject("error").put("code", -32601).put("message", "Method not found");
+                    } else if ("connect".equals(method) && connectRejection != null) {
+                        response.putObject("error").put("code", -32601).put("message", "Method not found").set("data",
+                                connectRejection.data());
+                        connectRejection.replyTo(this, request.path("id").asText(), method,
+                                () -> writeMessage(runtimeOutput, response));
+                        continue;
                     } else {
                         var result = response.putObject("result");
                         if ("ping".equals(method)) {
@@ -878,7 +917,6 @@ class CopilotClientTransportTest {
 
         void close() {
             closeQuietly(pipe.sink());
-            closeQuietly(pipe.source());
         }
 
         private static void closeQuietly(Closeable closeable) {

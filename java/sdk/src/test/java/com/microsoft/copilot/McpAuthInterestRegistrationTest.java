@@ -10,6 +10,7 @@ import com.microsoft.copilot.rpc.SessionEventOptions;
 import com.microsoft.copilot.rpc.SessionMcpOptions;
 import com.microsoft.copilot.rpc.SessionPermissionOptions;
 import static org.junit.jupiter.api.Assertions.*;
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
 
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -51,6 +52,7 @@ import com.microsoft.copilot.rpc.PermissionRequestResultKind;
 import com.microsoft.copilot.rpc.ResumeSessionOptions;
 import com.microsoft.copilot.rpc.CreateSessionOptions;
 
+@CaptureExpectedExceptions
 class McpAuthInterestRegistrationTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();

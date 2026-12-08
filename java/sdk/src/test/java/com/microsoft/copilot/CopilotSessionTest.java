@@ -8,6 +8,7 @@ import com.microsoft.copilot.rpc.SessionPermissionOptions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -475,6 +476,7 @@ public class CopilotSessionTest {
      * @see Snapshot: session/should_delete_session
      */
     @Test
+    @CaptureExpectedExceptions
     void testShouldDeleteSession() throws Exception {
         ctx.configureForTest("session", "should_delete_session");
 
@@ -494,22 +496,22 @@ public class CopilotSessionTest {
             } catch (Exception e) {
                 // In CI replay mode, session files don't exist - this is expected
                 if (System.getenv("CI") != null && e.getMessage() != null && e.getMessage().contains("not found")) {
+                    ExpectedExceptionLogs.verify(e, () -> assertInstanceOf(JsonRpcException.class, e.getCause()));
                     return; // Test passes - CI mode doesn't persist sessions
                 }
                 throw e;
             }
 
             // Trying to resume the deleted session should fail
-            try {
-                client.resumeSession(sessionId,
-                        new ResumeSessionOptions().setPermissions(
-                                new SessionPermissionOptions().setOnRequest(PermissionHandler.APPROVE_ALL)))
-                        .get(30, TimeUnit.SECONDS);
-                fail("Expected exception when resuming deleted session");
-            } catch (Exception e) {
-                // Should throw an error indicating session not found
-                assertTrue(e.getMessage() != null || e.getCause() != null, "Exception should have a message or cause");
-            }
+            var failure = ExpectedExceptionLogs
+                    .assertThrows(java.util.concurrent.ExecutionException.class,
+                            () -> client
+                                    .resumeSession(sessionId,
+                                            new ResumeSessionOptions().setPermissions(new SessionPermissionOptions()
+                                                    .setOnRequest(PermissionHandler.APPROVE_ALL)))
+                                    .get(30, TimeUnit.SECONDS));
+            assertTrue(failure.getMessage() != null || failure.getCause() != null,
+                    "Exception should have a message or cause");
         }
     }
 

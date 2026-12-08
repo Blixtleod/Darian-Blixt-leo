@@ -14060,6 +14060,51 @@ pub struct PlanUpdateRequest {
 }
 crate::record_serde::wire_record!(PlanUpdateRequest { content: "content" });
 
+/// Start or replace the runtime-owned pull request automation controller for the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct PrAutoStartRequest {
+    /// Target goal for the pull request automation loop.
+    pub goal: PrAutoGoal,
+    /// Optional GitHub host name (defaults to github.com).
+    pub host: Option<String>,
+    /// Optional additional user instructions carried into bounded action turns.
+    pub instructions: Option<String>,
+    /// Pull request number.
+    pub number: i64,
+    /// GitHub repository owner (organization or user login).
+    pub owner: String,
+    /// GitHub repository name.
+    pub repo: String,
+}
+crate::record_serde::wire_record!(PrAutoStartRequest { goal: "goal", host: "host" if is_none, instructions: "instructions" if is_none, number: "number", owner: "owner", repo: "repo" });
+
+/// Result of stopping the session's runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct PrAutoStopResult {
+    /// Controller status after stop.
+    pub status: PrAutoStatusResult,
+    /// Whether an active controller was running and stopped by this call.
+    pub stopped: bool,
+}
+crate::record_serde::wire_record!(PrAutoStopResult {
+    status: "status",
+    stopped: "stopped"
+});
+
 ///
 /// <div class="warning">
 ///

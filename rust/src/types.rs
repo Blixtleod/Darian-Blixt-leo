@@ -2866,7 +2866,17 @@ pub struct SessionEventOptions {
     pub streaming: Option<bool>,
     /// Forward sub-agent streaming events to this connection on resume.
     pub include_sub_agent_streaming_events: Option<bool>,
-    /// Capacity of each subscriber's event buffer; omission uses the SDK default.
+    /// Retained for compatibility; it no longer limits anything.
+    ///
+    /// The queues behind
+    /// [`Session::subscribe`](crate::session::Session::subscribe) and
+    /// [`PreparedSession::subscribe`](crate::session::PreparedSession::subscribe)
+    /// are unbounded: each subscriber receives every event in order, and one
+    /// that stops reading keeps its backlog in memory until it is dropped.
+    ///
+    /// Runtime-only — never sent on the wire. `Some(0)` is still rejected with
+    /// [`ErrorKind::InvalidConfig`](crate::ErrorKind::InvalidConfig) by
+    /// [`Client::prepare_session`](crate::Client::prepare_session).
     pub buffer_capacity: Option<usize>,
 }
 impl std::fmt::Debug for SessionEventOptions {

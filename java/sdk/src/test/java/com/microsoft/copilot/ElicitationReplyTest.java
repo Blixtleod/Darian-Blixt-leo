@@ -44,6 +44,7 @@ import com.microsoft.copilot.rpc.ElicitationResultAction;
  * {@code cancel} when it cannot. A handler's decision context travels beside,
  * never inside, the result.
  */
+@CaptureExpectedExceptions
 class ElicitationReplyTest {
 
     private static final String SESSION_ID = "elicitation-reply-session";
@@ -137,30 +138,36 @@ class ElicitationReplyTest {
 
     @Test
     void nullResultIsCancelled() throws Exception {
-        ObjectNode reply = reply("null-result", context -> CompletableFuture.completedFuture(null));
-
-        assertEquals("cancel", reply.path("result").path("action").asText());
+        ExpectedExceptionLogs.verifyInlineDiagnostic(java.util.logging.Logger.getLogger(CopilotSession.class.getName()),
+                NullPointerException.class, () -> {
+                    ObjectNode reply = reply("null-result", context -> CompletableFuture.completedFuture(null));
+                    assertEquals("cancel", reply.path("result").path("action").asText());
+                }, error -> assertInstanceOf(NullPointerException.class, error));
     }
 
     @Test
     void resultWhoseContentCannotBeSerializedIsCancelled() throws Exception {
         Map<String, Object> content = new HashMap<>();
-        content.put("value", new UnserializableValue());
+        var failure = new IllegalStateException("not serializable");
+        content.put("value", new UnserializableValue(failure));
 
         ObjectNode reply = reply("unserializable-content", context -> CompletableFuture.completedFuture(
                 new ElicitationResult().setAction(ElicitationResultAction.ACCEPT).setContent(content)));
 
         assertEquals("cancel", reply.path("result").path("action").asText());
-        assertTrue(reply.path("result").path("content").isMissingNode(), "cancel reply must not carry content");
+        ExpectedExceptionLogs.verify(failure, () -> assertTrue(reply.path("result").path("content").isMissingNode(),
+                "cancel reply must not carry content"));
     }
 
     @Test
     void handlerThrowingAnErrorIsCancelled() throws Exception {
+        var failure = new AssertionError("handler failed");
         ObjectNode reply = reply("throws-error", context -> {
-            throw new AssertionError("handler failed");
+            throw failure;
         });
 
-        assertEquals("cancel", reply.path("result").path("action").asText());
+        ExpectedExceptionLogs.verify(failure,
+                () -> assertEquals("cancel", reply.path("result").path("action").asText()));
     }
 
     @Test
@@ -179,11 +186,13 @@ class ElicitationReplyTest {
         ObjectNode result = awaitReply("failed-result-rpc");
         assertEquals("accept", result.path("result").path("action").asText());
 
-        resultResponse.completeExceptionally(new IllegalStateException("result RPC failed"));
+        var failure = new IllegalStateException("result RPC failed");
+        resultResponse.completeExceptionally(failure);
 
         ObjectNode cancel = awaitReply("failed-result-rpc");
         assertEquals("cancel", cancel.path("result").path("action").asText());
-        assertTrue(cancel.path("result").path("content").isMissingNode(), "cancel reply must not carry content");
+        ExpectedExceptionLogs.verify(failure, () -> assertTrue(cancel.path("result").path("content").isMissingNode(),
+                "cancel reply must not carry content"));
     }
 
     private ObjectNode reply(String requestId, ElicitationHandler handler) throws Exception {
@@ -216,8 +225,14 @@ class ElicitationReplyTest {
      * A value Jackson cannot serialize, because its only property fails to read.
      */
     public static class UnserializableValue {
+        private final IllegalStateException failure;
+
+        UnserializableValue(IllegalStateException failure) {
+            this.failure = failure;
+        }
+
         public String getValue() {
-            throw new IllegalStateException("not serializable");
+            throw failure;
         }
     }
 }

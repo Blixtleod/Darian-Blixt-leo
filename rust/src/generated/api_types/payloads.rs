@@ -2172,6 +2172,12 @@ pub mod rpc_methods {
     pub(crate) const SESSION_SCHEDULE_REARMSELFPACED: &str = "session.schedule.rearmSelfPaced";
     /// `session.schedule.stop`
     pub const SESSION_SCHEDULE_STOP: &str = "session.schedule.stop";
+    /// `session.prAuto.start`
+    pub(crate) const SESSION_PRAUTO_START: &str = "session.prAuto.start";
+    /// `session.prAuto.status`
+    pub(crate) const SESSION_PRAUTO_STATUS: &str = "session.prAuto.status";
+    /// `session.prAuto.stop`
+    pub(crate) const SESSION_PRAUTO_STOP: &str = "session.prAuto.stop";
     /// `session.cafeMetrics.attach`
     pub(crate) const SESSION_CAFEMETRICS_ATTACH: &str = "session.cafeMetrics.attach";
     /// `session.cafeMetrics.detach`
@@ -2358,11 +2364,12 @@ pub use api_domain_shared::{
     PluginInstallPlanReviewAction, PluginInstallStagingMode, PluginInstallationFileReview,
     PluginInstallationLocation, PluginInstallationMcpServerReview, PluginInstallationMcpTransport,
     PluginInstallationSource, PluginMarketplaceLiveState, PluginMarketplaceSearchEntry,
-    PluginMarketplaceSearchError, ProtocolImageGenerationOptions,
-    ProtocolProgrammaticToolCallingOptions, ProviderConfigAzure, ProviderConfigModelProvider,
-    ProviderConfigTransport, ProviderConfigType, ProviderConfigWireApi, ProviderEndpointTransport,
-    ProviderEndpointType, ProviderEndpointWireApi, ProviderModelConfig, ProviderSessionToken,
-    QueuePendingItems, QueuePendingItemsKind, QuotaWarningProjection, RemoteSessionHostStatus,
+    PluginMarketplaceSearchError, PrAutoGoal, PrAutoState, PrAutoStatusResult, PrAutoTransportMode,
+    ProtocolImageGenerationOptions, ProtocolProgrammaticToolCallingOptions, ProviderConfigAzure,
+    ProviderConfigModelProvider, ProviderConfigTransport, ProviderConfigType,
+    ProviderConfigWireApi, ProviderEndpointTransport, ProviderEndpointType,
+    ProviderEndpointWireApi, ProviderModelConfig, ProviderSessionToken, QueuePendingItems,
+    QueuePendingItemsKind, QuotaWarningProjection, RemoteSessionHostStatus,
     RemoteSessionMetadataRepository, RemoteSessionMetadataTaskType, RemoteSessionMetadataValue,
     RemoteSessionRepository, RepositoryDisabledKey, ResearchStoredReport, SandboxConfig,
     SandboxConfigAuth, SandboxConfigSource, SandboxConfigUserPolicy,
@@ -2760,8 +2767,10 @@ pub use api_domain_session::{
     SessionPluginsMarketplacesRefreshResult, SessionPluginsMarketplacesRemoveResult,
     SessionPluginsMarketplacesSearchResult, SessionPluginsResolveActivationParams,
     SessionPluginsResolveActivationResult, SessionPluginsRetryManagedRequest,
-    SessionPluginsRetryManagedResult, SessionPluginsUpdateResult, SessionProviderAddResult,
-    SessionProviderGetEndpointResult, SessionProviderGetSelectedModelUsageStatusParams,
+    SessionPluginsRetryManagedResult, SessionPluginsUpdateResult, SessionPrAutoStartResult,
+    SessionPrAutoStatusParams, SessionPrAutoStatusResult, SessionPrAutoStopParams,
+    SessionPrAutoStopResult, SessionProviderAddResult, SessionProviderGetEndpointResult,
+    SessionProviderGetSelectedModelUsageStatusParams,
     SessionProviderGetSelectedModelUsageStatusResult, SessionProviderGetStatusParams,
     SessionProviderGetStatusResult, SessionProviderSyncResult, SessionProviderUpdateModelParams,
     SessionProviderUpdateProviderParams, SessionProviderWithdrawResult,
@@ -3851,8 +3860,9 @@ pub use api_domain_services::{
     PendingPermissionRequestList, PersistenceWriteRawJsonLockedRequest,
     PersistenceWriteRawJsonLockedResult, PingRequest, PingResult, PlanReadResult,
     PlanReadSqlTodosResult, PlanReadSqlTodosWithDependenciesResult, PlanUpdateRequest,
-    ProtocolAppendMode, ProtocolCustomizeMode, ProtocolReplaceMode, ProtocolStaticSectionAction,
-    ProtocolStaticSectionOverride, ProtocolStatusResponse, ProtocolSystemMessageAppendConfig,
+    PrAutoStartRequest, PrAutoStopResult, ProtocolAppendMode, ProtocolCustomizeMode,
+    ProtocolReplaceMode, ProtocolStaticSectionAction, ProtocolStaticSectionOverride,
+    ProtocolStatusResponse, ProtocolSystemMessageAppendConfig,
     ProtocolSystemMessageCustomizeConfig, ProtocolSystemMessageReplaceConfig, PushAttachmentBlob,
     PushAttachmentBlobType, PushAttachmentDirectory, PushAttachmentDirectoryType,
     PushAttachmentFile, PushAttachmentFileLineRange, PushAttachmentFileType,

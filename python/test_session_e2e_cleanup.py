@@ -34,16 +34,17 @@ async def test_timeout_e2e_cleanup_without_idle(monkeypatch, detach_success):
     active_work: asyncio.Task | None = None
     detached = False
 
-    async def request(method, params):
+    async def request(method, params, *, response_future=None):
         nonlocal request_cancelled, active_work, detached
         assert params["sessionId"] == session.session_id
         if method == "session.sendAndWait":
             assert params["prompt"] == "Run 'sleep 2 && echo done'"
+            assert response_future is not None
             active_work = asyncio.create_task(asyncio.Event().wait())
             # Expire the SDK wait at a controlled admission boundary.
             timeout_context.reschedule(asyncio.get_running_loop().time())
             try:
-                await asyncio.Future()
+                await response_future
             finally:
                 request_cancelled = True
         if method == "session.abort":

@@ -79,7 +79,7 @@ async fn check_aborted_nested_dispatches(nested_first: bool) {
     let startup_tasks = Arc::new(StartupTasks::default());
     let shutdown = tokio_util::sync::CancellationToken::new();
     let external_tools_shutdown = tokio_util::sync::CancellationToken::new();
-    let (event_tx, _) = tokio::sync::broadcast::channel(8);
+    let (event_tx, _) = crate::event_queue::channel();
     let session_id = crate::SessionId::new("nested-shutdown");
     for (event_type, data) in [
         (

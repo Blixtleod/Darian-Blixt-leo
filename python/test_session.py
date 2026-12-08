@@ -179,7 +179,7 @@ async def test_completion_captures_live_idle_before_send_reply_without_idle_in_h
     received = []
     unsubscribe = session.on(received.append)
 
-    async def respond(method, params):
+    async def respond(method, params, *, response_future=None):
         assert params["sessionId"] == session.session_id
         if method == "session.getMessages":
             return {"events": [event.to_dict() for event in history]}
@@ -424,7 +424,7 @@ async def test_send_and_wait_source_allows_idle_without_assistant(
     client = Mock()
     session = CopilotSession("session-1", client)
 
-    async def respond(method, params):
+    async def respond(method, params, *, response_future):
         assert method == "session.sendAndWait"
         expected = {"sessionId": "session-1", "prompt": "context updated"}
         if source is not None:
@@ -445,7 +445,7 @@ async def test_send_and_wait_waits_for_matching_request_before_idle():
     client = Mock()
     admitted = asyncio.Event()
 
-    async def request(method, _params):
+    async def request(method, _params, *, response_future=None):
         if method == "session.sendAndWait":
             raise JsonRpcError(-32601, "Method not found")
         assert method == "session.send"
@@ -476,7 +476,7 @@ async def test_send_and_wait_completes_policy_blocked_prompt_on_correlated_warni
     client = Mock()
     admitted = asyncio.Event()
 
-    async def request(method, _params):
+    async def request(method, _params, *, response_future=None):
         if method == "session.sendAndWait":
             raise JsonRpcError(-32601, "Method not found")
         assert method == "session.send"
@@ -541,7 +541,7 @@ async def test_send_and_wait_forwards_agent_source_and_other_options(mode, monke
         SessionEventType.ASSISTANT_MESSAGE,
     )
 
-    async def respond(method, params):
+    async def respond(method, params, *, response_future):
         expected = {
             "sessionId": "session-1",
             "prompt": "Review complete",
@@ -588,7 +588,7 @@ async def test_send_and_wait_source_preserves_errors(source, wire, rpc_error):
     client = Mock()
     session = CopilotSession("session-1", client)
 
-    async def respond(method, params):
+    async def respond(method, params, *, response_future):
         assert method == "session.sendAndWait"
         assert params["source"] == wire
         if rpc_error:
@@ -613,7 +613,7 @@ async def test_send_and_wait_preserves_transport_failure_unless_retired(retired,
     session = CopilotSession("session-1", client)
     transport_error = error_type("transport closed")
 
-    async def respond(method, _params):
+    async def respond(method, _params, *, response_future):
         assert method == "session.sendAndWait"
         if retired:
             session._mark_disconnected()
@@ -640,7 +640,7 @@ async def test_send_and_wait_preserves_completed_response_during_retirement(auto
         SessionEventType.ASSISTANT_MESSAGE,
     )
 
-    async def respond(method, _params):
+    async def respond(method, _params, *, response_future):
         assert method == "session.sendAndWait"
         idle = _event(
             SessionAutopilotStoppedData(
@@ -731,7 +731,7 @@ async def test_send_and_wait_ignores_child_events():
     client = Mock()
     sent = asyncio.Event()
 
-    async def respond(method, params):
+    async def respond(method, params, *, response_future=None):
         if method == "session.sendAndWait":
             raise JsonRpcError(-32601, "Method not found")
         assert method == "session.send"

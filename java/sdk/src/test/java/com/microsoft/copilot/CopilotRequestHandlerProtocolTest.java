@@ -11,9 +11,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
@@ -21,15 +24,29 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.SSLSession;
 
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -39,9 +56,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.microsoft.copilot.rpc.CopilotClientOptions;
 import com.microsoft.copilot.rpc.RuntimeConnection;
 
+@CaptureExpectedExceptions
+@Timeout(CopilotRequestHandlerProtocolTest.DEADLINE_SECONDS)
 class CopilotRequestHandlerProtocolTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final int DEADLINE_SECONDS = 5;
+    static final int DEADLINE_SECONDS = 5;
 
     @ParameterizedTest
     @ValueSource(strings = {"http", "websocket-open", "websocket-message", "websocket-handshake"})
@@ -78,7 +97,7 @@ class CopilotRequestHandlerProtocolTest {
                 };
             }
         };
-        try (var peer = new ProtocolPeer(handler)) {
+        ProtocolPeer.run(handler, peer -> {
             for (String requestId : List.of("first-failure", "next-failure")) {
                 boolean websocket = !callback.equals("http");
                 peer.startRequest(requestId, null, websocket);
@@ -103,12 +122,12 @@ class CopilotRequestHandlerProtocolTest {
                     default -> "callback failed";
                 };
                 assertEquals(expectedError, error.path("params").path("error").path("message").asText());
-                peer.ack(error);
+                peer.ackTerminalAndAwaitProducer(error);
                 if (callback.equals("websocket-message")) {
                     assertEquals(requestId, closed.poll(DEADLINE_SECONDS, TimeUnit.SECONDS));
                 }
             }
-        }
+        });
     }
 
     @ParameterizedTest
@@ -151,7 +170,7 @@ class CopilotRequestHandlerProtocolTest {
                     };
                 }
             };
-            try (var peer = new ProtocolPeer(handler)) {
+            ProtocolPeer.run(handler, peer -> {
                 peer.startRequest("forwarding-failure", null, true);
                 JsonNode head = peer.nextMethod();
                 assertEquals(101, head.path("params").path("status").asInt());
@@ -166,28 +185,26 @@ class CopilotRequestHandlerProtocolTest {
                     default -> "forwarding callback failed";
                 };
                 assertEquals(expectedError, error.path("params").path("error").path("message").asText());
-                peer.ack(error);
+                peer.ackTerminalAndAwaitProducer(error);
                 assertEquals("forwarding-failure", closed.poll(DEADLINE_SECONDS, TimeUnit.SECONDS));
                 upstream.awaitWebSocketClose(DEADLINE_SECONDS, TimeUnit.SECONDS);
-            }
+            });
         }
     }
 
     @org.junit.jupiter.api.Test
     void framesAfterRequestFinishedAreIgnored() throws Exception {
         var handler = new MetadataHandler(false);
-        try (var peer = new ProtocolPeer(handler)) {
+        ProtocolPeer.run(handler, peer -> {
             peer.startRequest("finished", null, false);
             peer.sendChunk("finished", "request-body", null, true);
             peer.ack(peer.nextMethod());
             JsonNode end = peer.nextMethod();
             assertTrue(end.path("params").path("end").asBoolean());
-            peer.ack(end);
+            peer.ackTerminalAndAwaitProducer(end);
 
             Map<?, ?> pending = peer.pendingRequests();
-            while (!pending.isEmpty()) {
-                Thread.sleep(10);
-            }
+            assertTrue(pending.isEmpty(), "finished request left entries: " + pending.keySet());
 
             // Frames the runtime can still send, such as its cancel of a response it
             // rejected over the size limit after the handler ended it.
@@ -196,7 +213,7 @@ class CopilotRequestHandlerProtocolTest {
             peer.expectSuccessfulResponse(peer.request("llmInference.httpRequestChunk", cancel));
             peer.expectSuccessfulResponse(peer.sendChunk("finished", "late", null, false));
             assertTrue(pending.isEmpty(), "late frames left entries: " + pending.keySet());
-        }
+        });
     }
 
     @ParameterizedTest
@@ -204,7 +221,7 @@ class CopilotRequestHandlerProtocolTest {
     @ValueSource(strings = {"logical-invocation", ""})
     void httpStartPreservesInvocationIdentityAcrossPhysicalRetries(String invocationId) throws Exception {
         var handler = new MetadataHandler(false);
-        try (var peer = new ProtocolPeer(handler)) {
+        ProtocolPeer.run(handler, peer -> {
             for (String requestId : List.of("physical-first", "physical-retry")) {
                 peer.startRequest(requestId, invocationId, false);
                 peer.sendChunk(requestId, "request-body", null, true);
@@ -215,7 +232,7 @@ class CopilotRequestHandlerProtocolTest {
                 JsonNode end = peer.nextMethod();
                 assertTrue(end.path("params").path("end").asBoolean());
                 assertFalse(end.path("params").has("error"), end.toString());
-                peer.ack(end);
+                peer.ackTerminalAndAwaitProducer(end);
                 CopilotRequestContext ctx = handler.contexts.poll(DEADLINE_SECONDS, TimeUnit.SECONDS);
                 assertNotNull(ctx);
                 assertEquals(invocationId, ctx.agentInvocationId());
@@ -229,14 +246,14 @@ class CopilotRequestHandlerProtocolTest {
                 assertEquals("conversation-agent", ctx.interactionType());
                 assertEquals(List.of("one", "two"), ctx.headers().get("x-multiple"));
             }
-        }
+        });
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void websocketRetainsQueuedAndLiveInvocationIdentityAndLegacyHooks(boolean legacy) throws Exception {
         var handler = new MetadataHandler(legacy);
-        try (var peer = new ProtocolPeer(handler)) {
+        ProtocolPeer.run(handler, peer -> {
             peer.sendChunk("reused-socket", "queued", "queued-invocation", false);
             peer.startRequest("reused-socket", "opening-invocation", true);
             JsonNode head = peer.nextMethod();
@@ -259,8 +276,92 @@ class CopilotRequestHandlerProtocolTest {
             JsonNode end = peer.nextMethod();
             assertTrue(end.path("params").path("end").asBoolean());
             assertFalse(end.path("params").has("error"), end.toString());
-            peer.ack(end);
+            peer.ackTerminalAndAwaitProducer(end);
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shutdownAwaitsTerminalProducerBeforeClosingTransport(boolean errorTerminal) throws Exception {
+        try (var controls = new ProducerTasks(); var peer = new ProtocolPeer(new MetadataHandler(false))) {
+            var terminalResult = new CompletableFuture<Void>();
+            peer.producers.register("held-terminal");
+            peer.producers.execute(() -> {
+                peer.producers.bind("held-terminal");
+                try {
+                    var params = com.microsoft.copilot.generated.rpc.LlmInferenceHttpResponseChunkParams.builder()
+                            .requestId("held-terminal").data("").end(true);
+                    if (errorTerminal) {
+                        params.error(com.microsoft.copilot.generated.rpc.LlmInferenceHttpResponseChunkError.builder()
+                                .message("controlled callback failure").build());
+                    }
+                    peer.client.getRpc().llmInference.httpResponseChunk(params.build()).join();
+                    terminalResult.complete(null);
+                } catch (RuntimeException | Error failure) {
+                    terminalResult.completeExceptionally(failure);
+                    throw failure;
+                }
+            });
+            JsonNode terminal = peer.nextMethod();
+            assertEquals("held-terminal", terminal.path("params").path("requestId").asText());
+            assertEquals(errorTerminal, terminal.path("params").has("error"), terminal.toString());
+            if (errorTerminal) {
+                assertEquals("controlled callback failure",
+                        terminal.path("params").path("error").path("message").asText());
+            }
+            peer.registerTerminal(terminal);
+            var transportClosed = CompletableFuture.supplyAsync(() -> {
+                try {
+                    assertEquals(-1, peer.socket.getInputStream().read(), "Unread protocol data before closure");
+                } catch (SocketException failure) {
+                    if (!peer.socket.isClosed()) {
+                        throw new UncheckedIOException(failure);
+                    }
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+                return "transport closed";
+            }, controls);
+            var shutdown = CompletableFuture.runAsync(() -> {
+                try {
+                    peer.close();
+                } catch (Exception failure) {
+                    throw new CompletionException(failure);
+                }
+            }, controls);
+            try (AutoCloseable acknowledge = () -> peer.ack(terminal)) {
+                peer.draining.get();
+            }
+            terminalResult.get();
+            shutdown.get();
+            assertEquals("transport closed", transportClosed.get());
+            assertTrue(peer.producers.workers.isTerminated(), "Shutdown left producer workers running");
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void bodyFailureCancelsAndJoinsAdmittedWork(boolean terminalReceived) throws Exception {
+        var original = new AssertionError("controlled body failure");
+        var observed = new AtomicReference<ProtocolPeer>();
+        var actual = assertThrows(AssertionError.class, () -> ProtocolPeer.run(new MetadataHandler(false), peer -> {
+            observed.set(peer);
+            peer.startRequest("failed-body", null, false);
+            if (terminalReceived) {
+                peer.sendChunk("failed-body", "request-body", null, true);
+                peer.ack(peer.nextMethod());
+                JsonNode terminal = peer.nextMethod();
+                assertEquals("llmInference.httpResponseChunk", terminal.path("method").asText());
+                assertTrue(terminal.path("params").path("end").asBoolean());
+            }
+            throw original;
+        }));
+        assertSame(original, actual, "Cleanup replaced the body failure");
+        assertEquals(0, actual.getSuppressed().length, "Cleanup itself failed");
+        ProtocolPeer peer = observed.get();
+        assertTrue(peer.socket.isClosed(), "Failed scenario left its peer open");
+        assertTrue(peer.producers.workers.isTerminated(), "Failed scenario left admitted work running");
+        peer.producers.awaitAll();
     }
 
     private static void assertMessage(MetadataHandler handler, CopilotRequestContext connection, String text, String id,
@@ -335,19 +436,166 @@ class CopilotRequestHandlerProtocolTest {
         }
     }
 
+    @FunctionalInterface
+    private interface Scenario {
+        void run(ProtocolPeer peer) throws Exception;
+    }
+
+    @FunctionalInterface
+    private interface Cleanup {
+        void run() throws Exception;
+    }
+
+    private static Throwable cleanUp(Throwable primary, Cleanup action) {
+        try {
+            action.run();
+        } catch (Exception | Error failure) {
+            if (primary == null) {
+                return failure;
+            }
+            if (failure != primary) {
+                primary.addSuppressed(failure);
+            }
+        }
+        return primary;
+    }
+
+    private static void rethrow(Throwable failure) throws Exception {
+        if (failure instanceof Exception exception) {
+            throw exception;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+    }
+
+    private static final class ProducerTask {
+        private final CompletableFuture<Void> exited = new CompletableFuture<>();
+        private final AtomicReference<String> requestId = new AtomicReference<>();
+
+        @Override
+        public String toString() {
+            return "request=" + requestId.get() + ", exited=" + exited.isDone();
+        }
+    }
+
+    private static final class ProducerTasks implements Executor, AutoCloseable {
+        private final ExecutorService workers = Executors.newCachedThreadPool();
+        private final List<ProducerTask> accepted = new CopyOnWriteArrayList<>();
+        private final Map<String, CompletableFuture<ProducerTask>> requests = new ConcurrentHashMap<>();
+        private final ThreadLocal<ProducerTask> current = new ThreadLocal<>();
+
+        @Override
+        public void execute(Runnable command) {
+            var task = new ProducerTask();
+            accepted.add(task);
+            try {
+                workers.execute(() -> {
+                    current.set(task);
+                    try {
+                        command.run();
+                        task.exited.complete(null);
+                    } catch (RuntimeException | Error failure) {
+                        task.exited.completeExceptionally(failure);
+                        throw failure;
+                    } finally {
+                        current.remove();
+                    }
+                });
+            } catch (RuntimeException | Error failure) {
+                task.exited.completeExceptionally(failure);
+                throw failure;
+            }
+        }
+
+        void register(String requestId) {
+            assertNull(requests.putIfAbsent(requestId, new CompletableFuture<>()), "Duplicate request: " + requestId);
+        }
+
+        void bind(String requestId) {
+            var request = requests.get(requestId);
+            assertNotNull(request, "Unregistered producer: " + requestId);
+            var task = current.get();
+            assertNotNull(task, "Handler did not run on the owned executor: " + requestId);
+            assertTrue(task.requestId.compareAndSet(null, requestId), "Task already bound: " + task);
+            assertTrue(request.complete(task), "Duplicate producer: " + requestId);
+        }
+
+        void await(String requestId) throws Exception {
+            try {
+                requests.get(requestId).get().exited.get();
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted awaiting producer " + requestId + ": " + accepted,
+                        failure);
+            }
+        }
+
+        void awaitAll() throws Exception {
+            CompletableFuture.allOf(accepted.stream().map(task -> task.exited).toArray(CompletableFuture<?>[]::new))
+                    .get();
+        }
+
+        @Override
+        public void close() throws Exception {
+            workers.shutdown();
+            assertTrue(workers.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS),
+                    "Producer executor did not terminate: " + requests.keySet());
+            awaitAll();
+        }
+    }
+
     private static final class ProtocolPeer implements AutoCloseable {
+        private final ProducerTasks producers = new ProducerTasks();
         private final CopilotClient client;
         private final Socket socket;
+        private final ArrayDeque<JsonNode> methods = new ArrayDeque<>();
+        private final Map<Integer, JsonNode> responses = new LinkedHashMap<>();
+        private final Map<Long, JsonNode> unanswered = new ConcurrentHashMap<>();
+        private final Map<String, JsonNode> terminals = new ConcurrentHashMap<>();
+        private final Set<String> acknowledgedTerminals = ConcurrentHashMap.newKeySet();
+        private final CompletableFuture<Void> draining = new CompletableFuture<>();
+        private final AtomicBoolean closing = new AtomicBoolean();
+        private boolean failed;
         private int nextId = 100000;
 
+        static void run(CopilotRequestHandler handler, Scenario scenario) throws Exception {
+            try (var peer = new ProtocolPeer(handler)) {
+                try {
+                    scenario.run(peer);
+                } catch (Exception | Error failure) {
+                    peer.failed = true;
+                    throw failure;
+                }
+            }
+        }
+
         ProtocolPeer(CopilotRequestHandler handler) throws Exception {
+            CopilotClient opening = null;
+            Socket accepted = null;
             try (var listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
                 listener.setSoTimeout(DEADLINE_SECONDS * 1000);
-                client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT)
+                var observed = new CopilotRequestHandler() {
+                    @Override
+                    protected HttpResponse<InputStream> sendRequest(HttpRequest request, CopilotRequestContext ctx)
+                            throws Exception {
+                        producers.bind(ctx.requestId());
+                        return handler.sendRequest(request, ctx);
+                    }
+
+                    @Override
+                    protected CopilotWebSocketHandler openWebSocket(CopilotRequestContext ctx) throws Exception {
+                        producers.bind(ctx.requestId());
+                        return handler.openWebSocket(ctx);
+                    }
+                };
+                opening = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT)
                         .setRuntime(RuntimeConnection.forTcp("127.0.0.1", listener.getLocalPort()))
-                        .setModels(new ClientModelOptions().setRequestHandler(handler)));
+                        .setExecutor(producers).setModels(new ClientModelOptions().setRequestHandler(observed)));
+                client = opening;
                 var starting = client.start();
-                socket = listener.accept();
+                accepted = listener.accept();
+                socket = accepted;
                 socket.setSoTimeout(DEADLINE_SECONDS * 1000);
                 JsonNode connect = nextMethod();
                 assertEquals("connect", connect.path("method").asText());
@@ -356,10 +604,23 @@ class CopilotRequestHandlerProtocolTest {
                 assertEquals("llmInference.setProvider", provider.path("method").asText());
                 respond(provider, MAPPER.valueToTree(Map.of("success", true)));
                 starting.get(DEADLINE_SECONDS, TimeUnit.SECONDS);
+            } catch (Exception | Error failure) {
+                if (opening != null) {
+                    var partialClient = opening;
+                    cleanUp(failure, partialClient::close);
+                }
+                if (accepted != null) {
+                    var partialSocket = accepted;
+                    cleanUp(failure, partialSocket::close);
+                }
+                cleanUp(failure, producers::close);
+                throw failure;
             }
         }
 
         void startRequest(String requestId, String invocationId, boolean websocket) throws Exception {
+            assertFalse(closing.get(), "Request after fixture shutdown: " + requestId);
+            producers.register(requestId);
             ObjectNode params = MAPPER.createObjectNode().put("requestId", requestId)
                     .put("method", websocket ? "GET" : "POST").put("url", "http://unused.test")
                     .put("sessionId", "session").put("agentId", "trajectory").put("parentAgentId", "parent")
@@ -368,7 +629,7 @@ class CopilotRequestHandlerProtocolTest {
             if (invocationId != null) {
                 params.put("agentInvocationId", invocationId);
             }
-            request("llmInference.httpRequestStart", params);
+            expectSuccessfulResponse(request("llmInference.httpRequestStart", params));
         }
 
         int sendChunk(String requestId, String data, String invocationId, boolean end) throws Exception {
@@ -431,24 +692,30 @@ class CopilotRequestHandlerProtocolTest {
         }
 
         void expectSuccessfulResponse(int id) throws Exception {
-            while (true) {
-                JsonNode frame = readFrame();
-                assertFalse(frame.has("method"), frame.toString());
-                assertFalse(frame.has("error"), frame.toString());
-                assertTrue(frame.has("result"), frame.toString());
-                if (frame.path("id").asInt() == id) {
-                    return;
-                }
+            while (!responses.containsKey(id)) {
+                receive();
             }
+            JsonNode frame = responses.remove(id);
+            assertFalse(frame.has("error"), frame.toString());
+            assertTrue(frame.has("result"), frame.toString());
         }
 
         JsonNode nextMethod() throws Exception {
-            while (true) {
-                JsonNode frame = readFrame();
-                if (frame.has("method")) {
-                    return frame;
-                }
+            while (methods.isEmpty()) {
+                receive();
+            }
+            return methods.remove();
+        }
+
+        private void receive() throws Exception {
+            JsonNode frame = readFrame();
+            if (frame.has("method")) {
+                assertNull(unanswered.putIfAbsent(frame.path("id").asLong(), frame), "Duplicate SDK request: " + frame);
+                methods.add(frame);
+            } else {
                 assertFalse(frame.has("error"), frame.toString());
+                assertTrue(frame.has("result"), frame.toString());
+                assertNull(responses.putIfAbsent(frame.path("id").asInt(), frame), "Duplicate SDK response: " + frame);
             }
         }
 
@@ -471,11 +738,31 @@ class CopilotRequestHandlerProtocolTest {
             respond(frame, MAPPER.valueToTree(Map.of("accepted", true)));
         }
 
+        void registerTerminal(JsonNode frame) {
+            assertEquals("llmInference.httpResponseChunk", frame.path("method").asText());
+            assertTrue(frame.path("params").path("end").asBoolean(), frame.toString());
+            String requestId = frame.path("params").path("requestId").asText();
+            assertTrue(producers.requests.containsKey(requestId), "Unknown terminal request: " + frame);
+            assertSame(frame, unanswered.get(frame.path("id").asLong()), "Terminal was not received on this peer");
+            assertNull(terminals.putIfAbsent(requestId, frame), "Duplicate terminal: " + frame);
+        }
+
+        void ackTerminalAndAwaitProducer(JsonNode frame) throws Exception {
+            registerTerminal(frame);
+            ack(frame);
+            producers.await(frame.path("params").path("requestId").asText());
+        }
+
         void respond(JsonNode frame, JsonNode result) throws Exception {
+            assertSame(frame, unanswered.remove(frame.path("id").asLong()), "Reply to an unknown SDK request");
             ObjectNode reply = MAPPER.createObjectNode().put("jsonrpc", "2.0");
             reply.set("id", frame.get("id"));
             reply.set("result", result);
             write(reply);
+            if ("llmInference.httpResponseChunk".equals(frame.path("method").asText())
+                    && frame.path("params").path("end").asBoolean()) {
+                acknowledgedTerminals.add(frame.path("params").path("requestId").asText());
+            }
         }
 
         void write(JsonNode frame) throws Exception {
@@ -488,12 +775,62 @@ class CopilotRequestHandlerProtocolTest {
 
         @Override
         public void close() throws Exception {
-            try {
-                client.forceStop().get(DEADLINE_SECONDS, TimeUnit.SECONDS);
-            } finally {
-                socket.close();
-                client.close();
+            if (!closing.compareAndSet(false, true)) {
+                return;
             }
+            boolean interrupted = Thread.interrupted();
+            Throwable failure = null;
+            try {
+                if (!failed) {
+                    failure = cleanUp(failure, this::awaitProducers);
+                } else {
+                    failure = cleanUp(failure, this::cancelAndAcknowledge);
+                }
+                failure = cleanUp(failure, () -> client.forceStop().get());
+                failure = cleanUp(failure, producers::awaitAll);
+                failure = cleanUp(failure, client::close);
+                failure = cleanUp(failure, socket::close);
+                failure = cleanUp(failure, producers::close);
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            rethrow(failure);
+        }
+
+        private void awaitProducers() throws Exception {
+            assertEquals(producers.requests.keySet(), terminals.keySet(), "Requests missing verified terminal frames");
+            draining.complete(null);
+            for (String requestId : producers.requests.keySet()) {
+                producers.await(requestId);
+            }
+            producers.awaitAll();
+        }
+
+        private void cancelAndAcknowledge() throws Exception {
+            for (String requestId : producers.requests.keySet()) {
+                if (!acknowledgedTerminals.contains(requestId)) {
+                    ObjectNode cancel = MAPPER.createObjectNode().put("requestId", requestId).put("cancel", true)
+                            .put("end", true);
+                    request("llmInference.httpRequestChunk", cancel);
+                }
+            }
+            while (!acknowledgedTerminals.containsAll(producers.requests.keySet())) {
+                for (JsonNode frame : new ArrayList<>(unanswered.values())) {
+                    String method = frame.path("method").asText();
+                    assertTrue(
+                            method.equals("llmInference.httpResponseStart")
+                                    || method.equals("llmInference.httpResponseChunk"),
+                            "Unexpected cleanup RPC: " + frame);
+                    ack(frame);
+                    methods.remove(frame);
+                }
+                if (!acknowledgedTerminals.containsAll(producers.requests.keySet())) {
+                    receive();
+                }
+            }
+            producers.awaitAll();
         }
     }
 

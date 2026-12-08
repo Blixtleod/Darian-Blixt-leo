@@ -4,6 +4,9 @@
 
 package com.microsoft.copilot;
 
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
+import org.junit.jupiter.api.extension.ExtendWith;
+
 import com.microsoft.copilot.rpc.CopilotClientMode;
 import com.microsoft.copilot.rpc.RuntimeConnection;
 import com.microsoft.copilot.rpc.SessionEventOptions;
@@ -60,6 +63,7 @@ import com.microsoft.copilot.rpc.CreateSessionOptions;
 import com.microsoft.copilot.rpc.SessionHooks;
 import com.microsoft.copilot.rpc.SystemMessageConfig;
 
+@ExtendWith(ExpectedExceptionLogs.class)
 class AutoModeRecoveryTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Map<String, Object> AUTO_MODE_RECOVERY = Map.of("requestId", "offer-1", "originalModel",
@@ -87,7 +91,7 @@ class AutoModeRecoveryTest {
                 var client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT)
                         .setRuntime(RuntimeConnection.forTcp("127.0.0.1", runtime.port())))) {
             runtime.detachReply = CompletableFuture.completedFuture(Map.of("success", false));
-            assertThrows(ExecutionException.class,
+            var error = assertThrows(ExecutionException.class,
                     () -> client
                             .createSession(new CreateSessionOptions().setSessionId("session-1")
                                     .setPermissions(
@@ -96,6 +100,11 @@ class AutoModeRecoveryTest {
                                             .setOnAutoModeSwitchRequest((request, invocation) -> CompletableFuture
                                                     .completedFuture(AutoModeSwitchResponse.NO))))
                             .get(5, TimeUnit.SECONDS));
+            assertInstanceOf(UnsupportedOperationException.class, error.getCause());
+            assertEquals(1, error.getCause().getSuppressed().length);
+            var cleanup = assertInstanceOf(IllegalStateException.class, error.getCause().getSuppressed()[0]);
+            assertTrue(cleanup.getMessage().contains("Failed to detach session session-1: unknown error"));
+            ExpectedExceptionLogs.expectVerified(cleanup);
             runtime.detachReply = null;
             try (var sibling = client
                     .createSession(new CreateSessionOptions().setSessionId("session-123")
@@ -252,6 +261,18 @@ class AutoModeRecoveryTest {
                 var error = assertThrows(ExecutionException.class, () -> rejected.get(10, TimeUnit.SECONDS));
                 assertTrue(error.getCause().getMessage().contains("does not support autoModeRecovery"));
                 assertEquals(1, error.getCause().getSuppressed().length);
+                var cleanup = assertInstanceOf(IllegalStateException.class, error.getCause().getSuppressed()[0]);
+                assertTrue(cleanup.getMessage().contains("Failed to detach session shared"), cleanup.toString());
+                switch (failure) {
+                    case "rejected" -> assertTrue(cleanup.getMessage().contains("detach denied"));
+                    case "null" -> assertTrue(cleanup.getMessage().contains("unknown error"));
+                    case "rpc" -> {
+                        var rpcFailure = assertInstanceOf(JsonRpcException.class, cleanup.getCause().getCause());
+                        assertEquals("detach failed", rpcFailure.getMessage());
+                    }
+                    case "timeout" -> assertInstanceOf(java.util.concurrent.TimeoutException.class, cleanup.getCause());
+                }
+                ExpectedExceptionLogs.expectVerified(cleanup);
                 // A late acknowledgment cannot retract a cleanup failure or make reuse safe.
                 runtime.detachReply.complete(Map.of("success", true));
                 for (boolean resume : List.of(false, true)) {
@@ -290,7 +311,9 @@ class AutoModeRecoveryTest {
                 assertEquals("cloud-session", deletes.get(0).at("/params/sessionId").asText());
                 if (!deleteSuccess) {
                     assertEquals(1, error.getCause().getSuppressed().length);
-                    assertTrue(error.getCause().getSuppressed()[0].getMessage().contains("delete denied"));
+                    var cleanup = assertInstanceOf(IllegalStateException.class, error.getCause().getSuppressed()[0]);
+                    assertTrue(cleanup.getMessage().contains("delete denied"));
+                    ExpectedExceptionLogs.expectVerified(cleanup);
                 }
             }
         }
@@ -345,6 +368,7 @@ class AutoModeRecoveryTest {
                 assertTrue(cleanup.getMessage().contains("Failed to delete cloud session cloud-session"),
                         cleanup.toString());
                 assertInstanceOf(java.util.concurrent.TimeoutException.class, cleanup.getCause());
+                ExpectedExceptionLogs.expectVerified(cleanup);
                 var blocked = assertThrows(ExecutionException.class, () -> queued.get(5, TimeUnit.SECONDS));
                 assertTrue(blocked.getCause().getMessage().contains("failed Auto recovery cleanup"));
             } finally {

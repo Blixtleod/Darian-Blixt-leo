@@ -492,6 +492,111 @@ async fn callback_failure_and_panic_fail_handoff_without_release() {
 }
 
 #[tokio::test]
+async fn factories_preserve_applied_builtin_skill_allowlists() {
+    for mode in [crate::ClientMode::CodingAgent, crate::ClientMode::Empty] {
+        for resume in [false, true] {
+            for selected in [vec![], vec!["host-skill"]] {
+                for outcome in ["preserve", "change", "omit"] {
+                    let (client, mut peer) = fixture_with_mode(mode);
+                    let (released_tx, mut released) = mpsc::unbounded_channel();
+                    let options = local_options()
+                        .with_create_session(
+                            move |mut request: AhpSessionRequest, client: Client| async move {
+                                match outcome {
+                                    "change" => {
+                                        request.config.skills.included_builtin_skills =
+                                            Some(vec!["changed-skill".into()]);
+                                    }
+                                    "omit" => request.config.skills.included_builtin_skills = None,
+                                    _ => {}
+                                }
+                                Ok(Arc::new(client.create_session(request.config).await?))
+                            },
+                        )
+                        .with_resume_session(
+                            move |mut request: AhpSessionResumeRequest, client: Client| async move {
+                                match outcome {
+                                    "change" => {
+                                        request.config.skills.included_builtin_skills =
+                                            Some(vec!["changed-skill".into()]);
+                                    }
+                                    "omit" => request.config.skills.included_builtin_skills = None,
+                                    _ => {}
+                                }
+                                Ok(Arc::new(client.resume_session(request.config).await?))
+                            },
+                        )
+                        .with_on_session_released(move |session| {
+                            released_tx.send(session).unwrap();
+                        });
+                    let host = start_factory(&client, &mut peer, options).await;
+                    let id = uuid::Uuid::new_v4().to_string();
+                    peer.send(json!({
+                        "jsonrpc": "2.0", "id": 900, "method": "host.materializeSession",
+                        "params": {
+                            "hostId": host.host_id, "handoffId": "skills", "resume": resume,
+                            "config": {"sessionId": id, "availableTools": [], "includedBuiltinSkills": selected}
+                        }
+                    }))
+                    .await;
+                    let request = peer.request().await;
+                    assert_eq!(
+                        request["method"],
+                        if resume {
+                            "session.resume"
+                        } else {
+                            "session.create"
+                        },
+                        "{mode:?}, resume={resume}, selected={selected:?}, outcome={outcome}: {request}"
+                    );
+                    peer.respond(&request, json!({"sessionId": id})).await;
+                    if resume {
+                        let reload = peer.request().await;
+                        assert_eq!(reload["method"], "session.skills.reload");
+                        peer.respond(&reload, json!({})).await;
+                    }
+                    if outcome != "omit" || mode == crate::ClientMode::Empty {
+                        let patch = peer.request().await;
+                        assert_eq!(patch["method"], "session.options.update");
+                        assert_eq!(
+                            patch["params"]["skills"]["includedBuiltinSkills"],
+                            match outcome {
+                                "preserve" => json!(selected),
+                                "change" => json!(["changed-skill"]),
+                                _ => json!([]),
+                            }
+                        );
+                        peer.respond(&patch, json!({"success": true})).await;
+                    }
+                    let response = peer.request().await;
+                    assert_eq!(response["id"], 900, "{response}");
+                    if outcome == "preserve"
+                        || (outcome == "omit"
+                            && mode == crate::ClientMode::Empty
+                            && selected.is_empty())
+                    {
+                        assert_eq!(
+                            response["result"],
+                            json!({"sessionId": id}),
+                            "{mode:?}, resume={resume}, selected={selected:?}, outcome={outcome}: {response}"
+                        );
+                    } else {
+                        assert!(
+                            response["error"]["message"]
+                                .as_str()
+                                .is_some_and(|message| message.contains("preserve")),
+                            "{mode:?}, resume={resume}, selected={selected:?}, outcome={outcome}: {response}"
+                        );
+                    }
+                    client.force_stop();
+                    assert_eq!(receive(&mut released).await.id().as_str(), id);
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn altered_post_create_setting_is_rejected_and_original_released() {
     for extension_paths in [false, true] {
         let (client, mut peer) = fixture();

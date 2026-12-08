@@ -161,6 +161,7 @@ class SetToolsIT {
     }
 
     @Test
+    @CaptureExpectedExceptions
     void keepsThePreviousToolsWhenAReplacementIsRejected() throws Exception {
         ctx.configureForTest("set_tools", "keeps_the_previous_tools_when_a_replacement_is_rejected");
 
@@ -176,7 +177,7 @@ class SetToolsIT {
                                     .setOnRequest(PermissionHandler.APPROVE_ALL)))
                     .get(30, TimeUnit.SECONDS);
             try {
-                assertThrows(ExecutionException.class,
+                ExpectedExceptionLogs.assertThrows(ExecutionException.class,
                         () -> session.setTools(List.of(lookupFruit("dragonfruit", replacementLookups), invalidTool()))
                                 .get(30, TimeUnit.SECONDS));
 

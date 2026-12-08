@@ -21458,6 +21458,126 @@ pub struct SessionScheduleStopResult {
 }
 crate::record_serde::wire_record!(SessionScheduleStopResult { entry: "entry" if is_none });
 
+/// Current status of the session's runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionPrAutoStartResult {
+    /// Whether a pull request automation controller is currently active.
+    pub active: bool,
+    /// Reason the controller is blocked, when state is blocked.
+    pub blocked_reason: Option<String>,
+    /// Target goal for the watched pull request, when configured.
+    pub goal: Option<PrAutoGoal>,
+    /// Most recently observed pull request head commit SHA.
+    pub head_sha: Option<String>,
+    /// Pull request number, when configured.
+    pub number: Option<i64>,
+    /// Repository owner for the watched pull request, when configured.
+    pub owner: Option<String>,
+    /// Repository name for the watched pull request, when configured.
+    pub repo: Option<String>,
+    /// Current lifecycle state of the controller.
+    pub state: PrAutoState,
+    /// Concise human-readable status summary.
+    pub summary: Option<String>,
+    /// Current wake transport mode.
+    pub transport_mode: Option<PrAutoTransportMode>,
+}
+crate::record_serde::wire_record!(SessionPrAutoStartResult { active: "active", blocked_reason: "blockedReason" if is_none, goal: "goal" if is_none, head_sha: "headSha" if is_none, number: "number" if is_none, owner: "owner" if is_none, repo: "repo" if is_none, state: "state", summary: "summary" if is_none, transport_mode: "transportMode" if is_none });
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionPrAutoStatusParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionPrAutoStatusParams {
+    session_id: "sessionId"
+});
+
+/// Current status of the session's runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionPrAutoStatusResult {
+    /// Whether a pull request automation controller is currently active.
+    pub active: bool,
+    /// Reason the controller is blocked, when state is blocked.
+    pub blocked_reason: Option<String>,
+    /// Target goal for the watched pull request, when configured.
+    pub goal: Option<PrAutoGoal>,
+    /// Most recently observed pull request head commit SHA.
+    pub head_sha: Option<String>,
+    /// Pull request number, when configured.
+    pub number: Option<i64>,
+    /// Repository owner for the watched pull request, when configured.
+    pub owner: Option<String>,
+    /// Repository name for the watched pull request, when configured.
+    pub repo: Option<String>,
+    /// Current lifecycle state of the controller.
+    pub state: PrAutoState,
+    /// Concise human-readable status summary.
+    pub summary: Option<String>,
+    /// Current wake transport mode.
+    pub transport_mode: Option<PrAutoTransportMode>,
+}
+crate::record_serde::wire_record!(SessionPrAutoStatusResult { active: "active", blocked_reason: "blockedReason" if is_none, goal: "goal" if is_none, head_sha: "headSha" if is_none, number: "number" if is_none, owner: "owner" if is_none, repo: "repo" if is_none, state: "state", summary: "summary" if is_none, transport_mode: "transportMode" if is_none });
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionPrAutoStopParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionPrAutoStopParams {
+    session_id: "sessionId"
+});
+
+/// Result of stopping the session's runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionPrAutoStopResult {
+    /// Controller status after stop.
+    pub status: PrAutoStatusResult,
+    /// Whether an active controller was running and stopped by this call.
+    pub stopped: bool,
+}
+crate::record_serde::wire_record!(SessionPrAutoStopResult {
+    status: "status",
+    stopped: "stopped"
+});
+
 /// Identifies the target session.
 ///
 /// <div class="warning">

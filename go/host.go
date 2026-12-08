@@ -366,7 +366,7 @@ func reportAhpCallback(label string, callback func() error) {
 	}
 }
 
-func (c *Client) captureAhpSession(session *Session, request any) error {
+func (c *Client) captureAhpSession(session *Session, request any, appliedOptions *rpc.SessionUpdateOptionsParams) error {
 	c.ahp.mu.Lock()
 	var entries []*ahpHandoff
 	for _, entry := range c.ahp.handoffs {
@@ -385,6 +385,32 @@ func (c *Client) captureAhpSession(session *Session, request any) error {
 	var snapshot map[string]any
 	if err := json.Unmarshal(data, &snapshot); err != nil {
 		return fmt.Errorf("capture AHP session settings: %w", err)
+	}
+	if appliedOptions != nil {
+		data, err := json.Marshal(appliedOptions)
+		if err != nil {
+			return fmt.Errorf("capture AHP applied settings: %w", err)
+		}
+		var applied map[string]map[string]any
+		if err := json.Unmarshal(data, &applied); err != nil {
+			return fmt.Errorf("capture AHP applied settings: %w", err)
+		}
+		for _, setting := range [][2]string{
+			{"instructions", "skipCustomInstructions"},
+			{"git", "coauthorEnabled"},
+			{"tools", "manageScheduleEnabled"},
+			{"skills", "includedBuiltinSkills"},
+		} {
+			group, member := setting[0], setting[1]
+			if value, exists := applied[group][member]; exists {
+				options, ok := snapshot[group].(map[string]any)
+				if !ok {
+					options = make(map[string]any)
+					snapshot[group] = options
+				}
+				options[member] = value
+			}
+		}
 	}
 	c.ahp.mu.Lock()
 	defer c.ahp.mu.Unlock()

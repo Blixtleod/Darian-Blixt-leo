@@ -7,8 +7,6 @@
 //!
 //! </div>
 
-use std::sync::Arc;
-
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::Client;
 use crate::generated::api_types::{CanvasAction, CanvasHostContext};
-use crate::types::{SessionEvent, SessionId};
+use crate::types::SessionId;
 
 /// JSON Schema object used for canvas inputs and canvas-scoped tools.
 ///
@@ -157,7 +155,7 @@ pub struct CanvasSession {
     id: SessionId,
     client: Client,
     shutdown: CancellationToken,
-    event_tx: tokio::sync::broadcast::WeakSender<Arc<SessionEvent>>,
+    event_tx: crate::event_queue::WeakEventSender,
 }
 
 impl std::fmt::Debug for CanvasSession {
@@ -183,7 +181,7 @@ impl CanvasSession {
         id: SessionId,
         client: Client,
         shutdown: CancellationToken,
-        event_tx: tokio::sync::broadcast::WeakSender<Arc<SessionEvent>>,
+        event_tx: crate::event_queue::WeakEventSender,
     ) -> Self {
         Self {
             id,
@@ -215,7 +213,7 @@ impl CanvasSession {
 
     /// Subscribe to live events emitted for this session.
     ///
-    /// Subscribes directly to the live broadcast channel without claiming the
+    /// Subscribes to an unbounded live event queue without claiming the
     /// session owner's one-shot resume bootstrap queue.
     pub fn subscribe(&self) -> crate::subscription::EventSubscription {
         let connection_closed = self.client.inner.rpc.connection_closed_token();
@@ -225,8 +223,10 @@ impl CanvasSession {
         let Some(event_tx) = self.event_tx.upgrade() else {
             return crate::subscription::EventSubscription::closed();
         };
-        crate::subscription::EventSubscription::new(event_tx.subscribe())
-            .with_force_stop(self.client.inner.force_stop_requested.clone())
+        crate::subscription::EventSubscription::new(event_tx.subscribe()).with_force_stop(
+            self.client.inner.force_stop_requested.clone(),
+            &self.client.inner.session_subscriptions,
+        )
     }
 }
 

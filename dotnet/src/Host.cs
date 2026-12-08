@@ -466,6 +466,8 @@ public sealed partial class CopilotClient
             SetAhpSetting(config, "coauthorEnabled", JsonValue.Create(coauthorEnabled));
         if (appliedOptions?.ManageScheduleEnabled is { } manageScheduleEnabled)
             SetAhpSetting(config, "manageScheduleEnabled", JsonValue.Create(manageScheduleEnabled));
+        if (appliedOptions?.IncludedBuiltinSkills is { } includedBuiltinSkills)
+            SetAhpSetting(config, "includedBuiltinSkills", JsonSerializer.SerializeToNode(includedBuiltinSkills, TypesJsonContext.Default.StringArray));
         var snapshot = JsonSerializer.SerializeToElement(config, TypesJsonContext.Default.JsonObject);
         lock (_ahpGate)
             foreach (var entry in entries)
@@ -507,6 +509,7 @@ public sealed partial class CopilotClient
             "memory" => ("state", "memory"),
             "pluginDirectories" => ("plugins", "directories"),
             "skillDirectories" => ("skills", "directories"),
+            "includedBuiltinSkills" => ("skills", "includedBuiltinSkills"),
             "agentDirectories" => ("agents", "directories"),
             "hookDirectories" => ("hooks", "directories"),
             "instructionDirectories" => ("instructions", "directories"),

@@ -123,7 +123,8 @@ internal sealed partial class JsonRpc : IDisposable
     /// response is parsed but before the awaiter resumes. Use this when you
     /// need to mutate client-side state (for example, register a server-assigned
     /// session id) before any subsequent notification on the same connection is
-    /// dispatched. The callback receives the raw JSON-RPC <c>result</c> element.
+    /// dispatched. The callback borrows the raw JSON-RPC <c>result</c> element
+    /// for the duration of the call; it must clone the element to retain it.
     /// If the callback throws, the exception is propagated to the awaiter.
     /// </param>
     public async Task<T> InvokeAsync<T>(string method, object?[]? args, CancellationToken cancellationToken, Action<JsonElement>? onResponseInline = null)
@@ -817,13 +818,12 @@ internal sealed partial class JsonRpc : IDisposable
         {
             if (pending.OnResultInline is { } inline)
             {
-                var cloned = resultProp.Clone();
                 // Run the inline callback synchronously in the read loop so any
                 // state it mutates (e.g. session registration) is visible before
                 // the read loop dispatches the next message.
                 try
                 {
-                    inline(cloned);
+                    inline(resultProp);
                 }
                 catch (Exception ex)
                 {

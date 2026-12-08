@@ -87,6 +87,43 @@ Java edits. For JDK 17 compatibility testing, run the JDK 25-built artifact on
 JDK 17 without recompiling it, following
 [Development Setup](README.md#development-setup).
 
+### Expected exceptions in tests
+
+By default, opt negative tests into `@CaptureExpectedExceptions`; the annotation alone
+never makes an exception expected. Import `ExpectedExceptionLogs.assertThrows`
+instead of JUnit's version, or preconstruct an injected failure and call
+`ExpectedExceptionLogs.verify(failure, assertions)` after checking its public
+outcome. Keep existing error, cancellation, routing, and cleanup assertions;
+verify suppressed failures separately. Nonthrowable records require `includeRecords=true`
+and `ExpectedExceptionLogs.verifyRecord(originalLogRecord, assertions)`; see `ShellAuthenticationTest`.
+Strict controls: `HandlerFailureReplyTest`, `ExpectedExceptionLogsTest`.
+
+For synthetic RPC rejections, use a fresh `remoteFailure` per fake request and
+verify fallback:
+`MessageSourceTest`.
+Never add tokens to real runtime responses or error-data contract tests.
+For SDK errors, use `verifyInlineDiagnostic` inline or `verifyThreadDiagnostic`
+on a fixture-owned, unshared thread. Await its reply/completion; assert the
+actual failure and outcome. Test success, class, severity, message fragments,
+and elapsed time never authorize suppression.
+Fix incomplete fake replies; await producer exit after its terminal ACK,
+not just its write or callback, as in
+`CopilotRequestHandlerProtocolTest`.
+Preserve unexpected diagnostics and failed child output. Method-only
+`@CaptureScenarioDiagnostics` instead isolates each parameter invocation in its
+own JVM and quiets even unverified SDK exceptions on success. Use it only for
+self-contained exceptional scenarios; retain behavioral and cleanup assertions
+and join owned producers. Journals and raw output remain available; failure or
+abort, including parent invocation teardown failure, replays diagnostics. See its Javadoc
+for lifecycle and isolation limits. This exception does not alter strict capture.
+
+Capture journals remain in `sdk/target/test-exception-logs/`, even on success;
+failed or aborted tests replay their diagnostics.
+Use `ExpectedExceptionLogs.runChild` for child entry points; pass `project.build.directory`.
+Method-only `@CaptureProxyDiagnostics`: pass resolved `ProxyDiagnostics` to `new CapiProxy(diagnostics)`.
+All owned stderr, even unverified output, may be quiet on success; no new JVM. Close proxies before teardown; see Javadoc.
+Other raw child output stays unfiltered. Inspect complete affected-suite diagnostics.
+
 ## Generated sources
 
 Do not edit `sdk/src/generated/java/` by hand. Update the generator in

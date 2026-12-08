@@ -8217,6 +8217,52 @@ export type PluginsReloadRequest =
       deferRepoHooks?: boolean;
     };
 /**
+ * Target completion goal for a runtime-owned pull request automation controller.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PrAutoGoal".
+ */
+/** @experimental */
+export type PrAutoGoal =
+  /** Drive the pull request to green checks, resolved feedback, and no merge conflicts without merging. */
+  | "green"
+  /** Drive the pull request to green and merge it once all requirements pass. */
+  | "merge";
+/**
+ * Lifecycle state of the session's runtime-owned pull request automation controller.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PrAutoState".
+ */
+/** @experimental */
+export type PrAutoState =
+  /** No pull request automation controller is active for this session. */
+  | "idle"
+  /** The controller is watching the pull request for state changes. */
+  | "observing"
+  /** The controller identified an actionable change for the current pull request head. */
+  | "actionPending"
+  /** The controller stopped because human intervention or an external prerequisite is required. */
+  | "blocked"
+  /** The pull request reached its requested goal. */
+  | "complete"
+  /** The controller was explicitly stopped. */
+  | "stopped";
+/**
+ * Current wake transport mode for the pull request automation controller.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PrAutoTransportMode".
+ */
+/** @experimental */
+export type PrAutoTransportMode =
+  /** Listening for real-time GitHub pull request events over server-sent events. */
+  | "sse"
+  /** Using paced polling because the event stream is unavailable or disabled. */
+  | "pollingFallback"
+  /** No wake transport is currently running. */
+  | "inactive";
+/**
  * Controls whether the runtime may defer loading an external tool definition.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -45553,6 +45599,105 @@ export interface PluginUpdateResult {
   warnings?: string[];
 }
 /**
+ * Start or replace the runtime-owned pull request automation controller for the session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PrAutoStartRequest".
+ */
+/** @experimental */
+export interface PrAutoStartRequest {
+  /**
+   * GitHub repository owner (organization or user login).
+   */
+  owner: string;
+  /**
+   * GitHub repository name.
+   */
+  repo: string;
+  /**
+   * Pull request number.
+   */
+  number: number;
+  /**
+   * Target goal for the pull request automation loop.
+   */
+  goal: PrAutoGoal;
+  /**
+   * Optional GitHub host name (defaults to github.com).
+   */
+  host?: string;
+  /**
+   * Optional additional user instructions carried into bounded action turns.
+   */
+  instructions?: string;
+}
+/**
+ * Current status of the session's runtime-owned pull request automation controller.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PrAutoStatusResult".
+ */
+/** @experimental */
+export interface PrAutoStatusResult {
+  /**
+   * Whether a pull request automation controller is currently active.
+   */
+  active: boolean;
+  /**
+   * Current lifecycle state of the controller.
+   */
+  state: PrAutoState;
+  /**
+   * Repository owner for the watched pull request, when configured.
+   */
+  owner?: string;
+  /**
+   * Repository name for the watched pull request, when configured.
+   */
+  repo?: string;
+  /**
+   * Pull request number, when configured.
+   */
+  number?: number;
+  /**
+   * Target goal for the watched pull request, when configured.
+   */
+  goal?: PrAutoGoal;
+  /**
+   * Most recently observed pull request head commit SHA.
+   */
+  headSha?: string;
+  /**
+   * Current wake transport mode.
+   */
+  transportMode?: PrAutoTransportMode;
+  /**
+   * Reason the controller is blocked, when state is blocked.
+   */
+  blockedReason?: string;
+  /**
+   * Concise human-readable status summary.
+   */
+  summary?: string;
+}
+/**
+ * Result of stopping the session's runtime-owned pull request automation controller.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PrAutoStopResult".
+ */
+/** @experimental */
+export interface PrAutoStopResult {
+  /**
+   * Whether an active controller was running and stopped by this call.
+   */
+  stopped: boolean;
+  /**
+   * Controller status after stop.
+   */
+  status: PrAutoStatusResult;
+}
+/**
  * Serializable definition of a caller-implemented tool whose execution is handled over the SDK connection.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -79680,6 +79825,32 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             rearmSelfPaced: async (params: ScheduleRearmSelfPacedRequest): Promise<ScheduleAddResult> =>
                 connection.sendRequest("session.schedule.rearmSelfPaced", { ...params, sessionId }),
+        },
+        /** @experimental */
+        prAuto: {
+            /**
+             * Starts or replaces the runtime-owned pull request automation controller for the session.
+             *
+             * @param params Start or replace the runtime-owned pull request automation controller for the session.
+             *
+             * @returns Current status of the session's runtime-owned pull request automation controller.
+             */
+            start: async (params: PrAutoStartRequest): Promise<PrAutoStatusResult> =>
+                connection.sendRequest("session.prAuto.start", { ...params, sessionId }),
+            /**
+             * Returns the current status of the session's runtime-owned pull request automation controller.
+             *
+             * @returns Current status of the session's runtime-owned pull request automation controller.
+             */
+            status: async (): Promise<PrAutoStatusResult> =>
+                connection.sendRequest("session.prAuto.status", { sessionId }),
+            /**
+             * Stops the session's runtime-owned pull request automation controller.
+             *
+             * @returns Result of stopping the session's runtime-owned pull request automation controller.
+             */
+            stop: async (): Promise<PrAutoStopResult> =>
+                connection.sendRequest("session.prAuto.stop", { sessionId }),
         },
         /** @experimental */
         cafeMetrics: {

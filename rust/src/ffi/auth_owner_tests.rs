@@ -31,6 +31,9 @@ struct State {
     default_starts: AtomicUsize,
     owner_starts: AtomicUsize,
     shutdown_complete: AtomicBool,
+    /// Delivered from inside `open`, followed by the end of stream, as a
+    /// runtime does for a connection that ends while its open is published.
+    ended_at_open: parking_lot::Mutex<Option<Vec<u8>>>,
 }
 
 fn states() -> &'static parking_lot::Mutex<HashMap<u32, Arc<State>>> {
@@ -66,6 +69,7 @@ impl Fixture {
             default_starts: AtomicUsize::new(0),
             owner_starts: AtomicUsize::new(0),
             shutdown_complete: AtomicBool::new(false),
+            ended_at_open: parking_lot::Mutex::new(None),
         });
         states().lock().insert(id, Arc::clone(&state));
         Self {
@@ -206,8 +210,8 @@ unsafe extern "C" fn shutdown(id: u32) -> bool {
 
 unsafe extern "C" fn open(
     id: u32,
-    _callback: OutboundCallback,
-    _data: *mut c_void,
+    callback: OutboundCallback,
+    data: *mut c_void,
     _token: *const u8,
     _token_len: usize,
     _host: *const u8,
@@ -215,7 +219,13 @@ unsafe extern "C" fn open(
     _agent: *const u8,
     _agent_len: usize,
 ) -> u32 {
-    if state(id).allow_open.load(Ordering::SeqCst) {
+    let state = state(id);
+    if state.allow_open.load(Ordering::SeqCst) {
+        if let Some(frame) = state.ended_at_open.lock().take() {
+            static END_OF_STREAM: u8 = 0;
+            unsafe { callback(data, frame.as_ptr(), frame.len()) };
+            unsafe { callback(data, &raw const END_OF_STREAM, 0) };
+        }
         id
     } else {
         0
@@ -673,4 +683,26 @@ async fn auth_owner_rejects_a_conflicting_client_token() {
             .contains("a live auth owner cannot be combined with github_token"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn a_connection_that_ended_at_open_reads_as_ended() {
+    let mut fixture = Fixture::new();
+    let frame = b"Content-Length: 2\r\n\r\n{}";
+    *fixture.state.ended_at_open.lock() = Some(frame.to_vec());
+    let (mut reader, shared) = fixture.host(None).start().await.unwrap();
+
+    let mut bytes = Vec::new();
+    let read = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut bytes),
+    )
+    .await
+    .expect("the reader did not reach end of stream")
+    .unwrap();
+    assert_eq!(read, frame.len());
+    assert_eq!(bytes, frame);
+
+    drop((reader, shared));
+    fixture.expect(Event::Shutdown).await;
 }

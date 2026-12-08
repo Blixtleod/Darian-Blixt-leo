@@ -4,6 +4,9 @@
 
 package com.microsoft.copilot;
 
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
+import org.junit.jupiter.api.extension.ExtendWith;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -26,6 +29,7 @@ import com.microsoft.copilot.rpc.MessageOptions;
 import com.microsoft.copilot.rpc.SendMessageRequest;
 import com.microsoft.copilot.rpc.SendMessageResponse;
 
+@ExtendWith(ExpectedExceptionLogs.class)
 class StructuredOutputTest {
     @CopilotResponse
     public record Inventory(int count, String color) {

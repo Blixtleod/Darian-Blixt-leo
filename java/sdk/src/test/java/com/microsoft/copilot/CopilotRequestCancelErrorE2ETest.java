@@ -101,6 +101,7 @@ public class CopilotRequestCancelErrorE2ETest {
     }
 
     @Test
+    @CaptureExpectedExceptions
     void reportsThrownHandlerErrorInsteadOfHanging() throws Exception {
         setupCapiAuth(ctx);
         ThrowingRequestHandler handler = new ThrowingRequestHandler();
@@ -109,13 +110,10 @@ public class CopilotRequestCancelErrorE2ETest {
             CopilotSession session = client.createSession(ctx.newSessionConfig().setPermissions(
                     ctx.newSessionConfig().getPermissions().setOnRequest(PermissionHandler.APPROVE_ALL))).get();
 
-            // The handler throws on inference; the turn surfaces an error (or completes
-            // without an assistant message) rather than hanging.
-            try {
-                session.sendAndWait(new MessageOptions().setPrompt("Say OK.")).get(60, TimeUnit.SECONDS);
-            } catch (Exception ignored) {
-                // Expected: the inference callback raised.
-            }
+            var failure = ExpectedExceptionLogs.assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> session.sendAndWait(new MessageOptions().setPrompt("Say OK.")).get(60, TimeUnit.SECONDS));
+            assertTrue(failure.getCause().getMessage().contains("synthetic-callback-transport-failure"),
+                    failure.toString());
             session.close();
         }
 

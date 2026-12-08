@@ -73,28 +73,22 @@ struct SessionCapabilityState {
     auto_mode_recovery: Option<bool>,
 }
 
-/// Default capacity of the per-session event broadcast buffer backing
-/// [`Session::subscribe`] and [`PreparedSession::subscribe`].
-///
-/// Override per session with
-/// [`SessionEventOptions::buffer_capacity`](crate::types::SessionEventOptions::buffer_capacity)
-/// or
+/// Default value of
 /// [`SessionEventOptions::buffer_capacity`](crate::types::SessionEventOptions::buffer_capacity).
+///
+/// Session event queues are unbounded, so the capacity no longer limits what
+/// [`Session::subscribe`] and [`PreparedSession::subscribe`] retain.
 pub const DEFAULT_EVENT_BUFFER_CAPACITY: usize = 512;
 
-/// Validate a caller-supplied event buffer capacity and resolve the default.
-///
-/// Zero is rejected rather than clamped: a zero-capacity broadcast channel
-/// cannot exist, and silently substituting a different capacity would hide a
-/// caller bug.
-fn resolve_event_buffer_capacity(capacity: Option<usize>) -> Result<usize, Error> {
+/// Reject an event buffer capacity of zero, as before the event queues became
+/// unbounded, so an existing caller bug still surfaces as the same error.
+fn validate_event_buffer_capacity(capacity: Option<usize>) -> Result<(), Error> {
     match capacity {
         Some(0) => Err(Error::with_message(
             ErrorKind::InvalidConfig,
             "event_buffer_capacity must be greater than zero",
         )),
-        Some(capacity) => Ok(capacity),
-        None => Ok(DEFAULT_EVENT_BUFFER_CAPACITY),
+        Some(_) | None => Ok(()),
     }
 }
 
@@ -1181,9 +1175,9 @@ pub struct Session {
     open_canvases: Arc<parking_lot::RwLock<Vec<OpenCanvasInstance>>>,
     /// Only the event loop owns the producer, so retaining a retired session
     /// cannot keep its subscriptions open.
-    event_tx: tokio::sync::broadcast::WeakSender<Arc<SessionEvent>>,
+    event_tx: crate::event_queue::WeakEventSender,
     /// Resume-only queue retained until the first post-resume subscriber
-    /// catches up and switches to bounded live delivery.
+    /// catches up and switches to live delivery.
     resume_bootstrap: Option<Arc<crate::subscription::ResumeBootstrap>>,
     github_token_registration:
         ParkingLotMutex<Option<crate::github_token::GitHubTokenRegistration>>,
@@ -1385,12 +1379,11 @@ impl Session {
     /// backlog. A claimed backlog can still be drained after ordinary shutdown,
     /// but client force-stop discards it.
     ///
-    /// After the atomic bootstrap handoff, each subscriber maintains its own
-    /// finite queue. If a consumer cannot keep up, the oldest live events are
-    /// dropped and `recv` returns
-    /// [`RecvErrorKind::Lagged`](crate::subscription::RecvErrorKind::Lagged)
-    /// reporting the count of skipped events. Slow consumers do not block
-    /// the session's event loop.
+    /// After the atomic bootstrap handoff, each subscriber owns an unbounded
+    /// queue and receives every event, in wire order, without dropping any.
+    /// Slow consumers do not block the session's event loop or each other. A
+    /// subscriber that stops reading keeps its backlog in memory until it is
+    /// dropped, so sustained overload costs memory rather than events.
     ///
     /// # Example
     ///
@@ -1416,7 +1409,10 @@ impl Session {
             Some(bootstrap) => bootstrap.subscribe(&event_tx),
             None => crate::subscription::EventSubscription::new(event_tx.subscribe()),
         }
-        .with_force_stop(self.client.inner.force_stop_requested.clone())
+        .with_force_stop(
+            self.client.inner.force_stop_requested.clone(),
+            &self.client.inner.session_subscriptions,
+        )
     }
 
     /// The underlying Client (for advanced use cases).
@@ -1907,8 +1903,10 @@ impl Session {
             .event_tx
             .upgrade()
             .map(|sender| {
-                crate::subscription::EventSubscription::new(sender.subscribe())
-                    .with_force_stop(self.client.inner.force_stop_requested.clone())
+                crate::subscription::EventSubscription::new(sender.subscribe()).with_force_stop(
+                    self.client.inner.force_stop_requested.clone(),
+                    &self.client.inner.session_subscriptions,
+                )
             })
             .ok_or_else(|| {
                 structured_output_error("session closed before structured output completed")
@@ -2642,8 +2640,8 @@ macro_rules! apply_cli_preparation_options {
 impl Client {
     /// Prepare a new session without touching the transport.
     ///
-    /// Returns a [`PreparedSession`] that owns the session's event broadcast
-    /// channel, so callers can install an
+    /// Returns a [`PreparedSession`] that owns the session's event queue
+    /// sender, so callers can install an
     /// [`EventSubscription`](crate::subscription::EventSubscription) via
     /// [`PreparedSession::subscribe`] *before* any protocol activity starts.
     /// Call [`PreparedSession::start`] to actually create the session.
@@ -2668,7 +2666,7 @@ impl Client {
     /// `prepare_session` performs no router registration, spawns no task,
     /// and writes nothing to the wire. It only validates
     /// [`buffer_capacity`](crate::SessionEventOptions::buffer_capacity),
-    /// allocates a local broadcast channel and cancellation token, and
+    /// allocates a local event queue and cancellation token, and
     /// stores the config. Dropping the returned handle without starting it
     /// leaves no client-side or server-side state behind and closes every
     /// subscription taken from it.
@@ -2700,11 +2698,10 @@ impl Client {
     /// # }
     /// ```
     pub fn prepare_session(&self, config: CreateSessionOptions) -> Result<PreparedSession, Error> {
-        let capacity = resolve_event_buffer_capacity(config.events.buffer_capacity)?;
+        validate_event_buffer_capacity(config.events.buffer_capacity)?;
         Ok(PreparedSession::new(
             self.clone(),
             PreparedKind::Create(Box::new(config)),
-            capacity,
         ))
     }
 
@@ -2729,7 +2726,7 @@ impl Client {
             }
             config.session_id = Some(id);
         }
-        let capacity = resolve_event_buffer_capacity(config.events.buffer_capacity)?;
+        validate_event_buffer_capacity(config.events.buffer_capacity)?;
         Ok(PreparedSession::new(
             self.clone(),
             PreparedKind::CliCreate {
@@ -2741,7 +2738,6 @@ impl Client {
                 }),
                 handoff: None,
             },
-            capacity,
         ))
     }
 
@@ -2795,7 +2791,7 @@ impl Client {
             }
             .into());
         }
-        let capacity = resolve_event_buffer_capacity(config.events.buffer_capacity)?;
+        validate_event_buffer_capacity(config.events.buffer_capacity)?;
         Ok(PreparedSession::new(
             self.clone(),
             PreparedKind::CliResume {
@@ -2809,7 +2805,6 @@ impl Client {
                 }),
                 config: Box::new(config),
             },
-            capacity,
         ))
     }
 
@@ -2831,11 +2826,10 @@ impl Client {
         &self,
         config: ResumeSessionOptions,
     ) -> Result<PreparedSession, Error> {
-        let capacity = resolve_event_buffer_capacity(config.events.buffer_capacity)?;
+        validate_event_buffer_capacity(config.events.buffer_capacity)?;
         Ok(PreparedSession::new(
             self.clone(),
             PreparedKind::Resume(Box::new(config)),
-            capacity,
         ))
     }
 
@@ -2890,7 +2884,7 @@ impl Client {
     /// Equivalent to `prepare_resume_session(config)?.start().await`. With no
     /// active prepared subscriber at startup, routed events are retained in an
     /// ordered, unbounded bootstrap queue. The first [`Session::subscribe`]
-    /// call claims that complete prefix and switches atomically to bounded
+    /// call claims that complete prefix and switches atomically to unbounded
     /// live delivery once caught up. Later subscriptions are live-only.
     /// See [`Session::subscribe`] for ownership, cleanup, and router limits.
     ///
@@ -2907,7 +2901,7 @@ impl Client {
     fn start_prepared(
         &self,
         kind: PreparedKind,
-        event_tx: tokio::sync::broadcast::Sender<Arc<SessionEvent>>,
+        event_tx: crate::event_queue::EventSender,
         shutdown: CancellationToken,
     ) -> BoxFuture<'_, Result<Session, Error>> {
         match kind {
@@ -2939,7 +2933,7 @@ impl Client {
     async fn start_prepared_create(
         &self,
         mut config: CreateSessionOptions,
-        event_tx: tokio::sync::broadcast::Sender<Arc<SessionEvent>>,
+        event_tx: crate::event_queue::EventSender,
         shutdown: CancellationToken,
         cli_options: Option<Value>,
         handoff: Option<CliHandoffOpen>,
@@ -3370,7 +3364,7 @@ impl Client {
     async fn start_prepared_resume(
         &self,
         mut config: ResumeSessionOptions,
-        event_tx: tokio::sync::broadcast::Sender<Arc<SessionEvent>>,
+        event_tx: crate::event_queue::EventSender,
         shutdown: CancellationToken,
         mut cli_options: Option<Value>,
     ) -> Result<Session, Error> {
@@ -3499,7 +3493,7 @@ impl Client {
 
         let capabilities = Arc::new(parking_lot::RwLock::new(SessionCapabilityState::default()));
         let setup_start = Instant::now();
-        // Active prepared subscribers retain their existing bounded delivery.
+        // Active prepared subscribers already retain every startup event.
         let resume_bootstrap = (event_tx.receiver_count() == 0)
             .then(|| crate::subscription::ResumeBootstrap::new(&event_tx));
         let initialization = Some(
@@ -3721,14 +3715,14 @@ impl Client {
 /// Returned by [`Client::prepare_session`] and
 /// [`Client::prepare_resume_session`]. Its purpose is to make the session's
 /// event stream observable *before* any protocol activity starts:
-/// [`subscribe`](Self::subscribe) installs a receiver on the same broadcast
+/// [`subscribe`](Self::subscribe) installs a receiver on the same event queue
 /// channel the eventual [`Session`] uses, so events the runtime emits while
 /// `session.create` / `session.resume` is still in flight are delivered
 /// rather than dropped for lack of a receiver.
 ///
 /// # Lifecycle
 ///
-/// A prepared handle is inert. It holds only a broadcast sender, a
+/// A prepared handle is inert. It holds only an event queue sender, a
 /// cancellation token, the client handle, and the config — it performs no
 /// router registration, spawns no task, and writes nothing to the wire
 /// until [`start`](Self::start) is first polled.
@@ -3754,14 +3748,11 @@ impl Client {
 ///
 /// # Buffering
 ///
-/// Subscriptions taken directly from this prepared handle use the finite
-/// broadcast buffer — [`DEFAULT_EVENT_BUFFER_CAPACITY`] unless
-/// [`crate::SessionEventOptions::buffer_capacity`] overrides it. Subscribers
-/// that fall behind observe
-/// [`Lagged`](crate::subscription::Lagged) instead of applying backpressure
-/// to the event loop. Consumers that need a lossless view of a large
-/// startup burst must either configure a capacity that covers it or drain
-/// the subscription concurrently with [`start`](Self::start).
+/// Each subscription taken from this prepared handle owns an unbounded queue
+/// and receives every routed event, so a large startup burst is delivered in
+/// full whether or not the consumer drains concurrently with
+/// [`start`](Self::start). A subscription that is never read keeps its backlog
+/// in memory until it is dropped.
 ///
 /// If a resume starts with no active prepared subscription, the eventual
 /// [`Session`] instead retains routed startup events in the unbounded,
@@ -3783,7 +3774,7 @@ impl Client {
 pub struct PreparedSession {
     client: Client,
     kind: PreparedKind,
-    event_tx: tokio::sync::broadcast::Sender<Arc<SessionEvent>>,
+    event_tx: crate::event_queue::EventSender,
     shutdown: CancellationToken,
 }
 
@@ -3811,12 +3802,11 @@ struct CliHandoffOpen {
 }
 
 impl PreparedSession {
-    fn new(client: Client, kind: PreparedKind, event_buffer_capacity: usize) -> Self {
-        let (event_tx, _) = tokio::sync::broadcast::channel(event_buffer_capacity);
+    fn new(client: Client, kind: PreparedKind) -> Self {
         Self {
             client,
             kind,
-            event_tx,
+            event_tx: crate::event_queue::EventSender::new(),
             shutdown: CancellationToken::new(),
         }
     }
@@ -3824,7 +3814,7 @@ impl PreparedSession {
     /// Subscribe to this session's events before it starts.
     ///
     /// The returned [`EventSubscription`](crate::subscription::EventSubscription)
-    /// is backed by the same broadcast channel
+    /// is backed by the same event queue
     /// [`Session::subscribe`] returns after [`start`](Self::start)
     /// succeeds, so a subscription taken here observes the full event
     /// stream from the session's first routed event onward — including
@@ -3832,15 +3822,16 @@ impl PreparedSession {
     /// [`Session::get_events`] cannot recover.
     ///
     /// May be called any number of times, and each subscriber receives its
-    /// own copy of the stream — subject to the buffering contract above. A
-    /// subscriber that falls further behind than the configured capacity
-    /// observes [`Lagged`](crate::subscription::Lagged) and skips the
-    /// events it missed, rather than stalling the session's event loop.
+    /// own copy of the stream in an unbounded queue. Slow subscribers retain
+    /// their backlog in memory instead of skipping events or stalling the
+    /// event loop; the compatibility capacity option does not limit delivery.
     /// Subscriptions taken here close if the prepared session is dropped
     /// without starting, if startup fails, or immediately on client force-stop.
     pub fn subscribe(&self) -> crate::subscription::EventSubscription {
-        crate::subscription::EventSubscription::new(self.event_tx.subscribe())
-            .with_force_stop(self.client.inner.force_stop_requested.clone())
+        crate::subscription::EventSubscription::new(self.event_tx.subscribe()).with_force_stop(
+            self.client.inner.force_stop_requested.clone(),
+            &self.client.inner.session_subscriptions,
+        )
     }
 
     /// Create or resume the session on the CLI.
@@ -4064,22 +4055,54 @@ async fn finish_session_setup(
         .initializing_session
         .as_ref()
         .expect("setup owns its initializing session");
-    if let Some(patch) = patch
-        && let Err(error) = session.rpc().options().update(patch).await
-    {
-        if registration.delete_cloud_session_on_rejection {
-            let event_loop = session
-                .event_loop
-                .lock()
-                .take()
-                .expect("initializing session has an event loop");
-            return Err(registration
-                .cleanup_failed_setup(Some(event_loop), initialization, error)
-                .await);
+    if let Some(patch) = patch {
+        let mut applied_config = session.ahp_creation_config.lock().take();
+        if let Some(config) = applied_config.as_mut() {
+            if let Some(value) = patch
+                .instructions
+                .as_ref()
+                .and_then(|options| options.skip_custom_instructions)
+            {
+                config["skipCustomInstructions"] = serde_json::json!(value);
+            }
+            if let Some(value) = patch
+                .git
+                .as_ref()
+                .and_then(|options| options.coauthor_enabled)
+            {
+                config["coauthorEnabled"] = serde_json::json!(value);
+            }
+            if let Some(value) = patch
+                .tools
+                .as_ref()
+                .and_then(|options| options.manage_schedule_enabled)
+            {
+                config["manageScheduleEnabled"] = serde_json::json!(value);
+            }
+            if let Some(value) = patch
+                .skills
+                .as_ref()
+                .and_then(|options| options.included_builtin_skills.as_ref())
+            {
+                config["includedBuiltinSkills"] = serde_json::json!(value);
+            }
         }
-        registration.cancel();
-        let _ = session.disconnect().await;
-        return Err(error);
+        if let Err(error) = session.rpc().options().update(patch).await {
+            if registration.delete_cloud_session_on_rejection {
+                let event_loop = session
+                    .event_loop
+                    .lock()
+                    .take()
+                    .expect("initializing session has an event loop");
+                return Err(registration
+                    .cleanup_failed_setup(Some(event_loop), initialization, error)
+                    .await);
+            }
+            registration.cancel();
+            let _ = session.disconnect().await;
+            return Err(error);
+        }
+        *session.ahp_creation_config.lock() = applied_config;
     }
     if let Some(provider) = session.github_token_registration.lock().as_ref() {
         provider.claim(session.id.clone());
@@ -4218,7 +4241,7 @@ fn spawn_event_loop(
     completion_observers: CompletionObservers,
     capabilities: Arc<parking_lot::RwLock<SessionCapabilityState>>,
     open_canvases: Arc<parking_lot::RwLock<Vec<OpenCanvasInstance>>>,
-    event_tx: tokio::sync::broadcast::Sender<Arc<SessionEvent>>,
+    event_tx: crate::event_queue::EventSender,
     resume_bootstrap: Option<Arc<crate::subscription::ResumeBootstrap>>,
     shutdown: CancellationToken,
     external_tools_shutdown: CancellationToken,
@@ -4471,7 +4494,7 @@ async fn handle_notification(
     completion_observers: &CompletionObservers,
     capabilities: &Arc<parking_lot::RwLock<SessionCapabilityState>>,
     open_canvases: &Arc<parking_lot::RwLock<Vec<OpenCanvasInstance>>>,
-    event_tx: &tokio::sync::broadcast::Sender<Arc<SessionEvent>>,
+    event_tx: &crate::event_queue::EventSender,
     resume_bootstrap: Option<&Arc<crate::subscription::ResumeBootstrap>>,
     shutdown: &CancellationToken,
     external_tools_shutdown: &CancellationToken,
@@ -4557,9 +4580,9 @@ async fn handle_notification(
     let event = if resume_bootstrap.is_some() || event_tx.receiver_count() != 0 {
         shared = Arc::new(notification.event);
         if let Some(bootstrap) = resume_bootstrap {
-            bootstrap.publish(event_tx, shared.clone());
+            bootstrap.publish(event_tx, &shared);
         } else {
-            let _ = event_tx.send(shared.clone());
+            let _ = event_tx.send(&shared);
         }
         shared.as_ref()
     } else {

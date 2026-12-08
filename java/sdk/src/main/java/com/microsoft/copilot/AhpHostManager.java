@@ -309,7 +309,7 @@ final class AhpHostManager {
             // never in the create or resume request, so record the
             // values that patch applied.
             for (String path : List.of("instructions.skipCustomInstructions", "git.coauthorEnabled",
-                    "tools.manageScheduleEnabled")) {
+                    "tools.manageScheduleEnabled", "skills.includedBuiltinSkills")) {
                 int separator = path.indexOf('.');
                 String group = path.substring(0, separator);
                 String member = path.substring(separator + 1);
@@ -349,6 +349,7 @@ final class AhpHostManager {
             case "memory" -> "state.memory";
             case "pluginDirectories" -> "plugins.directories";
             case "skillDirectories" -> "skills.directories";
+            case "includedBuiltinSkills" -> "skills.includedBuiltinSkills";
             case "agentDirectories" -> "agents.directories";
             case "hookDirectories" -> "hooks.directories";
             case "instructionDirectories" -> "instructions.directories";

@@ -2303,6 +2303,7 @@ fn client_with_list_models_handler(handler: Arc<dyn ListModelsHandler>) -> Clien
             child: Arc::new(parking_lot::Mutex::new(None)),
             owns_stdio: false,
             force_stop_requested: tokio_util::sync::CancellationToken::new(),
+            session_subscriptions: subscription::SubscriptionRegistry::default(),
             stop_child_watch: tokio_util::sync::CancellationToken::new(),
             #[cfg(feature = "in-process")]
             ffi_host: parking_lot::Mutex::new(None),

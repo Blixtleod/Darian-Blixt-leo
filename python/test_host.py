@@ -16,10 +16,8 @@ from copilot._jsonrpc import JsonRpcClient
 from copilot.rpc import HostGitHubEnvironmentOptions, HostLocalServerOptions, ServerRpc
 
 
-def client_fixture():
-    client = CopilotClient(
-        mode="coding-agent", runtime=RuntimeConnection.for_tcp("localhost", 1234)
-    )
+def client_fixture(mode="coding-agent"):
+    client = CopilotClient(mode=mode, runtime=RuntimeConnection.for_tcp("localhost", 1234))
 
     async def request(method, params, **_):
         if method == "host.start":
@@ -358,6 +356,51 @@ async def test_changed_settings_applied_after_creation_are_rejected(setting, exp
     )
     with pytest.raises(ValueError, match="AHP callback must preserve"):
         await client._ahp_hosts.materialize(handoff(host, **{setting: expected}))
+
+
+@pytest.mark.parametrize("mode", ["coding-agent", "empty"])
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("skills", [[], ["code-review"]])
+@pytest.mark.parametrize("mutation", ["preserve", "change", "omit"])
+async def test_factories_preserve_applied_builtin_skills(mode, resume, skills, mutation):
+    client, rpc = client_fixture(mode)
+
+    def configure(config):
+        config = {**config, "skills": dict(config["skills"])}
+        if mutation == "change":
+            config["skills"]["included_builtin_skills"] = ["different-skill"]
+        elif mutation == "omit":
+            config["skills"]["included_builtin_skills"] = None
+        return config
+
+    async def create(request):
+        return await client.create_session(**configure(request.config))
+
+    async def restore(request):
+        return await client.resume_session(request.session_id, **configure(request.config))
+
+    host = await client.start_ahp_host(
+        AhpHostOptions(
+            authentication=AhpHostAuthentication("none"),
+            local_server=HostLocalServerOptions(),
+            create_session=create,
+            resume_session=restore,
+        )
+    )
+    pending = client._ahp_hosts.materialize(
+        handoff(host, resume=resume, includedBuiltinSkills=skills, availableTools=[])
+    )
+    if mutation == "preserve" or (mutation == "omit" and mode == "empty" and not skills):
+        assert await pending == {"sessionId": "session"}
+        updates = [
+            call.args[1]
+            for call in rpc.request.call_args_list
+            if call.args[0] == "session.options.update"
+        ]
+        assert [update["skills"]["includedBuiltinSkills"] for update in updates] == [skills]
+    else:
+        with pytest.raises(ValueError, match="AHP callback must preserve"):
+            await pending
 
 
 async def test_resume_can_return_a_retained_original_without_reconfiguration():

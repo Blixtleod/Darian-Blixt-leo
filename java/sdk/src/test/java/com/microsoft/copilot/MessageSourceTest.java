@@ -8,6 +8,8 @@ import com.microsoft.copilot.rpc.CopilotClientMode;
 import com.microsoft.copilot.rpc.RuntimeConnection;
 import com.microsoft.copilot.rpc.SessionPermissionOptions;
 import static org.junit.jupiter.api.Assertions.*;
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
+import static com.microsoft.copilot.ExpectedExceptionLogs.remoteFailure;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -45,6 +47,7 @@ import com.microsoft.copilot.rpc.SendMessageRequest;
 import com.microsoft.copilot.rpc.CreateSessionOptions;
 
 @AllowCopilotExperimental
+@CaptureExpectedExceptions
 class MessageSourceTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -208,7 +211,8 @@ class MessageSourceTest {
     @ParameterizedTest
     @MethodSource("sourcesAndWaitModes")
     void sourceCompletesOnIdleWithoutAssistantMessage(MessageSource source, String mode) throws Exception {
-        try (var server = new SendServer(Outcome.IDLE);
+        var firstFallback = remoteFailure("session.sendAndWait", -32601);
+        try (var server = new SendServer(Outcome.IDLE, List.of(firstFallback));
                 var client = server.createClient();
                 var session = client.createSession(sessionConfig()).get(5, TimeUnit.SECONDS)) {
             var options = new MessageOptions().setPrompt("context").setSource(source).setMode(mode);
@@ -217,8 +221,10 @@ class MessageSourceTest {
             if (mode != null) {
                 expected.put("mode", mode);
             }
-            assertNull(session.sendAndWait(options).get(5, TimeUnit.SECONDS));
-            assertEquals(expected, server.takeSendParams());
+            firstFallback.verify(() -> {
+                assertNull(session.sendAndWait(options).get(5, TimeUnit.SECONDS));
+                assertEquals(expected, server.takeSendParams());
+            });
             assertNull(session.sendAndWait(options, 5_000).get(5, TimeUnit.SECONDS));
             assertEquals(expected, server.takeSendParams());
         }
@@ -227,20 +233,23 @@ class MessageSourceTest {
     @ParameterizedTest
     @MethodSource("sourcesAndErrors")
     void sourceDoesNotSuppressErrors(MessageSource source, Outcome outcome, String mode) throws Exception {
-        try (var server = new SendServer(outcome);
+        var fallback = remoteFailure("session.sendAndWait", -32601);
+        try (var server = new SendServer(outcome, List.of(fallback));
                 var client = server.createClient();
                 var session = client.createSession(sessionConfig()).get(5, TimeUnit.SECONDS)) {
             var pending = session
                     .sendAndWait(new MessageOptions().setPrompt("context").setSource(source).setMode(mode));
             var error = assertThrows(ExecutionException.class, () -> pending.get(5, TimeUnit.SECONDS));
-            assertTrue(error.getCause().getMessage().contains("send failed"), error.toString());
-            var params = server.takeSendParams();
-            assertEquals(source.getValue(), params.get("source").asText());
-            if (mode == null) {
-                assertFalse(params.has("mode"));
-            } else {
-                assertEquals(mode, params.get("mode").asText());
-            }
+            fallback.verify(() -> {
+                assertTrue(error.getCause().getMessage().contains("send failed"), error.toString());
+                var params = server.takeSendParams();
+                assertEquals(source.getValue(), params.get("source").asText());
+                if (mode == null) {
+                    assertFalse(params.has("mode"));
+                } else {
+                    assertEquals(mode, params.get("mode").asText());
+                }
+            });
         }
     }
 
@@ -286,12 +295,18 @@ class MessageSourceTest {
         private final Thread thread;
         private final BlockingQueue<JsonNode> sends = new LinkedBlockingQueue<>();
         private final Outcome outcome;
+        private final BlockingQueue<ExpectedExceptionLogs.RemoteFailure> fallbackFailures;
         private volatile Socket socket;
         private volatile boolean closed;
         private volatile Exception failure;
 
         SendServer(Outcome outcome) throws IOException {
+            this(outcome, List.of());
+        }
+
+        SendServer(Outcome outcome, List<ExpectedExceptionLogs.RemoteFailure> fallbackFailures) throws IOException {
             this.outcome = outcome;
+            this.fallbackFailures = new LinkedBlockingQueue<>(fallbackFailures);
             listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
             thread = new Thread(this::serve, "message-source-server");
             thread.setDaemon(true);
@@ -333,14 +348,17 @@ class MessageSourceTest {
                     var response = MAPPER.createObjectNode().put("jsonrpc", "2.0");
                     response.set("id", request.get("id"));
                     if ("session.sendAndWait".equals(method)) {
-                        response.set("error",
-                                MAPPER.valueToTree(Map.of("code", -32601, "message", "Method not found")));
+                        var fallback = fallbackFailures.remove();
+                        response.set("error", MAPPER.valueToTree(
+                                Map.of("code", -32601, "message", "Method not found", "data", fallback.data())));
+                        fallback.replyTo(accepted, request.path("id").asText(), method, () -> writeMessage(response));
                     } else if (send && outcome == Outcome.RPC_ERROR) {
                         response.set("error", MAPPER.valueToTree(Map.of("code", -32603, "message", "send failed")));
+                        writeMessage(response);
                     } else {
                         response.set("result", MAPPER.valueToTree(result));
+                        writeMessage(response);
                     }
-                    writeMessage(response);
                     if (send && outcome != Outcome.RPC_ERROR) {
                         writeMessage(Map.of("jsonrpc", "2.0", "method", "session.event", "params", Map.of("sessionId",
                                 params.path("sessionId").asText(), "event",

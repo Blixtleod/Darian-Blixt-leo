@@ -110,30 +110,52 @@ public class E2ETestContext implements AutoCloseable {
 
         Path tempDir = Paths.get(System.getProperty("java.io.tmpdir"));
         Path homeDir = Files.createTempDirectory(tempDir, "copilot-test-config-");
-        Path workDir = Files.createTempDirectory(tempDir, "copilot-test-work-").toRealPath();
-
+        Path workDir = null;
         CapiProxy proxy = new CapiProxy();
-        String proxyUrl = proxy.start();
+        try {
+            workDir = Files.createTempDirectory(tempDir, "copilot-test-work-").toRealPath();
+            String proxyUrl = proxy.start();
+            proxy.configure(workDir.resolve("no-snapshot.yaml").toString(), workDir.toString(), null, true);
 
-        // Register a default Copilot user for the CLI's default token so the proxy's
-        // /copilot_internal/user endpoint returns a valid user (HTTP 200) instead of
-        // 401 "Bad credentials". CLI 1.0.64-1 gates MCP enablement on this user:
-        // `is_mcp_enabled` (added by the proxy) is the global gate, and snake_case
-        // `copilot_plan` makes the third-party MCP policy resolver early-return
-        // allow-all for non-org plans (anything other than business/enterprise),
-        // avoiding a /copilot/mcp_registry network call the proxy does not serve.
-        // Without this, MCP servers never reach CONNECTED. This mirrors the Go,
-        // Node, Python, and .NET harnesses, which all register the same default
-        // individual_pro user at context creation.
-        Map<String, Object> defaultUser = new HashMap<>();
-        defaultUser.put("login", "e2e-test-user");
-        defaultUser.put("id", 12345);
-        defaultUser.put("copilot_plan", "individual_pro");
-        defaultUser.put("endpoints", Map.of("api", proxyUrl, "telemetry", proxyUrl));
-        defaultUser.put("analytics_tracking_id", "e2e-test-tracking-id");
-        proxy.setCopilotUserByToken(DEFAULT_GITHUB_TOKEN, defaultUser);
+            // Register a default Copilot user for the CLI's default token so the proxy's
+            // /copilot_internal/user endpoint returns a valid user (HTTP 200) instead of
+            // 401 "Bad credentials". CLI 1.0.64-1 gates MCP enablement on this user:
+            // `is_mcp_enabled` (added by the proxy) is the global gate, and snake_case
+            // `copilot_plan` makes the third-party MCP policy resolver early-return
+            // allow-all for non-org plans (anything other than business/enterprise),
+            // avoiding a /copilot/mcp_registry network call the proxy does not serve.
+            // Without this, MCP servers never reach CONNECTED. This mirrors the Go,
+            // Node, Python, and .NET harnesses, which all register the same default
+            // individual_pro user at context creation.
+            Map<String, Object> defaultUser = new HashMap<>();
+            defaultUser.put("login", "e2e-test-user");
+            defaultUser.put("id", 12345);
+            defaultUser.put("copilot_plan", "individual_pro");
+            defaultUser.put("endpoints", Map.of("api", proxyUrl, "telemetry", proxyUrl));
+            defaultUser.put("analytics_tracking_id", "e2e-test-tracking-id");
+            proxy.setCopilotUserByToken(DEFAULT_GITHUB_TOKEN, defaultUser);
 
-        return new E2ETestContext(cliPath, homeDir, workDir, proxyUrl, proxy, repoRoot);
+            return new E2ETestContext(cliPath, homeDir, workDir, proxyUrl, proxy, repoRoot);
+        } catch (IOException | InterruptedException | RuntimeException | Error failure) {
+            try {
+                proxy.stop(true);
+            } catch (IOException | InterruptedException cleanup) {
+                failure.addSuppressed(cleanup);
+                if (cleanup instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            for (var directory : new Path[]{homeDir, workDir}) {
+                if (directory != null) {
+                    try {
+                        deleteRecursively(directory);
+                    } catch (IOException cleanup) {
+                        failure.addSuppressed(cleanup);
+                    }
+                }
+            }
+            throw failure;
+        }
     }
 
     /**
@@ -696,17 +718,16 @@ public class E2ETestContext implements AutoCloseable {
     }
 
     /**
-     * Initializes the proxy state without loading a snapshot.
+     * Resets the proxy to replay-only state without loading a snapshot.
      * <p>
      * Use this for tests that need the proxy to be active (e.g., for per-session
      * auth token resolution via {@code /copilot_internal/user}) but do not make AI
      * completion requests and therefore have no snapshot to load.
      * </p>
      * <p>
-     * The proxy requires its internal {@code state} to be initialized before it can
-     * handle most endpoints. Without this call the proxy throws an error and
-     * returns HTTP 500 for any request that arrives before a {@code /config} POST
-     * has been made.
+     * New contexts already start in this state. Calling this again discards the
+     * configured snapshot. Auxiliary endpoints use the normal unavailable response;
+     * unexpected model requests still fail replay and shutdown.
      * </p>
      *
      * @throws IOException
@@ -719,16 +740,30 @@ public class E2ETestContext implements AutoCloseable {
         // Pass a non-existent snapshot path. The proxy initializes its state even when
         // the file is absent (storedData simply remains undefined), which is fine for
         // tests that never make AI chat-completion requests.
-        proxy.configure(workDir.resolve("no-snapshot.yaml").toString(), workDir.toString());
+        proxy.configure(workDir.resolve("no-snapshot.yaml").toString(), workDir.toString(), null, true);
     }
 
     @Override
     public void close() throws Exception {
+        Exception failure = null;
         try {
             proxy.stop();
-        } finally {
-            deleteRecursively(homeDir);
-            deleteRecursively(workDir);
+        } catch (IOException | InterruptedException | RuntimeException error) {
+            failure = error;
+        }
+        for (var directory : new Path[]{homeDir, workDir}) {
+            try {
+                deleteRecursively(directory);
+            } catch (IOException cleanup) {
+                if (failure == null) {
+                    failure = cleanup;
+                } else {
+                    failure.addSuppressed(cleanup);
+                }
+            }
+        }
+        if (failure != null) {
+            throw failure;
         }
     }
 
@@ -790,20 +825,13 @@ public class E2ETestContext implements AutoCloseable {
         return null;
     }
 
-    private static void deleteRecursively(Path path) {
-        try {
-            if (Files.exists(path)) {
-                Files.walk(path).sorted((a, b) -> b.compareTo(a)) // Reverse order to delete children first
-                        .forEach(p -> {
-                            try {
-                                Files.delete(p);
-                            } catch (IOException e) {
-                                // Best effort
-                            }
-                        });
+    private static void deleteRecursively(Path path) throws IOException {
+        if (Files.exists(path)) {
+            try (var paths = Files.walk(path)) {
+                for (var entry : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.delete(entry);
+                }
             }
-        } catch (IOException e) {
-            // Best effort
         }
     }
 }

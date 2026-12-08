@@ -231,8 +231,7 @@ async fn create_without_missing_startup_events(
     client: &Client,
 ) -> Result<(), copilot_sdk::Error> {
     let prepared = client.prepare_session(
-        CreateSessionOptions::default()
-            .with_events(|__sdk_group| __sdk_group.with_buffer_capacity(2048)),
+        CreateSessionOptions::default(),
     )?;
 
     // Installed before any wire activity: nothing is dropped for lack of a receiver.
@@ -253,9 +252,9 @@ async fn create_without_missing_startup_events(
 
 Startup buffering is worth planning for:
 
-* The event buffer is finite—512 events unless `event_buffer_capacity` overrides it. A capacity of `0` is rejected with an invalid-config error rather than clamped.
-* Slow subscribers observe a `Lagged` error reporting how many events were skipped. They never apply backpressure to the session's event loop.
-* Consumers that need a lossless view of a large startup burst must either configure a capacity that covers it or drain the subscription concurrently with `start()`.
+* Each Rust session subscriber has an unbounded FIFO queue. The compatibility-only `SessionEventOptions::buffer_capacity` does not limit delivery; `0` remains invalid.
+* Slow subscribers retain every event without backpressure or `Lagged`. Unread backlogs consume memory until the subscription is dropped or the client is force-stopped.
+* Startup bursts are retained even without concurrent draining. Drain promptly to avoid sustained memory growth. Only lifecycle subscriptions remain bounded and report `Lagged`.
 
 > [!NOTE]
 > For cloud sessions where the server assigns the session ID, the SDK cannot route notifications until the create response arrives and the ID is known. Events emitted before that point are not routable to any session. The guarantee is narrower: routed events are never dropped for lack of an installed receiver. Pin `session_id` on the config to get routing—and full pre-response coverage—from the first byte.

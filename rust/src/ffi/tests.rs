@@ -325,3 +325,125 @@ fn callback_state_is_retained_until_connection_close_succeeds() {
     );
     assert_eq!(TEST_SHUTDOWN_CALLS.load(Ordering::SeqCst), 1);
 }
+
+/// The runtime's end of stream points here: a zero-length run whose pointer is
+/// not null.
+static END_OF_STREAM: u8 = 0;
+
+fn end_signal_reader() -> (*mut CallbackState, FfiReader) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let state_ptr = Box::into_raw(Box::new(CallbackState {
+        tx: parking_lot::Mutex::new(Some(tx)),
+        closing: AtomicBool::new(false),
+    }));
+    let reader = FfiReader {
+        rx,
+        leftover: Vec::new(),
+        pos: 0,
+    };
+    (state_ptr, reader)
+}
+
+async fn read_to_end(reader: &mut FfiReader) -> Vec<u8> {
+    use tokio::io::AsyncReadExt;
+    let mut bytes = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), reader.read_to_end(&mut bytes))
+        .await
+        .expect("the reader did not reach end of stream")
+        .unwrap();
+    bytes
+}
+
+#[tokio::test]
+async fn a_zero_length_run_ends_the_reader_after_the_frames_before_it() {
+    let (state_ptr, mut reader) = end_signal_reader();
+    let frame = b"Content-Length: 2\r\n\r\n{}";
+    on_outbound(state_ptr.cast(), frame.as_ptr(), frame.len());
+    on_outbound(state_ptr.cast(), &raw const END_OF_STREAM, 0);
+
+    assert_eq!(read_to_end(&mut reader).await, frame);
+    assert_eq!(
+        read_to_end(&mut reader).await,
+        Vec::<u8>::new(),
+        "a read after the end stays at end of stream",
+    );
+    drop(unsafe { Box::from_raw(state_ptr) });
+}
+
+/// Runtimes before the end of stream was reserved for every connection sent a
+/// null pointer with length 0, and only for protocol connections.
+#[tokio::test]
+async fn a_null_zero_length_run_from_an_older_runtime_also_ends_the_reader() {
+    let (state_ptr, mut reader) = end_signal_reader();
+    on_outbound(state_ptr.cast(), std::ptr::null(), 0);
+
+    assert_eq!(read_to_end(&mut reader).await, Vec::<u8>::new());
+    drop(unsafe { Box::from_raw(state_ptr) });
+}
+
+#[test]
+fn the_end_of_stream_is_ignored_while_the_host_closes() {
+    let (state_ptr, mut reader) = end_signal_reader();
+    unsafe { &*state_ptr }.closing.store(true, Ordering::SeqCst);
+    on_outbound(state_ptr.cast(), &raw const END_OF_STREAM, 0);
+
+    assert!(matches!(
+        reader.rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    assert!(unsafe { &*state_ptr }.tx.lock().is_some());
+    drop(unsafe { Box::from_raw(state_ptr) });
+}
+
+#[test]
+fn a_null_run_with_a_length_is_ignored() {
+    let (state_ptr, mut reader) = end_signal_reader();
+    on_outbound(state_ptr.cast(), std::ptr::null(), 1);
+
+    assert!(matches!(
+        reader.rx.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    assert!(unsafe { &*state_ptr }.tx.lock().is_some());
+    drop(unsafe { Box::from_raw(state_ptr) });
+}
+
+/// A request already waiting on its response fails when the runtime ends the
+/// stream, without the host having to write again to find out.
+#[tokio::test]
+async fn a_pending_request_fails_at_the_end_of_stream_without_another_write() {
+    let (state_ptr, reader) = end_signal_reader();
+    let (writer, mut written) = tokio::io::duplex(64 * 1024);
+    let (notification_tx, _notifications) = mpsc::unbounded_channel();
+    let (request_tx, _requests) = mpsc::unbounded_channel();
+    let client = std::sync::Arc::new(crate::jsonrpc::JsonRpcClient::new(
+        writer,
+        reader,
+        notification_tx,
+        request_tx,
+    ));
+    let pending = tokio::spawn({
+        let client = std::sync::Arc::clone(&client);
+        async move { client.send_request("ping", None).await }
+    });
+    {
+        use tokio::io::AsyncReadExt;
+        let mut byte = [0_u8; 1];
+        tokio::time::timeout(Duration::from_secs(5), written.read_exact(&mut byte))
+            .await
+            .expect("the request was not written")
+            .unwrap();
+    }
+
+    on_outbound(state_ptr.cast(), &raw const END_OF_STREAM, 0);
+
+    let result = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .expect("the pending request did not resolve at end of stream")
+        .unwrap();
+    assert!(
+        result.is_err(),
+        "the pending request resolved without a response"
+    );
+    drop(unsafe { Box::from_raw(state_ptr) });
+}

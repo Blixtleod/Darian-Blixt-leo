@@ -108,11 +108,14 @@ extern "C" fn on_outbound(user_data: *mut c_void, bytes: *const u8, len: usize) 
     if state.closing.load(Ordering::SeqCst) {
         return;
     }
-    if bytes.is_null() && len == 0 {
+    // Length 0 is the runtime's end of stream: the pointer is non-null from
+    // runtimes that emit it for every connection, null from older ones that
+    // emitted it only for protocol connections.
+    if len == 0 {
         state.tx.lock().take();
         return;
     }
-    if bytes.is_null() || len == 0 {
+    if bytes.is_null() {
         return;
     }
     let slice = unsafe { std::slice::from_raw_parts(bytes, len) };

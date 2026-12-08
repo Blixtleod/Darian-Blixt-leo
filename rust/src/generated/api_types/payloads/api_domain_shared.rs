@@ -6229,6 +6229,39 @@ pub struct UIPluginActivationSnapshot {
 }
 crate::record_serde::wire_record!(UIPluginActivationSnapshot { context: "context", fingerprint: "fingerprint", inventory: "inventory", plugins: "plugins", repository_live_plugin_paths: "repositoryLivePluginPaths" if is_none, resolution_failure: "resolutionFailure" if is_none, warnings: "warnings" });
 
+/// Current status of the session's runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct PrAutoStatusResult {
+    /// Whether a pull request automation controller is currently active.
+    pub active: bool,
+    /// Reason the controller is blocked, when state is blocked.
+    pub blocked_reason: Option<String>,
+    /// Target goal for the watched pull request, when configured.
+    pub goal: Option<PrAutoGoal>,
+    /// Most recently observed pull request head commit SHA.
+    pub head_sha: Option<String>,
+    /// Pull request number, when configured.
+    pub number: Option<i64>,
+    /// Repository owner for the watched pull request, when configured.
+    pub owner: Option<String>,
+    /// Repository name for the watched pull request, when configured.
+    pub repo: Option<String>,
+    /// Current lifecycle state of the controller.
+    pub state: PrAutoState,
+    /// Concise human-readable status summary.
+    pub summary: Option<String>,
+    /// Current wake transport mode.
+    pub transport_mode: Option<PrAutoTransportMode>,
+}
+crate::record_serde::wire_record!(PrAutoStatusResult { active: "active", blocked_reason: "blockedReason" if is_none, goal: "goal" if is_none, head_sha: "headSha" if is_none, number: "number" if is_none, owner: "owner" if is_none, repo: "repo" if is_none, state: "state", summary: "summary" if is_none, transport_mode: "transportMode" if is_none });
+
 /// Opt into native CAPI image generation.
 ///
 /// <div class="warning">
@@ -13952,6 +13985,145 @@ impl<'de> Deserialize<'de> for PluginInstallStagingMode {
         Ok(match index {
             0 => Self::External,
             1 => Self::DestinationSibling,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Target completion goal for a runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum PrAutoGoal {
+    /// Drive the pull request to green checks, resolved feedback, and no merge conflicts without merging.
+    #[serde(rename = "green")]
+    Green,
+    /// Drive the pull request to green and merge it once all requirements pass.
+    #[serde(rename = "merge")]
+    Merge,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for PrAutoGoal {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "PrAutoGoal",
+            &["green", "merge", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Green,
+            1 => Self::Merge,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Lifecycle state of the session's runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum PrAutoState {
+    /// No pull request automation controller is active for this session.
+    #[serde(rename = "idle")]
+    Idle,
+    /// The controller is watching the pull request for state changes.
+    #[serde(rename = "observing")]
+    Observing,
+    /// The controller identified an actionable change for the current pull request head.
+    #[serde(rename = "actionPending")]
+    ActionPending,
+    /// The controller stopped because human intervention or an external prerequisite is required.
+    #[serde(rename = "blocked")]
+    Blocked,
+    /// The pull request reached its requested goal.
+    #[serde(rename = "complete")]
+    Complete,
+    /// The controller was explicitly stopped.
+    #[serde(rename = "stopped")]
+    Stopped,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for PrAutoState {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "PrAutoState",
+            &[
+                "idle",
+                "observing",
+                "actionPending",
+                "blocked",
+                "complete",
+                "stopped",
+                "Unknown",
+            ],
+            Some(6),
+        )?;
+        Ok(match index {
+            0 => Self::Idle,
+            1 => Self::Observing,
+            2 => Self::ActionPending,
+            3 => Self::Blocked,
+            4 => Self::Complete,
+            5 => Self::Stopped,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Current wake transport mode for the pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum PrAutoTransportMode {
+    /// Listening for real-time GitHub pull request events over server-sent events.
+    #[serde(rename = "sse")]
+    Sse,
+    /// Using paced polling because the event stream is unavailable or disabled.
+    #[serde(rename = "pollingFallback")]
+    PollingFallback,
+    /// No wake transport is currently running.
+    #[serde(rename = "inactive")]
+    Inactive,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for PrAutoTransportMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "PrAutoTransportMode",
+            &["sse", "pollingFallback", "inactive", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::Sse,
+            1 => Self::PollingFallback,
+            2 => Self::Inactive,
             _ => Self::Unknown,
         })
     }

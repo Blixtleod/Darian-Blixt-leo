@@ -166,6 +166,7 @@ class ShellAuthenticationTest {
     }
 
     @Test
+    @CaptureExpectedExceptions(includeRecords = true)
     void returnsASecretOnlyForAWellFormedAnswer() throws Exception {
         List<Supplier<CompletableFuture<ShellAuthenticationResponse>>> answers = new ArrayList<>(List.of(
                 () -> CompletableFuture.completedFuture(ShellAuthenticationResponse.accept("HUNTER2-FAKE-0001")),
@@ -203,9 +204,17 @@ class ShellAuthenticationTest {
         // answer.
         assertTrue(loggedFailures.stream()
                 .allMatch(record -> record.getLevel() == Level.SEVERE && record.getThrown() == null));
+        for (var record : loggedFailures) {
+            ExpectedExceptionLogs.verifyRecord(record, () -> {
+                assertEquals(Level.SEVERE, record.getLevel());
+                assertNull(record.getThrown());
+                assertTrue(record.getMessage().contains("requestId=secret-"));
+            });
+        }
     }
 
     @Test
+    @CaptureExpectedExceptions(includeRecords = true)
     void aHandlerThatThrowsAnErrorStillCancelsThePrompt() throws Exception {
         createSession("s1", (request, invocation) -> {
             throw new AssertionError("rejected HUNTER2-FAKE-0006");
@@ -218,6 +227,8 @@ class ShellAuthenticationTest {
                 List.of("Shell authentication handler failed for requestId=secret-error with java.lang.AssertionError"),
                 loggedFailures.stream().map(LogRecord::getMessage).toList());
         assertNull(loggedFailures.get(0).getThrown());
+        ExpectedExceptionLogs.verifyRecord(loggedFailures.get(0),
+                () -> assertEquals(Level.SEVERE, loggedFailures.get(0).getLevel()));
     }
 
     @Test

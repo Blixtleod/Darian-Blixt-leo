@@ -149,6 +149,8 @@ public final class SessionRpc {
     public final SessionVisibilityApi visibility;
     /** API methods for the {@code schedule} namespace. */
     public final SessionScheduleApi schedule;
+    /** API methods for the {@code prAuto} namespace. */
+    final SessionPrAutoApi prAuto;
     /** API methods for the {@code cafeMetrics} namespace. */
     final SessionCafeMetricsApi cafeMetrics;
     /** API methods for the {@code mcpSource} namespace. */
@@ -227,6 +229,7 @@ public final class SessionRpc {
         this.nextActionPrediction = new SessionNextActionPredictionApi(caller, sessionId);
         this.visibility = new SessionVisibilityApi(caller, sessionId);
         this.schedule = new SessionScheduleApi(caller, sessionId);
+        this.prAuto = new SessionPrAutoApi(caller, sessionId);
         this.cafeMetrics = new SessionCafeMetricsApi(caller, sessionId);
         this.mcpSource = new SessionMcpSourceApi(caller, sessionId);
         this.research = new SessionResearchApi(caller, sessionId);

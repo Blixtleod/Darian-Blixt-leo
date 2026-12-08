@@ -9,6 +9,7 @@ import com.microsoft.copilot.rpc.CopilotClientOptions;
 import com.microsoft.copilot.rpc.CopilotClientMode;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
 
 import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
@@ -87,6 +88,7 @@ import com.microsoft.copilot.rpc.PermissionRequestResult;
  * ID.</li>
  * </ul>
  */
+@CaptureExpectedExceptions
 class RpcWrappersTest {
 
     @Test
@@ -856,10 +858,12 @@ class RpcWrappersTest {
             assertNotSame(before, after, "getRpc() must return a new instance after sessionId changes");
 
             // Confirm the new instance uses the new sessionId
-            after.agent.list();
+            var future = after.agent.list();
             var sent = stub.readOneMessage();
             assertEquals("session.agent.list", sent.get("method").asText());
             assertEquals("new-id", sent.get("params").get("sessionId").asText());
+            stub.respond(sent, JsonRpcClient.getObjectMapper().readTree("{\"agents\":[]}"));
+            future.get(3, TimeUnit.SECONDS);
         }
     }
 

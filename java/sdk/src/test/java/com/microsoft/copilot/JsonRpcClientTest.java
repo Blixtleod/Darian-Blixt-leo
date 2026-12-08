@@ -4,6 +4,8 @@
 
 package com.microsoft.copilot;
 
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
@@ -56,6 +58,7 @@ import com.microsoft.copilot.generated.rpc.SessionRpc;
 import com.microsoft.copilot.generated.rpc.SessionMcpCallToolParams;
 import com.microsoft.copilot.generated.rpc.SessionMcpStartServerParams;
 
+@CaptureExpectedExceptions
 class JsonRpcClientTest {
 
     private static final ObjectMapper MAPPER = JsonRpcClient.getObjectMapper();
@@ -115,7 +118,7 @@ class JsonRpcClientTest {
                 assertEquals(Level.WARNING, record.getLevel());
                 var error = assertInstanceOf(JsonRpcException.class, record.getThrown());
                 assertEquals(code, error.getCode());
-                assertEquals(message, error.getMessage());
+                ExpectedExceptionLogs.verify(error, () -> assertEquals(message, error.getMessage()));
             }
         }
     }
@@ -191,8 +194,10 @@ class JsonRpcClientTest {
                 error = record.getThrown();
             }
             if (failCleanup) {
-                assertEquals(1, error.getSuppressed().length);
-                assertTrue(error.getSuppressed()[0].toString().contains("listener cleanup failed"));
+                var cleanupError = error;
+                ExpectedExceptionLogs.verify(cleanupError, () -> assertEquals(1, cleanupError.getSuppressed().length));
+                ExpectedExceptionLogs.verify(cleanupError.getSuppressed()[0], () -> assertTrue(
+                        cleanupError.getSuppressed()[0].toString().contains("listener cleanup failed")));
             }
         }
     }
@@ -383,12 +388,15 @@ class JsonRpcClientTest {
             var idle = new SessionIdleEvent();
             idle.setData(SessionIdleEvent.SessionIdleEventData.builder().build());
             List<SessionEvent> events = List.of(idle);
-            new ServerRpc(pair.client::invoke).taskAnalytics.classifyTrajectory(
+            var classified = new ServerRpc(pair.client::invoke).taskAnalytics.classifyTrajectory(
                     TaskAnalyticsClassifyTrajectoryParams.builder().events(events).validateOnly(true).build());
 
             var request = MAPPER.readTree(readRpcMessage(pair.serverSide.getInputStream()));
             assertEquals("taskAnalytics.classifyTrajectory", request.get("method").asText());
             assertEquals("session.idle", request.path("params").path("events").path(0).path("type").asText());
+            writeRpcMessage(pair.serverSide.getOutputStream(),
+                    "{\"jsonrpc\":\"2.0\",\"id\":" + request.get("id") + ",\"result\":{}}");
+            classified.get(5, TimeUnit.SECONDS);
         }
     }
 
@@ -1175,8 +1183,8 @@ class JsonRpcClientTest {
         var serverSide = serverSocket.accept();
         var client = JsonRpcClient.fromSocket(clientSocket);
 
-        // Close the client socket so write will fail
-        clientSocket.close();
+        // Fail writes without racing an unrelated failure in the reader.
+        clientSocket.shutdownOutput();
 
         CompletableFuture<?> future = client.invoke("test", Map.of(), JsonNode.class);
 
@@ -1278,8 +1286,9 @@ class JsonRpcClientTest {
     @Test
     void testHandlerThrowsExceptionWithId() throws Exception {
         try (var pair = createSocketPair()) {
+            var failure = new RuntimeException("handler error");
             pair.client.registerMethodHandler("fail.method", (id, params) -> {
-                throw new RuntimeException("handler error");
+                throw failure;
             });
 
             // Request with id - handler throws -> -32603 Internal error
@@ -1290,7 +1299,8 @@ class JsonRpcClientTest {
             JsonNode node = MAPPER.readTree(response);
             assertTrue(node.has("error"));
             assertEquals(-32603, node.get("error").get("code").asInt());
-            assertEquals("handler error", node.get("error").get("message").asText());
+            ExpectedExceptionLogs.verify(failure,
+                    () -> assertEquals("handler error", node.get("error").get("message").asText()));
         }
     }
 
@@ -1298,9 +1308,10 @@ class JsonRpcClientTest {
     void testHandlerThrowsExceptionWithoutId() throws Exception {
         try (var pair = createSocketPair()) {
             var handled = new CompletableFuture<Void>();
+            var failure = new RuntimeException("notify error");
             pair.client.registerMethodHandler("fail.notify", (id, params) -> {
                 handled.complete(null);
-                throw new RuntimeException("notify error");
+                throw failure;
             });
 
             // Notification (no id) - handler throws -> just logged, no error response
@@ -1308,7 +1319,7 @@ class JsonRpcClientTest {
                     "{\"jsonrpc\":\"2.0\",\"method\":\"fail.notify\",\"params\":{}}");
 
             handled.get(5, TimeUnit.SECONDS);
-            assertReaderResponsive(pair);
+            ExpectedExceptionLogs.verify(failure, () -> assertReaderResponsive(pair));
         }
     }
 

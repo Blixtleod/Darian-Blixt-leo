@@ -608,6 +608,60 @@ public sealed partial class ClientSessionLifetimeTests
         Assert.Equal(expected, update.Params.GetProperty(group).GetProperty(setting).GetBoolean());
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task Ahp_Factories_Preserve_Applied_Builtin_Skills(bool emptyMode, bool resume, bool populated)
+    {
+        string[] skills = populated ? ["code-review"] : [];
+        foreach (var mutation in new[] { "preserve", "change", "omit" })
+        {
+            await using var server = await FakeCopilotServer.StartAsync();
+            await using var client = new CopilotClient(new()
+            {
+                Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+                Mode = emptyMode ? CopilotClientMode.Empty : CopilotClientMode.CodingAgent
+            });
+            void Configure(SessionOptionsBase config)
+            {
+                if (mutation == "change") config.Skills.IncludedBuiltinSkills = ["different-skill"];
+                if (mutation == "omit") config.Skills.IncludedBuiltinSkills = null;
+            }
+            var host = await client.StartAhpHostAsync(new()
+            {
+                Authentication = new AhpHostAuthentication.GitHub(),
+                LocalServer = new(),
+                CreateSession = request => { Configure(request.Config); return client.CreateSessionAsync(request.Config); },
+                ResumeSession = request => { Configure(request.Config); return client.ResumeSessionAsync(request.SessionId, request.Config); }
+            });
+            var pending = server.SendRequestAsync("host.materializeSession", new()
+            {
+                ["hostId"] = host.HostId,
+                ["handoffId"] = "skills",
+                ["authentication"] = new Dictionary<string, object?> { ["mode"] = "github", ["identity"] = "123" },
+                ["resume"] = resume,
+                ["config"] = new Dictionary<string, object?> { ["sessionId"] = "skills", ["includedBuiltinSkills"] = skills, ["availableTools"] = Array.Empty<string>() }
+            });
+            if (mutation == "preserve" || (mutation == "omit" && emptyMode && skills.Length == 0))
+            {
+                Assert.Equal("skills", (await pending).GetProperty("sessionId").GetString());
+                var update = Assert.Single(server.Requests, request => request.Method == "session.options.update");
+                Assert.Equal(skills, update.Params.GetProperty("skills").GetProperty("includedBuiltinSkills").EnumerateArray().Select(value => value.GetString()));
+            }
+            else
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pending);
+                Assert.Contains("preserve", error.Message);
+            }
+        }
+    }
+
     [Fact]
     public async Task Ahp_Pending_Cancellation_Unblocks_And_Releases_Late_Result()
     {

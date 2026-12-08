@@ -189,13 +189,15 @@ class SkillProviderTest {
     }
 
     @Test
+    @CaptureExpectedExceptions
     void should_report_provider_read_failure_without_leaking_details() throws Exception {
         ctx.configureForTest("skill_provider", "should_report_provider_read_failure_without_leaking_details");
 
         String secret = "PROVIDER_SECRET_7F3A9C";
+        var providerFailure = new IllegalStateException("database unavailable: " + secret);
         var provider = new TestSkillProvider(List.of(new ProvidedSkill(new SkillProviderDescriptor("broken-lookup",
                 "Reports the broken lookup verification word.", null, null, null), () -> {
-                    throw new IllegalStateException("database unavailable: " + secret);
+                    throw providerFailure;
                 })));
         List<SessionEvent> events = new CopyOnWriteArrayList<>();
 
@@ -219,7 +221,8 @@ class SkillProviderTest {
                 assertFalse(JsonRpcClient.getObjectMapper().writeValueAsString(events).contains(secret));
                 // Validate the final assistant response arrived (guards against truncated
                 // captures)
-                assertTrue(assistantText(message).contains("LOAD_FAILED"));
+                ExpectedExceptionLogs.verify(providerFailure,
+                        () -> assertTrue(assistantText(message).contains("LOAD_FAILED")));
             } finally {
                 session.close();
             }
@@ -327,6 +330,7 @@ class SkillProviderTest {
     }
 
     @Test
+    @CaptureExpectedExceptions
     void should_cancel_a_blocked_provider_call_when_the_session_disconnects() throws Exception {
         ctx.initializeProxy();
 
@@ -355,11 +359,14 @@ class SkillProviderTest {
 
             // The list RPC fails once the binding is removed; only the provider's
             // cancellation matters here.
-            session.getRpc().skills.list();
+            var listing = session.getRpc().skills.list();
             assertTrue(entered.await(30, TimeUnit.SECONDS), "provider listSkills was not called");
 
             session.close();
-            assertThrows(CancellationException.class, () -> pending.get(10, TimeUnit.SECONDS));
+            ExpectedExceptionLogs.assertThrows(CancellationException.class, () -> pending.get(10, TimeUnit.SECONDS));
+            var failure = ExpectedExceptionLogs.assertThrows(ExecutionException.class,
+                    () -> listing.get(30, TimeUnit.SECONDS));
+            assertInstanceOf(JsonRpcException.class, failure.getCause());
         }
     }
 

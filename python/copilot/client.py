@@ -7258,6 +7258,7 @@ class CopilotClient:
         with self._github_token_providers_lock:
             self._github_token_providers.clear()
         for session in sessions:
+            session._transport_closed = True
             session._clear_skill_provider()
             session._register_memory_store(None)
         client = self._client
@@ -7271,6 +7272,8 @@ class CopilotClient:
                     llm_inference_adapter.cancel_pending()
                 for session in sessions:
                     session._cancel_pending_external_tools()
+                    # Queued notifications were dispatched before this callback ran.
+                    session._retire_response_waits(keep_unadmitted=True)
                 self._cancel_pending_shell_authentication_requests()
 
             try:

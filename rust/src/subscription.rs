@@ -23,29 +23,32 @@
 //!
 //! The first subscription on a resumed session may begin with a lossless,
 //! ordered bootstrap prefix. Once its owner catches up, delivery switches
-//! atomically to the bounded live stream. See
+//! atomically to the live stream. See
 //! [`Session::subscribe`](crate::session::Session::subscribe) for the
 //! unbounded retention, eager ownership, cleanup, and router limits.
 //!
-//! Each live subscriber maintains its own finite queue. If a consumer cannot
-//! keep up, the oldest live events are dropped and the next call yields
-//! [`Lagged`](crate::subscription::Lagged) reporting how many events were skipped.
-//! Slow subscribers do not block the producer.
+//! Each live session subscriber owns an unbounded queue and receives every
+//! event in order; a slow subscriber does not block the producer or another
+//! subscriber, and one that stops reading keeps its backlog in memory until it
+//! is dropped. Only [`LifecycleSubscription`] still has a bounded buffer: when
+//! it falls behind, the next call yields [`Lagged`](crate::subscription::Lagged)
+//! with the number of skipped events.
 
 use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 
 use parking_lot::Mutex;
-use tokio::sync::broadcast::{Receiver, Sender, WeakSender};
+use tokio::sync::broadcast::Receiver;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::{Stream, StreamExt as _};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
+use crate::event_queue::{EventReceiver, EventSender, WeakEventSender};
 use crate::types::{SessionEvent, SessionLifecycleEvent};
 use crate::{Custom, Repr};
 
@@ -156,7 +159,7 @@ enum ResumeBootstrapState {
 /// the bootstrap owner observes an exact prefix without gaps or duplicates.
 pub(crate) struct ResumeBootstrap {
     state: Mutex<ResumeBootstrapState>,
-    live: WeakSender<Arc<SessionEvent>>,
+    live: WeakEventSender,
 }
 
 /// Releases only unclaimed events when the publishing task exits or unwinds.
@@ -169,7 +172,7 @@ impl Drop for ResumeBootstrapCleanup {
 }
 
 impl ResumeBootstrap {
-    pub(crate) fn new(event_tx: &Sender<Arc<SessionEvent>>) -> Arc<Self> {
+    pub(crate) fn new(event_tx: &EventSender) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(ResumeBootstrapState::Unclaimed(VecDeque::new())),
             live: event_tx.downgrade(),
@@ -180,7 +183,7 @@ impl ResumeBootstrap {
         ResumeBootstrapCleanup(self.clone())
     }
 
-    pub(crate) fn publish(&self, event_tx: &Sender<Arc<SessionEvent>>, event: Arc<SessionEvent>) {
+    pub(crate) fn publish(&self, event_tx: &EventSender, event: &Arc<SessionEvent>) {
         let mut state = self.state.lock();
         match &mut *state {
             ResumeBootstrapState::Unclaimed(events) | ResumeBootstrapState::Claimed(events) => {
@@ -188,24 +191,23 @@ impl ResumeBootstrap {
             }
             ResumeBootstrapState::Disabled => {}
         }
-        // Other observers stay live while the bootstrap owner catches up.
-        let _ = event_tx.send(event);
+        // Snapshot under the handoff lock, but wake observers only after
+        // releasing it: a waker may synchronously subscribe again.
+        let queues = event_tx.subscribers();
+        drop(state);
+        let _ = EventSender::send_to(queues, event);
     }
 
-    pub(crate) fn subscribe(
-        self: &Arc<Self>,
-        event_tx: &Sender<Arc<SessionEvent>>,
-    ) -> EventSubscription {
+    pub(crate) fn subscribe(self: &Arc<Self>, event_tx: &EventSender) -> EventSubscription {
         let mut state = self.state.lock();
         match &mut *state {
             ResumeBootstrapState::Unclaimed(events) => {
                 let events = std::mem::take(events);
                 *state = ResumeBootstrapState::Claimed(events);
-                EventSubscription {
+                EventSubscription::from_state(SubscriptionState {
                     inner: None,
                     bootstrap: Some(self.clone()),
-                    force_stop: None,
-                }
+                })
             }
             ResumeBootstrapState::Claimed(_) | ResumeBootstrapState::Disabled => {
                 EventSubscription::new(event_tx.subscribe())
@@ -213,10 +215,7 @@ impl ResumeBootstrap {
         }
     }
 
-    fn pop(
-        &self,
-        live: &mut Option<BroadcastStream<Arc<SessionEvent>>>,
-    ) -> Option<Arc<SessionEvent>> {
+    fn pop(&self, live: &mut Option<EventReceiver>) -> Option<Arc<SessionEvent>> {
         let mut state = self.state.lock();
         let ResumeBootstrapState::Claimed(events) = &mut *state else {
             return None;
@@ -224,13 +223,14 @@ impl ResumeBootstrap {
         if let Some(event) = events.pop_front() {
             return Some(event);
         }
-        // Subscribe under the publication lock, never replaying the broadcast
+        // Subscribe under the publication lock, never replaying the live
         // copy of an event already delivered from the bootstrap queue.
-        *live = self
-            .live
-            .upgrade()
-            .map(|sender| BroadcastStream::new(sender.subscribe()));
+        let sender = self.live.upgrade();
+        *live = sender.as_ref().map(EventSender::subscribe);
         *state = ResumeBootstrapState::Disabled;
+        // The last sender can wake receivers when dropped, too.
+        drop(state);
+        drop(sender);
         None
     }
 
@@ -259,42 +259,84 @@ impl ResumeBootstrap {
 /// Dropping its owner discards any unread bootstrap events.
 #[must_use = "dropping the subscription unsubscribes and discards any owned resume bootstrap backlog"]
 pub struct EventSubscription {
-    inner: Option<BroadcastStream<Arc<SessionEvent>>>,
+    state: Arc<SubscriptionSlot>,
+    force_stop: Option<ForceStop>,
+}
+
+struct ForceStop {
+    token: CancellationToken,
+    cancelled: Pin<Box<WaitForCancellationFutureOwned>>,
+}
+
+struct SubscriptionState {
+    inner: Option<EventReceiver>,
     bootstrap: Option<Arc<ResumeBootstrap>>,
-    force_stop: Option<Pin<Box<WaitForCancellationFutureOwned>>>,
+}
+
+type SubscriptionSlot = Mutex<Option<SubscriptionState>>;
+
+/// Client-owned weak registrations also cover subscriptions retained after
+/// their session's event loop exits. Force-stop releases them without polling.
+#[derive(Default)]
+pub(crate) struct SubscriptionRegistry {
+    subscriptions: Mutex<Vec<Weak<SubscriptionSlot>>>,
+}
+
+impl SubscriptionRegistry {
+    pub(crate) fn clear(&self) {
+        let subscriptions = std::mem::take(&mut *self.subscriptions.lock());
+        for subscription in subscriptions {
+            if let Some(subscription) = subscription.upgrade() {
+                let state = subscription.lock().take();
+                drop(state);
+            }
+        }
+    }
 }
 
 impl EventSubscription {
     pub(crate) fn closed() -> Self {
         Self {
-            inner: None,
-            bootstrap: None,
+            state: Arc::new(Mutex::new(None)),
             force_stop: None,
         }
     }
 
-    pub(crate) fn new(rx: Receiver<Arc<SessionEvent>>) -> Self {
+    pub(crate) fn new(rx: EventReceiver) -> Self {
+        Self::from_state(SubscriptionState {
+            inner: Some(rx),
+            bootstrap: None,
+        })
+    }
+
+    fn from_state(state: SubscriptionState) -> Self {
         Self {
-            inner: Some(BroadcastStream::new(rx)),
-            bootstrap: None,
+            state: Arc::new(Mutex::new(Some(state))),
             force_stop: None,
         }
     }
 
-    pub(crate) fn with_force_stop(mut self, force_stop: CancellationToken) -> Self {
-        self.force_stop = Some(Box::pin(force_stop.cancelled_owned()));
-        self
-    }
-
-    fn next_bootstrap_event(&mut self) -> Option<Arc<SessionEvent>> {
-        let event = self
-            .bootstrap
-            .as_ref()
-            .and_then(|bootstrap| bootstrap.pop(&mut self.inner));
-        if event.is_none() {
-            self.bootstrap = None;
+    pub(crate) fn with_force_stop(
+        mut self,
+        token: CancellationToken,
+        registry: &SubscriptionRegistry,
+    ) -> Self {
+        {
+            let mut subscriptions = registry.subscriptions.lock();
+            subscriptions.retain(|subscription| subscription.strong_count() != 0);
+            subscriptions.push(Arc::downgrade(&self.state));
         }
-        event
+        // Cancellation precedes registry cleanup, including when registration
+        // races force-stop or a prepared handle subscribes after it.
+        if token.is_cancelled() {
+            let state = self.state.lock().take();
+            drop(state);
+        }
+        self.force_stop = Some(ForceStop {
+            cancelled: Box::pin(token.clone().cancelled_owned()),
+            token,
+        });
+        self
     }
 
     /// Receive the next event.
@@ -302,8 +344,6 @@ impl EventSubscription {
     /// Returns:
     ///
     /// - `Ok(event)` for the next delivered event.
-    /// - [`RecvErrorKind::Lagged`] if live delivery fell behind; call again
-    ///   to continue from the next available live event.
     /// - [`RecvErrorKind::Closed`] once the producer is gone and any retained
     ///   events have been drained, or immediately after client force-stop.
     ///   Force-stop discards unread live and resume-bootstrap events.
@@ -311,8 +351,8 @@ impl EventSubscription {
     /// # Cancel safety
     ///
     /// **Cancel-safe.** Bootstrap events are removed before the future's
-    /// first suspension point. Once live delivery begins, this wraps a
-    /// cancel-safe `tokio::sync::broadcast::Receiver` via `BroadcastStream`.
+    /// first suspension point. Once live delivery begins, an event leaves the
+    /// subscriber's queue only on the poll that returns it.
     pub async fn recv(&mut self) -> Result<SessionEvent, RecvError> {
         match self.next().await {
             Some(Ok(event)) => Ok(event),
@@ -326,36 +366,54 @@ impl Stream for EventSubscription {
     type Item = Result<SessionEvent, Lagged>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        if self
-            .force_stop
-            .as_mut()
-            .is_some_and(|force_stop| force_stop.as_mut().poll(cx).is_ready())
-        {
-            self.force_stop = None;
-            self.inner = None;
-            if let Some(bootstrap) = self.bootstrap.take() {
-                bootstrap.abandon();
-            }
+        if self.force_stop.as_mut().is_some_and(|force_stop| {
+            force_stop.token.is_cancelled() || force_stop.cancelled.as_mut().poll(cx).is_ready()
+        }) {
+            let state = self.state.lock().take();
+            drop(state);
             return Poll::Ready(None);
         }
-        if let Some(event) = self.next_bootstrap_event() {
-            return Poll::Ready(Some(Ok(Arc::unwrap_or_clone(event))));
-        }
-        let Some(inner) = self.inner.as_mut() else {
+        // Poll without our mutex: Tokio may invoke the caller's waker
+        // synchronously, including when its cooperative budget is exhausted.
+        let Some(mut state) = self.state.lock().take() else {
             return Poll::Ready(None);
         };
-        match Pin::new(inner).poll_next(cx) {
-            Poll::Ready(Some(Ok(event))) => Poll::Ready(Some(Ok(Arc::unwrap_or_clone(event)))),
-            Poll::Ready(Some(Err(BroadcastStreamRecvError::Lagged(n)))) => {
-                Poll::Ready(Some(Err(Lagged(n))))
-            }
-            Poll::Ready(None) => Poll::Ready(None),
-            Poll::Pending => Poll::Pending,
+        let result = state.poll_next(cx);
+        let mut slot = self.state.lock();
+        if self
+            .force_stop
+            .as_ref()
+            .is_some_and(|force_stop| force_stop.token.is_cancelled())
+        {
+            drop(slot);
+            drop(state);
+            return Poll::Ready(None);
         }
+        *slot = Some(state);
+        result
     }
 }
 
-impl Drop for EventSubscription {
+impl SubscriptionState {
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<SessionEvent, Lagged>>> {
+        let event = self
+            .bootstrap
+            .as_ref()
+            .and_then(|bootstrap| bootstrap.pop(&mut self.inner));
+        if let Some(event) = event {
+            return Poll::Ready(Some(Ok(Arc::unwrap_or_clone(event))));
+        }
+        self.bootstrap = None;
+        let Some(inner) = self.inner.as_mut() else {
+            return Poll::Ready(None);
+        };
+        inner
+            .poll_recv(cx)
+            .map(|event| event.map(|event| Ok(Arc::unwrap_or_clone(event))))
+    }
+}
+
+impl Drop for SubscriptionState {
     fn drop(&mut self) {
         if let Some(bootstrap) = &self.bootstrap {
             bootstrap.abandon();

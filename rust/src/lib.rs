@@ -35,6 +35,8 @@ pub mod discovery;
 pub(crate) mod embeddedcli;
 mod enum_serde;
 mod errors;
+/// Per-subscriber unbounded session event queues.
+pub(crate) mod event_queue;
 mod extension_host_state;
 pub use extension_host_state::ExtensionHostStateSubscription;
 /// Connection-level extension launch profile provider.
@@ -1546,6 +1548,7 @@ struct ClientInner {
     child: Arc<parking_lot::Mutex<Option<process_tree::OwnedProcess>>>,
     owns_stdio: bool,
     force_stop_requested: tokio_util::sync::CancellationToken,
+    session_subscriptions: subscription::SubscriptionRegistry,
     /// Ends the exit watcher: cancelled when stop, force stop or drop takes
     /// over the child.
     stop_child_watch: tokio_util::sync::CancellationToken,
@@ -2981,6 +2984,7 @@ impl Client {
                 child: Arc::new(parking_lot::Mutex::new(child)),
                 owns_stdio,
                 force_stop_requested: tokio_util::sync::CancellationToken::new(),
+                session_subscriptions: subscription::SubscriptionRegistry::default(),
                 stop_child_watch: tokio_util::sync::CancellationToken::new(),
                 #[cfg(feature = "in-process")]
                 ffi_host: parking_lot::Mutex::new(None),
@@ -4707,6 +4711,7 @@ impl Client {
             }
         }
         self.inner.force_stop_requested.cancel();
+        self.inner.session_subscriptions.clear();
         self.inner.rpc.force_close();
         #[cfg(feature = "in-process")]
         {

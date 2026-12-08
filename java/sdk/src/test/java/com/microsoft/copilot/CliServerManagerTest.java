@@ -4,6 +4,8 @@
 
 package com.microsoft.copilot;
 
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
+
 import com.microsoft.copilot.rpc.ClientObservabilityOptions;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,6 +39,7 @@ import com.microsoft.copilot.rpc.TelemetryConfig;
  * connectToServer, resolveCliCommand and process-environment coverage gaps
  * identified by JaCoCo.
  */
+@CaptureExpectedExceptions
 class CliServerManagerTest {
 
     @Test

@@ -172,6 +172,7 @@ class StructuredOutputE2ETest {
     }
 
     @Test
+    @CaptureExpectedExceptions
     void rejectsInvalidFormatsBeforeAdmission() throws Exception {
         ctx.initializeProxy();
         try (var client = ctx.createClient(); var session = client.createSession(config()).get()) {
@@ -180,13 +181,13 @@ class StructuredOutputE2ETest {
                 if (event instanceof UserMessageEvent || event instanceof SessionErrorEvent)
                     admitted.incrementAndGet();
             })) {
-                var immediate = assertThrows(IllegalArgumentException.class,
+                var immediate = ExpectedExceptionLogs.assertThrows(IllegalArgumentException.class,
                         () -> session.sendAndWait(
                                 new MessageOptions().setPrompt("Must not be admitted").setMode("immediate"),
                                 Answer.class).get(30, TimeUnit.SECONDS));
                 assertTrue(immediate.getMessage().contains("immediate"));
                 var schema = Map.<String, Object>of("type", "object", "description", "x".repeat(32 * 1024 * 1024));
-                var oversized = assertThrows(java.util.concurrent.ExecutionException.class,
+                var oversized = ExpectedExceptionLogs.assertThrows(java.util.concurrent.ExecutionException.class,
                         () -> session.sendAndWait(
                                 new MessageOptions().setPrompt("Must not be admitted").setResponseSchema(schema))
                                 .get(30, TimeUnit.SECONDS));
@@ -196,7 +197,7 @@ class StructuredOutputE2ETest {
                                 Map.of("type", "json_schema", "jsonSchema",
                                         Map.of("name", "response", "schema", schema))),
                         SessionSendMessagesParams.class);
-                var batch = assertThrows(java.util.concurrent.ExecutionException.class,
+                var batch = ExpectedExceptionLogs.assertThrows(java.util.concurrent.ExecutionException.class,
                         () -> session.getRpc().sendMessages(params).get(30, TimeUnit.SECONDS));
                 assertTrue(batch.getCause().getMessage().contains("32 MiB"));
                 assertTrue(session.getRpc().queue.pendingItems().get(30, TimeUnit.SECONDS).items().isEmpty());

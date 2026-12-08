@@ -18,7 +18,7 @@ fn test_canvas_session() -> CanvasSession {
         std::path::PathBuf::from("."),
     )
     .expect("client");
-    let (event_tx, _rx) = tokio::sync::broadcast::channel(1);
+    let (event_tx, _rx) = crate::event_queue::channel();
     CanvasSession::new(
         SessionId::from("s1"),
         client,

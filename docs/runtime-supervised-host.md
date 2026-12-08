@@ -164,6 +164,13 @@ owning SDK client. Rust supplies a request-scoped `Client` for that purpose.
 The host then attaches to the same runtime session through its existing separate
 connection. Tool and hook functions stay in your application.
 
+All six SDKs validate factory preservation of `includedBuiltinSkills`, including
+allowlists applied through `session.options.update` after create or resume. The
+runtime admits this post-create setting before the SDK validates the result.
+Empty and populated allowlists must both be preserved. For a newly created or
+resumed session, omitting a host-selected empty allowlist is accepted only when
+empty mode actually applies its `[]` default; other omissions or changes are rejected.
+
 <details open>
 <summary><strong>TypeScript</strong></summary>
 

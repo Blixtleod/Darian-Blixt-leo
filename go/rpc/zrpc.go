@@ -28083,6 +28083,60 @@ type PolicyHelperHelpLink struct {
 	URL string `json:"url"`
 }
 
+// Start or replace the runtime-owned pull request automation controller for the session.
+// Experimental: PrAutoStartRequest is part of an experimental API and may change or be
+// removed.
+type PrAutoStartRequest struct {
+	// Target goal for the pull request automation loop.
+	Goal PrAutoGoal `json:"goal"`
+	// Optional GitHub host name (defaults to github.com).
+	Host *string `json:"host,omitempty"`
+	// Optional additional user instructions carried into bounded action turns.
+	Instructions *string `json:"instructions,omitempty"`
+	// Pull request number.
+	Number int64 `json:"number"`
+	// GitHub repository owner (organization or user login).
+	Owner string `json:"owner"`
+	// GitHub repository name.
+	Repo string `json:"repo"`
+}
+
+// Current status of the session's runtime-owned pull request automation controller.
+// Experimental: PrAutoStatusResult is part of an experimental API and may change or be
+// removed.
+type PrAutoStatusResult struct {
+	// Whether a pull request automation controller is currently active.
+	Active bool `json:"active"`
+	// Reason the controller is blocked, when state is blocked.
+	BlockedReason *string `json:"blockedReason,omitempty"`
+	// Target goal for the watched pull request, when configured.
+	Goal *PrAutoGoal `json:"goal,omitempty"`
+	// Most recently observed pull request head commit SHA.
+	HeadSha *string `json:"headSha,omitempty"`
+	// Pull request number, when configured.
+	Number *int64 `json:"number,omitempty"`
+	// Repository owner for the watched pull request, when configured.
+	Owner *string `json:"owner,omitempty"`
+	// Repository name for the watched pull request, when configured.
+	Repo *string `json:"repo,omitempty"`
+	// Current lifecycle state of the controller.
+	State PrAutoState `json:"state"`
+	// Concise human-readable status summary.
+	Summary *string `json:"summary,omitempty"`
+	// Current wake transport mode.
+	TransportMode *PrAutoTransportMode `json:"transportMode,omitempty"`
+}
+
+// Result of stopping the session's runtime-owned pull request automation controller.
+// Experimental: PrAutoStopResult is part of an experimental API and may change or be
+// removed.
+type PrAutoStopResult struct {
+	// Controller status after stop.
+	Status PrAutoStatusResult `json:"status"`
+	// Whether an active controller was running and stopped by this call.
+	Stopped bool `json:"stopped"`
+}
+
 // An account offered by the original login persistence operation.
 // Experimental: ProcessLoginAccount is part of an experimental API and may change or be
 // removed.
@@ -51929,6 +51983,51 @@ const (
 	PluginInstallStagingModeDestinationSibling PluginInstallStagingMode = "destination_sibling"
 	// A sibling of the installed-plugins root, outside the recursively watched tree.
 	PluginInstallStagingModeExternal PluginInstallStagingMode = "external"
+)
+
+// Target completion goal for a runtime-owned pull request automation controller.
+// Experimental: PrAutoGoal is part of an experimental API and may change or be removed.
+type PrAutoGoal string
+
+const (
+	// Drive the pull request to green checks, resolved feedback, and no merge conflicts without
+	// merging.
+	PrAutoGoalGreen PrAutoGoal = "green"
+	// Drive the pull request to green and merge it once all requirements pass.
+	PrAutoGoalMerge PrAutoGoal = "merge"
+)
+
+// Lifecycle state of the session's runtime-owned pull request automation controller.
+// Experimental: PrAutoState is part of an experimental API and may change or be removed.
+type PrAutoState string
+
+const (
+	// The controller identified an actionable change for the current pull request head.
+	PrAutoStateActionPending PrAutoState = "actionPending"
+	// The controller stopped because human intervention or an external prerequisite is required.
+	PrAutoStateBlocked PrAutoState = "blocked"
+	// The pull request reached its requested goal.
+	PrAutoStateComplete PrAutoState = "complete"
+	// No pull request automation controller is active for this session.
+	PrAutoStateIdle PrAutoState = "idle"
+	// The controller is watching the pull request for state changes.
+	PrAutoStateObserving PrAutoState = "observing"
+	// The controller was explicitly stopped.
+	PrAutoStateStopped PrAutoState = "stopped"
+)
+
+// Current wake transport mode for the pull request automation controller.
+// Experimental: PrAutoTransportMode is part of an experimental API and may change or be
+// removed.
+type PrAutoTransportMode string
+
+const (
+	// No wake transport is currently running.
+	PrAutoTransportModeInactive PrAutoTransportMode = "inactive"
+	// Using paced polling because the event stream is unavailable or disabled.
+	PrAutoTransportModePollingFallback PrAutoTransportMode = "pollingFallback"
+	// Listening for real-time GitHub pull request events over server-sent events.
+	PrAutoTransportModeSSE PrAutoTransportMode = "sse"
 )
 
 // Experimental: ProtocolAppendMode is part of an experimental API and may change or be
@@ -81210,6 +81309,86 @@ func (a *InternalPluginsAPI) ResolveActivation(ctx context.Context) (*SessionPlu
 	return &result, nil
 }
 
+// Experimental: InternalPrAutoAPI contains experimental APIs that may change or be removed.
+type InternalPrAutoAPI internalSessionAPI
+
+// Starts or replaces the runtime-owned pull request automation controller for the session.
+//
+// RPC method: session.prAuto.start.
+//
+// Parameters: Start or replace the runtime-owned pull request automation controller for the
+// session.
+//
+// Returns: Current status of the session's runtime-owned pull request automation controller.
+// Internal: Start is part of the SDK's internal handshake/plumbing; external callers should
+// not use it.
+func (a *InternalPrAutoAPI) Start(ctx context.Context, params *PrAutoStartRequest) (*PrAutoStatusResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["goal"] = params.Goal
+		if params.Host != nil {
+			req["host"] = *params.Host
+		}
+		if params.Instructions != nil {
+			req["instructions"] = *params.Instructions
+		}
+		req["number"] = params.Number
+		req["owner"] = params.Owner
+		req["repo"] = params.Repo
+	}
+	raw, err := a.client.Request(ctx, "session.prAuto.start", req)
+	if err != nil {
+		return nil, err
+	}
+	var result PrAutoStatusResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Status returns the current status of the session's runtime-owned pull request automation
+// controller.
+//
+// RPC method: session.prAuto.status.
+//
+// Returns: Current status of the session's runtime-owned pull request automation controller.
+// Internal: Status is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalPrAutoAPI) Status(ctx context.Context) (*PrAutoStatusResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.prAuto.status", req)
+	if err != nil {
+		return nil, err
+	}
+	var result PrAutoStatusResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Stops the session's runtime-owned pull request automation controller.
+//
+// RPC method: session.prAuto.stop.
+//
+// Returns: Result of stopping the session's runtime-owned pull request automation
+// controller.
+// Internal: Stop is part of the SDK's internal handshake/plumbing; external callers should
+// not use it.
+func (a *InternalPrAutoAPI) Stop(ctx context.Context) (*PrAutoStopResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.prAuto.stop", req)
+	if err != nil {
+		return nil, err
+	}
+	var result PrAutoStopResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // Experimental: InternalProviderAPI contains experimental APIs that may change or be
 // removed.
 type InternalProviderAPI internalSessionAPI
@@ -82432,6 +82611,7 @@ type InternalSessionRPC struct {
 	Permissions     *InternalPermissionsAPI
 	Persistence     *InternalPersistenceAPI
 	Plugins         *InternalPluginsAPI
+	PrAuto          *InternalPrAutoAPI
 	Provider        *InternalProviderAPI
 	Queue           *InternalQueueAPI
 	Remote          *InternalRemoteAPI
@@ -82645,6 +82825,7 @@ func NewInternalSessionRPC(client *jsonrpc2.Client, sessionID string) *InternalS
 	r.Permissions = (*InternalPermissionsAPI)(&r.common)
 	r.Persistence = (*InternalPersistenceAPI)(&r.common)
 	r.Plugins = (*InternalPluginsAPI)(&r.common)
+	r.PrAuto = (*InternalPrAutoAPI)(&r.common)
 	r.Provider = (*InternalProviderAPI)(&r.common)
 	r.Queue = (*InternalQueueAPI)(&r.common)
 	r.Remote = (*InternalRemoteAPI)(&r.common)

@@ -55899,6 +55899,125 @@ internal sealed class ScheduleStopRequest
     public string SessionId { get; set; } = string.Empty;
 }
 
+/// <summary>Current status of the session's runtime-owned pull request automation controller.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class PrAutoStatusResult
+{
+    /// <summary>Whether a pull request automation controller is currently active.</summary>
+    [JsonPropertyName("active")]
+    public bool Active { get; set; }
+
+    /// <summary>Reason the controller is blocked, when state is blocked.</summary>
+    [JsonPropertyName("blockedReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BlockedReason { get; set; }
+
+    /// <summary>Target goal for the watched pull request, when configured.</summary>
+    [JsonPropertyName("goal")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrAutoGoal? Goal { get; set; }
+
+    /// <summary>Most recently observed pull request head commit SHA.</summary>
+    [JsonPropertyName("headSha")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HeadSha { get; set; }
+
+    /// <summary>Pull request number, when configured.</summary>
+    [JsonPropertyName("number")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Number { get; set; }
+
+    /// <summary>Repository owner for the watched pull request, when configured.</summary>
+    [JsonPropertyName("owner")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Owner { get; set; }
+
+    /// <summary>Repository name for the watched pull request, when configured.</summary>
+    [JsonPropertyName("repo")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repo { get; set; }
+
+    /// <summary>Current lifecycle state of the controller.</summary>
+    [JsonPropertyName("state")]
+    public PrAutoState State { get; set; }
+
+    /// <summary>Concise human-readable status summary.</summary>
+    [JsonPropertyName("summary")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Summary { get; set; }
+
+    /// <summary>Current wake transport mode.</summary>
+    [JsonPropertyName("transportMode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrAutoTransportMode? TransportMode { get; set; }
+}
+
+/// <summary>Start or replace the runtime-owned pull request automation controller for the session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class PrAutoStartRequest
+{
+    /// <summary>Target goal for the pull request automation loop.</summary>
+    [JsonPropertyName("goal")]
+    public PrAutoGoal Goal { get; set; }
+
+    /// <summary>Optional GitHub host name (defaults to github.com).</summary>
+    [JsonPropertyName("host")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Host { get; set; }
+
+    /// <summary>Optional additional user instructions carried into bounded action turns.</summary>
+    [JsonPropertyName("instructions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Instructions { get; set; }
+
+    /// <summary>Pull request number.</summary>
+    [JsonPropertyName("number")]
+    public long Number { get; set; }
+
+    /// <summary>GitHub repository owner (organization or user login).</summary>
+    [JsonPropertyName("owner")]
+    public string Owner { get; set; } = string.Empty;
+
+    /// <summary>GitHub repository name.</summary>
+    [JsonPropertyName("repo")]
+    public string Repo { get; set; } = string.Empty;
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionPrAutoStatusRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Result of stopping the session's runtime-owned pull request automation controller.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class PrAutoStopResult
+{
+    /// <summary>Controller status after stop.</summary>
+    [JsonPropertyName("status")]
+    public PrAutoStatusResult Status { get => field ??= new(); set; }
+
+    /// <summary>Whether an active controller was running and stopped by this call.</summary>
+    [JsonPropertyName("stopped")]
+    public bool Stopped { get; set; }
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionPrAutoStopRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
 /// <summary>Identifies the target session.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SessionCafeMetricsAttachRequest
@@ -81558,6 +81677,210 @@ public readonly struct SessionVisibilityStatus : IEquatable<SessionVisibilitySta
 }
 
 
+/// <summary>Target completion goal for a runtime-owned pull request automation controller.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct PrAutoGoal : IEquatable<PrAutoGoal>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="PrAutoGoal"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="PrAutoGoal"/>.</param>
+    [JsonConstructor]
+    public PrAutoGoal(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="PrAutoGoal"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>Drive the pull request to green checks, resolved feedback, and no merge conflicts without merging.</summary>
+    public static PrAutoGoal Green { get; } = new("green");
+
+    /// <summary>Drive the pull request to green and merge it once all requirements pass.</summary>
+    public static PrAutoGoal Merge { get; } = new("merge");
+
+    /// <summary>Returns a value indicating whether two <see cref="PrAutoGoal"/> instances are equivalent.</summary>
+    public static bool operator ==(PrAutoGoal left, PrAutoGoal right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="PrAutoGoal"/> instances are not equivalent.</summary>
+    public static bool operator !=(PrAutoGoal left, PrAutoGoal right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is PrAutoGoal other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(PrAutoGoal other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{PrAutoGoal}"/> for serializing <see cref="PrAutoGoal"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<PrAutoGoal>
+    {
+        /// <inheritdoc />
+        public override PrAutoGoal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, PrAutoGoal value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(PrAutoGoal));
+        }
+    }
+}
+
+
+/// <summary>Lifecycle state of the session's runtime-owned pull request automation controller.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct PrAutoState : IEquatable<PrAutoState>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="PrAutoState"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="PrAutoState"/>.</param>
+    [JsonConstructor]
+    public PrAutoState(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="PrAutoState"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>No pull request automation controller is active for this session.</summary>
+    public static PrAutoState Idle { get; } = new("idle");
+
+    /// <summary>The controller is watching the pull request for state changes.</summary>
+    public static PrAutoState Observing { get; } = new("observing");
+
+    /// <summary>The controller identified an actionable change for the current pull request head.</summary>
+    public static PrAutoState ActionPending { get; } = new("actionPending");
+
+    /// <summary>The controller stopped because human intervention or an external prerequisite is required.</summary>
+    public static PrAutoState Blocked { get; } = new("blocked");
+
+    /// <summary>The pull request reached its requested goal.</summary>
+    public static PrAutoState Complete { get; } = new("complete");
+
+    /// <summary>The controller was explicitly stopped.</summary>
+    public static PrAutoState Stopped { get; } = new("stopped");
+
+    /// <summary>Returns a value indicating whether two <see cref="PrAutoState"/> instances are equivalent.</summary>
+    public static bool operator ==(PrAutoState left, PrAutoState right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="PrAutoState"/> instances are not equivalent.</summary>
+    public static bool operator !=(PrAutoState left, PrAutoState right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is PrAutoState other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(PrAutoState other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{PrAutoState}"/> for serializing <see cref="PrAutoState"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<PrAutoState>
+    {
+        /// <inheritdoc />
+        public override PrAutoState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, PrAutoState value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(PrAutoState));
+        }
+    }
+}
+
+
+/// <summary>Current wake transport mode for the pull request automation controller.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct PrAutoTransportMode : IEquatable<PrAutoTransportMode>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="PrAutoTransportMode"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="PrAutoTransportMode"/>.</param>
+    [JsonConstructor]
+    public PrAutoTransportMode(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="PrAutoTransportMode"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>Listening for real-time GitHub pull request events over server-sent events.</summary>
+    public static PrAutoTransportMode Sse { get; } = new("sse");
+
+    /// <summary>Using paced polling because the event stream is unavailable or disabled.</summary>
+    public static PrAutoTransportMode PollingFallback { get; } = new("pollingFallback");
+
+    /// <summary>No wake transport is currently running.</summary>
+    public static PrAutoTransportMode Inactive { get; } = new("inactive");
+
+    /// <summary>Returns a value indicating whether two <see cref="PrAutoTransportMode"/> instances are equivalent.</summary>
+    public static bool operator ==(PrAutoTransportMode left, PrAutoTransportMode right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="PrAutoTransportMode"/> instances are not equivalent.</summary>
+    public static bool operator !=(PrAutoTransportMode left, PrAutoTransportMode right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is PrAutoTransportMode other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(PrAutoTransportMode other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{PrAutoTransportMode}"/> for serializing <see cref="PrAutoTransportMode"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<PrAutoTransportMode>
+    {
+        /// <inheritdoc />
+        public override PrAutoTransportMode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, PrAutoTransportMode value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(PrAutoTransportMode));
+        }
+    }
+}
+
+
 /// <summary>The export purpose that selects existing account policy and error messages.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 [JsonConverter(typeof(Converter))]
@@ -91488,6 +91811,12 @@ public sealed class SessionRpc
         Interlocked.CompareExchange(ref field, new(_session), null) ??
         field;
 
+    /// <summary>PrAuto APIs.</summary>
+    internal PrAutoApi PrAuto =>
+        field ??
+        Interlocked.CompareExchange(ref field, new(_session), null) ??
+        field;
+
     /// <summary>CafeMetrics APIs.</summary>
     internal CafeMetricsApi CafeMetrics =>
         field ??
@@ -99215,6 +99544,59 @@ public sealed class ScheduleApi
     }
 }
 
+/// <summary>Provides session-scoped PrAuto APIs.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class PrAutoApi
+{
+    private readonly CopilotSession _session;
+
+    internal PrAutoApi(CopilotSession session)
+    {
+        _session = session;
+    }
+
+    /// <summary>Starts or replaces the runtime-owned pull request automation controller for the session.</summary>
+    /// <param name="owner">GitHub repository owner (organization or user login).</param>
+    /// <param name="repo">GitHub repository name.</param>
+    /// <param name="number">Pull request number.</param>
+    /// <param name="goal">Target goal for the pull request automation loop.</param>
+    /// <param name="host">Optional GitHub host name (defaults to github.com).</param>
+    /// <param name="instructions">Optional additional user instructions carried into bounded action turns.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Current status of the session's runtime-owned pull request automation controller.</returns>
+    internal async Task<PrAutoStatusResult> StartAsync(string owner, string repo, long number, PrAutoGoal goal, string? host = null, string? instructions = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(repo);
+        _session.ThrowIfDisposed();
+
+        var request = new PrAutoStartRequest { SessionId = _session.SessionId, Owner = owner, Repo = repo, Number = number, Goal = goal, Host = host, Instructions = instructions };
+        return await CopilotClient.InvokeRpcAsync<PrAutoStatusResult>(_session.Rpc, "session.prAuto.start", [request], cancellationToken);
+    }
+
+    /// <summary>Returns the current status of the session's runtime-owned pull request automation controller.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Current status of the session's runtime-owned pull request automation controller.</returns>
+    internal async Task<PrAutoStatusResult> StatusAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionPrAutoStatusRequest { SessionId = _session.SessionId };
+        return await CopilotClient.InvokeRpcAsync<PrAutoStatusResult>(_session.Rpc, "session.prAuto.status", [request], cancellationToken);
+    }
+
+    /// <summary>Stops the session's runtime-owned pull request automation controller.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Result of stopping the session's runtime-owned pull request automation controller.</returns>
+    internal async Task<PrAutoStopResult> StopAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionPrAutoStopRequest { SessionId = _session.SessionId };
+        return await CopilotClient.InvokeRpcAsync<PrAutoStopResult>(_session.Rpc, "session.prAuto.stop", [request], cancellationToken);
+    }
+}
+
 /// <summary>Provides session-scoped CafeMetrics APIs.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class CafeMetricsApi
@@ -101781,6 +102163,9 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(PluginsUninstallRequestWithSession))]
 [JsonSerializable(typeof(PluginsUpdateRequest))]
 [JsonSerializable(typeof(PluginsUpdateRequestWithSession))]
+[JsonSerializable(typeof(PrAutoStartRequest))]
+[JsonSerializable(typeof(PrAutoStatusResult))]
+[JsonSerializable(typeof(PrAutoStopResult))]
 [JsonSerializable(typeof(ProcessLoginAccount))]
 [JsonSerializable(typeof(ProcessLoginContext))]
 [JsonSerializable(typeof(ProcessLoginPersistence))]
@@ -102352,6 +102737,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionPluginsRetryManagedRequest))]
 [JsonSerializable(typeof(SessionPluginsRetryManagedRequestWithSession))]
 [JsonSerializable(typeof(SessionPluginsRetryManagedResult))]
+[JsonSerializable(typeof(SessionPrAutoStatusRequest))]
+[JsonSerializable(typeof(SessionPrAutoStopRequest))]
 [JsonSerializable(typeof(SessionProviderGetEndpointRequest))]
 [JsonSerializable(typeof(SessionProviderGetEndpointRequestWithSession))]
 [JsonSerializable(typeof(SessionProviderGetSelectedModelUsageStatusRequest))]

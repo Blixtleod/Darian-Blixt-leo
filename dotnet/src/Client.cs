@@ -1249,10 +1249,10 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             }
             throw;
         }
-        return new AppliedSessionOptions(skipCustomInstructions, coauthorEnabled, manageScheduleEnabled);
+        return new AppliedSessionOptions(skipCustomInstructions, coauthorEnabled, manageScheduleEnabled, includedBuiltinSkills?.ToArray());
     }
 
-    private sealed record AppliedSessionOptions(bool? SkipCustomInstructions, bool? CoauthorEnabled, bool? ManageScheduleEnabled);
+    private sealed record AppliedSessionOptions(bool? SkipCustomInstructions, bool? CoauthorEnabled, bool? ManageScheduleEnabled, string[]? IncludedBuiltinSkills);
 
     /// <summary>
     /// Creates a new Copilot session with the specified configuration.

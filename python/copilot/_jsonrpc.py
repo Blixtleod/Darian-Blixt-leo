@@ -264,6 +264,7 @@ class JsonRpcClient:
         timeout: float | None = None,
         *,
         on_response_inline: Callable[[Any], None] | None = None,
+        response_future: asyncio.Future[Any] | None = None,
     ) -> Any:
         """
         Send a JSON-RPC request and wait for the response.
@@ -281,6 +282,8 @@ class JsonRpcClient:
                 subsequent notification on the same connection is dispatched.
                 The callback receives the parsed JSON result. If the callback
                 raises, the exception is propagated to the awaiter.
+            response_future: Optional loop-owned future to receive the parsed
+                reply even if the request is still awaiting its write.
 
         Returns:
             The result from the response
@@ -300,7 +303,7 @@ class JsonRpcClient:
         with self._pending_lock:
             if self._process_exit_error is not None:
                 raise ProcessExitedError(self._process_exit_error)
-            future = self._loop.create_future()
+            future = response_future if response_future is not None else self._loop.create_future()
             self.pending_requests[request_id] = future
             if on_response_inline is not None:
                 self._pending_inline_callbacks[request_id] = on_response_inline
@@ -373,15 +376,15 @@ class JsonRpcClient:
                             break
                 cleanup.result()
                 raise
-            if completion_cancellation is not None:
+            if completion_cancellation is not None and (not future.done() or future.cancelled()):
                 completion_cancellation.cancelled.set()
-            if completion_cancellation is not None and completion_cancellation.written.is_set():
-                # A blocked peer must not extend the caller's cancellation.
-                cancellation = asyncio.create_task(
-                    self.notify("$/cancelRequest", {"id": request_id})
-                )
-                self._completion_cancellations.add(cancellation)
-                cancellation.add_done_callback(self._completion_cancellation_finished)
+                if completion_cancellation.written.is_set():
+                    # A blocked peer must not extend the caller's cancellation.
+                    cancellation = asyncio.create_task(
+                        self.notify("$/cancelRequest", {"id": request_id})
+                    )
+                    self._completion_cancellations.add(cancellation)
+                    cancellation.add_done_callback(self._completion_cancellation_finished)
             _log_request_timing(logging.DEBUG, request_start, method, request_id, "canceled")
             raise
         except Exception:

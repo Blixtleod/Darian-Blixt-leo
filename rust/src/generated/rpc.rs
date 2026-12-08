@@ -1300,6 +1300,9 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["schedule", "rearmSelfPaced"],
     ),
     ("session.schedule.stop", &["schedule", "stop"]),
+    ("session.prAuto.start", &["prAuto", "start"]),
+    ("session.prAuto.status", &["prAuto", "status"]),
+    ("session.prAuto.stop", &["prAuto", "stop"]),
     ("session.cafeMetrics.attach", &["cafeMetrics", "attach"]),
     ("session.cafeMetrics.detach", &["cafeMetrics", "detach"]),
     ("session.mcpSource.ideClient", &["mcpSource", "ideClient"]),
@@ -18623,6 +18626,13 @@ impl<'a> SessionRpc<'a> {
         }
     }
 
+    /// `session.prAuto.*` sub-namespace.
+    pub(crate) fn pr_auto(&self) -> SessionRpcPrAuto<'a> {
+        SessionRpcPrAuto {
+            session: self.session,
+        }
+    }
+
     /// `session.provider.*` sub-namespace.
     pub fn provider(&self) -> SessionRpcProvider<'a> {
         SessionRpcProvider {
@@ -29332,6 +29342,91 @@ impl<'a> SessionRpcPluginsMarketplaces<'a> {
                 rpc_methods::SESSION_PLUGINS_MARKETPLACES_CHECKUPDATE,
                 Some(wire_params),
             )
+            .await
+    }
+}
+
+/// `session.prAuto.*` RPCs.
+#[derive(Clone, Copy)]
+pub(crate) struct SessionRpcPrAuto<'a> {
+    pub(crate) session: &'a dyn SessionRpcTarget,
+}
+
+impl<'a> SessionRpcPrAuto<'a> {
+    /// Starts or replaces the runtime-owned pull request automation controller for the session.
+    ///
+    /// Wire method: `session.prAuto.start`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Start or replace the runtime-owned pull request automation controller for the session.
+    ///
+    /// # Returns
+    ///
+    /// Current status of the session's runtime-owned pull request automation controller.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn start(
+        &self,
+        params: PrAutoStartRequest,
+    ) -> Result<PrAutoStatusResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(rpc_methods::SESSION_PRAUTO_START, Some(wire_params))
+            .await
+    }
+
+    /// Returns the current status of the session's runtime-owned pull request automation controller.
+    ///
+    /// Wire method: `session.prAuto.status`.
+    ///
+    /// # Returns
+    ///
+    /// Current status of the session's runtime-owned pull request automation controller.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn status(&self) -> Result<PrAutoStatusResult, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(rpc_methods::SESSION_PRAUTO_STATUS, Some(wire_params))
+            .await
+    }
+
+    /// Stops the session's runtime-owned pull request automation controller.
+    ///
+    /// Wire method: `session.prAuto.stop`.
+    ///
+    /// # Returns
+    ///
+    /// Result of stopping the session's runtime-owned pull request automation controller.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn stop(&self) -> Result<PrAutoStopResult, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(rpc_methods::SESSION_PRAUTO_STOP, Some(wire_params))
             .await
     }
 }

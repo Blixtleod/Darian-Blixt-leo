@@ -188,6 +188,7 @@ function groupHostSessionSettings(
         memory: ["state", "memory"],
         pluginDirectories: ["plugins", "directories"],
         skillDirectories: ["skills", "directories"],
+        includedBuiltinSkills: ["skills", "includedBuiltinSkills"],
         agentDirectories: ["agents", "directories"],
         hookDirectories: ["hooks", "directories"],
         instructionDirectories: ["instructions", "directories"],
@@ -2496,10 +2497,10 @@ export class CopilotClient {
      * in empty mode. `skills.includedBuiltinSkills` defaults to `[]`, but callers can
      * explicitly allow selected runtime-bundled skills.
      */
-    private async updateSessionOptionsForMode(
+    private async updateSessionOptionsForMode<T extends SessionOptionsBase>(
         session: CopilotSession,
-        config: SessionOptionsBase
-    ): Promise<void> {
+        config: T
+    ): Promise<T> {
         const patch: SessionUpdateOptionsParams = {};
         if (this.options.mode === "empty") {
             patch.instructions = {
@@ -2527,7 +2528,7 @@ export class CopilotClient {
                 patch.skills = { includedBuiltinSkills: [...config.skills.includedBuiltinSkills] };
         }
         if (Object.keys(patch).length === 0) {
-            return;
+            return config;
         }
         try {
             await session.rpc.options.update(patch);
@@ -2543,6 +2544,33 @@ export class CopilotClient {
             }
             throw e;
         }
+        if (this.hostHandoffs.size === 0) {
+            return config;
+        }
+        // Handoff validation must observe applied defaults, not just caller input.
+        return {
+            ...config,
+            instructions: {
+                ...config.instructions,
+                skipCustomInstructions:
+                    patch.instructions?.skipCustomInstructions ??
+                    config.instructions?.skipCustomInstructions,
+            },
+            git: {
+                ...config.git,
+                coauthorEnabled: patch.git?.coauthorEnabled ?? config.git?.coauthorEnabled,
+            },
+            tools: {
+                ...config.tools,
+                manageScheduleEnabled:
+                    patch.tools?.manageScheduleEnabled ?? config.tools?.manageScheduleEnabled,
+            },
+            skills: {
+                ...config.skills,
+                includedBuiltinSkills:
+                    patch.skills?.includedBuiltinSkills ?? config.skills?.includedBuiltinSkills,
+            },
+        };
     }
 
     async createSession(config: CreateSessionOptions): Promise<CopilotSession> {
@@ -3044,7 +3072,7 @@ export class CopilotClient {
             session["_workspacePath"] = workspacePath;
             session.setPermissionModeResult(permissionModeResult);
 
-            await this.updateSessionOptionsForMode(session, config);
+            config = await this.updateSessionOptionsForMode(session, config);
             signal.throwIfAborted();
             uninitializedCloudSessionId = undefined;
             this.commitGitHubTokenProvider(returnedSessionId, gitHubTokenProviderRegistrationId);
@@ -3617,7 +3645,7 @@ export class CopilotClient {
                 });
             }
 
-            await this.updateSessionOptionsForMode(session, config);
+            config = await this.updateSessionOptionsForMode(session, config);
             signal.throwIfAborted();
             this.commitGitHubTokenProvider(sessionId, gitHubTokenProviderRegistrationId);
         } catch (e) {
