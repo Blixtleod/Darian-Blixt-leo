@@ -131,7 +131,7 @@ type PrivateWorkflowAgentTransportOptions = WireWorkflowAgentOptions & {
     serviceTier?: WorkflowAgentOptions["serviceTier"];
     timeoutSeconds?: number;
     workingDirectory?: string;
-    sandbox?: boolean;
+    sandbox?: WorkflowAgentOptions["sandbox"];
 };
 
 function isWorkflowResumeErrorCode(value: unknown): value is WorkflowResumeErrorCode {

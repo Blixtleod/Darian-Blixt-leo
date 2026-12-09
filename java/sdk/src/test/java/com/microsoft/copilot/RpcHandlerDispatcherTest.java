@@ -1251,6 +1251,31 @@ class RpcHandlerDispatcherTest {
     }
 
     @Test
+    void skillProviderThatThrowsAnErrorIsAnswered() throws Exception {
+        CopilotSession session = createSession("s1");
+        session.registerSkillProvider(skillProvider(() -> {
+            throw new AssertionError("list failure");
+        }, name -> {
+            throw new AssertionError("read failure");
+        }));
+
+        ObjectNode listParams = MAPPER.createObjectNode();
+        listParams.put("sessionId", "s1");
+        invokeHandler("skillProvider.list", "69", listParams);
+        JsonNode listResponse = readResponse();
+        assertEquals(-32603, listResponse.at("/error/code").asInt());
+        assertEquals("Skill provider listSkills failed", listResponse.at("/error/message").asText());
+
+        ObjectNode readParams = MAPPER.createObjectNode();
+        readParams.put("sessionId", "s1");
+        readParams.put("name", "docs");
+        invokeHandler("skillProvider.read", "70", readParams);
+        JsonNode readResponse = readResponse();
+        assertEquals(-32603, readResponse.at("/error/code").asInt());
+        assertEquals("Skill provider readSkill failed", readResponse.at("/error/message").asText());
+    }
+
+    @Test
     void skillProviderErrorsForUnknownMissingOrClearedProviderHaveNoData() throws Exception {
         ObjectNode unknownParams = MAPPER.createObjectNode();
         unknownParams.put("sessionId", "missing-session");

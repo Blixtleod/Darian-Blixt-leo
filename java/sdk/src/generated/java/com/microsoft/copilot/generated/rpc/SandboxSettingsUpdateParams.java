@@ -11,6 +11,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.microsoft.copilot.CopilotExperimental;
+import java.util.List;
 import javax.annotation.processing.Generated;
 
 /**
@@ -28,7 +29,9 @@ record SandboxSettingsUpdateParams(
     @JsonProperty("context") UserSettingsHostContext context,
     /** Sandbox settings changes. Filesystem, network, and seatbelt fields merge into userPolicy; other supported fields merge at the sandbox root. */
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    @JsonProperty("patch") Object patch
+    @JsonProperty("patch") Object patch,
+    /** Optional sparse entry-level deltas for authored filesystem path lists. */
+    @JsonProperty("filesystemEdits") List<SandboxPathListEdit> filesystemEdits
 ) {
 
     /**
@@ -53,6 +56,7 @@ record SandboxSettingsUpdateParams(
         private UserSettingsHostContext context;
         private Object patch;
         private boolean $presence1;
+        private List<SandboxPathListEdit> filesystemEdits;
 
         /**
          * Sets the {@code context} property.
@@ -78,6 +82,17 @@ record SandboxSettingsUpdateParams(
         }
 
         /**
+         * Sets the {@code filesystemEdits} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder filesystemEdits(List<SandboxPathListEdit> value) {
+            this.filesystemEdits = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -86,7 +101,7 @@ record SandboxSettingsUpdateParams(
         public SandboxSettingsUpdateParams build() {
             if (context == null) throw new IllegalStateException("Missing required property: context");
             if (!$presence1) throw new IllegalStateException("Missing required property: patch");
-            return new SandboxSettingsUpdateParams(context, patch);
+            return new SandboxSettingsUpdateParams(context, patch, filesystemEdits);
         }
     }
 }

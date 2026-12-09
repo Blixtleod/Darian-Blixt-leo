@@ -51,6 +51,17 @@ public final class ServerUserSettingsApi {
     }
 
     /**
+     * Reads normalized user settings for an explicit host context, preserving its paths and literal hook environment. Returns JSON text so that nested settings do not consume the JSON-RPC envelope's nesting budget.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<String> loadForConfigDirJson(UserSettingsLoadForConfigDirJsonParams params) {
+        return caller.invoke("user.settings.loadForConfigDirJson", params, String.class);
+    }
+
+    /**
      * Reads a repository's checked-in settings document as stored, normalized, together with any diagnostic raised while reading it. This is the repository half of the layering `user.settings.get` reports: `user.settings.loadWithWarning` reads the user's own document, and this reads the one a repository checks in to govern the keys `user.settings.listGovernanceKeys` lists as repo-governable. A document that fails to parse, or that sets a key a repository may not govern, is reported through `warning` while the settings that did load are still returned, so a consumer surfaces the diagnostic and continues rather than failing the session. When `repoRoot` is the user's home directory the Claude-compatible configuration is skipped, so a home-directory session does not inherit a personal config as repository policy.
      *
      * @apiNote This method is experimental and may change in a future version.

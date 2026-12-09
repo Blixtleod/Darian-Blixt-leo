@@ -28,7 +28,7 @@ public record AccountLogoutParams(
     @JsonProperty("accountId") String accountId,
     /** Opaque credential selector returned by `account.getAllUsers` */
     @JsonProperty("selectionId") String selectionId,
-    /** Authentication information for the user to log out */
+    /** Authentication identity accepted for compatibility with existing SDK clients */
     @JsonProperty("authInfo") Object authInfo
 ) {
 

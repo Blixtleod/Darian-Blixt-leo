@@ -1977,7 +1977,10 @@ public final class CopilotSession implements AutoCloseable {
                     pending.detach(toolFuture);
                     completeCallbacksRetirement();
                 });
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // A handler that throws an Error (an AssertionError, say) must still be
+                // answered: the runtime puts no deadline on an external tool call.
+                CopilotRequestHandler.rethrowFatalError(e);
                 if (!pendingExternalTools.remove(requestId, pending)) {
                     return;
                 }

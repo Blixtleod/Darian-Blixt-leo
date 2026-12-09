@@ -222,9 +222,13 @@ export interface WorkflowAgentOptions {
      * unavailable. Only built-in file, search and shell tools are available;
      * host tools, MCP servers, LSP, hooks and further delegation are excluded.
      * Requires the same developer admission as workingDirectory.
+     * An options object also enables the sandbox. Its `network` defaults to
+     * "inherit", which preserves inherited restrictions; "none" additionally
+     * denies outbound and local-network access for sandboxed tools, not
+     * runtime model requests.
      * @internal
      */
-    sandbox?: boolean;
+    sandbox?: boolean | { network?: "inherit" | "none" };
     /**
      * Ordinary catalog agent name, or an opaque workflow-scoped custom-agent
      * reference from the currently executing workflow's `context.agents`.

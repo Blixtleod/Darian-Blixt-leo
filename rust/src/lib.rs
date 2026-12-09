@@ -737,6 +737,13 @@ struct StartupOptions {
     /// Otherwise defaults to the SDK's ordinary runtime resolver.
     #[doc(hidden)]
     pub in_process_runtime_library_path: Option<PathBuf>,
+    /// CLI executable for an in-process runtime host.
+    ///
+    /// This avoids process-environment mutation when the embedding host already
+    /// knows the executable path.
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "in-process"), expect(dead_code))]
+    pub(crate) in_process_cli_entrypoint: Option<PathBuf>,
     /// Original live process auth owner for SDK-owned in-process startup.
     ///
     /// The owner binds a one-use startup reservation through its existing
@@ -1270,6 +1277,7 @@ impl Default for StartupOptions {
             in_process_eager_power_shell_resolution: None,
             in_process_session_binding: None,
             in_process_runtime_library_path: None,
+            in_process_cli_entrypoint: None,
             in_process_auth_owner: None,
             in_process_cli_host: false,
             in_process_auth_token_env_var: None,
@@ -2330,14 +2338,14 @@ impl Client {
                     None,
                     working_directory,
                     options.on_list_models,
-                    extension_launch_provider.clone(),
+                    extension_launch_provider,
                     session_fs_config.is_some(),
                     session_fs_sqlite_declared,
                     session_fs_binary_declared,
                     session_fs_read_file_range_declared,
                     options.on_get_trace_context,
                     options.on_github_telemetry,
-                    effective_connection_token.clone(),
+                    effective_connection_token,
                     options.mode,
                     options.client_info,
                     options.entra,
@@ -2376,14 +2384,14 @@ impl Client {
                     Some(process),
                     working_directory,
                     options.on_list_models,
-                    extension_launch_provider.clone(),
+                    extension_launch_provider,
                     session_fs_config.is_some(),
                     session_fs_sqlite_declared,
                     session_fs_binary_declared,
                     session_fs_read_file_range_declared,
                     options.on_get_trace_context,
                     options.on_github_telemetry,
-                    effective_connection_token.clone(),
+                    effective_connection_token,
                     options.mode,
                     options.client_info,
                     options.entra,
@@ -2409,14 +2417,14 @@ impl Client {
                     Some(process),
                     working_directory,
                     options.on_list_models,
-                    extension_launch_provider.clone(),
+                    extension_launch_provider,
                     session_fs_config.is_some(),
                     session_fs_sqlite_declared,
                     session_fs_binary_declared,
                     session_fs_read_file_range_declared,
                     options.on_get_trace_context,
                     options.on_github_telemetry,
-                    effective_connection_token.clone(),
+                    effective_connection_token,
                     options.mode,
                     options.client_info,
                     options.entra,
@@ -2465,9 +2473,11 @@ impl Client {
                             .map(|value| value.trim().to_owned())
                             .filter(|value| !value.is_empty())
                     });
-                    let explicit_cli = std::env::var_os("COPILOT_CLI_PATH")
-                        .map(PathBuf::from)
-                        .filter(|path| path.is_file());
+                    let explicit_cli = options.in_process_cli_entrypoint.clone().or_else(|| {
+                        std::env::var_os("COPILOT_CLI_PATH")
+                            .map(PathBuf::from)
+                            .filter(|path| path.is_file())
+                    });
                     if options.in_process_host_telemetry.is_some() {
                         args.push("--defer-process-host-telemetry".to_owned());
                     }
@@ -2496,14 +2506,14 @@ impl Client {
                         None,
                         working_directory,
                         options.on_list_models,
-                        extension_launch_provider.clone(),
+                        extension_launch_provider,
                         session_fs_config.is_some(),
                         session_fs_sqlite_declared,
                         session_fs_binary_declared,
                         session_fs_read_file_range_declared,
                         options.on_get_trace_context,
                         options.on_github_telemetry,
-                        effective_connection_token.clone(),
+                        effective_connection_token,
                         options.mode,
                         options.client_info,
                         options.entra,

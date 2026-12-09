@@ -7440,245 +7440,6 @@ public sealed class AccountGetQuotaRequest
     public string? SelectionId { get; set; }
 }
 
-/// <summary>Authentication credentials accepted only at native protocol ingress. Runtime outputs use credential-free `AuthIdentity` metadata.</summary>
-/// <remarks>Polymorphic base type discriminated by <c>type</c>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-[JsonPolymorphic(
-    TypeDiscriminatorPropertyName = "type",
-    UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToBaseType)]
-[JsonDerivedType(typeof(AuthInfoHmac), "hmac")]
-[JsonDerivedType(typeof(AuthInfoEnv), "env")]
-[JsonDerivedType(typeof(AuthInfoToken), "token")]
-[JsonDerivedType(typeof(AuthInfoTokenProvider), "token-provider")]
-[JsonDerivedType(typeof(AuthInfoCopilotApiToken), "copilot-api-token")]
-[JsonDerivedType(typeof(AuthInfoUser), "user")]
-[JsonDerivedType(typeof(AuthInfoAccount), "account")]
-[JsonDerivedType(typeof(AuthInfoGhCli), "gh-cli")]
-[JsonDerivedType(typeof(AuthInfoApiKey), "api-key")]
-public partial class AuthInfo
-{
-    /// <summary>The type discriminator.</summary>
-    [JsonPropertyName("type")]
-    public virtual string Type { get; set; } = string.Empty;
-}
-
-
-/// <summary>Authentication-info input variant for GitHub-internal HMAC auth, carrying the public GitHub host and HMAC secret.</summary>
-/// <remarks>The <c>hmac</c> variant of <see cref="AuthInfo"/>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public partial class AuthInfoHmac : AuthInfo
-{
-    /// <inheritdoc />
-    [JsonIgnore]
-    public override string Type => "hmac";
-
-    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("copilotUser")]
-    public CopilotUserResponse? CopilotUser { get; set; }
-
-    /// <summary>HMAC secret used to sign requests.</summary>
-    [JsonPropertyName("hmac")]
-    public required string Hmac { get; set; }
-
-    /// <summary>Authentication host. HMAC auth always targets the public GitHub host.</summary>
-    [JsonPropertyName("host")]
-    public required string Host { get; set; }
-}
-
-/// <summary>Authentication-info input variant for a token sourced from an environment variable, with host, optional login, token, and env var name.</summary>
-/// <remarks>The <c>env</c> variant of <see cref="AuthInfo"/>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public partial class AuthInfoEnv : AuthInfo
-{
-    /// <inheritdoc />
-    [JsonIgnore]
-    public override string Type => "env";
-
-    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("copilotUser")]
-    public CopilotUserResponse? CopilotUser { get; set; }
-
-    /// <summary>Name of the environment variable the token was sourced from.</summary>
-    [JsonPropertyName("envVar")]
-    public required string EnvVar { get; set; }
-
-    /// <summary>Authentication host (e.g. https://github.com or a GHES host).</summary>
-    [JsonPropertyName("host")]
-    public required string Host { get; set; }
-
-    /// <summary>User login associated with the token. Undefined for server-to-server tokens (those starting with `ghs_`).</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("login")]
-    public string? Login { get; set; }
-
-    /// <summary>The token value itself. Treat as a secret.</summary>
-    [JsonPropertyName("token")]
-    public required string Token { get; set; }
-}
-
-/// <summary>Authentication-info input variant for SDK-configured token authentication, carrying host and the secret token value.</summary>
-/// <remarks>The <c>token</c> variant of <see cref="AuthInfo"/>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public partial class AuthInfoToken : AuthInfo
-{
-    /// <inheritdoc />
-    [JsonIgnore]
-    public override string Type => "token";
-
-    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("copilotUser")]
-    public CopilotUserResponse? CopilotUser { get; set; }
-
-    /// <summary>Authentication host.</summary>
-    [JsonPropertyName("host")]
-    public required string Host { get; set; }
-
-    /// <summary>Opaque native GitHub credential registration backing this token identity, when applicable.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("registrationId")]
-    public string? RegistrationId { get; set; }
-
-    /// <summary>The token value itself. Treat as a secret.</summary>
-    [JsonPropertyName("token")]
-    public required string Token { get; set; }
-}
-
-/// <summary>Authentication-info variant backed by an SDK GitHub token callback. It carries routing metadata but never a plaintext token.</summary>
-/// <remarks>The <c>token-provider</c> variant of <see cref="AuthInfo"/>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public partial class AuthInfoTokenProvider : AuthInfo
-{
-    /// <inheritdoc />
-    [JsonIgnore]
-    public override string Type => "token-provider";
-
-    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("copilotUser")]
-    public CopilotUserResponse? CopilotUser { get; set; }
-
-    /// <summary>Authentication host.</summary>
-    [JsonPropertyName("host")]
-    public required string Host { get; set; }
-
-    /// <summary>Opaque SDK callback registration identifier.</summary>
-    [JsonPropertyName("registrationId")]
-    public required string RegistrationId { get; set; }
-}
-
-/// <summary>Authentication-info variant for direct Copilot API token auth sourced from environment variables, with public GitHub host.</summary>
-/// <remarks>The <c>copilot-api-token</c> variant of <see cref="AuthInfo"/>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public partial class AuthInfoCopilotApiToken : AuthInfo
-{
-    /// <inheritdoc />
-    [JsonIgnore]
-    public override string Type => "copilot-api-token";
-
-    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("copilotUser")]
-    public CopilotUserResponse? CopilotUser { get; set; }
-
-    /// <summary>Authentication host (always the public GitHub host).</summary>
-    [JsonPropertyName("host")]
-    public required string Host { get; set; }
-}
-
-/// <summary>Authentication-info variant for OAuth user auth, with host and login; the token remains in the runtime secret store.</summary>
-/// <remarks>The <c>user</c> variant of <see cref="AuthInfo"/>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public partial class AuthInfoUser : AuthInfo
-{
-    /// <inheritdoc />
-    [JsonIgnore]
-    public override string Type => "user";
-
-    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("copilotUser")]
-    public CopilotUserResponse? CopilotUser { get; set; }
-
-    /// <summary>Authentication host.</summary>
-    [JsonPropertyName("host")]
-    public required string Host { get; set; }
-
-    /// <summary>OAuth user login.</summary>
-    [JsonPropertyName("login")]
-    public required string Login { get; set; }
-}
-
-/// <summary>An interactive account whose model provider owns its credentials. It carries no GitHub credential.</summary>
-/// <remarks>The <c>account</c> variant of <see cref="AuthInfo"/>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public partial class AuthInfoAccount : AuthInfo
-{
-    /// <inheritdoc />
-    [JsonIgnore]
-    public override string Type => "account";
-
-    /// <summary>Host coordinate owned by the account's model provider.</summary>
-    [JsonPropertyName("host")]
-    public required string Host { get; set; }
-
-    /// <summary>Login identifying the provider-owned account.</summary>
-    [JsonPropertyName("login")]
-    public required string Login { get; set; }
-}
-
-/// <summary>Authentication-info input variant for GitHub CLI credentials, carrying host, login, and the `gh auth token` value.</summary>
-/// <remarks>The <c>gh-cli</c> variant of <see cref="AuthInfo"/>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public partial class AuthInfoGhCli : AuthInfo
-{
-    /// <inheritdoc />
-    [JsonIgnore]
-    public override string Type => "gh-cli";
-
-    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("copilotUser")]
-    public CopilotUserResponse? CopilotUser { get; set; }
-
-    /// <summary>Authentication host.</summary>
-    [JsonPropertyName("host")]
-    public required string Host { get; set; }
-
-    /// <summary>User login as reported by `gh auth status`.</summary>
-    [JsonPropertyName("login")]
-    public required string Login { get; set; }
-
-    /// <summary>The token returned by `gh auth token`. Treat as a secret.</summary>
-    [JsonPropertyName("token")]
-    public required string Token { get; set; }
-}
-
-/// <summary>Authentication-info input variant for API-key authentication to a non-GitHub LLM provider, carrying the secret `apiKey` and host.</summary>
-/// <remarks>The <c>api-key</c> variant of <see cref="AuthInfo"/>.</remarks>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-public partial class AuthInfoApiKey : AuthInfo
-{
-    /// <inheritdoc />
-    [JsonIgnore]
-    public override string Type => "api-key";
-
-    /// <summary>The API key. Treat as a secret.</summary>
-    [JsonPropertyName("apiKey")]
-    public required string ApiKey { get; set; }
-
-    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("copilotUser")]
-    public CopilotUserResponse? CopilotUser { get; set; }
-
-    /// <summary>Authentication host.</summary>
-    [JsonPropertyName("host")]
-    public required string Host { get; set; }
-}
-
 /// <summary>Current authentication state.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class AccountGetCurrentAuthResult
@@ -7691,7 +7452,7 @@ public sealed class AccountGetCurrentAuthResult
     /// <summary>Current authentication information, if authenticated.</summary>
     [JsonPropertyName("authInfo")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AuthInfo? AuthInfo { get; set; }
+    public AuthIdentity? AuthInfo { get; set; }
 }
 
 /// <summary>One resolved credential owner's selection and credential-free identity.</summary>
@@ -7711,9 +7472,9 @@ public sealed class SessionAuthState
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class AccountAllUsers
 {
-    /// <summary>Authentication information for this user.</summary>
+    /// <summary>Credential-free authentication identity for this user.</summary>
     [JsonPropertyName("authInfo")]
-    public AuthInfo AuthInfo { get => field ??= new(); set; }
+    public AuthIdentity AuthInfo { get => field ??= new(); set; }
 
     /// <summary>Opaque identifier accepted by account and model selection APIs.</summary>
     [JsonPropertyName("selectionId")]
@@ -7823,10 +7584,10 @@ public sealed class AccountLogoutRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AccountId { get; set; }
 
-    /// <summary>Authentication information for the user to log out.</summary>
+    /// <summary>Authentication identity accepted for compatibility with existing SDK clients.</summary>
     [JsonPropertyName("authInfo")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AuthInfo? AuthInfo { get; set; }
+    public AuthIdentity? AuthInfo { get; set; }
 
     /// <summary>Opaque credential selector returned by `account.getAllUsers`.</summary>
     [JsonPropertyName("selectionId")]
@@ -8839,6 +8600,245 @@ public sealed class SessionOpenGitOptions
     [JsonPropertyName("coauthorEnabled")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? CoauthorEnabled { get; set; }
+}
+
+/// <summary>Authentication credentials accepted only at native protocol ingress. Runtime outputs use credential-free `AuthIdentity` metadata.</summary>
+/// <remarks>Polymorphic base type discriminated by <c>type</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonPolymorphic(
+    TypeDiscriminatorPropertyName = "type",
+    UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToBaseType)]
+[JsonDerivedType(typeof(AuthInfoHmac), "hmac")]
+[JsonDerivedType(typeof(AuthInfoEnv), "env")]
+[JsonDerivedType(typeof(AuthInfoToken), "token")]
+[JsonDerivedType(typeof(AuthInfoTokenProvider), "token-provider")]
+[JsonDerivedType(typeof(AuthInfoCopilotApiToken), "copilot-api-token")]
+[JsonDerivedType(typeof(AuthInfoUser), "user")]
+[JsonDerivedType(typeof(AuthInfoAccount), "account")]
+[JsonDerivedType(typeof(AuthInfoGhCli), "gh-cli")]
+[JsonDerivedType(typeof(AuthInfoApiKey), "api-key")]
+public partial class AuthInfo
+{
+    /// <summary>The type discriminator.</summary>
+    [JsonPropertyName("type")]
+    public virtual string Type { get; set; } = string.Empty;
+}
+
+
+/// <summary>Authentication-info input variant for GitHub-internal HMAC auth, carrying the public GitHub host and HMAC secret.</summary>
+/// <remarks>The <c>hmac</c> variant of <see cref="AuthInfo"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public partial class AuthInfoHmac : AuthInfo
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "hmac";
+
+    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("copilotUser")]
+    public CopilotUserResponse? CopilotUser { get; set; }
+
+    /// <summary>HMAC secret used to sign requests.</summary>
+    [JsonPropertyName("hmac")]
+    public required string Hmac { get; set; }
+
+    /// <summary>Authentication host. HMAC auth always targets the public GitHub host.</summary>
+    [JsonPropertyName("host")]
+    public required string Host { get; set; }
+}
+
+/// <summary>Authentication-info input variant for a token sourced from an environment variable, with host, optional login, token, and env var name.</summary>
+/// <remarks>The <c>env</c> variant of <see cref="AuthInfo"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public partial class AuthInfoEnv : AuthInfo
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "env";
+
+    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("copilotUser")]
+    public CopilotUserResponse? CopilotUser { get; set; }
+
+    /// <summary>Name of the environment variable the token was sourced from.</summary>
+    [JsonPropertyName("envVar")]
+    public required string EnvVar { get; set; }
+
+    /// <summary>Authentication host (e.g. https://github.com or a GHES host).</summary>
+    [JsonPropertyName("host")]
+    public required string Host { get; set; }
+
+    /// <summary>User login associated with the token. Undefined for server-to-server tokens (those starting with `ghs_`).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("login")]
+    public string? Login { get; set; }
+
+    /// <summary>The token value itself. Treat as a secret.</summary>
+    [JsonPropertyName("token")]
+    public required string Token { get; set; }
+}
+
+/// <summary>Authentication-info input variant for SDK-configured token authentication, carrying host and the secret token value.</summary>
+/// <remarks>The <c>token</c> variant of <see cref="AuthInfo"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public partial class AuthInfoToken : AuthInfo
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "token";
+
+    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("copilotUser")]
+    public CopilotUserResponse? CopilotUser { get; set; }
+
+    /// <summary>Authentication host.</summary>
+    [JsonPropertyName("host")]
+    public required string Host { get; set; }
+
+    /// <summary>Opaque native GitHub credential registration backing this token identity, when applicable.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("registrationId")]
+    public string? RegistrationId { get; set; }
+
+    /// <summary>The token value itself. Treat as a secret.</summary>
+    [JsonPropertyName("token")]
+    public required string Token { get; set; }
+}
+
+/// <summary>Authentication-info variant backed by an SDK GitHub token callback. It carries routing metadata but never a plaintext token.</summary>
+/// <remarks>The <c>token-provider</c> variant of <see cref="AuthInfo"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public partial class AuthInfoTokenProvider : AuthInfo
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "token-provider";
+
+    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("copilotUser")]
+    public CopilotUserResponse? CopilotUser { get; set; }
+
+    /// <summary>Authentication host.</summary>
+    [JsonPropertyName("host")]
+    public required string Host { get; set; }
+
+    /// <summary>Opaque SDK callback registration identifier.</summary>
+    [JsonPropertyName("registrationId")]
+    public required string RegistrationId { get; set; }
+}
+
+/// <summary>Authentication-info variant for direct Copilot API token auth sourced from environment variables, with public GitHub host.</summary>
+/// <remarks>The <c>copilot-api-token</c> variant of <see cref="AuthInfo"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public partial class AuthInfoCopilotApiToken : AuthInfo
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "copilot-api-token";
+
+    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("copilotUser")]
+    public CopilotUserResponse? CopilotUser { get; set; }
+
+    /// <summary>Authentication host (always the public GitHub host).</summary>
+    [JsonPropertyName("host")]
+    public required string Host { get; set; }
+}
+
+/// <summary>Authentication-info variant for OAuth user auth, with host and login; the token remains in the runtime secret store.</summary>
+/// <remarks>The <c>user</c> variant of <see cref="AuthInfo"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public partial class AuthInfoUser : AuthInfo
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "user";
+
+    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("copilotUser")]
+    public CopilotUserResponse? CopilotUser { get; set; }
+
+    /// <summary>Authentication host.</summary>
+    [JsonPropertyName("host")]
+    public required string Host { get; set; }
+
+    /// <summary>OAuth user login.</summary>
+    [JsonPropertyName("login")]
+    public required string Login { get; set; }
+}
+
+/// <summary>An interactive account whose model provider owns its credentials. It carries no GitHub credential.</summary>
+/// <remarks>The <c>account</c> variant of <see cref="AuthInfo"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public partial class AuthInfoAccount : AuthInfo
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "account";
+
+    /// <summary>Host coordinate owned by the account's model provider.</summary>
+    [JsonPropertyName("host")]
+    public required string Host { get; set; }
+
+    /// <summary>Login identifying the provider-owned account.</summary>
+    [JsonPropertyName("login")]
+    public required string Login { get; set; }
+}
+
+/// <summary>Authentication-info input variant for GitHub CLI credentials, carrying host, login, and the `gh auth token` value.</summary>
+/// <remarks>The <c>gh-cli</c> variant of <see cref="AuthInfo"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public partial class AuthInfoGhCli : AuthInfo
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "gh-cli";
+
+    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("copilotUser")]
+    public CopilotUserResponse? CopilotUser { get; set; }
+
+    /// <summary>Authentication host.</summary>
+    [JsonPropertyName("host")]
+    public required string Host { get; set; }
+
+    /// <summary>User login as reported by `gh auth status`.</summary>
+    [JsonPropertyName("login")]
+    public required string Login { get; set; }
+
+    /// <summary>The token returned by `gh auth token`. Treat as a secret.</summary>
+    [JsonPropertyName("token")]
+    public required string Token { get; set; }
+}
+
+/// <summary>Authentication-info input variant for API-key authentication to a non-GitHub LLM provider, carrying the secret `apiKey` and host.</summary>
+/// <remarks>The <c>api-key</c> variant of <see cref="AuthInfo"/>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public partial class AuthInfoApiKey : AuthInfo
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "api-key";
+
+    /// <summary>The API key. Treat as a secret.</summary>
+    [JsonPropertyName("apiKey")]
+    public required string ApiKey { get; set; }
+
+    /// <summary>Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("copilotUser")]
+    public CopilotUserResponse? CopilotUser { get; set; }
+
+    /// <summary>Authentication host.</summary>
+    [JsonPropertyName("host")]
+    public required string Host { get; set; }
 }
 
 /// <summary>Options scoped to the built-in CAPI (Copilot API) provider.</summary>
@@ -15777,10 +15777,95 @@ internal sealed class SandboxApplyDefaultsRequest
     public JsonElement Stored { get; set; } = JsonElement.Parse("null");
 }
 
+/// <summary>Verbatim authored path lists for one OS branch under userPolicy.filesystem.platforms.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SandboxAuthoredFilesystemPlatform
+{
+    /// <summary>Authored denied paths for this OS branch, if the key is present.</summary>
+    [JsonPropertyName("deniedPaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? DeniedPaths { get; set; }
+
+    /// <summary>Authored enumerate-only paths for this OS branch, if the key is present.</summary>
+    [JsonPropertyName("enumeratePaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? EnumeratePaths { get; set; }
+
+    /// <summary>Authored read-only paths for this OS branch, if the key is present.</summary>
+    [JsonPropertyName("readonlyPaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? ReadonlyPaths { get; set; }
+
+    /// <summary>Authored read/write paths for this OS branch, if the key is present.</summary>
+    [JsonPropertyName("readwritePaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? ReadwritePaths { get; set; }
+}
+
+/// <summary>Verbatim authored OS branches under userPolicy.filesystem.platforms.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SandboxAuthoredFilesystemPlatforms
+{
+    /// <summary>Authored Linux filesystem path overrides, if present.</summary>
+    [JsonPropertyName("linux")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxAuthoredFilesystemPlatform? Linux { get; set; }
+
+    /// <summary>Authored macOS filesystem path overrides, if present.</summary>
+    [JsonPropertyName("macos")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxAuthoredFilesystemPlatform? Macos { get; set; }
+
+    /// <summary>Authored Windows filesystem path overrides, if present.</summary>
+    [JsonPropertyName("windows")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxAuthoredFilesystemPlatform? Windows { get; set; }
+}
+
+/// <summary>Verbatim authored userPolicy.filesystem projection preserving missing keys vs explicit empty arrays.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SandboxAuthoredFilesystem
+{
+    /// <summary>Authored shared denied paths, if the key is present.</summary>
+    [JsonPropertyName("deniedPaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? DeniedPaths { get; set; }
+
+    /// <summary>Authored shared enumerate-only paths, if the key is present.</summary>
+    [JsonPropertyName("enumeratePaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? EnumeratePaths { get; set; }
+
+    /// <summary>Authored per-OS filesystem overrides under userPolicy.filesystem.platforms, if present.</summary>
+    [JsonPropertyName("platforms")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxAuthoredFilesystemPlatforms? Platforms { get; set; }
+
+    /// <summary>Authored shared read-only paths, if the key is present.</summary>
+    [JsonPropertyName("readonlyPaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? ReadonlyPaths { get; set; }
+
+    /// <summary>Authored shared read/write paths, if the key is present.</summary>
+    [JsonPropertyName("readwritePaths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? ReadwritePaths { get; set; }
+}
+
 /// <summary>The resolved sandbox settings and the user's sparse stored override.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SandboxSettingsLoadResult
 {
+    /// <summary>Verbatim authored userPolicy.filesystem projection preserving absent keys and explicit empty arrays.</summary>
+    [JsonPropertyName("authoredFilesystem")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxAuthoredFilesystem? AuthoredFilesystem { get; set; }
+
+    /// <summary>Runtime execution OS target when supported, omitted when unknown.</summary>
+    [JsonPropertyName("executionTarget")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SandboxExecutionTarget? ExecutionTarget { get; set; }
+
     /// <summary>Sandbox settings with all runtime defaults applied.</summary>
     [JsonPropertyName("resolved")]
     public JsonElement Resolved { get; set; } = JsonElement.Parse("null");
@@ -15808,6 +15893,29 @@ internal sealed class SandboxSettingsLoadRequest
     public bool? RejectWarnings { get; set; }
 }
 
+/// <summary>Sparse entry-level add/remove delta for one authored sandbox filesystem path list.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class SandboxPathListEdit
+{
+    /// <summary>Literal path entries to append to the target list.</summary>
+    [JsonPropertyName("add")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? Add { get; set; }
+
+    /// <summary>Authored filesystem branch (`common`, `windows`, `linux`, or `macos`) to edit.</summary>
+    [JsonPropertyName("branch")]
+    public SandboxPathBranch Branch { get; set; }
+
+    /// <summary>Filesystem path list key to edit within the target branch.</summary>
+    [JsonPropertyName("list")]
+    public SandboxPathListKey List { get; set; }
+
+    /// <summary>Literal path entries to remove from the target list.</summary>
+    [JsonPropertyName("remove")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<string>? Remove { get; set; }
+}
+
 /// <summary>A sandbox settings patch and the host context that selects its settings file.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SandboxSettingsUpdateRequest
@@ -15815,6 +15923,11 @@ internal sealed class SandboxSettingsUpdateRequest
     /// <summary>The configuration directory, home directory, and environment used to resolve settings.json.</summary>
     [JsonPropertyName("context")]
     public UserSettingsHostContext Context { get => field ??= new(); set; }
+
+    /// <summary>Optional sparse entry-level deltas for authored filesystem path lists.</summary>
+    [JsonPropertyName("filesystemEdits")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<SandboxPathListEdit>? FilesystemEdits { get; set; }
 
     /// <summary>Sandbox settings changes. Filesystem, network, and seatbelt fields merge into userPolicy; other supported fields merge at the sandbox root.</summary>
     [JsonPropertyName("patch")]
@@ -16216,6 +16329,15 @@ internal sealed class UserSettingsLoadForConfigDirRequest
     [JsonPropertyName("configDir")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ConfigDir { get; set; }
+}
+
+/// <summary>Selects the settings document and hook environment for an explicit host.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class UserSettingsForContextRequest
+{
+    /// <summary>Host paths and environment used instead of the server process defaults.</summary>
+    [JsonPropertyName("context")]
+    public UserSettingsHostContext Context { get => field ??= new(); set; }
 }
 
 /// <summary>Where a repository's hooks would load from once the folder is trusted.</summary>
@@ -17056,15 +17178,6 @@ internal sealed class UserSettingsWriteKeysRequest
     /// <summary>Top-level values to write. Stored null remains a value, not deletion.</summary>
     [JsonPropertyName("settings")]
     public IDictionary<string, JsonElement> Settings { get => field ??= new Dictionary<string, JsonElement>(); set; }
-}
-
-/// <summary>Selects the settings document and hook environment for an explicit host.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-internal sealed class UserSettingsForContextRequest
-{
-    /// <summary>Host paths and environment used instead of the server process defaults.</summary>
-    [JsonPropertyName("context")]
-    public UserSettingsHostContext Context { get => field ??= new(); set; }
 }
 
 /// <summary>One atomic edit of an allowed top-level repository setting.</summary>
@@ -64911,6 +65024,210 @@ public readonly struct SandboxProxyCaState : IEquatable<SandboxProxyCaState>
 }
 
 
+/// <summary>Runtime OS target used to resolve sandbox platform filesystem overrides.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct SandboxExecutionTarget : IEquatable<SandboxExecutionTarget>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="SandboxExecutionTarget"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="SandboxExecutionTarget"/>.</param>
+    [JsonConstructor]
+    public SandboxExecutionTarget(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="SandboxExecutionTarget"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>Windows sandbox execution target.</summary>
+    public static SandboxExecutionTarget Windows { get; } = new("windows");
+
+    /// <summary>Linux sandbox execution target.</summary>
+    public static SandboxExecutionTarget Linux { get; } = new("linux");
+
+    /// <summary>macOS sandbox execution target.</summary>
+    public static SandboxExecutionTarget Macos { get; } = new("macos");
+
+    /// <summary>Returns a value indicating whether two <see cref="SandboxExecutionTarget"/> instances are equivalent.</summary>
+    public static bool operator ==(SandboxExecutionTarget left, SandboxExecutionTarget right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="SandboxExecutionTarget"/> instances are not equivalent.</summary>
+    public static bool operator !=(SandboxExecutionTarget left, SandboxExecutionTarget right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is SandboxExecutionTarget other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(SandboxExecutionTarget other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{SandboxExecutionTarget}"/> for serializing <see cref="SandboxExecutionTarget"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<SandboxExecutionTarget>
+    {
+        /// <inheritdoc />
+        public override SandboxExecutionTarget Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, SandboxExecutionTarget value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(SandboxExecutionTarget));
+        }
+    }
+}
+
+
+/// <summary>Authored filesystem branch targeted by a sparse sandbox path edit.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct SandboxPathBranch : IEquatable<SandboxPathBranch>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="SandboxPathBranch"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="SandboxPathBranch"/>.</param>
+    [JsonConstructor]
+    public SandboxPathBranch(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="SandboxPathBranch"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>Shared top-level userPolicy.filesystem path lists.</summary>
+    public static SandboxPathBranch Common { get; } = new("common");
+
+    /// <summary>Windows-specific overrides under userPolicy.filesystem.platforms.windows.</summary>
+    public static SandboxPathBranch Windows { get; } = new("windows");
+
+    /// <summary>Linux-specific overrides under userPolicy.filesystem.platforms.linux.</summary>
+    public static SandboxPathBranch Linux { get; } = new("linux");
+
+    /// <summary>macOS-specific overrides under userPolicy.filesystem.platforms.macos.</summary>
+    public static SandboxPathBranch Macos { get; } = new("macos");
+
+    /// <summary>Returns a value indicating whether two <see cref="SandboxPathBranch"/> instances are equivalent.</summary>
+    public static bool operator ==(SandboxPathBranch left, SandboxPathBranch right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="SandboxPathBranch"/> instances are not equivalent.</summary>
+    public static bool operator !=(SandboxPathBranch left, SandboxPathBranch right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is SandboxPathBranch other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(SandboxPathBranch other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{SandboxPathBranch}"/> for serializing <see cref="SandboxPathBranch"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<SandboxPathBranch>
+    {
+        /// <inheritdoc />
+        public override SandboxPathBranch Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, SandboxPathBranch value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(SandboxPathBranch));
+        }
+    }
+}
+
+
+/// <summary>Filesystem path list targeted by a sparse sandbox path edit.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct SandboxPathListKey : IEquatable<SandboxPathListKey>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="SandboxPathListKey"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="SandboxPathListKey"/>.</param>
+    [JsonConstructor]
+    public SandboxPathListKey(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="SandboxPathListKey"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>Paths with read and write access.</summary>
+    public static SandboxPathListKey ReadwritePaths { get; } = new("readwritePaths");
+
+    /// <summary>Paths with read-only access.</summary>
+    public static SandboxPathListKey ReadonlyPaths { get; } = new("readonlyPaths");
+
+    /// <summary>Paths explicitly denied access.</summary>
+    public static SandboxPathListKey DeniedPaths { get; } = new("deniedPaths");
+
+    /// <summary>Windows-only directories that can be listed without accessing contents.</summary>
+    public static SandboxPathListKey EnumeratePaths { get; } = new("enumeratePaths");
+
+    /// <summary>Returns a value indicating whether two <see cref="SandboxPathListKey"/> instances are equivalent.</summary>
+    public static bool operator ==(SandboxPathListKey left, SandboxPathListKey right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="SandboxPathListKey"/> instances are not equivalent.</summary>
+    public static bool operator !=(SandboxPathListKey left, SandboxPathListKey right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is SandboxPathListKey other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(SandboxPathListKey other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{SandboxPathListKey}"/> for serializing <see cref="SandboxPathListKey"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<SandboxPathListKey>
+    {
+        /// <inheritdoc />
+        public override SandboxPathListKey Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, SandboxPathListKey value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(SandboxPathListKey));
+        }
+    }
+}
+
+
 /// <summary>Final acceptance-only upload outcome.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 [JsonConverter(typeof(Converter))]
@@ -84579,10 +84896,10 @@ public sealed class ServerAccountApi
 
     /// <summary>Removes user authentication from keychain and persisted state.</summary>
     /// <param name="selectionId">Opaque credential selector returned by `account.getAllUsers`.</param>
-    /// <param name="authInfo">Authentication information for the user to log out.</param>
+    /// <param name="authInfo">Authentication identity accepted for compatibility with existing SDK clients.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Logout result indicating if more users remain.</returns>
-    public async Task<AccountLogoutResult> LogoutAsync(string? selectionId = null, AuthInfo? authInfo = null, CancellationToken cancellationToken = default)
+    public async Task<AccountLogoutResult> LogoutAsync(string? selectionId = null, AuthIdentity? authInfo = null, CancellationToken cancellationToken = default)
     {
         var request = new AccountLogoutRequest { SelectionId = selectionId, AuthInfo = authInfo };
         return await CopilotClient.InvokeRpcAsync<AccountLogoutResult>(_rpc, "account.logout", [request], cancellationToken);
@@ -87128,12 +87445,13 @@ public sealed class ServerSandboxSettingsApi
     /// <summary>Merges and persists a sandbox settings patch under the runtime settings transaction. Filesystem, network, and seatbelt patches update userPolicy without replacing unrelated settings.</summary>
     /// <param name="context">The configuration directory, home directory, and environment used to resolve settings.json.</param>
     /// <param name="patch">Sandbox settings changes. Filesystem, network, and seatbelt fields merge into userPolicy; other supported fields merge at the sandbox root.</param>
+    /// <param name="filesystemEdits">Optional sparse entry-level deltas for authored filesystem path lists.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
-    internal async Task UpdateAsync(UserSettingsHostContext context, object? patch, CancellationToken cancellationToken = default)
+    internal async Task UpdateAsync(UserSettingsHostContext context, object? patch, IList<SandboxPathListEdit>? filesystemEdits = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var request = new SandboxSettingsUpdateRequest { Context = context, Patch = CopilotClient.ToJsonElementForWire(patch) ?? JsonElement.Parse("null") };
+        var request = new SandboxSettingsUpdateRequest { Context = context, Patch = CopilotClient.ToJsonElementForWire(patch) ?? JsonElement.Parse("null"), FilesystemEdits = filesystemEdits };
         await CopilotClient.InvokeRpcAsync(_rpc, "sandbox.settings.update", [request], cancellationToken);
     }
 
@@ -87445,6 +87763,18 @@ public sealed class ServerUserSettingsApi
     {
         var request = new UserSettingsLoadForConfigDirRequest { ConfigDir = configDir };
         return await CopilotClient.InvokeRpcAsync<IDictionary<string, JsonElement>>(_rpc, "user.settings.loadForConfigDir", [request], cancellationToken);
+    }
+
+    /// <summary>Reads normalized user settings for an explicit host context, preserving its paths and literal hook environment. Returns JSON text so that nested settings do not consume the JSON-RPC envelope's nesting budget.</summary>
+    /// <param name="context">Host paths and environment used instead of the server process defaults.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>The normalized user settings document as JSON text.</returns>
+    internal async Task<string> LoadForConfigDirJsonAsync(UserSettingsHostContext context, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var request = new UserSettingsForContextRequest { Context = context };
+        return await CopilotClient.InvokeRpcAsync<string>(_rpc, "user.settings.loadForConfigDirJson", [request], cancellationToken);
     }
 
     /// <summary>Reads a repository's checked-in settings document as stored, normalized, together with any diagnostic raised while reading it. This is the repository half of the layering `user.settings.get` reports: `user.settings.loadWithWarning` reads the user's own document, and this reads the one a repository checks in to govern the keys `user.settings.listGovernanceKeys` lists as repo-governable. A document that fails to parse, or that sets a key a repository may not govern, is reported through `warning` while the settings that did load are still returned, so a consumer surfaces the diagnostic and continues rather than failing the session. When `repoRoot` is the user's home directory the Claude-compatible configuration is skipped, so a home-directory session does not inherit a personal config as repository policy.</summary>
@@ -102320,6 +102650,9 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(RuntimeOpenBrowserRequest))]
 [JsonSerializable(typeof(RuntimeOpenPlatformBrowserRequest))]
 [JsonSerializable(typeof(SandboxApplyDefaultsRequest))]
+[JsonSerializable(typeof(SandboxAuthoredFilesystem))]
+[JsonSerializable(typeof(SandboxAuthoredFilesystemPlatform))]
+[JsonSerializable(typeof(SandboxAuthoredFilesystemPlatforms))]
 [JsonSerializable(typeof(SandboxConfig))]
 [JsonSerializable(typeof(SandboxConfigAuth))]
 [JsonSerializable(typeof(SandboxConfigUserPolicy))]
@@ -102359,6 +102692,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SandboxOwnedOperation))]
 [JsonSerializable(typeof(SandboxPathGrantWarningParams))]
 [JsonSerializable(typeof(SandboxPathGrantWarningResult))]
+[JsonSerializable(typeof(SandboxPathListEdit))]
 [JsonSerializable(typeof(SandboxPickerCandidate))]
 [JsonSerializable(typeof(SandboxPreparePickerPolicyParams))]
 [JsonSerializable(typeof(SandboxPreparePickerPolicyResult))]

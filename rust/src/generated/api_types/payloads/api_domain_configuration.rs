@@ -2686,6 +2686,16 @@ pub type ManagedSettingsCurrentSnapshotResult = Option<ManagedSettingsResolvedDa
 /// </div>
 pub type UserSettingsLoadForConfigDirResult = HashMap<String, serde_json::Value>;
 
+/// The normalized user settings document as JSON text.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub type UserSettingsLoadForConfigDirJsonResult = String;
+
 /// The effective runtime settings, keyed by setting name. Keys this runtime does not recognize are preserved rather than dropped, so a caller reading a document written by a newer runtime keeps every value.
 ///
 /// <div class="warning">

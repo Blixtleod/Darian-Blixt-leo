@@ -72,23 +72,6 @@ export type AccountHealth =
   /** Authentication or saved credentials require user action. */
   | "error";
 /**
- * Authentication credentials accepted only at native protocol ingress. Runtime outputs use credential-free `AuthIdentity` metadata.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AuthInfo".
- */
-/** @experimental */
-export type AuthInfo =
-  | HMACAuthInfo
-  | EnvAuthInfo
-  | TokenAuthInfo
-  | TokenProviderAuthInfo
-  | CopilotApiTokenAuthInfo
-  | UserAuthInfo
-  | AccountAuthInfo
-  | GhCliAuthInfo
-  | ApiKeyAuthInfo;
-/**
  * Authentication type
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -896,6 +879,23 @@ export type ProtocolMarkerSectionOverride =
        */
       action: "preserve";
     };
+/**
+ * Authentication credentials accepted only at native protocol ingress. Runtime outputs use credential-free `AuthIdentity` metadata.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AuthInfo".
+ */
+/** @experimental */
+export type AuthInfo =
+  | HMACAuthInfo
+  | EnvAuthInfo
+  | TokenAuthInfo
+  | TokenProviderAuthInfo
+  | CopilotApiTokenAuthInfo
+  | UserAuthInfo
+  | AccountAuthInfo
+  | GhCliAuthInfo
+  | ApiKeyAuthInfo;
 /**
  * A provider a consumer may interactively sign in with.
  *
@@ -9013,6 +9013,20 @@ export type SandboxConfigSource =
   /** A repository policy selected the sandbox state. */
   | "repository_policy";
 /**
+ * Runtime OS target used to resolve sandbox platform filesystem overrides.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxExecutionTarget".
+ */
+/** @experimental */
+export type SandboxExecutionTarget =
+  /** Windows sandbox execution target. */
+  | "windows"
+  /** Linux sandbox execution target. */
+  | "linux"
+  /** macOS sandbox execution target. */
+  | "macos";
+/**
  * Extensible identifier of a sandbox policy feature whose availability varies between hosts. A plain string, so an older client decodes a name added by a newer runtime; ignore names you do not recognize. Known values: `network` — sandboxed commands can reach the network (`network.allowOutbound`, on by default); on Linux this needs the tooling for Bubblewrap's private network namespace, such as slirp4netns. `network_filtering` — host rules and the sandbox proxy (`network.allowedHosts`, `network.blockedHosts`, `network.proxy`); on Linux this needs the same tooling as `network`; on Windows it needs Process Security Environment 1.1 host-loopback support or MXC's PSEC 1.0-only proxy-loopback compatibility capability, and a policy that uses it must also set `network.allowLocalNetwork`, because Windows reaches the local proxy only together with private-network access. Compatibility applies only to an explicit identity-less runtime proxy, not general host-loopback access, and other policy restrictions still apply. `denied_paths` — native enforcement of `filesystem.deniedPaths`; on Windows this needs a version whose sandbox contract reports denied-path support. `shell` — shell commands inside the sandbox: bash on macOS and Linux, PowerShell on Windows. `filesystem_enumeration` — enumerate-only filesystem grants, which PowerShell's drive roots and `filesystem.enumeratePaths` use on Windows; this needs a version with Process Security Environment 1.1 filesystem enumeration support. Without it, sandboxed PowerShell still runs, but `Get-Location` may report the drive root, `Set-Location` may fail, and relative paths may resolve against the drive root; the session also receives a `session.warning` with `warningType` `sandbox`. `filesystem.enumeratePaths` entries are ignored. Other platforms always report it.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -9108,6 +9122,38 @@ export type SandboxOwnedOperation =
       method: "grantPathForRequest";
       params: OwnedSandboxGrantPathForRequestRequest;
     };
+/**
+ * Authored filesystem branch targeted by a sparse sandbox path edit.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxPathBranch".
+ */
+/** @experimental */
+export type SandboxPathBranch =
+  /** Shared top-level userPolicy.filesystem path lists. */
+  | "common"
+  /** Windows-specific overrides under userPolicy.filesystem.platforms.windows. */
+  | "windows"
+  /** Linux-specific overrides under userPolicy.filesystem.platforms.linux. */
+  | "linux"
+  /** macOS-specific overrides under userPolicy.filesystem.platforms.macos. */
+  | "macos";
+/**
+ * Filesystem path list targeted by a sparse sandbox path edit.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxPathListKey".
+ */
+/** @experimental */
+export type SandboxPathListKey =
+  /** Paths with read and write access. */
+  | "readwritePaths"
+  /** Paths with read-only access. */
+  | "readonlyPaths"
+  /** Paths explicitly denied access. */
+  | "deniedPaths"
+  /** Windows-only directories that can be listed without accessing contents. */
+  | "enumeratePaths";
 /**
  * State of the persistent certificate authority of the sandbox credential proxy.
  *
@@ -11348,6 +11394,14 @@ export type SandboxGetUnsupportedSettingDisabledNoticeResult = string;
 /** @experimental */
 export type SandboxCheckEnforcementCommandResult = boolean;
 /**
+ * The normalized user settings document as JSON text.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "UserSettingsLoadForConfigDirJsonResult".
+ */
+/** @experimental */
+export type UserSettingsLoadForConfigDirJsonResult = string;
+/**
  * True when the replacement committed; false when the original file text no longer matches.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -11636,9 +11690,9 @@ export interface Account {
 /** @experimental */
 export interface AccountAllUsers {
   /**
-   * Authentication information for this user
+   * Credential-free authentication identity for this user
    */
-  authInfo: AuthInfo;
+  authInfo: AuthIdentity;
   /**
    * Opaque identifier accepted by account and model selection APIs
    */
@@ -11649,27 +11703,35 @@ export interface AccountAllUsers {
   token?: string;
 }
 /**
- * Authentication-info input variant for GitHub-internal HMAC auth, carrying the public GitHub host and HMAC secret.
+ * Credential-free authentication identity safe to expose to hosts and user interfaces.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "HMACAuthInfo".
+ * via the `definition` "AuthIdentity".
  */
 /** @experimental */
-export interface HMACAuthInfo {
+export interface AuthIdentity {
   /**
-   * HMAC-based authentication used by GitHub-internal services.
+   * Authentication type
    */
-  type: "hmac";
+  type: AuthInfoType;
   /**
-   * Authentication host. HMAC auth always targets the public GitHub host.
+   * Authentication host
    */
-  host: "https://github.com";
+  host: string;
   /**
-   * HMAC secret used to sign requests.
+   * Authenticated login, when available
    */
-  hmac: string;
+  login?: string;
   /**
-   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
+   * Name of the environment variable that supplied the credential, when applicable
+   */
+  envVar?: string;
+  /**
+   * Opaque SDK GitHub credential registration backing this identity. Routing metadata only; never a credential.
+   */
+  registrationId?: string;
+  /**
+   * Snapshot of the authenticated user's Copilot subscription info, if known
    */
   copilotUser?: CopilotUserResponse;
 }
@@ -12091,137 +12153,22 @@ export interface CopilotUserResponseQuotaSnapshotsPremiumInteractions {
   token_based_billing?: boolean;
 }
 /**
- * Authentication-info input variant for a token sourced from an environment variable, with host, optional login, token, and env var name.
+ * The runtime's new credential-free authentication state after its signed-in account changed.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "EnvAuthInfo".
+ * via the `definition` "AccountAuthChangedNotification".
  */
 /** @experimental */
-export interface EnvAuthInfo {
+/** @internal */
+export interface AccountAuthChangedNotification {
   /**
-   * Personal access token (PAT) or server-to-server token sourced from an environment variable.
+   * New authentication information. Absent when no account is signed in.
    */
-  type: "env";
+  authInfo?: AuthIdentity;
   /**
-   * Authentication host (e.g. https://github.com or a GHES host).
+   * Opaque credential selector for the signed-in account, as returned by `account.getAllUsers`. Absent when no account is signed in.
    */
-  host: string;
-  /**
-   * User login associated with the token. Undefined for server-to-server tokens (those starting with `ghs_`).
-   */
-  login?: string;
-  /**
-   * The token value itself. Treat as a secret.
-   */
-  token: string;
-  /**
-   * Name of the environment variable the token was sourced from.
-   */
-  envVar: string;
-  /**
-   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-   */
-  copilotUser?: CopilotUserResponse;
-}
-/**
- * Authentication-info input variant for SDK-configured token authentication, carrying host and the secret token value.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "TokenAuthInfo".
- */
-/** @experimental */
-export interface TokenAuthInfo {
-  /**
-   * SDK-side token authentication; the host configured the token directly via the SDK.
-   */
-  type: "token";
-  /**
-   * Authentication host.
-   */
-  host: string;
-  /**
-   * The token value itself. Treat as a secret.
-   */
-  token: string;
-  /**
-   * Opaque native GitHub credential registration backing this token identity, when applicable.
-   */
-  registrationId?: string;
-  /**
-   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-   */
-  copilotUser?: CopilotUserResponse;
-}
-/**
- * Authentication-info variant backed by an SDK GitHub token callback. It carries routing metadata but never a plaintext token.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "TokenProviderAuthInfo".
- */
-/** @experimental */
-export interface TokenProviderAuthInfo {
-  /**
-   * SDK callback-backed GitHub token authentication.
-   */
-  type: "token-provider";
-  /**
-   * Authentication host.
-   */
-  host: string;
-  /**
-   * Opaque SDK callback registration identifier.
-   */
-  registrationId: string;
-  /**
-   * Snapshot of the authenticated user's Copilot subscription info, if known.
-   */
-  copilotUser?: CopilotUserResponse;
-}
-/**
- * Authentication-info variant for direct Copilot API token auth sourced from environment variables, with public GitHub host.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "CopilotApiTokenAuthInfo".
- */
-/** @experimental */
-export interface CopilotApiTokenAuthInfo {
-  /**
-   * Direct Copilot API authentication via the `GITHUB_COPILOT_API_TOKEN` + `COPILOT_API_URL` environment-variable pair. The token itself is read from the environment by the runtime, not carried in this struct.
-   */
-  type: "copilot-api-token";
-  /**
-   * Authentication host (always the public GitHub host).
-   */
-  host: "https://github.com";
-  /**
-   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-   */
-  copilotUser?: CopilotUserResponse;
-}
-/**
- * Authentication-info variant for OAuth user auth, with host and login; the token remains in the runtime secret store.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "UserAuthInfo".
- */
-/** @experimental */
-export interface UserAuthInfo {
-  /**
-   * OAuth user authentication. The token itself is held in the runtime's secret token store (keyed by host+login) and is NOT carried in this struct.
-   */
-  type: "user";
-  /**
-   * Authentication host.
-   */
-  host: string;
-  /**
-   * OAuth user login.
-   */
-  login: string;
-  /**
-   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-   */
-  copilotUser?: CopilotUserResponse;
+  selectionId?: string;
 }
 /**
  * An interactive account whose model provider owns its credentials. It carries no GitHub credential.
@@ -12243,111 +12190,6 @@ export interface AccountAuthInfo {
    * Login identifying the provider-owned account.
    */
   login: string;
-}
-/**
- * Authentication-info input variant for GitHub CLI credentials, carrying host, login, and the `gh auth token` value.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "GhCliAuthInfo".
- */
-/** @experimental */
-export interface GhCliAuthInfo {
-  /**
-   * Authentication via the `gh` CLI's saved credentials.
-   */
-  type: "gh-cli";
-  /**
-   * Authentication host.
-   */
-  host: string;
-  /**
-   * User login as reported by `gh auth status`.
-   */
-  login: string;
-  /**
-   * The token returned by `gh auth token`. Treat as a secret.
-   */
-  token: string;
-  /**
-   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-   */
-  copilotUser?: CopilotUserResponse;
-}
-/**
- * Authentication-info input variant for API-key authentication to a non-GitHub LLM provider, carrying the secret `apiKey` and host.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "ApiKeyAuthInfo".
- */
-/** @experimental */
-export interface ApiKeyAuthInfo {
-  /**
-   * API-key authentication for non-GitHub LLM providers (e.g. when running BYOM-style).
-   */
-  type: "api-key";
-  /**
-   * The API key. Treat as a secret.
-   */
-  apiKey: string;
-  /**
-   * Authentication host.
-   */
-  host: string;
-  /**
-   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-   */
-  copilotUser?: CopilotUserResponse;
-}
-/**
- * The runtime's new credential-free authentication state after its signed-in account changed.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AccountAuthChangedNotification".
- */
-/** @experimental */
-/** @internal */
-export interface AccountAuthChangedNotification {
-  /**
-   * New authentication information. Absent when no account is signed in.
-   */
-  authInfo?: AuthIdentity;
-  /**
-   * Opaque credential selector for the signed-in account, as returned by `account.getAllUsers`. Absent when no account is signed in.
-   */
-  selectionId?: string;
-}
-/**
- * Credential-free authentication identity safe to expose to hosts and user interfaces.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AuthIdentity".
- */
-/** @experimental */
-export interface AuthIdentity {
-  /**
-   * Authentication type
-   */
-  type: AuthInfoType;
-  /**
-   * Authentication host
-   */
-  host: string;
-  /**
-   * Authenticated login, when available
-   */
-  login?: string;
-  /**
-   * Name of the environment variable that supplied the credential, when applicable
-   */
-  envVar?: string;
-  /**
-   * Opaque SDK GitHub credential registration backing this identity. Routing metadata only; never a credential.
-   */
-  registrationId?: string;
-  /**
-   * Snapshot of the authenticated user's Copilot subscription info, if known
-   */
-  copilotUser?: CopilotUserResponse;
 }
 /**
  * The authentication identity whose shared wording should be rendered.
@@ -12435,7 +12277,7 @@ export interface AccountGetCurrentAuthResult {
   /**
    * Current authentication information, if authenticated
    */
-  authInfo?: AuthInfo;
+  authInfo?: AuthIdentity;
   /**
    * Authentication errors from the last auth attempt, if any
    */
@@ -12817,9 +12659,9 @@ export interface AccountLogoutRequest2 {
    */
   selectionId?: string;
   /**
-   * Authentication information for the user to log out
+   * Authentication identity accepted for compatibility with existing SDK clients
    */
-  authInfo?: AuthInfo;
+  authInfo?: AuthIdentity;
 }
 /**
  * Logout result indicating if more users remain
@@ -14874,6 +14716,31 @@ export interface AhpSessionSendAdmissionRequest {
   requestJson: string;
 }
 /**
+ * Authentication-info input variant for API-key authentication to a non-GitHub LLM provider, carrying the secret `apiKey` and host.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ApiKeyAuthInfo".
+ */
+/** @experimental */
+export interface ApiKeyAuthInfo {
+  /**
+   * API-key authentication for non-GitHub LLM providers (e.g. when running BYOM-style).
+   */
+  type: "api-key";
+  /**
+   * The API key. Treat as a secret.
+   */
+  apiKey: string;
+  /**
+   * Authentication host.
+   */
+  host: string;
+  /**
+   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
+   */
+  copilotUser?: CopilotUserResponse;
+}
+/**
  * Saves through the exact authenticated local attachment that discovered a model.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -15264,6 +15131,193 @@ export interface AuthIdentityMetadata {
    * User login.
    */
   login: string;
+}
+/**
+ * Authentication-info input variant for GitHub-internal HMAC auth, carrying the public GitHub host and HMAC secret.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "HMACAuthInfo".
+ */
+/** @experimental */
+export interface HMACAuthInfo {
+  /**
+   * HMAC-based authentication used by GitHub-internal services.
+   */
+  type: "hmac";
+  /**
+   * Authentication host. HMAC auth always targets the public GitHub host.
+   */
+  host: "https://github.com";
+  /**
+   * HMAC secret used to sign requests.
+   */
+  hmac: string;
+  /**
+   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
+   */
+  copilotUser?: CopilotUserResponse;
+}
+/**
+ * Authentication-info input variant for a token sourced from an environment variable, with host, optional login, token, and env var name.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "EnvAuthInfo".
+ */
+/** @experimental */
+export interface EnvAuthInfo {
+  /**
+   * Personal access token (PAT) or server-to-server token sourced from an environment variable.
+   */
+  type: "env";
+  /**
+   * Authentication host (e.g. https://github.com or a GHES host).
+   */
+  host: string;
+  /**
+   * User login associated with the token. Undefined for server-to-server tokens (those starting with `ghs_`).
+   */
+  login?: string;
+  /**
+   * The token value itself. Treat as a secret.
+   */
+  token: string;
+  /**
+   * Name of the environment variable the token was sourced from.
+   */
+  envVar: string;
+  /**
+   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
+   */
+  copilotUser?: CopilotUserResponse;
+}
+/**
+ * Authentication-info input variant for SDK-configured token authentication, carrying host and the secret token value.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "TokenAuthInfo".
+ */
+/** @experimental */
+export interface TokenAuthInfo {
+  /**
+   * SDK-side token authentication; the host configured the token directly via the SDK.
+   */
+  type: "token";
+  /**
+   * Authentication host.
+   */
+  host: string;
+  /**
+   * The token value itself. Treat as a secret.
+   */
+  token: string;
+  /**
+   * Opaque native GitHub credential registration backing this token identity, when applicable.
+   */
+  registrationId?: string;
+  /**
+   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
+   */
+  copilotUser?: CopilotUserResponse;
+}
+/**
+ * Authentication-info variant backed by an SDK GitHub token callback. It carries routing metadata but never a plaintext token.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "TokenProviderAuthInfo".
+ */
+/** @experimental */
+export interface TokenProviderAuthInfo {
+  /**
+   * SDK callback-backed GitHub token authentication.
+   */
+  type: "token-provider";
+  /**
+   * Authentication host.
+   */
+  host: string;
+  /**
+   * Opaque SDK callback registration identifier.
+   */
+  registrationId: string;
+  /**
+   * Snapshot of the authenticated user's Copilot subscription info, if known.
+   */
+  copilotUser?: CopilotUserResponse;
+}
+/**
+ * Authentication-info variant for direct Copilot API token auth sourced from environment variables, with public GitHub host.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CopilotApiTokenAuthInfo".
+ */
+/** @experimental */
+export interface CopilotApiTokenAuthInfo {
+  /**
+   * Direct Copilot API authentication via the `GITHUB_COPILOT_API_TOKEN` + `COPILOT_API_URL` environment-variable pair. The token itself is read from the environment by the runtime, not carried in this struct.
+   */
+  type: "copilot-api-token";
+  /**
+   * Authentication host (always the public GitHub host).
+   */
+  host: "https://github.com";
+  /**
+   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
+   */
+  copilotUser?: CopilotUserResponse;
+}
+/**
+ * Authentication-info variant for OAuth user auth, with host and login; the token remains in the runtime secret store.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "UserAuthInfo".
+ */
+/** @experimental */
+export interface UserAuthInfo {
+  /**
+   * OAuth user authentication. The token itself is held in the runtime's secret token store (keyed by host+login) and is NOT carried in this struct.
+   */
+  type: "user";
+  /**
+   * Authentication host.
+   */
+  host: string;
+  /**
+   * OAuth user login.
+   */
+  login: string;
+  /**
+   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
+   */
+  copilotUser?: CopilotUserResponse;
+}
+/**
+ * Authentication-info input variant for GitHub CLI credentials, carrying host, login, and the `gh auth token` value.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "GhCliAuthInfo".
+ */
+/** @experimental */
+export interface GhCliAuthInfo {
+  /**
+   * Authentication via the `gh` CLI's saved credentials.
+   */
+  type: "gh-cli";
+  /**
+   * Authentication host.
+   */
+  host: string;
+  /**
+   * User login as reported by `gh auth status`.
+   */
+  login: string;
+  /**
+   * The token returned by `gh auth token`. Treat as a secret.
+   */
+  token: string;
+  /**
+   * Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
+   */
+  copilotUser?: CopilotUserResponse;
 }
 /**
  * A credential-free account choice after sign-in.
@@ -48514,6 +48568,81 @@ export interface SandboxApplyDefaultsRequest {
   stored: JsonValue;
 }
 /**
+ * Verbatim authored userPolicy.filesystem projection preserving missing keys vs explicit empty arrays.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxAuthoredFilesystem".
+ */
+/** @experimental */
+export interface SandboxAuthoredFilesystem {
+  /**
+   * Authored shared read/write paths, if the key is present.
+   */
+  readwritePaths?: string[];
+  /**
+   * Authored shared read-only paths, if the key is present.
+   */
+  readonlyPaths?: string[];
+  /**
+   * Authored shared denied paths, if the key is present.
+   */
+  deniedPaths?: string[];
+  /**
+   * Authored shared enumerate-only paths, if the key is present.
+   */
+  enumeratePaths?: string[];
+  /**
+   * Authored per-OS filesystem overrides under userPolicy.filesystem.platforms, if present.
+   */
+  platforms?: SandboxAuthoredFilesystemPlatforms;
+}
+/**
+ * Verbatim authored OS branches under userPolicy.filesystem.platforms.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxAuthoredFilesystemPlatforms".
+ */
+/** @experimental */
+export interface SandboxAuthoredFilesystemPlatforms {
+  /**
+   * Authored Windows filesystem path overrides, if present.
+   */
+  windows?: SandboxAuthoredFilesystemPlatform;
+  /**
+   * Authored Linux filesystem path overrides, if present.
+   */
+  linux?: SandboxAuthoredFilesystemPlatform;
+  /**
+   * Authored macOS filesystem path overrides, if present.
+   */
+  macos?: SandboxAuthoredFilesystemPlatform;
+}
+/**
+ * Verbatim authored path lists for one OS branch under userPolicy.filesystem.platforms.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxAuthoredFilesystemPlatform".
+ */
+/** @experimental */
+export interface SandboxAuthoredFilesystemPlatform {
+  /**
+   * Authored read/write paths for this OS branch, if the key is present.
+   */
+  readwritePaths?: string[];
+  /**
+   * Authored read-only paths for this OS branch, if the key is present.
+   */
+  readonlyPaths?: string[];
+  /**
+   * Authored denied paths for this OS branch, if the key is present.
+   */
+  deniedPaths?: string[];
+  /**
+   * Authored enumerate-only paths for this OS branch, if the key is present.
+   */
+  enumeratePaths?: string[];
+}
+/**
  * Resolved sandbox configuration.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -49340,6 +49469,31 @@ export interface SandboxPathGrantWarningResult {
   warning?: string;
 }
 /**
+ * Sparse entry-level add/remove delta for one authored sandbox filesystem path list.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SandboxPathListEdit".
+ */
+/** @experimental */
+export interface SandboxPathListEdit {
+  /**
+   * Authored filesystem branch (`common`, `windows`, `linux`, or `macos`) to edit.
+   */
+  branch: SandboxPathBranch;
+  /**
+   * Filesystem path list key to edit within the target branch.
+   */
+  list: SandboxPathListKey;
+  /**
+   * Literal path entries to remove from the target list.
+   */
+  remove?: string[];
+  /**
+   * Literal path entries to append to the target list.
+   */
+  add?: string[];
+}
+/**
  * Policy values a host needs to describe the effective sandbox.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -49835,6 +49989,14 @@ export interface SandboxSettingsLoadResult {
    * The stored sandbox object, or an empty object when the user has no override.
    */
   stored: JsonValue;
+  /**
+   * Runtime execution OS target when supported, omitted when unknown.
+   */
+  executionTarget?: SandboxExecutionTarget;
+  /**
+   * Verbatim authored userPolicy.filesystem projection preserving absent keys and explicit empty arrays.
+   */
+  authoredFilesystem?: SandboxAuthoredFilesystem;
 }
 /**
  * A literal sandbox path grant to save in the user's settings.
@@ -49869,6 +50031,10 @@ export interface SandboxSettingsUpdateRequest {
    * Sandbox settings changes. Filesystem, network, and seatbelt fields merge into userPolicy; other supported fields merge at the sandbox root.
    */
   patch: JsonValue;
+  /**
+   * Optional sparse entry-level deltas for authored filesystem path lists.
+   */
+  filesystemEdits?: SandboxPathListEdit[];
 }
 /**
  * The managed sandbox policy in force, which selects which remedy the notice offers.
@@ -74202,6 +74368,15 @@ export function createInternalServerRpc(connection: MessageConnection) {
                     }
                     return read;
                 })(),
+                /**
+                 * Reads normalized user settings for an explicit host context, preserving its paths and literal hook environment. Returns JSON text so that nested settings do not consume the JSON-RPC envelope's nesting budget.
+                 *
+                 * @param params Selects the settings document and hook environment for an explicit host.
+                 *
+                 * @returns The normalized user settings document as JSON text.
+                 */
+                loadForConfigDirJson: async (params: UserSettingsForContextRequest): Promise<UserSettingsLoadForConfigDirJsonResult> =>
+                    connection.sendRequest("user.settings.loadForConfigDirJson", params),
                 /**
                  * Reads a repository's checked-in settings document as stored, normalized, together with any diagnostic raised while reading it. This is the repository half of the layering `user.settings.get` reports: `user.settings.loadWithWarning` reads the user's own document, and this reads the one a repository checks in to govern the keys `user.settings.listGovernanceKeys` lists as repo-governable. A document that fails to parse, or that sets a key a repository may not govern, is reported through `warning` while the settings that did load are still returned, so a consumer surfaces the diagnostic and continues rather than failing the session. When `repoRoot` is the user's home directory the Claude-compatible configuration is skipped, so a home-directory session does not inherit a personal config as repository policy.
                  *

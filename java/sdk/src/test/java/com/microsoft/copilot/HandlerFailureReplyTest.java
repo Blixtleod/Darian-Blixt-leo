@@ -215,6 +215,16 @@ class HandlerFailureReplyTest {
     }
 
     @Test
+    void toolHandlerThatThrowsAnErrorIsAnswered() throws Exception {
+        ToolHandler throwing = invocation -> {
+            throw new AssertionError("boom");
+        };
+        session.registerTools(List.of(tool("throws-error", throwing)));
+
+        assertEquals("boom", toolError("throws-error"));
+    }
+
+    @Test
     void toolResultThatCannotBeEncodedRepliesWithError() throws Exception {
         ToolHandler encodableTelemetry = invocation -> CompletableFuture
                 .completedFuture(new ToolResultObject("success", "ok", null, null, null, Map.of("label", "note")));

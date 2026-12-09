@@ -990,6 +990,8 @@ function walkPhysicalPath(absolutePath: string): string {
     return resolved;
 }
 
+class CliExitedBeforePortError extends Error {}
+
 export class CopilotClient {
     private cliStartTimeout: ReturnType<typeof setTimeout> | null = null;
     private cliProcess: ChildProcess | null = null;
@@ -1755,13 +1757,15 @@ export class CopilotClient {
             if (
                 child &&
                 this.processClosePromise &&
-                (this.connectionClosed || this.connectionRefused) &&
+                (this.connectionClosed ||
+                    this.connectionRefused ||
+                    error instanceof CliExitedBeforePortError) &&
                 !this.stopPromise &&
                 !this.forceStopping
             ) {
-                // Connection close (pipe EOF or TCP socket close) can beat both process exit
-                // and the last stderr chunk. Use the existing shutdown budget to collect the
-                // child's failure; a child that stays alive keeps the original error.
+                // Connection close can beat process exit, and exit can beat the last stderr
+                // chunk. Use the existing shutdown budget to collect the child's failure;
+                // a child that stays alive keeps the original error.
                 // stop() and forceStop() end the wait so shutdown never waits on inherited pipes.
                 const shutdownRequested = new Promise<undefined>((resolve) => {
                     this.endStartupDiagnosticWait = () => resolve(undefined);
@@ -5028,7 +5032,7 @@ export class CopilotClient {
                 }
             });
 
-            // Set up a promise that rejects when the process exits (used to race against RPC calls)
+            // Process exit can precede pipe close when a descendant inherits the output.
             this.processExitPromise = new Promise<never>((_, rejectProcessExit) => {
                 this.cliProcess!.on("exit", (code) => {
                     if (this.messageWriter) {
@@ -5039,6 +5043,10 @@ export class CopilotClient {
                         `CLI server exited with code ${code}${stderrOutput ? `\nstderr: ${stderrOutput}` : ""}`
                     );
                     rejectProcessExit(error);
+                    if (!resolved) {
+                        resolved = true;
+                        reject(new CliExitedBeforePortError(error.message));
+                    }
                 });
             });
             // Prevent unhandled rejection when process exits normally (we only use this in Promise.race)
@@ -5048,22 +5056,6 @@ export class CopilotClient {
                 this.cliProcess!.once("close", (code, signal) => {
                     resolve(this.describeCliExit(code, signal));
                 });
-            });
-
-            this.cliProcess.on("close", (code) => {
-                if (!resolved) {
-                    resolved = true;
-                    const stderrOutput = this.stderrBuffer.trim();
-                    if (stderrOutput) {
-                        reject(
-                            new Error(
-                                `CLI server exited with code ${code}\nstderr: ${stderrOutput}`
-                            )
-                        );
-                    } else {
-                        reject(new Error(`CLI server exited with code ${code}`));
-                    }
-                }
             });
 
             // Timeout after 30 seconds (Windows CI runners can be slow to spawn processes)

@@ -1,6 +1,7 @@
 //! Repository-private construction for the native CLI, not a published SDK mode.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
@@ -314,6 +315,17 @@ pub async fn shutdown_otel(client: &Client) -> Result<(), Error> {
     client.call("host.telemetry.shutdown", None).await.map(drop)
 }
 
+/// Grant an attached CLI logger its process log and rotation sidecars.
+pub fn admit_process_log(client: &Client, path: &Path) -> Result<(), Error> {
+    let host = client.inner.ffi_host.lock().clone().ok_or_else(|| {
+        Error::with_message(
+            ErrorKind::InvalidConfig,
+            "CLI process logging requires an active in-process connection",
+        )
+    })?;
+    host.admit_cli_process_log(path)
+}
+
 /// Install an owner-scoped timing consumer during the native CLI's connection setup.
 ///
 /// The consumer performs only in-memory initialization; release admission and endpoint
@@ -411,6 +423,33 @@ pub async fn start_configured<E>(
 where
     E: From<Error>,
 {
+    start_configured_with_cli_entrypoint(
+        options,
+        configuration,
+        client_type,
+        auth,
+        None,
+        validate_image,
+    )
+    .await
+}
+
+/// Start the native CLI with a caller-provided executable path.
+///
+/// This internal entry point avoids process-environment mutation when the
+/// embedding host already knows its CLI executable.
+#[doc(hidden)]
+pub async fn start_configured_with_cli_entrypoint<E>(
+    options: ClientOptions,
+    configuration: Option<Value>,
+    client_type: Option<&str>,
+    auth: StartupAuth,
+    cli_entrypoint: Option<&Path>,
+    validate_image: impl FnOnce(&Client) -> Result<(), E>,
+) -> Result<Client, E>
+where
+    E: From<Error>,
+{
     if !matches!(
         &options.runtime,
         Some(RuntimeConnection::InProcess(_) | RuntimeConnection::AttachedInProcess(_))
@@ -431,6 +470,7 @@ where
         options.in_process_host_configuration = configuration;
         options.in_process_cli_host = auth.cli_host;
         options.in_process_auth_token_env_var = auth.token_env_var;
+        options.in_process_cli_entrypoint = cli_entrypoint.map(Path::to_path_buf);
         Client::start_with_options(options, Some(integration_id), client_type).await
     })
     .await

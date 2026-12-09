@@ -4609,7 +4609,7 @@ impl CreateSessionOptions {
             config_directory: self.config_directory,
             enable_config_discovery: self.enable_config_discovery,
             session_lifecycle_mode: self.session_lifecycle_mode,
-            extension_sources: self.extension_sources.clone(),
+            extension_sources: self.extension_sources,
             extension_paths: self.extension_paths,
             filesystem: crate::wire::SessionCreateFilesystemWire {
                 trust_working_directory: self.filesystem.trust_working_directory,
@@ -5176,7 +5176,7 @@ impl ResumeSessionOptions {
             config_directory: self.config_directory,
             enable_config_discovery: self.enable_config_discovery,
             session_lifecycle_mode: self.session_lifecycle_mode,
-            extension_sources: self.extension_sources.clone(),
+            extension_sources: self.extension_sources,
             extension_paths: self.extension_paths,
             instructions: crate::wire::SessionResumeInstructionWire {
                 organization_text: self.instructions.organization_text,

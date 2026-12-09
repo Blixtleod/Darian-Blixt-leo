@@ -1404,6 +1404,25 @@ async def test_get_active_account_decodes_flat_account_or_null():
     )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("auth_type", "extra"),
+    [
+        (AuthInfoType.TOKEN, {}),
+        (AuthInfoType.ENV, {"envVar": "GH_TOKEN"}),
+        (AuthInfoType.GH_CLI, {}),
+    ],
+)
+async def test_get_current_auth_decodes_credential_free_token_identities(auth_type, extra):
+    identity = {"type": auth_type.value, "host": "https://github.com", "login": "octocat", **extra}
+    client = Mock(request=AsyncMock(return_value={"authInfo": identity}))
+
+    current = await ServerRpc(client).account.get_current_auth()
+    assert current.auth_info is not None
+    assert current.auth_info.type == auth_type
+    assert current.to_dict() == {"authInfo": identity}
+
+
 def test_account_requests_keep_the_legacy_positional_selectors():
     assert AccountLogoutRequest(None, "credential").to_dict() == {"selectionId": "credential"}
     assert AccountLogoutRequest(account_id="saved-account").to_dict() == {

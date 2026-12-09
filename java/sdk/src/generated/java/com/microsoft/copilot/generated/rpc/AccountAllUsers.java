@@ -21,7 +21,7 @@ import javax.annotation.processing.Generated;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AccountAllUsers(
-    /** Authentication information for this user */
+    /** Credential-free authentication identity for this user */
     @JsonProperty("authInfo") Object authInfo,
     /** Opaque identifier accepted by account and model selection APIs */
     @JsonProperty("selectionId") String selectionId,

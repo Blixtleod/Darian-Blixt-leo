@@ -69,5 +69,69 @@ public sealed partial class ClientSessionLifetimeTests
         Assert.Equal("saved-account", requests[2].Params.GetProperty("accountId").GetString());
         Assert.False(requests[2].Params.TryGetProperty("selectionId", out _));
     }
+
+    [Theory]
+    [InlineData("token")]
+    [InlineData("env")]
+    [InlineData("gh-cli")]
+    public async Task Account_Auth_Results_Decode_Credential_Free_Token_Identities(string type)
+    {
+        await using var server = await FakeCopilotServer.StartAsync();
+        using var identity = JsonDocument.Parse(
+            $$"""{"type":"{{type}}","host":"https://github.com","login":"octocat"}""");
+        server.ResponseFactory = request => request.Method switch
+        {
+            "account.getCurrentAuth" => new Dictionary<string, object?> { ["authInfo"] = identity.RootElement },
+            "account.getAllUsers" => new object[] { new Dictionary<string, object?> { ["authInfo"] = identity.RootElement } },
+            _ => throw new InvalidOperationException($"Unexpected account request '{request.Method}'."),
+        };
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
+        });
+        await client.StartAsync();
+
+        var current = await client.Rpc.Account.GetCurrentAuthAsync();
+        var users = await client.Rpc.Account.GetAllUsersAsync();
+
+        AssertIdentity(type, current.AuthInfo);
+        AssertIdentity(type, Assert.Single(users).AuthInfo);
+
+        static void AssertIdentity(string type, AuthIdentity? identity)
+        {
+            Assert.NotNull(identity);
+            Assert.Equal(type, identity.Type.Value);
+            Assert.Equal("https://github.com", identity.Host);
+            Assert.Equal("octocat", identity.Login);
+        }
+    }
+
+    [Fact]
+    public async Task Account_Logout_Accepts_The_Current_Auth_Identity()
+    {
+        await using var server = await FakeCopilotServer.StartAsync();
+        using var identity = JsonDocument.Parse("""{"type":"token","host":"https://github.com","login":"octocat"}""");
+        server.ResponseFactory = request => request.Method switch
+        {
+            "account.getCurrentAuth" => new Dictionary<string, object?> { ["authInfo"] = identity.RootElement },
+            "account.logout" => new Dictionary<string, object?> { ["hasMoreUsers"] = false },
+            _ => throw new InvalidOperationException($"Unexpected account request '{request.Method}'."),
+        };
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
+        });
+        await client.StartAsync();
+        server.ClearRequests();
+
+        var current = await client.Rpc.Account.GetCurrentAuthAsync();
+        var result = await client.Rpc.Account.LogoutAsync(authInfo: current.AuthInfo);
+
+        Assert.False(result.HasMoreUsers);
+        var logout = server.Requests.Single(request => request.Method == "account.logout");
+        AssertJsonEqual(identity.RootElement.GetRawText(), logout.Params.GetProperty("authInfo"));
+    }
 }
 #endif

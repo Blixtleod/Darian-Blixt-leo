@@ -765,7 +765,7 @@ pub(crate) async fn dispatch(
         return false;
     }
     let provider = match provider {
-        Some(p) => p.clone(),
+        Some(p) => p,
         None => {
             warn!(method = %method, "sessionFs request without registered provider");
             send_error(
@@ -778,22 +778,22 @@ pub(crate) async fn dispatch(
         }
     };
     match method {
-        "sessionFs.readFile" => read_file(client, &provider, request).await,
-        "sessionFs.readFileBytes" => read_file_bytes(client, &provider, request).await,
-        "sessionFs.readFileRange" => read_file_range(client, &provider, request).await,
-        "sessionFs.writeFileBytes" => write_file_bytes(client, &provider, request).await,
-        "sessionFs.writeFile" => write_file(client, &provider, request).await,
-        "sessionFs.appendFile" => append_file(client, &provider, request).await,
-        "sessionFs.exists" => exists(client, &provider, request).await,
-        "sessionFs.stat" => stat(client, &provider, request).await,
-        "sessionFs.mkdir" => mkdir(client, &provider, request).await,
-        "sessionFs.readdir" => readdir(client, &provider, request).await,
-        "sessionFs.readdirWithTypes" => readdir_with_types(client, &provider, request).await,
-        "sessionFs.rm" => rm(client, &provider, request).await,
-        "sessionFs.rename" => rename(client, &provider, request).await,
-        "sessionFs.sqliteQuery" => sqlite_query(client, &provider, request).await,
-        "sessionFs.sqliteTransaction" => sqlite_transaction(client, &provider, request).await,
-        "sessionFs.sqliteExists" => sqlite_exists(client, &provider, request).await,
+        "sessionFs.readFile" => read_file(client, provider, request).await,
+        "sessionFs.readFileBytes" => read_file_bytes(client, provider, request).await,
+        "sessionFs.readFileRange" => read_file_range(client, provider, request).await,
+        "sessionFs.writeFileBytes" => write_file_bytes(client, provider, request).await,
+        "sessionFs.writeFile" => write_file(client, provider, request).await,
+        "sessionFs.appendFile" => append_file(client, provider, request).await,
+        "sessionFs.exists" => exists(client, provider, request).await,
+        "sessionFs.stat" => stat(client, provider, request).await,
+        "sessionFs.mkdir" => mkdir(client, provider, request).await,
+        "sessionFs.readdir" => readdir(client, provider, request).await,
+        "sessionFs.readdirWithTypes" => readdir_with_types(client, provider, request).await,
+        "sessionFs.rm" => rm(client, provider, request).await,
+        "sessionFs.rename" => rename(client, provider, request).await,
+        "sessionFs.sqliteQuery" => sqlite_query(client, provider, request).await,
+        "sessionFs.sqliteTransaction" => sqlite_transaction(client, provider, request).await,
+        "sessionFs.sqliteExists" => sqlite_exists(client, provider, request).await,
         _ => {
             warn!(method = %method, "unknown sessionFs.* method");
             send_error(client, request.id, "unknown sessionFs method").await;

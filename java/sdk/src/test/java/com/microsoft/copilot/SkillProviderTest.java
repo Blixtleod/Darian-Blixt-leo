@@ -357,16 +357,19 @@ class SkillProviderTest {
                             .setSkills(ctx.newSessionConfig().getSkills().setProvider(provider)))
                     .get(30, TimeUnit.SECONDS);
 
-            // The list RPC fails once the binding is removed; only the provider's
-            // cancellation matters here.
+            // The list RPC may complete or fail as the binding is removed; only the
+            // provider's cancellation matters here. Await either outcome.
             var listing = session.getRpc().skills.list();
             assertTrue(entered.await(30, TimeUnit.SECONDS), "provider listSkills was not called");
 
             session.close();
             ExpectedExceptionLogs.assertThrows(CancellationException.class, () -> pending.get(10, TimeUnit.SECONDS));
-            var failure = ExpectedExceptionLogs.assertThrows(ExecutionException.class,
-                    () -> listing.get(30, TimeUnit.SECONDS));
-            assertInstanceOf(JsonRpcException.class, failure.getCause());
+            try {
+                listing.get(30, TimeUnit.SECONDS);
+            } catch (ExecutionException failure) {
+                ExpectedExceptionLogs.verify(failure,
+                        () -> assertInstanceOf(JsonRpcException.class, failure.getCause()));
+            }
         }
     }
 

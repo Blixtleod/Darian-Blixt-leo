@@ -42,6 +42,69 @@ pub struct SandboxApplyDefaultsRequest {
 }
 crate::record_serde::wire_record!(SandboxApplyDefaultsRequest { stored: "stored" });
 
+/// Verbatim authored path lists for one OS branch under userPolicy.filesystem.platforms.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxAuthoredFilesystemPlatform {
+    /// Authored denied paths for this OS branch, if the key is present.
+    pub denied_paths: Option<Vec<String>>,
+    /// Authored enumerate-only paths for this OS branch, if the key is present.
+    pub enumerate_paths: Option<Vec<String>>,
+    /// Authored read-only paths for this OS branch, if the key is present.
+    pub readonly_paths: Option<Vec<String>>,
+    /// Authored read/write paths for this OS branch, if the key is present.
+    pub readwrite_paths: Option<Vec<String>>,
+}
+crate::record_serde::wire_record!(SandboxAuthoredFilesystemPlatform { denied_paths: "deniedPaths" if is_none, enumerate_paths: "enumeratePaths" if is_none, readonly_paths: "readonlyPaths" if is_none, readwrite_paths: "readwritePaths" if is_none });
+
+/// Verbatim authored OS branches under userPolicy.filesystem.platforms.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxAuthoredFilesystemPlatforms {
+    /// Authored Linux filesystem path overrides, if present.
+    pub linux: Option<SandboxAuthoredFilesystemPlatform>,
+    /// Authored macOS filesystem path overrides, if present.
+    pub macos: Option<SandboxAuthoredFilesystemPlatform>,
+    /// Authored Windows filesystem path overrides, if present.
+    pub windows: Option<SandboxAuthoredFilesystemPlatform>,
+}
+crate::record_serde::wire_record!(SandboxAuthoredFilesystemPlatforms { linux: "linux" if is_none, macos: "macos" if is_none, windows: "windows" if is_none });
+
+/// Verbatim authored userPolicy.filesystem projection preserving missing keys vs explicit empty arrays.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxAuthoredFilesystem {
+    /// Authored shared denied paths, if the key is present.
+    pub denied_paths: Option<Vec<String>>,
+    /// Authored shared enumerate-only paths, if the key is present.
+    pub enumerate_paths: Option<Vec<String>>,
+    /// Authored per-OS filesystem overrides under userPolicy.filesystem.platforms, if present.
+    pub platforms: Option<SandboxAuthoredFilesystemPlatforms>,
+    /// Authored shared read-only paths, if the key is present.
+    pub readonly_paths: Option<Vec<String>>,
+    /// Authored shared read/write paths, if the key is present.
+    pub readwrite_paths: Option<Vec<String>>,
+}
+crate::record_serde::wire_record!(SandboxAuthoredFilesystem { denied_paths: "deniedPaths" if is_none, enumerate_paths: "enumeratePaths" if is_none, platforms: "platforms" if is_none, readonly_paths: "readonlyPaths" if is_none, readwrite_paths: "readwritePaths" if is_none });
+
 /// Sandbox configurations to compare under runtime identity rules.
 ///
 /// <div class="warning">
@@ -554,6 +617,27 @@ pub(crate) struct SandboxPathGrantWarningResult {
     pub warning: Option<String>,
 }
 crate::record_serde::wire_record!(SandboxPathGrantWarningResult { warning: "warning" if is_none });
+
+/// Sparse entry-level add/remove delta for one authored sandbox filesystem path list.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxPathListEdit {
+    /// Literal path entries to append to the target list.
+    pub add: Option<Vec<String>>,
+    /// Authored filesystem branch (`common`, `windows`, `linux`, or `macos`) to edit.
+    pub branch: SandboxPathBranch,
+    /// Filesystem path list key to edit within the target branch.
+    pub list: SandboxPathListKey,
+    /// Literal path entries to remove from the target list.
+    pub remove: Option<Vec<String>>,
+}
+crate::record_serde::wire_record!(SandboxPathListEdit { add: "add" if is_none, branch: "branch", list: "list", remove: "remove" if is_none });
 
 /// Policy values a host needs to describe the effective sandbox.
 ///
@@ -1069,6 +1153,10 @@ crate::record_serde::wire_record!(SandboxSettingsLoadRequest { context: "context
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct SandboxSettingsLoadResult {
+    /// Verbatim authored userPolicy.filesystem projection preserving absent keys and explicit empty arrays.
+    pub authored_filesystem: Option<SandboxAuthoredFilesystem>,
+    /// Runtime execution OS target when supported, omitted when unknown.
+    pub execution_target: Option<SandboxExecutionTarget>,
     /// Sandbox settings with all runtime defaults applied.
     pub resolved: serde_json::Value,
     /// The resolved path to the user's settings.json file.
@@ -1076,11 +1164,7 @@ pub struct SandboxSettingsLoadResult {
     /// The stored sandbox object, or an empty object when the user has no override.
     pub stored: serde_json::Value,
 }
-crate::record_serde::wire_record!(SandboxSettingsLoadResult {
-    resolved: "resolved",
-    settings_path: "settingsPath",
-    stored: "stored"
-});
+crate::record_serde::wire_record!(SandboxSettingsLoadResult { authored_filesystem: "authoredFilesystem" if is_none, execution_target: "executionTarget" if is_none, resolved: "resolved", settings_path: "settingsPath", stored: "stored" });
 
 /// A literal sandbox path grant to save in the user's settings.
 ///
@@ -1114,13 +1198,12 @@ crate::record_serde::wire_record!(SandboxSettingsPersistPathGrantRequest {
 pub struct SandboxSettingsUpdateRequest {
     /// The configuration directory, home directory, and environment used to resolve settings.json.
     pub context: UserSettingsHostContext,
+    /// Optional sparse entry-level deltas for authored filesystem path lists.
+    pub filesystem_edits: Option<Vec<SandboxPathListEdit>>,
     /// Sandbox settings changes. Filesystem, network, and seatbelt fields merge into userPolicy; other supported fields merge at the sandbox root.
     pub patch: serde_json::Value,
 }
-crate::record_serde::wire_record!(SandboxSettingsUpdateRequest {
-    context: "context",
-    patch: "patch"
-});
+crate::record_serde::wire_record!(SandboxSettingsUpdateRequest { context: "context", filesystem_edits: "filesystemEdits" if is_none, patch: "patch" });
 
 /// The managed sandbox policy in force, which selects which remedy the notice offers.
 ///
@@ -1663,6 +1746,47 @@ pub type SandboxGetUnsupportedSettingDisabledNoticeResult = String;
 /// </div>
 pub type SandboxCheckEnforcementCommandResult = bool;
 
+/// Runtime OS target used to resolve sandbox platform filesystem overrides.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SandboxExecutionTarget {
+    /// Windows sandbox execution target.
+    #[serde(rename = "windows")]
+    Windows,
+    /// Linux sandbox execution target.
+    #[serde(rename = "linux")]
+    Linux,
+    /// macOS sandbox execution target.
+    #[serde(rename = "macos")]
+    Macos,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for SandboxExecutionTarget {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SandboxExecutionTarget",
+            &["windows", "linux", "macos", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::Windows,
+            1 => Self::Linux,
+            2 => Self::Macos,
+            _ => Self::Unknown,
+        })
+    }
+}
+
 /// Normalization rule for a sandbox setting.
 ///
 /// <div class="warning">
@@ -1699,6 +1823,102 @@ impl<'de> Deserialize<'de> for SandboxInputKind {
             0 => Self::HostPattern,
             1 => Self::ProxyUrl,
             2 => Self::ProxyResolutionUrl,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Authored filesystem branch targeted by a sparse sandbox path edit.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SandboxPathBranch {
+    /// Shared top-level userPolicy.filesystem path lists.
+    #[serde(rename = "common")]
+    Common,
+    /// Windows-specific overrides under userPolicy.filesystem.platforms.windows.
+    #[serde(rename = "windows")]
+    Windows,
+    /// Linux-specific overrides under userPolicy.filesystem.platforms.linux.
+    #[serde(rename = "linux")]
+    Linux,
+    /// macOS-specific overrides under userPolicy.filesystem.platforms.macos.
+    #[serde(rename = "macos")]
+    Macos,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for SandboxPathBranch {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SandboxPathBranch",
+            &["common", "windows", "linux", "macos", "Unknown"],
+            Some(4),
+        )?;
+        Ok(match index {
+            0 => Self::Common,
+            1 => Self::Windows,
+            2 => Self::Linux,
+            3 => Self::Macos,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Filesystem path list targeted by a sparse sandbox path edit.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum SandboxPathListKey {
+    /// Paths with read and write access.
+    #[serde(rename = "readwritePaths")]
+    ReadwritePaths,
+    /// Paths with read-only access.
+    #[serde(rename = "readonlyPaths")]
+    ReadonlyPaths,
+    /// Paths explicitly denied access.
+    #[serde(rename = "deniedPaths")]
+    DeniedPaths,
+    /// Windows-only directories that can be listed without accessing contents.
+    #[serde(rename = "enumeratePaths")]
+    EnumeratePaths,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for SandboxPathListKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "SandboxPathListKey",
+            &[
+                "readwritePaths",
+                "readonlyPaths",
+                "deniedPaths",
+                "enumeratePaths",
+                "Unknown",
+            ],
+            Some(4),
+        )?;
+        Ok(match index {
+            0 => Self::ReadwritePaths,
+            1 => Self::ReadonlyPaths,
+            2 => Self::DeniedPaths,
+            3 => Self::EnumeratePaths,
             _ => Self::Unknown,
         })
     }

@@ -34,6 +34,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.InvalidTypeIdException;
+import com.microsoft.copilot.generated.rpc.AccountGetCurrentAuthResult;
 import com.microsoft.copilot.generated.rpc.AuthIdentityMetadata;
 import com.microsoft.copilot.generated.rpc.AuthInfoType;
 import com.microsoft.copilot.generated.rpc.ConnectorAvailability;
@@ -190,7 +191,18 @@ class RpcWrappersTest {
         stub.nextResult = new ObjectMapper().readTree("""
                 [
                   {
-                    "authInfo": { "kind": "oauth" },
+                    "authInfo": {
+                      "type": "env",
+                      "host": "https://github.com",
+                      "login": "octocat",
+                      "envVar": "GH_TOKEN",
+                      "copilotUser": {
+                        "quota_snapshots": {
+                          "chat": { "unlimited": true },
+                          "future_category": { "remaining": 7 }
+                        }
+                      }
+                    },
                     "token": "token-1"
                   }
                 ]
@@ -202,8 +214,38 @@ class RpcWrappersTest {
         assertEquals(1, stub.calls.size());
         assertEquals("account.getAllUsers", stub.calls.get(0).method());
         assertEquals(1, users.size());
-        assertInstanceOf(Map.class, users.get(0).authInfo());
+        var authInfo = assertInstanceOf(Map.class, users.get(0).authInfo());
+        assertEquals("env", authInfo.get("type"));
+        assertEquals("octocat", authInfo.get("login"));
+        assertEquals("GH_TOKEN", authInfo.get("envVar"));
+        var copilotUser = assertInstanceOf(Map.class, authInfo.get("copilotUser"));
+        var quotaSnapshots = assertInstanceOf(Map.class, copilotUser.get("quota_snapshots"));
+        assertEquals(Map.of("remaining", 7), quotaSnapshots.get("future_category"));
         assertEquals("token-1", users.get(0).token());
+    }
+
+    @Test
+    void accountGetCurrentAuthResult_keeps_unnamed_quota_snapshots() throws Exception {
+        var result = new ObjectMapper().readValue("""
+                {
+                  "authInfo": {
+                    "type": "token",
+                    "host": "https://github.com",
+                    "login": "octocat",
+                    "copilotUser": {
+                      "quota_snapshots": {
+                        "future_category": { "remaining": 7 }
+                      }
+                    }
+                  }
+                }
+                """, AccountGetCurrentAuthResult.class);
+
+        var authInfo = assertInstanceOf(Map.class, result.authInfo());
+        assertEquals("token", authInfo.get("type"));
+        var copilotUser = assertInstanceOf(Map.class, authInfo.get("copilotUser"));
+        var quotaSnapshots = assertInstanceOf(Map.class, copilotUser.get("quota_snapshots"));
+        assertEquals(Map.of("remaining", 7), quotaSnapshots.get("future_category"));
     }
 
     @Test

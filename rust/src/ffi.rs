@@ -165,6 +165,37 @@ unsafe impl Sync for FfiShared {}
 
 impl FfiShared {
     #[cfg(copilot_cli_host)]
+    pub(crate) fn admit_cli_process_log(&self, path: &Path) -> Result<(), Error> {
+        let path = path.to_str().ok_or_else(|| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                "CLI process log path must be UTF-8",
+            )
+        })?;
+        let _operation = self.operation_lock.lock();
+        let connection = self.connection_id().ok_or_else(|| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                "CLI process logging requires an active in-process connection",
+            )
+        })?;
+        let admit = bind::<FileLoggingConnectionAdmitFn>(
+            self.library,
+            b"copilot_runtime_cli_process_logging_connection_admit\0",
+            &self.library_path,
+        )?;
+        // SAFETY: This connection belongs to the retained image and the path is valid for this call.
+        if unsafe { admit(connection, path.as_ptr(), path.len()) } {
+            Ok(())
+        } else {
+            Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "The runtime rejected the CLI process-log grant",
+            ))
+        }
+    }
+
+    #[cfg(copilot_cli_host)]
     pub(crate) fn initialize_session_timing(&self, config: &[u8]) -> Result<bool, Error> {
         let _operation = self.operation_lock.lock();
         let connection = self.connection_id().ok_or_else(|| {

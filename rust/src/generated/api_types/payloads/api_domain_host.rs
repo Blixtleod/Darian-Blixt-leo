@@ -35,18 +35,16 @@ use crate::types::{RequestId, SessionEvent, SessionId};
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct AccountAllUsers {
-    /// Authentication information for this user
-    pub auth_info: AuthInfo,
+    /// Credential-free authentication identity for this user
+    pub auth_info: AuthIdentity,
     /// Opaque identifier accepted by account and model selection APIs
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub selection_id: Option<String>,
     /// Associated token, if available
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
 }
+crate::record_serde::wire_record!(AccountAllUsers { auth_info: "authInfo", selection_id: "selectionId" if is_none, token: "token" if is_none });
 
 /// The runtime's new credential-free authentication state after its signed-in account changed.
 ///
@@ -162,7 +160,7 @@ pub struct AccountGetCurrentAuthResult {
     /// Authentication errors from the last auth attempt, if any
     pub auth_errors: Option<Vec<String>>,
     /// Current authentication information, if authenticated
-    pub auth_info: Option<AuthInfo>,
+    pub auth_info: Option<AuthIdentity>,
 }
 crate::record_serde::wire_record!(AccountGetCurrentAuthResult { auth_errors: "authErrors" if is_none, auth_info: "authInfo" if is_none });
 
@@ -768,8 +766,8 @@ crate::record_serde::wire_record!(AccountLoginResult {
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct AccountLogoutRequest {
-    /// Authentication information for the user to log out
-    pub auth_info: Option<AuthInfo>,
+    /// Authentication identity accepted for compatibility with existing SDK clients
+    pub auth_info: Option<AuthIdentity>,
     /// Opaque credential selector returned by `account.getAllUsers`
     pub selection_id: Option<String>,
 }
@@ -812,8 +810,8 @@ impl AccountLogoutOptions {
         self
     }
 
-    /// Authentication information for the user to log out
-    pub fn auth_info(mut self, value: AuthInfo) -> Self {
+    /// Authentication identity accepted for compatibility with existing SDK clients
+    pub fn auth_info(mut self, value: AuthIdentity) -> Self {
         self.legacy.auth_info = Some(value);
         self
     }

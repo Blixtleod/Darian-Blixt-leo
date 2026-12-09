@@ -59,8 +59,8 @@ type Account struct {
 // Authenticated account entry returned by `account.getAllUsers`.
 // Experimental: AccountAllUsers is part of an experimental API and may change or be removed.
 type AccountAllUsers struct {
-	// Authentication information for this user
-	AuthInfo AuthInfo `json:"authInfo"`
+	// Credential-free authentication identity for this user
+	AuthInfo AuthIdentity `json:"authInfo"`
 	// Opaque identifier accepted by account and model selection APIs
 	SelectionID *string `json:"selectionId,omitempty"`
 	// Associated token, if available
@@ -163,7 +163,7 @@ type AccountGetCurrentAuthResult struct {
 	// Authentication errors from the last auth attempt, if any
 	AuthErrors []string `json:"authErrors,omitzero"`
 	// Current authentication information, if authenticated
-	AuthInfo AuthInfo `json:"authInfo,omitempty"`
+	AuthInfo *AuthIdentity `json:"authInfo,omitempty"`
 }
 
 // The authentication identity whose gist support should be reported.
@@ -617,8 +617,8 @@ type AccountLogoutOptions struct {
 	// Opaque account identifier from account.list. Removes saved accounts even when their
 	// credentials are unavailable.
 	AccountID *string `json:"accountId,omitempty"`
-	// Authentication information for the user to log out
-	AuthInfo AuthInfo `json:"authInfo,omitempty"`
+	// Authentication identity accepted for compatibility with existing SDK clients
+	AuthInfo *AuthIdentity `json:"authInfo,omitempty"`
 	// Opaque credential selector returned by `account.getAllUsers`
 	SelectionID *string `json:"selectionId,omitempty"`
 }
@@ -628,8 +628,8 @@ type AccountLogoutOptions struct {
 // Experimental: AccountLogoutRequest is part of an experimental API and may change or be
 // removed.
 type AccountLogoutRequest struct {
-	// Authentication information for the user to log out
-	AuthInfo AuthInfo `json:"authInfo,omitempty"`
+	// Authentication identity accepted for compatibility with existing SDK clients
+	AuthInfo *AuthIdentity `json:"authInfo,omitempty"`
 	// Opaque credential selector returned by `account.getAllUsers`
 	SelectionID *string `json:"selectionId,omitempty"`
 }
@@ -31224,6 +31224,49 @@ type SandboxApplyDefaultsRequest struct {
 	Stored any `json:"stored"`
 }
 
+// Verbatim authored userPolicy.filesystem projection preserving missing keys vs explicit
+// empty arrays.
+// Experimental: SandboxAuthoredFilesystem is part of an experimental API and may change or
+// be removed.
+type SandboxAuthoredFilesystem struct {
+	// Authored shared denied paths, if the key is present.
+	DeniedPaths []string `json:"deniedPaths,omitzero"`
+	// Authored shared enumerate-only paths, if the key is present.
+	EnumeratePaths []string `json:"enumeratePaths,omitzero"`
+	// Authored per-OS filesystem overrides under userPolicy.filesystem.platforms, if present.
+	Platforms *SandboxAuthoredFilesystemPlatforms `json:"platforms,omitempty"`
+	// Authored shared read-only paths, if the key is present.
+	ReadonlyPaths []string `json:"readonlyPaths,omitzero"`
+	// Authored shared read/write paths, if the key is present.
+	ReadwritePaths []string `json:"readwritePaths,omitzero"`
+}
+
+// Verbatim authored path lists for one OS branch under userPolicy.filesystem.platforms.
+// Experimental: SandboxAuthoredFilesystemPlatform is part of an experimental API and may
+// change or be removed.
+type SandboxAuthoredFilesystemPlatform struct {
+	// Authored denied paths for this OS branch, if the key is present.
+	DeniedPaths []string `json:"deniedPaths,omitzero"`
+	// Authored enumerate-only paths for this OS branch, if the key is present.
+	EnumeratePaths []string `json:"enumeratePaths,omitzero"`
+	// Authored read-only paths for this OS branch, if the key is present.
+	ReadonlyPaths []string `json:"readonlyPaths,omitzero"`
+	// Authored read/write paths for this OS branch, if the key is present.
+	ReadwritePaths []string `json:"readwritePaths,omitzero"`
+}
+
+// Verbatim authored OS branches under userPolicy.filesystem.platforms.
+// Experimental: SandboxAuthoredFilesystemPlatforms is part of an experimental API and may
+// change or be removed.
+type SandboxAuthoredFilesystemPlatforms struct {
+	// Authored Linux filesystem path overrides, if present.
+	Linux *SandboxAuthoredFilesystemPlatform `json:"linux,omitempty"`
+	// Authored macOS filesystem path overrides, if present.
+	Macos *SandboxAuthoredFilesystemPlatform `json:"macos,omitempty"`
+	// Authored Windows filesystem path overrides, if present.
+	Windows *SandboxAuthoredFilesystemPlatform `json:"windows,omitempty"`
+}
+
 // True when the command stays available while enforcement is blocked.
 // Experimental: SandboxCheckEnforcementCommandResult is part of an experimental API and may
 // change or be removed.
@@ -32036,6 +32079,20 @@ type SandboxPathGrantWarningResult struct {
 	Warning *string `json:"warning,omitempty"`
 }
 
+// Sparse entry-level add/remove delta for one authored sandbox filesystem path list.
+// Experimental: SandboxPathListEdit is part of an experimental API and may change or be
+// removed.
+type SandboxPathListEdit struct {
+	// Literal path entries to append to the target list.
+	Add []string `json:"add,omitzero"`
+	// Authored filesystem branch (`common`, `windows`, `linux`, or `macos`) to edit.
+	Branch SandboxPathBranch `json:"branch"`
+	// Filesystem path list key to edit within the target branch.
+	List SandboxPathListKey `json:"list"`
+	// Literal path entries to remove from the target list.
+	Remove []string `json:"remove,omitzero"`
+}
+
 // One file-picker suggestion offered up for the sandbox filesystem check.
 // Experimental: SandboxPickerCandidate is part of an experimental API and may change or be
 // removed.
@@ -32409,6 +32466,11 @@ type SandboxSettingsLoadRequest struct {
 // Experimental: SandboxSettingsLoadResult is part of an experimental API and may change or
 // be removed.
 type SandboxSettingsLoadResult struct {
+	// Verbatim authored userPolicy.filesystem projection preserving absent keys and explicit
+	// empty arrays.
+	AuthoredFilesystem *SandboxAuthoredFilesystem `json:"authoredFilesystem,omitempty"`
+	// Runtime execution OS target when supported, omitted when unknown.
+	ExecutionTarget *SandboxExecutionTarget `json:"executionTarget,omitempty"`
 	// Sandbox settings with all runtime defaults applied.
 	Resolved any `json:"resolved"`
 	// The resolved path to the user's settings.json file.
@@ -32443,6 +32505,8 @@ type SandboxSettingsUpdateRequest struct {
 	// The configuration directory, home directory, and environment used to resolve
 	// settings.json.
 	Context UserSettingsHostContext `json:"context"`
+	// Optional sparse entry-level deltas for authored filesystem path lists.
+	FilesystemEdits []SandboxPathListEdit `json:"filesystemEdits,omitzero"`
 	// Sandbox settings changes. Filesystem, network, and seatbelt fields merge into userPolicy;
 	// other supported fields merge at the sandbox root.
 	Patch any `json:"patch"`
@@ -44324,6 +44388,11 @@ type UserSettingsLoadAndMergeRepoResult struct {
 	Warning *string `json:"warning,omitempty"`
 }
 
+// The normalized user settings document as JSON text.
+// Experimental: UserSettingsLoadForConfigDirJSONResult is part of an experimental API and
+// may change or be removed.
+type UserSettingsLoadForConfigDirJSONResult string
+
 // Selects the configuration directory whose user settings to read.
 // Experimental: UserSettingsLoadForConfigDirRequest is part of an experimental API and may
 // change or be removed.
@@ -46799,20 +46868,29 @@ const (
 	AttachmentTypeSessionReference     AttachmentType = "session_reference"
 )
 
-// Type discriminator for AuthInfo.
+// Authentication type
 // Experimental: AuthInfoType is part of an experimental API and may change or be removed.
 type AuthInfoType string
 
 const (
-	AuthInfoTypeAccount         AuthInfoType = "account"
-	AuthInfoTypeAPIKey          AuthInfoType = "api-key"
+	// Authentication from a selected provider-owned account, without a GitHub credential.
+	AuthInfoTypeAccount AuthInfoType = "account"
+	// Authentication from an API key credential.
+	AuthInfoTypeAPIKey AuthInfoType = "api-key"
+	// Authentication from a Copilot API token.
 	AuthInfoTypeCopilotAPIToken AuthInfoType = "copilot-api-token"
-	AuthInfoTypeEnv             AuthInfoType = "env"
-	AuthInfoTypeGhCLI           AuthInfoType = "gh-cli"
-	AuthInfoTypeHMAC            AuthInfoType = "hmac"
-	AuthInfoTypeToken           AuthInfoType = "token"
-	AuthInfoTypeTokenProvider   AuthInfoType = "token-provider"
-	AuthInfoTypeUser            AuthInfoType = "user"
+	// Authentication resolved from environment-provided credentials.
+	AuthInfoTypeEnv AuthInfoType = "env"
+	// Authentication delegated to the GitHub CLI.
+	AuthInfoTypeGhCLI AuthInfoType = "gh-cli"
+	// Authentication provided by a GitHub App HMAC credential.
+	AuthInfoTypeHMAC AuthInfoType = "hmac"
+	// Authentication from a GitHub token.
+	AuthInfoTypeToken AuthInfoType = "token"
+	// Authentication from an SDK GitHub token callback.
+	AuthInfoTypeTokenProvider AuthInfoType = "token-provider"
+	// Authentication from an interactive user sign-in.
+	AuthInfoTypeUser AuthInfoType = "user"
 )
 
 // How an interactive GitHub login is authorized.
@@ -52638,6 +52716,20 @@ const (
 	SandboxConfigSourceUserEnabled SandboxConfigSource = "user_enabled"
 )
 
+// Runtime OS target used to resolve sandbox platform filesystem overrides.
+// Experimental: SandboxExecutionTarget is part of an experimental API and may change or be
+// removed.
+type SandboxExecutionTarget string
+
+const (
+	// Linux sandbox execution target.
+	SandboxExecutionTargetLinux SandboxExecutionTarget = "linux"
+	// macOS sandbox execution target.
+	SandboxExecutionTargetMacos SandboxExecutionTarget = "macos"
+	// Windows sandbox execution target.
+	SandboxExecutionTargetWindows SandboxExecutionTarget = "windows"
+)
+
 // Normalization rule for a sandbox setting.
 // Experimental: SandboxInputKind is part of an experimental API and may change or be
 // removed.
@@ -52665,6 +52757,38 @@ const (
 	SandboxOwnedOperationMethodGetEnforcementStatus     SandboxOwnedOperationMethod = "getEnforcementStatus"
 	SandboxOwnedOperationMethodGetState                 SandboxOwnedOperationMethod = "getState"
 	SandboxOwnedOperationMethodGrantPathForRequest      SandboxOwnedOperationMethod = "grantPathForRequest"
+)
+
+// Authored filesystem branch targeted by a sparse sandbox path edit.
+// Experimental: SandboxPathBranch is part of an experimental API and may change or be
+// removed.
+type SandboxPathBranch string
+
+const (
+	// Shared top-level userPolicy.filesystem path lists.
+	SandboxPathBranchCommon SandboxPathBranch = "common"
+	// Linux-specific overrides under userPolicy.filesystem.platforms.linux.
+	SandboxPathBranchLinux SandboxPathBranch = "linux"
+	// macOS-specific overrides under userPolicy.filesystem.platforms.macos.
+	SandboxPathBranchMacos SandboxPathBranch = "macos"
+	// Windows-specific overrides under userPolicy.filesystem.platforms.windows.
+	SandboxPathBranchWindows SandboxPathBranch = "windows"
+)
+
+// Filesystem path list targeted by a sparse sandbox path edit.
+// Experimental: SandboxPathListKey is part of an experimental API and may change or be
+// removed.
+type SandboxPathListKey string
+
+const (
+	// Paths explicitly denied access.
+	SandboxPathListKeyDeniedPaths SandboxPathListKey = "deniedPaths"
+	// Windows-only directories that can be listed without accessing contents.
+	SandboxPathListKeyEnumeratePaths SandboxPathListKey = "enumeratePaths"
+	// Paths with read-only access.
+	SandboxPathListKeyReadonlyPaths SandboxPathListKey = "readonlyPaths"
+	// Paths with read and write access.
+	SandboxPathListKeyReadwritePaths SandboxPathListKey = "readwritePaths"
 )
 
 // State of the persistent certificate authority of the sandbox credential proxy.
@@ -67865,6 +67989,29 @@ func (a *InternalServerUserSettingsAPI) LoadForConfigDir(ctx context.Context, pa
 		return nil, err
 	}
 	var result UserSettingsLoadForConfigDirResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// LoadForConfigDirJson reads normalized user settings for an explicit host context,
+// preserving its paths and literal hook environment. Returns JSON text so that nested
+// settings do not consume the JSON-RPC envelope's nesting budget.
+//
+// RPC method: user.settings.loadForConfigDirJson.
+//
+// Parameters: Selects the settings document and hook environment for an explicit host.
+//
+// Returns: The normalized user settings document as JSON text.
+// Internal: LoadForConfigDirJson is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalServerUserSettingsAPI) LoadForConfigDirJson(ctx context.Context, params *UserSettingsForContextRequest) (*UserSettingsLoadForConfigDirJSONResult, error) {
+	raw, err := a.client.Request(ctx, "user.settings.loadForConfigDirJson", params)
+	if err != nil {
+		return nil, err
+	}
+	var result UserSettingsLoadForConfigDirJSONResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}

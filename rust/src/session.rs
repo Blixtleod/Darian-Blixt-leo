@@ -2786,7 +2786,7 @@ impl Client {
             && id != config.session_id
         {
             return Err(SessionErrorKind::SessionIdMismatch {
-                requested: config.session_id.clone(),
+                requested: config.session_id,
                 returned: id.clone(),
             }
             .into());
@@ -3187,9 +3187,7 @@ impl Client {
 
         let rpc_start = Instant::now();
         let (method, params) = if handoff.is_some() {
-            let mut request = cli_options
-                .clone()
-                .expect("a prepared CLI handoff retains its request");
+            let mut request = cli_options.expect("a prepared CLI handoff retains its request");
             request["options"] = params;
             ("sessions.open", request)
         } else {
@@ -3237,14 +3235,14 @@ impl Client {
             event_loop.cleanup(pending_registration).await;
             return Err(ErrorKind::Session(SessionErrorKind::SessionIdMismatch {
                 requested: requested.clone(),
-                returned: create_result.session_id.clone(),
+                returned: create_result.session_id,
             })
             .into());
         }
 
         let (session_id, event_loop, registration_token) = match event_loop {
             CreateEventLoop::Running { event_loop, token } => {
-                (create_result.session_id.clone(), event_loop, token)
+                (create_result.session_id, event_loop, token)
             }
             CreateEventLoop::Deferred(spawn_loop) => {
                 let (session_id, registration, deferred_initialization) = inline_stash
@@ -3598,7 +3596,7 @@ impl Client {
             registration.cleanup(event_loop).await;
             return Err(ErrorKind::Session(SessionErrorKind::SessionIdMismatch {
                 requested: session_id,
-                returned: cli_session_id.clone(),
+                returned: cli_session_id,
             })
             .into());
         }

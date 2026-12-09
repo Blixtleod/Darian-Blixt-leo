@@ -17262,6 +17262,38 @@ impl<'a> ClientRpcUserSettings<'a> {
             .await
     }
 
+    /// Reads normalized user settings for an explicit host context, preserving its paths and literal hook environment. Returns JSON text so that nested settings do not consume the JSON-RPC envelope's nesting budget.
+    ///
+    /// Wire method: `user.settings.loadForConfigDirJson`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Selects the settings document and hook environment for an explicit host.
+    ///
+    /// # Returns
+    ///
+    /// The normalized user settings document as JSON text.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn load_for_config_dir_json(
+        &self,
+        params: UserSettingsForContextRequest,
+    ) -> Result<UserSettingsLoadForConfigDirJsonResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::USER_SETTINGS_LOADFORCONFIGDIRJSON,
+                Some(wire_params),
+            )
+            .await
+    }
+
     /// Reads a repository's checked-in settings document as stored, normalized, together with any diagnostic raised while reading it. This is the repository half of the layering `user.settings.get` reports: `user.settings.loadWithWarning` reads the user's own document, and this reads the one a repository checks in to govern the keys `user.settings.listGovernanceKeys` lists as repo-governable. A document that fails to parse, or that sets a key a repository may not govern, is reported through `warning` while the settings that did load are still returned, so a consumer surfaces the diagnostic and continues rather than failing the session. When `repoRoot` is the user's home directory the Claude-compatible configuration is skipped, so a home-directory session does not inherit a personal config as repository policy.
     ///
     /// Wire method: `user.settings.loadRepo`.
