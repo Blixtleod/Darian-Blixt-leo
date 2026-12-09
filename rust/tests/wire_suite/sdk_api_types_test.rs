@@ -201,6 +201,17 @@ fn released_client_options_preserve_complete_struct_literals() {
 }
 
 #[test]
+fn released_github_options_preserve_complete_struct_literals() {
+    let _: copilot_sdk::ClientGitHubOptions = copilot_sdk::ClientGitHubOptions {
+        client_id: None,
+        client_secret: None,
+        token: None,
+        use_logged_in_user: None,
+        on_telemetry: None,
+    };
+}
+
+#[test]
 fn released_in_process_options_preserve_complete_struct_literals() {
     let _: copilot_sdk::InProcessRuntimeOptions = copilot_sdk::InProcessRuntimeOptions {
         owned: copilot_sdk::OwnedRuntimeOptions {

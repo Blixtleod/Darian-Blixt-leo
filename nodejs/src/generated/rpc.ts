@@ -12299,18 +12299,22 @@ export interface ApiKeyAuthInfo {
   copilotUser?: CopilotUserResponse;
 }
 /**
- * The authentication identity whose shared wording should be rendered.
+ * The runtime's new credential-free authentication state after its signed-in account changed.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AccountDescribeAuthInfoRequest".
+ * via the `definition` "AccountAuthChangedNotification".
  */
 /** @experimental */
 /** @internal */
-export interface AccountDescribeAuthInfoRequest {
+export interface AccountAuthChangedNotification {
   /**
-   * Identity to describe.
+   * New authentication information. Absent when no account is signed in.
    */
-  identity: AuthIdentity;
+  authInfo?: AuthIdentity;
+  /**
+   * Opaque credential selector for the signed-in account, as returned by `account.getAllUsers`. Absent when no account is signed in.
+   */
+  selectionId?: string;
 }
 /**
  * Credential-free authentication identity safe to expose to hosts and user interfaces.
@@ -12344,6 +12348,20 @@ export interface AuthIdentity {
    * Snapshot of the authenticated user's Copilot subscription info, if known
    */
   copilotUser?: CopilotUserResponse;
+}
+/**
+ * The authentication identity whose shared wording should be rendered.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountDescribeAuthInfoRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface AccountDescribeAuthInfoRequest {
+  /**
+   * Identity to describe.
+   */
+  identity: AuthIdentity;
 }
 /**
  * The wording the runtime uses for an authentication identity.

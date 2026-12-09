@@ -89,6 +89,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
     private readonly Func<CancellationToken, Task<IList<Model>>>? _onListModels;
     private event Action<SessionLifecycleEvent>? LifecycleEvent;
     private readonly List<Func<string, Task>> _extensionHostStateHandlers = [];
+    private readonly List<Func<AccountAuthChangedNotification, Task>> _authChangedHandlers = [];
     private Task _lifecycleDispatchCompletion = Task.CompletedTask;
 
     private Task<Connection>? _connectionTask;
@@ -2496,6 +2497,71 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Observes changes to this connection's signed-in account. Notifications never carry a token.
+    /// </summary>
+    /// <returns>A subscription that removes only this observer when disposed.</returns>
+    internal IDisposable OnAuthChanged(Func<AccountAuthChangedNotification, Task> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        // Give duplicate delegates distinct subscription identities.
+        Func<AccountAuthChangedNotification, Task> subscription = notification => handler(notification);
+        lock (_authChangedHandlers)
+        {
+            _authChangedHandlers.Add(subscription);
+        }
+        return new ActionDisposable(() =>
+        {
+            lock (_authChangedHandlers)
+            {
+                _authChangedHandlers.Remove(subscription);
+            }
+        });
+    }
+
+    private void DispatchAuthChanged(
+        AccountAuthChangedNotification notification, Connection connection, CancellationToken connectionClosed)
+    {
+        lock (_authChangedHandlers)
+        {
+            var handlers = _authChangedHandlers.ToArray();
+            connection.AuthChangedTail = connection.AuthChangedTail.ContinueWith(
+                _ => NotifyAuthChangedAsync(notification, handlers, connectionClosed),
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default).Unwrap();
+        }
+    }
+
+    private async Task NotifyAuthChangedAsync(
+        AccountAuthChangedNotification notification,
+        Func<AccountAuthChangedNotification, Task>[] handlers,
+        CancellationToken connectionClosed)
+    {
+        foreach (var handler in handlers)
+        {
+            if (connectionClosed.IsCancellationRequested)
+            {
+                return;
+            }
+            lock (_authChangedHandlers)
+            {
+                if (!_authChangedHandlers.Contains(handler))
+                {
+                    continue;
+                }
+            }
+            try
+            {
+                await handler(notification).ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                _logger.LogWarning(error, "Account auth observer failed");
+            }
+        }
+    }
+
+    /// <summary>
     /// Subscribes to session lifecycle events of a specific kind.
     /// </summary>
     /// <typeparam name="T">
@@ -3575,6 +3641,10 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                 _clientGlobalApis = connectionApis;
                 ClientGlobalApiRegistration.RegisterClientGlobalApiHandlers(rpc, connectionApis);
             }
+            rpc.SetLocalRpcMethod("account.authChanged",
+                (Action<AccountAuthChangedNotification, CancellationToken>)((request, connectionClosed) =>
+                    DispatchAuthChanged(request, connection, connectionClosed)),
+                singleObjectParam: true);
             rpc.SetLocalRpcMethod("runtimeHost.extensionHostStateChanged",
                 (Action<HostRetainSessionRequest, CancellationToken>)((request, connectionClosed) =>
                     DispatchExtensionHostStateChanged(request, connection, connectionClosed)),
@@ -4270,6 +4340,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
         public LlmInferenceAdapter? LlmInference { get; set; }
         public LifecycleEventDispatcher? LifecycleEvents { get; set; }
         public Task ExtensionHostStateTail { get; set; } = Task.CompletedTask;
+        public Task AuthChangedTail { get; set; } = Task.CompletedTask;
         public Task CloseCleanup { get; set; } = Task.CompletedTask;
         public ServerRpc Server => field ?? Interlocked.CompareExchange(ref field, new(rpc), null) ?? field;
         public NetworkStream? NetworkStream => networkStream;
@@ -4597,11 +4668,21 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
     internal record HooksInvokeResponse(
         object? Output);
 
+    internal sealed class AccountAuthChangedNotification
+    {
+        [JsonPropertyName("authInfo")]
+        public AuthIdentity? AuthInfo { get; set; }
+
+        [JsonPropertyName("selectionId")]
+        public string? SelectionId { get; set; }
+    }
+
     [JsonSourceGenerationOptions(
         JsonSerializerDefaults.Web,
         AllowOutOfOrderMetadataProperties = true,
         NumberHandling = JsonNumberHandling.AllowReadingFromString,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonSerializable(typeof(AccountAuthChangedNotification))]
     [JsonSerializable(typeof(CreateSessionRequest))]
     [JsonSerializable(typeof(CreateSessionOptions))]
     [JsonSerializable(typeof(ResumeSessionOptions))]

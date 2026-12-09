@@ -73,6 +73,7 @@ from ._generated.rpc import (
     SessionManagedSandbox,
     SessionsFindByPrefixRequest,
     UIThreadRunRequest,
+    _AccountAuthChangedNotification,
     _ConnectResult,
     _HookInvokeRequest,
     _HookInvokeResponse,
@@ -1156,6 +1157,41 @@ class _GitHubTelemetryAdapter:
                 await result
         except Exception:
             logger.warning("Error handling gitHubTelemetry.event notification", exc_info=True)
+
+
+class _AccountAdapter:
+    """Delivers ``account.authChanged`` notifications to ``_on_auth_changed`` observers."""
+
+    def __init__(self, client: CopilotClient, connection: JsonRpcClient) -> None:
+        self._client = client
+        self._connection = connection
+        # Each connection owns its queue, so an old observer cannot delay a reconnect.
+        self._delivery = asyncio.Lock()
+
+    def prepare(self, params: dict) -> Awaitable[None]:
+        """Captures the observers when the notification arrives, on the reader thread."""
+        notification = _AccountAuthChangedNotification.from_dict(params)
+        with self._client._lifecycle_handlers_lock:
+            handlers = list(self._client._auth_changed_handlers)
+        return self._deliver(notification, handlers)
+
+    async def _deliver(
+        self,
+        params: _AccountAuthChangedNotification,
+        handlers: list[Callable[[_AccountAuthChangedNotification], Awaitable[None] | None]],
+    ) -> None:
+        async with self._delivery:
+            for handler in handlers:
+                if self._client._client is not self._connection or self._connection.is_closed:
+                    return
+                try:
+                    outcome = handler(params)
+                    if inspect.isawaitable(outcome):
+                        await outcome
+                except (Exception, asyncio.CancelledError) as exc:
+                    if _is_dispatch_cancellation(exc):
+                        raise
+                    logger.warning("Account auth observer failed", exc_info=True)
 
 
 class _CancellableCallbackAdapter:
@@ -2756,6 +2792,9 @@ class CopilotClient:
         self._models_cache_generation = 0
         self._lifecycle_handlers: list[SessionLifecycleHandler] = []
         self._extension_host_state_handlers: list[Callable[[str], Awaitable[None] | None]] = []
+        self._auth_changed_handlers: list[
+            Callable[[_AccountAuthChangedNotification], Awaitable[None] | None]
+        ] = []
         self._typed_lifecycle_handlers: dict[
             SessionLifecycleEventType, list[SessionLifecycleHandler]
         ] = {}
@@ -6142,6 +6181,30 @@ class CopilotClient:
 
         return unsubscribe
 
+    def _on_auth_changed(
+        self, handler: Callable[[_AccountAuthChangedNotification], Awaitable[None] | None]
+    ) -> HandlerUnsubcribe:
+        """Observe changes to this connection's signed-in account (internal, never a token)."""
+        subscribed = True
+
+        def observer(event: _AccountAuthChangedNotification) -> Awaitable[None] | None:
+            with self._lifecycle_handlers_lock:
+                if not subscribed:
+                    return None
+            return handler(event)
+
+        with self._lifecycle_handlers_lock:
+            self._auth_changed_handlers.append(observer)
+
+        def unsubscribe() -> None:
+            nonlocal subscribed
+            with self._lifecycle_handlers_lock:
+                if subscribed:
+                    subscribed = False
+                    self._auth_changed_handlers.remove(observer)
+
+        return unsubscribe
+
     def _on_extension_host_state_changed(
         self, handler: Callable[[str], Awaitable[None] | None]
     ) -> HandlerUnsubcribe:
@@ -7149,6 +7212,11 @@ class CopilotClient:
             ),
         )
         connection = self._client
+        connection.set_notification_method_handler(
+            "account.authChanged",
+            _AccountAdapter(self, connection).prepare,
+            prepare_inline=True,
+        )
         extension_host_state_lock = asyncio.Lock()
 
         def handle_extension_host_state_changed(params: dict) -> Awaitable[None]:

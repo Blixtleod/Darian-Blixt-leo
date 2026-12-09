@@ -67,6 +67,27 @@ type AccountAllUsers struct {
 	Token *string `json:"token,omitempty"`
 }
 
+// The runtime's new credential-free authentication state after its signed-in account
+// changed.
+// Experimental: AccountAuthChangedNotification is part of an experimental API and may
+// change or be removed.
+// Internal: AccountAuthChangedNotification is an internal SDK API and is not part of the
+// public surface.
+type AccountAuthChangedNotification struct {
+	// New authentication information. Absent when no account is signed in.
+	AuthInfo *AuthIdentity `json:"authInfo,omitempty"`
+	// Opaque credential selector for the signed-in account, as returned by
+	// `account.getAllUsers`. Absent when no account is signed in.
+	SelectionID *string `json:"selectionId,omitempty"`
+}
+
+// Experimental: AccountAuthChangedResult is part of an experimental API and may change or
+// be removed.
+// Internal: AccountAuthChangedResult is an internal SDK API and is not part of the public
+// surface.
+type AccountAuthChangedResult struct {
+}
+
 // The authentication identity whose shared wording should be rendered.
 // Experimental: AccountDescribeAuthInfoRequest is part of an experimental API and may
 // change or be removed.
@@ -85288,6 +85309,26 @@ func RegisterSessionHandoffHandler(client *jsonrpc2.Client, handler SessionHando
 	})
 }
 
+// Experimental: InternalAccountHandler contains experimental APIs that may change or be
+// removed.
+// Internal: InternalAccountHandler is an internal SDK API and is not part of the public
+// surface.
+type InternalAccountHandler interface {
+	// AuthChanged reports the signed-in account of the auth manager that this connection's
+	// account methods use. Sent once after connect when the runtime has already loaded the
+	// account state, otherwise when it first loads (account.getCurrentAuth triggers that load),
+	// including a signed-out result; then after each login, logout, account switch,
+	// invalidation, or credential renewal that changes the payload. The payload carries the
+	// same credential-free state that account.getCurrentAuth returns plus its
+	// account.getAllUsers selection ID, and never contains a token.
+	//
+	// RPC method: account.authChanged.
+	//
+	// Parameters: The runtime's new credential-free authentication state after its signed-in
+	// account changed.
+	AuthChanged(request *AccountAuthChangedNotification) error
+}
+
 // Experimental: InternalRuntimeHostHandler contains experimental APIs that may change or be
 // removed.
 // Internal: InternalRuntimeHostHandler is an internal SDK API and is not part of the public
@@ -85383,6 +85424,26 @@ type InternalRuntimeHostHandler interface {
 	//
 	// Parameters: A request to release application references after canonical session shutdown.
 	SessionClosed(request *HostSessionClosedRequest) (*RuntimeHostSessionClosedResult, error)
+}
+
+// RegisterInternalAccountHandler registers handlers for server-to-client client-global API
+// calls.
+// Internal: RegisterInternalAccountHandler is an internal SDK API and is not part of the
+// public surface.
+func RegisterInternalAccountHandler(client *jsonrpc2.Client, handler InternalAccountHandler) {
+	client.SetRequestHandler("account.authChanged", func(params json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
+		var request AccountAuthChangedNotification
+		if err := json.Unmarshal(params, &request); err != nil {
+			return nil, &jsonrpc2.Error{Code: -32602, Message: fmt.Sprintf("Invalid params: %v", err)}
+		}
+		if handler == nil {
+			return nil, nil
+		}
+		if err := handler.AuthChanged(&request); err != nil {
+			return nil, clientGlobalHandlerError(err)
+		}
+		return nil, nil
+	})
 }
 
 // RegisterInternalRuntimeHostHandler registers handlers for server-to-client client-global

@@ -284,6 +284,41 @@ async def test_extension_observers_snapshot_before_event_loop_dispatch():
 
 
 @pytest.mark.asyncio
+async def test_auth_observers_snapshot_when_the_notification_arrives():
+    loop = asyncio.get_running_loop()
+    client = CopilotClient(mode="empty", runtime=RuntimeConnection.for_tcp("127.0.0.1", 1))
+    rpc = JsonRpcClient(Mock())
+    rpc._loop = loop
+    rpc._running = True
+    client._client = rpc
+    client._register_client_global_handlers()
+    observed = []
+    late_observed = []
+    delivered = asyncio.Event()
+
+    def observer(event):
+        observed.append(event)
+        if len(observed) == 2:
+            delivered.set()
+
+    def notify():
+        rpc._handle_message({"jsonrpc": "2.0", "method": "account.authChanged", "params": {}})
+
+    client._on_auth_changed(observer)
+    try:
+        reader = threading.Thread(target=notify)
+        reader.start()
+        # Keep the event loop here until the reader queues the notification.
+        reader.join()
+        client._on_auth_changed(late_observed.append)
+        notify()
+        await delivered.wait()
+        assert len(late_observed) == 1
+    finally:
+        await rpc.stop()
+
+
+@pytest.mark.asyncio
 async def test_extension_observers_only_receive_notifications_queued_after_subscription(
     extension_notifications,
 ):

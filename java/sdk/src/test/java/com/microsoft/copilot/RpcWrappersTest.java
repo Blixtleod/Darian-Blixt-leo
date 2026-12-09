@@ -63,6 +63,7 @@ import com.microsoft.copilot.generated.rpc.SessionModelSwitchToParams;
 import com.microsoft.copilot.generated.rpc.SessionOptionsUpdateParams;
 import com.microsoft.copilot.generated.rpc.SessionPermissionsManagedReviewRequiredParams;
 import com.microsoft.copilot.generated.rpc.SessionRpc;
+import com.microsoft.copilot.generated.rpc.SessionToolsExecuteParams;
 import com.microsoft.copilot.generated.rpc.SessionToolsUpdateSubagentSettingsParams;
 import com.microsoft.copilot.generated.rpc.SessionUpdateAgentOptions;
 import com.microsoft.copilot.generated.rpc.SessionUpdateExecutionOptions;
@@ -156,6 +157,31 @@ class RpcWrappersTest {
 
         assertEquals(1, stub.calls.size());
         assertEquals("models.list", stub.calls.get(0).method());
+    }
+
+    @Test
+    void authChange_keeps_every_quota_snapshot_category() throws Exception {
+        var mapper = JsonRpcClient.getObjectMapper();
+        var params = mapper.readTree("""
+                {
+                  "authInfo": {
+                    "type": "user",
+                    "host": "https://github.com",
+                    "login": "octocat",
+                    "copilotUser": {
+                      "login": "octocat",
+                      "quota_snapshots": {
+                        "chat": { "remaining": 3, "unlimited": false },
+                        "other": { "remaining": 7 }
+                      }
+                    }
+                  }
+                }
+                """);
+
+        var notification = AuthChange.fromParams(params);
+
+        assertEquals(params.get("authInfo"), mapper.valueToTree(notification.authInfo()));
     }
 
     @Test
@@ -808,6 +834,30 @@ class RpcWrappersTest {
                 assertEquals("mp:catalog::tools", agents.get(0).getPluginId());
                 assertNotNull(agents.get(0).getHooks());
                 assertEquals(agentJson.get("hooks"), mapper.valueToTree(agents.get(0).getHooks()));
+            } finally {
+                session.forceStopLocally();
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"ok\"",
+            "{\"resultType\":\"failure\",\"textResultForLlm\":\"Tool 'missing' is not available.\",\"error\":\"tool not available\"}"})
+    @AllowCopilotExperimental
+    void copilotSession_tools_execute_returns_the_tool_result(String wireResult) throws Exception {
+        var expected = JsonRpcClient.getObjectMapper().readTree(wireResult);
+        try (var sockets = new SocketPair()) {
+            var stub = sockets.stubServer();
+            var session = new CopilotSession("sess-tools", sockets.client());
+            try {
+                CompletableFuture<?> future = session.getRpc().tools
+                        .execute(SessionToolsExecuteParams.builder().name("missing").arguments(Map.of()).build());
+                var request = stub.readOneMessage();
+                assertEquals("session.tools.execute", request.get("method").asText());
+                assertEquals("sess-tools", request.get("params").get("sessionId").asText());
+                stub.respond(request, expected);
+
+                assertEquals(expected, future.get(3, TimeUnit.SECONDS));
             } finally {
                 session.forceStopLocally();
             }

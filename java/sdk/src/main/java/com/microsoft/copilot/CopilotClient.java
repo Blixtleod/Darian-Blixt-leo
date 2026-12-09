@@ -139,6 +139,7 @@ public final class CopilotClient implements AutoCloseable {
     private final CliServerManager serverManager;
     private final LifecycleEventManager lifecycleManager = new LifecycleEventManager();
     private final List<AtomicReference<Function<String, ? extends CompletionStage<?>>>> extensionHostStateHandlers = new CopyOnWriteArrayList<>();
+    private final List<AtomicReference<Function<AuthChange, ? extends CompletionStage<?>>>> authChangedHandlers = new CopyOnWriteArrayList<>();
     private final Map<String, CopilotSession> sessions = new ConcurrentHashMap<>();
     private final Object resumeRegistrationLock = new Object();
     private final java.util.Set<CopilotSession> unretiredSessions = ConcurrentHashMap.newKeySet();
@@ -595,29 +596,13 @@ public final class CopilotClient implements AutoCloseable {
                     gitHubTokenProviders, unretiredSessions);
             dispatcher.registerHandlers(connectedRpc);
             var extensionStateTail = new AtomicReference<>(CompletableFuture.<Void>completedFuture(null));
-            connectedRpc.registerMethodHandler("runtimeHost.extensionHostStateChanged", (requestId, params) -> {
-                var sessionId = params.required("sessionId").asText();
-                var subscriptions = List.copyOf(extensionHostStateHandlers);
-                // Submit off the RPC reader because the configured executor can run inline.
-                extensionStateTail.set(extensionStateTail.get().thenComposeAsync(ignored -> {
-                    var delivery = CompletableFuture.<Void>completedFuture(null);
-                    for (var subscription : subscriptions) {
-                        delivery = delivery.thenComposeAsync(previous -> {
-                            var handler = subscription.get();
-                            if (connectedRpc.isClosed() || handler == null) {
-                                return CompletableFuture.<Void>completedFuture(null);
-                            }
-                            return handler.apply(sessionId).thenApply(result -> (Void) null);
-                        }, executor).exceptionally(error -> {
-                            LOG.log(Level.WARNING, "Extension-state observer failed", error);
-                            return null;
-                        });
-                    }
-                    return delivery;
-                }).exceptionally(error -> {
-                    LOG.log(Level.WARNING, "Extension-state delivery failed", error);
-                    return null;
-                }));
+            connectedRpc.registerMethodHandler("runtimeHost.extensionHostStateChanged",
+                    (requestId, params) -> deliverToObservers(connectedRpc, extensionStateTail,
+                            extensionHostStateHandlers, params.required("sessionId").asText(), "Extension-state"));
+            var authChangedTail = new AtomicReference<>(CompletableFuture.<Void>completedFuture(null));
+            connectedRpc.registerMethodHandler("account.authChanged", (requestId, params) -> {
+                var notification = AuthChange.fromParams(params);
+                deliverToObservers(connectedRpc, authChangedTail, authChangedHandlers, notification, "Account auth");
             });
             if (inProcessTransport != null && inProcessTransport.host() instanceof FfiRuntimeHost nativeHost) {
                 var uiHandler = ((InProcessRuntimeConnection) runtimeConnection).getRunOnUiThread();
@@ -2449,6 +2434,56 @@ public final class CopilotClient implements AutoCloseable {
                 extensionHostStateHandlers.remove(subscription);
             }
         };
+    }
+
+    /**
+     * Observes changes to this connection's signed-in account. Internal; events
+     * never carry a token.
+     */
+    AutoCloseable onAuthChanged(Consumer<AuthChange> handler) {
+        java.util.Objects.requireNonNull(handler, "handler must not be null");
+        return onAuthChangedAsync(notification -> {
+            handler.accept(notification);
+            return CompletableFuture.completedFuture(null);
+        });
+    }
+
+    /** Asynchronous form of {@link #onAuthChanged(Consumer)}. */
+    AutoCloseable onAuthChangedAsync(Function<AuthChange, ? extends CompletionStage<?>> handler) {
+        java.util.Objects.requireNonNull(handler, "handler must not be null");
+        var subscription = new AtomicReference<Function<AuthChange, ? extends CompletionStage<?>>>(handler);
+        authChangedHandlers.add(subscription);
+        return () -> {
+            var registered = subscription.getAndSet(null);
+            if (registered != null) {
+                authChangedHandlers.remove(subscription);
+            }
+        };
+    }
+
+    private <T> void deliverToObservers(JsonRpcClient connectedRpc, AtomicReference<CompletableFuture<Void>> tail,
+            List<AtomicReference<Function<T, ? extends CompletionStage<?>>>> observers, T value, String label) {
+        var subscriptions = List.copyOf(observers);
+        // Submit off the RPC reader because the configured executor can run inline.
+        tail.set(tail.get().thenComposeAsync(ignored -> {
+            var delivery = CompletableFuture.<Void>completedFuture(null);
+            for (var subscription : subscriptions) {
+                delivery = delivery.thenComposeAsync(previous -> {
+                    var handler = subscription.get();
+                    if (connectedRpc.isClosed() || handler == null) {
+                        return CompletableFuture.<Void>completedFuture(null);
+                    }
+                    return handler.apply(value).thenApply(result -> (Void) null);
+                }, executor).exceptionally(error -> {
+                    LOG.log(Level.WARNING, label + " observer failed", error);
+                    return null;
+                });
+            }
+            return delivery;
+        }).exceptionally(error -> {
+            LOG.log(Level.WARNING, label + " delivery failed", error);
+            return null;
+        }));
     }
 
     /**

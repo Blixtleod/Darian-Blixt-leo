@@ -45,6 +45,7 @@ import {
     registerClientSessionApiHandlers,
 } from "./generated/rpc.js";
 import type {
+    AccountAuthChangedNotification,
     ConnectClientInfo,
     GitHubTelemetryNotification,
     GitHubTokenAcquireRequest,
@@ -1116,6 +1117,9 @@ export class CopilotClient {
     private sessionLifecycleHandlers: Set<SessionLifecycleHandler> = new Set();
     private extensionHostStateHandlers = new Set<{
         handler: (sessionId: string) => void | Promise<void>;
+    }>();
+    private authChangedHandlers = new Set<{
+        handler: (event: AccountAuthChangedNotification) => void | Promise<void>;
     }>();
     private typedLifecycleHandlers: Map<
         SessionLifecycleEventType,
@@ -4698,6 +4702,21 @@ export class CopilotClient {
     }
 
     /**
+     * Observes changes to this connection's signed-in account (credential-free, never a token).
+     * Internal: used by the CLI and SDK hosts; not part of the public API.
+     * @internal
+     */
+    onAuthChanged(
+        handler: (event: AccountAuthChangedNotification) => void | Promise<void>
+    ): () => void {
+        const subscription = { handler };
+        this.authChangedHandlers.add(subscription);
+        return () => {
+            this.authChangedHandlers.delete(subscription);
+        };
+    }
+
+    /**
      * Observes extension-state changes on the original SDK runtime controller.
      * Subscribe before calling {@link setExtensionHostStateNotificationsEnabled}.
      * Subscription does not start the client or enable runtime notifications.
@@ -5314,6 +5333,25 @@ export class CopilotClient {
         this.connection.onNotification("session.lifecycle", (notification: unknown) => {
             this.handleSessionLifecycleNotification(notification);
         });
+
+        // account.authChanged is internal, so the generated client-global registration omits it.
+        this.connection.onNotification(
+            "account.authChanged",
+            async (event: AccountAuthChangedNotification) => {
+                // Invoke every observer before awaiting any, so later notifications cannot overtake this one.
+                await Promise.all(
+                    [...this.authChangedHandlers].map(async (subscription) => {
+                        // An earlier observer can unsubscribe a later one during this delivery.
+                        if (!this.authChangedHandlers.has(subscription)) return;
+                        try {
+                            await subscription.handler(event);
+                        } catch (error) {
+                            console.error("Account auth observer failed", error);
+                        }
+                    })
+                );
+            }
+        );
 
         this.connection.onRequest(
             "userInput.request",

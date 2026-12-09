@@ -48,6 +48,23 @@ pub struct AccountAllUsers {
     pub token: Option<String>,
 }
 
+/// The runtime's new credential-free authentication state after its signed-in account changed.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AccountAuthChangedNotification {
+    /// New authentication information. Absent when no account is signed in.
+    pub auth_info: Option<AuthIdentity>,
+    /// Opaque credential selector for the signed-in account, as returned by `account.getAllUsers`. Absent when no account is signed in.
+    pub selection_id: Option<String>,
+}
+crate::record_serde::wire_record!(AccountAuthChangedNotification { auth_info: "authInfo" if is_none, selection_id: "selectionId" if is_none });
+
 /// The authentication identity whose shared wording should be rendered.
 ///
 /// <div class="warning">

@@ -7,6 +7,7 @@
 
 package com.microsoft.copilot.generated.rpc;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.microsoft.copilot.CopilotExperimental;
 import java.util.concurrent.CompletableFuture;
 import javax.annotation.processing.Generated;
@@ -40,10 +41,10 @@ public final class SessionToolsApi {
      * @since 1.0.0
      */
     @CopilotExperimental
-    public CompletableFuture<Void> execute(SessionToolsExecuteParams params) {
+    public CompletableFuture<JsonNode> execute(SessionToolsExecuteParams params) {
         com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
         _p.put("sessionId", this.sessionId);
-        return caller.invoke("session.tools.execute", _p, Void.class);
+        return caller.invoke("session.tools.execute", _p, JsonNode.class);
     }
 
     /**

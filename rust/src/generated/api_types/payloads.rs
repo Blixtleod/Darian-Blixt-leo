@@ -3461,10 +3461,10 @@ pub use api_domain_host::{
     WorkspacesWriteAutopilotObjectiveRequest, WorkspacesWriteAutopilotObjectiveResult,
 };
 pub(crate) use api_domain_host::{
-    AccountDescribeAuthInfoRequest, AccountDescribeAuthInfoResult, AccountGetGistSupportRequest,
-    AccountGetGistSupportResult, AccountGetHostUrlRequest, AccountGetHostUrlResult,
-    AccountGetTokenEnvVarResult, AccountGetWebUrlRequest, AccountGetWebUrlResult,
-    AccountLoginProcessRequest, AccountLoginProcessRequestClose,
+    AccountAuthChangedNotification, AccountDescribeAuthInfoRequest, AccountDescribeAuthInfoResult,
+    AccountGetGistSupportRequest, AccountGetGistSupportResult, AccountGetHostUrlRequest,
+    AccountGetHostUrlResult, AccountGetTokenEnvVarResult, AccountGetWebUrlRequest,
+    AccountGetWebUrlResult, AccountLoginProcessRequest, AccountLoginProcessRequestClose,
     AccountLoginProcessRequestCloseOperation, AccountLoginProcessRequestComplete,
     AccountLoginProcessRequestCompleteOperation, AccountLoginProcessRequestContinue,
     AccountLoginProcessRequestContinueOperation, AccountLoginProcessRequestDiscard,

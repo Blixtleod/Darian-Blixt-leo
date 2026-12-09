@@ -1447,10 +1447,10 @@ pub use payloads::{
     WorkspacesWriteAutopilotObjectiveResult, rpc_methods,
 };
 pub(crate) use payloads::{
-    AccountDescribeAuthInfoRequest, AccountDescribeAuthInfoResult, AccountGetGistSupportRequest,
-    AccountGetGistSupportResult, AccountGetHostUrlRequest, AccountGetHostUrlResult,
-    AccountGetTokenEnvVarResult, AccountGetWebUrlRequest, AccountGetWebUrlResult,
-    AccountLoginProcessRequest, AccountLoginProcessRequestClose,
+    AccountAuthChangedNotification, AccountDescribeAuthInfoRequest, AccountDescribeAuthInfoResult,
+    AccountGetGistSupportRequest, AccountGetGistSupportResult, AccountGetHostUrlRequest,
+    AccountGetHostUrlResult, AccountGetTokenEnvVarResult, AccountGetWebUrlRequest,
+    AccountGetWebUrlResult, AccountLoginProcessRequest, AccountLoginProcessRequestClose,
     AccountLoginProcessRequestCloseOperation, AccountLoginProcessRequestComplete,
     AccountLoginProcessRequestCompleteOperation, AccountLoginProcessRequestContinue,
     AccountLoginProcessRequestContinueOperation, AccountLoginProcessRequestDiscard,

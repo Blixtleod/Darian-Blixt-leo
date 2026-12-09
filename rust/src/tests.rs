@@ -2323,6 +2323,7 @@ fn client_with_list_models_handler(handler: Arc<dyn ListModelsHandler>) -> Clien
             state: parking_lot::Mutex::new(ConnectionState::Connected),
             lifecycle_tx: broadcast::channel(16).0.downgrade(),
             extension_host_state: Arc::default(),
+            auth_changes: Arc::default(),
             on_list_models: Some(handler),
             models_cache: parking_lot::Mutex::new(Arc::new(tokio::sync::OnceCell::new())),
             session_fs_configured: false,

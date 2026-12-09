@@ -39,6 +39,8 @@ mod errors;
 pub(crate) mod event_queue;
 mod extension_host_state;
 pub use extension_host_state::ExtensionHostStateSubscription;
+#[doc(hidden)]
+pub use extension_host_state::{AuthChange, AuthChangeSubscription};
 /// Connection-level extension launch profile provider.
 pub mod extension_launch_provider;
 /// In-process FFI transport hosting the runtime cdylib (`Transport::InProcess`).
@@ -1565,7 +1567,8 @@ struct ClientInner {
     negotiated_protocol_version: OnceLock<u32>,
     state: parking_lot::Mutex<ConnectionState>,
     lifecycle_tx: broadcast::WeakSender<SessionLifecycleEvent>,
-    extension_host_state: Arc<extension_host_state::Notifications>,
+    extension_host_state: Arc<extension_host_state::Notifications<SessionId>>,
+    auth_changes: Arc<extension_host_state::Notifications<extension_host_state::AuthChange>>,
     on_list_models: Option<Arc<dyn ListModelsHandler>>,
     models_cache: parking_lot::Mutex<Arc<tokio::sync::OnceCell<Vec<Model>>>>,
     session_fs_configured: bool,
@@ -2934,6 +2937,8 @@ impl Client {
         router.connect_dispatcher(&notification_tx);
         let extension_host_state = Arc::new(extension_host_state::Notifications::default());
         let extension_host_state_sink = extension_host_state.clone();
+        let auth_changes = Arc::new(extension_host_state::Notifications::default());
+        let auth_changes_sink = auth_changes.clone();
         let rpc = JsonRpcClient::new_with_host_notifications(
             writer,
             reader,
@@ -2945,6 +2950,21 @@ impl Client {
                         Ok(event) => extension_host_state_sink.publish(event.session_id),
                         Err(error) => {
                             warn!(%error, "failed to deserialize extension host state notification");
+                        }
+                    }
+                }
+                if notification.method == "account.authChanged"
+                    && let Some(params) = &notification.params
+                {
+                    match serde_json::from_value::<rpc::AccountAuthChangedNotification>(
+                        params.clone(),
+                    ) {
+                        Ok(event) => auth_changes_sink.publish(extension_host_state::AuthChange {
+                            auth_info: event.auth_info,
+                            selection_id: event.selection_id,
+                        }),
+                        Err(error) => {
+                            warn!(%error, "failed to deserialize account auth change notification");
                         }
                     }
                 }
@@ -2998,6 +3018,7 @@ impl Client {
                 state: parking_lot::Mutex::new(ConnectionState::Connected),
                 lifecycle_tx: lifecycle_tx.downgrade(),
                 extension_host_state,
+                auth_changes,
                 on_list_models,
                 models_cache: parking_lot::Mutex::new(Arc::new(tokio::sync::OnceCell::new())),
                 session_fs_configured,
@@ -3142,6 +3163,7 @@ impl Client {
     ) {
         let sessions = self.inner.router.event_sink();
         let extension_host_state = self.inner.extension_host_state.clone();
+        let auth_changes = self.inner.auth_changes.clone();
         let handoff_progress = self.inner.handoff_progress.clone();
         let notification_handlers = self.inner.notification_handlers.clone();
         let telemetry = self
@@ -3205,6 +3227,7 @@ impl Client {
             }
             sessions.close();
             extension_host_state.close();
+            auth_changes.close();
             notification_handlers.lock().clear();
         });
     }
@@ -4751,7 +4774,17 @@ impl Client {
     pub fn subscribe_extension_host_state(&self) -> ExtensionHostStateSubscription {
         self.inner
             .extension_host_state
-            .subscribe(self.inner.rpc.connection_closed_token())
+            .subscribe_extension_host_state(self.inner.rpc.connection_closed_token())
+    }
+
+    /// Observes changes to this connection's signed-in account. Internal SDK host
+    /// plumbing; items never carry a token. The first item is the latest auth state
+    /// that this client received, if any.
+    #[doc(hidden)]
+    pub fn subscribe_auth_changes(&self) -> AuthChangeSubscription {
+        self.inner
+            .auth_changes
+            .subscribe_auth_changes(self.inner.rpc.connection_closed_token())
     }
 
     /// Enables or disables extension-state notifications on the original runtime controller.
