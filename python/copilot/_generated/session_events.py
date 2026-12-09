@@ -2127,6 +2127,7 @@ class PermissionRecoveryRunState:
     terminal_outcome_claimed: bool
     total_denial_dispositions: int
     permission_recovery_terminal_claimed: bool | None = None
+    recent_outcomes: str | None = None
 
     @staticmethod
     def from_dict(obj: Any) -> "PermissionRecoveryRunState":
@@ -2135,11 +2136,13 @@ class PermissionRecoveryRunState:
         terminal_outcome_claimed = from_bool(obj.get("terminalOutcomeClaimed"))
         total_denial_dispositions = from_int(obj.get("totalDenialDispositions"))
         permission_recovery_terminal_claimed = from_union([from_none, from_bool], obj.get("permissionRecoveryTerminalClaimed"))
+        recent_outcomes = from_union([from_none, from_str], obj.get("recentOutcomes"))
         return PermissionRecoveryRunState(
             consecutive_blocked_episodes=consecutive_blocked_episodes,
             terminal_outcome_claimed=terminal_outcome_claimed,
             total_denial_dispositions=total_denial_dispositions,
             permission_recovery_terminal_claimed=permission_recovery_terminal_claimed,
+            recent_outcomes=recent_outcomes,
         )
 
     def to_dict(self) -> dict:
@@ -2149,6 +2152,8 @@ class PermissionRecoveryRunState:
         result["totalDenialDispositions"] = to_int(self.total_denial_dispositions)
         if self.permission_recovery_terminal_claimed is not None:
             result["permissionRecoveryTerminalClaimed"] = from_union([from_none, from_bool], self.permission_recovery_terminal_claimed)
+        if self.recent_outcomes is not None:
+            result["recentOutcomes"] = from_union([from_none, from_str], self.recent_outcomes)
         return result
 
 
@@ -19488,7 +19493,7 @@ class TaskBlockerReason(Enum):
     RESPONDER_UNAVAILABLE = "responder_unavailable"
     # Historical compatibility value for a recovery resolved by an equivalent permitted alternative; new task blockers do not emit it.
     EQUIVALENT_ALTERNATIVE_SUCCEEDED = "equivalent_alternative_succeeded"
-    # The epoch-wide consecutive-block or total-denial limit was reached.
+    # The epoch-wide consecutive-block or rolling denial-rate limit was reached.
     PERMISSION_RECOVERY_RUN_LIMIT = "permission_recovery_run_limit"
 
 

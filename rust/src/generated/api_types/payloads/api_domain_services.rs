@@ -9207,6 +9207,46 @@ pub struct HistoryCompactResult {
 }
 crate::record_serde::wire_record!(HistoryCompactResult { context_window: "contextWindow" if is_none, messages_removed: "messagesRemoved", success: "success", summary_content: "summaryContent" if is_none, tokens_removed: "tokensRemoved" });
 
+/// Where deferred shell output is written while the chat history is hydrated.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HistoryGetChatMessagesRequest {
+    /// Session filesystem directory that receives deferred shell output that is too large to return inline.
+    #[doc(hidden)]
+    pub(crate) output_dir: String,
+    /// Path separator of the session filesystem.
+    #[doc(hidden)]
+    pub(crate) path_separator: String,
+}
+crate::record_serde::wire_record!(HistoryGetChatMessagesRequest {
+    output_dir: "outputDir",
+    path_separator: "pathSeparator"
+});
+
+/// The session's chat history with deferred shell output hydrated.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HistoryGetChatMessagesResult {
+    /// Chat completion messages in conversation order, without runtime-private fields.
+    #[doc(hidden)]
+    pub(crate) messages: Vec<serde_json::Value>,
+}
+crate::record_serde::wire_record!(HistoryGetChatMessagesResult {
+    messages: "messages"
+});
+
 /// Conversation history to append through the session's canonical event writer.
 ///
 /// <div class="warning">
@@ -16135,7 +16175,7 @@ crate::record_serde::wire_record!(SendMessagesRequestResponseFormat {
 pub struct SendMessagesRequest {
     /// The UI mode the agent was in when these messages were sent. Defaults to the session's current mode.
     pub agent_mode: Option<SendAgentMode>,
-    /// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+    /// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
     pub client_turn_id: Option<String>,
     /// Messages to append in order before running one agent loop. The last user message initiates the turn. An empty array runs over existing history. Batches with host instructions require a user message and do not support immediate delivery.
     pub messages: Vec<SendMessageItem>,
@@ -16240,7 +16280,7 @@ impl SendMessagesOptions {
         self
     }
 
-    /// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+    /// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
     pub fn client_turn_id(mut self, value: impl Into<String>) -> Self {
         self.legacy.client_turn_id = Some(value.into());
         self
@@ -16312,7 +16352,7 @@ pub struct SendRequest {
     pub attachments: Option<Vec<serde_json::Value>>,
     /// If false, this message will not trigger a Premium Request Unit charge. User messages default to billable.
     pub billable: Option<bool>,
-    /// Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+    /// Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
     pub client_turn_id: Option<String>,
     /// If provided, this is shown in the timeline instead of `prompt`
     pub display_prompt: Option<String>,
@@ -16467,7 +16507,7 @@ impl SendOptions {
         self
     }
 
-    /// Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+    /// Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
     pub fn client_turn_id(mut self, value: impl Into<String>) -> Self {
         self.legacy.client_turn_id = Some(value.into());
         self

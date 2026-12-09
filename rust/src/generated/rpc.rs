@@ -1024,6 +1024,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["permissions", "recordPreServiceDecision"],
     ),
     (
+        "session.permissions.setRuntimeOwnedCustomTools",
+        &["permissions", "setRuntimeOwnedCustomTools"],
+    ),
+    (
         "session.permissions.getRequired",
         &["permissions", "getRequired"],
     ),
@@ -1183,6 +1187,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     (
         "session.history.wasFileChangeTrackingActive",
         &["history", "wasFileChangeTrackingActive"],
+    ),
+    (
+        "session.history.getChatMessages",
+        &["history", "getChatMessages"],
     ),
     (
         "session.history.previewRewind",
@@ -22736,6 +22744,40 @@ impl<'a> SessionRpcHistory<'a> {
             .await
     }
 
+    /// Returns the session's chat history in conversation order. Deferred shell output is first written to the given directory or restored inline, and the hydrated history is kept on the session. Runtime-private message fields are removed.
+    ///
+    /// Wire method: `session.history.getChatMessages`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Where deferred shell output is written while the chat history is hydrated.
+    ///
+    /// # Returns
+    ///
+    /// The session's chat history with deferred shell output hydrated.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_chat_messages(
+        &self,
+        params: HistoryGetChatMessagesRequest,
+    ) -> Result<HistoryGetChatMessagesResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_HISTORY_GETCHATMESSAGES,
+                Some(wire_params),
+            )
+            .await
+    }
+
     /// Previews the files that a conversation-and-files rewind would restore.
     ///
     /// Wire method: `session.history.previewRewind`.
@@ -27804,6 +27846,38 @@ impl<'a> SessionRpcPermissions<'a> {
             .client()
             .call_typed(
                 rpc_methods::SESSION_PERMISSIONS_RECORDPRESERVICEDECISION,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Declares whether the runtime settles the session's custom-tool permission requests in unattended Assisted Autopilot instead of the terminal host's permission handler. A headless terminal host whose handler does not answer custom-tool requests sets it. Only the session's non-extension connections may set it.
+    ///
+    /// Wire method: `session.permissions.setRuntimeOwnedCustomTools`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Whether the runtime, not the terminal host's permission handler, settles the session's custom-tool permission requests in unattended Assisted Autopilot.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn set_runtime_owned_custom_tools(
+        &self,
+        params: PermissionsSetRuntimeOwnedCustomToolsRequest,
+    ) -> Result<(), Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_PERMISSIONS_SETRUNTIMEOWNEDCUSTOMTOOLS,
                 Some(wire_params),
             )
             .await?;

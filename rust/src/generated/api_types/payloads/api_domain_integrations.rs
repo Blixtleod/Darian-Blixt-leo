@@ -2073,6 +2073,8 @@ pub(crate) struct McpConfigMergeSourcesResult {
     pub odr_msix_disabled_server_names: Vec<String>,
     /// Server names discovered through the on-device registry.
     pub odr_server_names: Vec<String>,
+    /// Plugin MCP config files or server entries omitted as invalid, as the loader's messages; absent when none.
+    pub plugin_config_errors: Option<Vec<String>>,
     /// Invalid user entries omitted while valid siblings remained.
     #[doc(hidden)]
     pub(crate) user_config_errors: Vec<McpConfigSourceDiagnostic>,
@@ -2080,13 +2082,7 @@ pub(crate) struct McpConfigMergeSourcesResult {
     #[doc(hidden)]
     pub(crate) workspace_errors: Vec<McpConfigSourceDiagnostic>,
 }
-crate::record_serde::wire_record!(McpConfigMergeSourcesResult {
-    config: "config",
-    odr_msix_disabled_server_names: "odrMsixDisabledServerNames",
-    odr_server_names: "odrServerNames",
-    user_config_errors: "userConfigErrors",
-    workspace_errors: "workspaceErrors"
-});
+crate::record_serde::wire_record!(McpConfigMergeSourcesResult { config: "config", odr_msix_disabled_server_names: "odrMsixDisabledServerNames", odr_server_names: "odrServerNames", plugin_config_errors: "pluginConfigErrors" if is_none, user_config_errors: "userConfigErrors", workspace_errors: "workspaceErrors" });
 
 /// Persisted MCP document or fresh raw membership selection. Does not change the existing normalized list response.
 ///

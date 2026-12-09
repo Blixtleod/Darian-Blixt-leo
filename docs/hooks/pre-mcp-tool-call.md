@@ -44,10 +44,9 @@ The value applies to every model request and tool call the send drives:
 
 * A send takes effect when it starts a turn. A send without `clientTurnId` clears the value.
   A slash command or model change that runs between turns leaves it unchanged.
-* A send that steers the running turn (`mode: "immediate"`) replaces the value when the turn consumes it, from the next model request onward.
-  A steering send without `clientTurnId` clears it.
-  This matches a host that opens a successor turn when a user steers.
-* Steering with a non-user `source` or an empty `displayPrompt` leaves the value unchanged.
+* A send that steers the running turn (`mode: "immediate"`) with a `clientTurnId` replaces the value when the turn consumes it, from the next model request onward, whatever the send's `source`.
+  This matches a host that opens a successor turn for the steering.
+* A user steering send without `clientTurnId` clears the value. Steering without one that has a non-user `source` or an empty `displayPrompt` leaves it unchanged.
 * If the turn ends before taking a steering send, the send starts its own turn with its own value.
 * Autopilot continuations keep the current value: that of the send that started the turn, or of the last steering send it consumed.
 * A sub-agent's calls carry the value of the turn that started the sub-agent, even after that turn ends or is steered while a background sub-agent keeps running.

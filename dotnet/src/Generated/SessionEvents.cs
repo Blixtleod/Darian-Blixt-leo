@@ -11060,6 +11060,11 @@ public sealed partial class PermissionRecoveryRunState
     [JsonPropertyName("permissionRecoveryTerminalClaimed")]
     public bool? PermissionRecoveryTerminalClaimed { get; set; }
 
+    /// <summary>Bounded oldest-to-newest rolling window of qualifying outcomes ('d' for a denial disposition, 'p' for a successful permitted effectful tool call) used by the run-wide denial-rate breaker.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("recentOutcomes")]
+    public string? RecentOutcomes { get; set; }
+
     /// <summary>Whether a permission-recovery terminal completion has already been claimed for the epoch.</summary>
     [JsonPropertyName("terminalOutcomeClaimed")]
     public required bool TerminalOutcomeClaimed { get; set; }
@@ -19955,7 +19960,7 @@ public readonly struct TaskBlockerReason : IEquatable<TaskBlockerReason>
     /// <summary>Historical compatibility value for a recovery resolved by an equivalent permitted alternative; new task blockers do not emit it.</summary>
     public static TaskBlockerReason EquivalentAlternativeSucceeded { get; } = new("equivalent_alternative_succeeded");
 
-    /// <summary>The epoch-wide consecutive-block or total-denial limit was reached.</summary>
+    /// <summary>The epoch-wide consecutive-block or rolling denial-rate limit was reached.</summary>
     public static TaskBlockerReason PermissionRecoveryRunLimit { get; } = new("permission_recovery_run_limit");
 
     /// <summary>Returns a value indicating whether two <see cref="TaskBlockerReason"/> instances are equivalent.</summary>

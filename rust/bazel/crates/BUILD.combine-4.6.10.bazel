@@ -58,7 +58,7 @@ rust_library(
         "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    version = "4.6.9",
+    version = "4.6.10",
     deps = [
         "@sdk_vendor__memchr-2.8.4//:memchr",
     ],

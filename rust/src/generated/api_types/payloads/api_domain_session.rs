@@ -2964,6 +2964,24 @@ pub struct PermissionsSetRequiredResult {
 }
 crate::record_serde::wire_record!(PermissionsSetRequiredResult { success: "success" });
 
+/// Whether the runtime, not the terminal host's permission handler, settles the session's custom-tool permission requests in unattended Assisted Autopilot.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PermissionsSetRuntimeOwnedCustomToolsRequest {
+    /// True when the host's permission handler leaves custom-tool requests to the runtime.
+    #[doc(hidden)]
+    pub(crate) enabled: bool,
+}
+crate::record_serde::wire_record!(PermissionsSetRuntimeOwnedCustomToolsRequest {
+    enabled: "enabled"
+});
+
 /// Indicates whether the operation succeeded.
 ///
 /// <div class="warning">
@@ -13306,6 +13324,8 @@ pub(crate) struct SessionMcpInspectConfigurationResult {
     pub odr_msix_disabled_server_names: Vec<String>,
     /// Server names discovered through the on-device registry.
     pub odr_server_names: Vec<String>,
+    /// Plugin MCP config files or server entries omitted as invalid, as the loader's messages; absent when none.
+    pub plugin_config_errors: Option<Vec<String>>,
     /// Invalid user entries omitted while valid siblings remained.
     #[doc(hidden)]
     pub(crate) user_config_errors: Vec<McpConfigSourceDiagnostic>,
@@ -13313,13 +13333,7 @@ pub(crate) struct SessionMcpInspectConfigurationResult {
     #[doc(hidden)]
     pub(crate) workspace_errors: Vec<McpConfigSourceDiagnostic>,
 }
-crate::record_serde::wire_record!(SessionMcpInspectConfigurationResult {
-    config: "config",
-    odr_msix_disabled_server_names: "odrMsixDisabledServerNames",
-    odr_server_names: "odrServerNames",
-    user_config_errors: "userConfigErrors",
-    workspace_errors: "workspaceErrors"
-});
+crate::record_serde::wire_record!(SessionMcpInspectConfigurationResult { config: "config", odr_msix_disabled_server_names: "odrMsixDisabledServerNames", odr_server_names: "odrServerNames", plugin_config_errors: "pluginConfigErrors" if is_none, user_config_errors: "userConfigErrors", workspace_errors: "workspaceErrors" });
 
 /// Identifies the target session.
 ///
@@ -20616,6 +20630,24 @@ pub(crate) struct SessionHistoryWasFileChangeTrackingActiveResult {
 }
 crate::record_serde::wire_record!(SessionHistoryWasFileChangeTrackingActiveResult {
     active: "active"
+});
+
+/// The session's chat history with deferred shell output hydrated.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionHistoryGetChatMessagesResult {
+    /// Chat completion messages in conversation order, without runtime-private fields.
+    #[doc(hidden)]
+    pub(crate) messages: Vec<serde_json::Value>,
+}
+crate::record_serde::wire_record!(SessionHistoryGetChatMessagesResult {
+    messages: "messages"
 });
 
 /// Files and aggregate changes for a prospective rewind.

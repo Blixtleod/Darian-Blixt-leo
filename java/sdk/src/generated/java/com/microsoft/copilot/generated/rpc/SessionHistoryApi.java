@@ -114,6 +114,22 @@ public final class SessionHistoryApi {
     }
 
     /**
+     * Returns the session's chat history in conversation order. Deferred shell output is first written to the given directory or restored inline, and the hydrated history is kept on the session. Runtime-private message fields are removed.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<HistoryGetChatMessagesResult> getChatMessages(SessionHistoryGetChatMessagesParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.history.getChatMessages", _p, HistoryGetChatMessagesResult.class);
+    }
+
+    /**
      * Previews the files that a conversation-and-files rewind would restore.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

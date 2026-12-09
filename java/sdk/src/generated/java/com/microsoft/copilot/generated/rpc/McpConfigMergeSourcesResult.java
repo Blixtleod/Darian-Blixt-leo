@@ -29,6 +29,8 @@ record McpConfigMergeSourcesResult(
     @JsonProperty("workspaceErrors") List<McpConfigSourceDiagnostic> workspaceErrors,
     /** Invalid user entries omitted while valid siblings remained. */
     @JsonProperty("userConfigErrors") List<McpConfigSourceDiagnostic> userConfigErrors,
+    /** Plugin MCP config files or server entries omitted as invalid, as the loader's messages; absent when none. */
+    @JsonProperty("pluginConfigErrors") List<String> pluginConfigErrors,
     /** Server names discovered through the on-device registry. */
     @JsonProperty("odrServerNames") List<String> odrServerNames,
     /** Registry servers disabled because their MSIX container is unavailable. */
@@ -58,6 +60,7 @@ record McpConfigMergeSourcesResult(
         private boolean $presence0;
         private List<McpConfigSourceDiagnostic> workspaceErrors;
         private List<McpConfigSourceDiagnostic> userConfigErrors;
+        private List<String> pluginConfigErrors;
         private List<String> odrServerNames;
         private List<String> odrMsixDisabledServerNames;
 
@@ -96,6 +99,17 @@ record McpConfigMergeSourcesResult(
         }
 
         /**
+         * Sets the {@code pluginConfigErrors} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder pluginConfigErrors(List<String> value) {
+            this.pluginConfigErrors = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code odrServerNames} property.
          * @param value the property value
          * @return this builder
@@ -129,7 +143,7 @@ record McpConfigMergeSourcesResult(
             if (userConfigErrors == null) throw new IllegalStateException("Missing required property: userConfigErrors");
             if (odrServerNames == null) throw new IllegalStateException("Missing required property: odrServerNames");
             if (odrMsixDisabledServerNames == null) throw new IllegalStateException("Missing required property: odrMsixDisabledServerNames");
-            return new McpConfigMergeSourcesResult(config, workspaceErrors, userConfigErrors, odrServerNames, odrMsixDisabledServerNames);
+            return new McpConfigMergeSourcesResult(config, workspaceErrors, userConfigErrors, pluginConfigErrors, odrServerNames, odrMsixDisabledServerNames);
         }
     }
 }

@@ -3423,12 +3423,14 @@ pub struct PermissionRecoveryRunState {
     pub consecutive_blocked_episodes: i64,
     /// Whether the claimed epoch terminal is an authoritative permission-recovery block that remains latched until the next genuine root user message
     pub permission_recovery_terminal_claimed: Option<bool>,
+    /// Bounded oldest-to-newest rolling window of qualifying outcomes ('d' for a denial disposition, 'p' for a successful permitted effectful tool call) used by the run-wide denial-rate breaker
+    pub recent_outcomes: Option<String>,
     /// Whether a permission-recovery terminal completion has already been claimed for the epoch
     pub terminal_outcome_claimed: bool,
     /// Total deferred, denied, or blocked attempt transitions in the current genuine-user-message epoch
     pub total_denial_dispositions: i64,
 }
-crate::record_serde::wire_record!(PermissionRecoveryRunState { consecutive_blocked_episodes: "consecutiveBlockedEpisodes", permission_recovery_terminal_claimed: "permissionRecoveryTerminalClaimed" if is_none, terminal_outcome_claimed: "terminalOutcomeClaimed", total_denial_dispositions: "totalDenialDispositions" });
+crate::record_serde::wire_record!(PermissionRecoveryRunState { consecutive_blocked_episodes: "consecutiveBlockedEpisodes", permission_recovery_terminal_claimed: "permissionRecoveryTerminalClaimed" if is_none, recent_outcomes: "recentOutcomes" if is_none, terminal_outcome_claimed: "terminalOutcomeClaimed", total_denial_dispositions: "totalDenialDispositions" });
 
 /// Authoritative snapshot of an Autopilot permission-recovery episode
 #[derive(Debug, Clone, Default)]
@@ -12178,7 +12180,7 @@ pub enum TaskBlockerReason {
     /// Historical compatibility value for a recovery resolved by an equivalent permitted alternative; new task blockers do not emit it.
     #[serde(rename = "equivalent_alternative_succeeded")]
     EquivalentAlternativeSucceeded,
-    /// The epoch-wide consecutive-block or total-denial limit was reached.
+    /// The epoch-wide consecutive-block or rolling denial-rate limit was reached.
     #[serde(rename = "permission_recovery_run_limit")]
     PermissionRecoveryRunLimit,
     /// Unknown variant for forward compatibility.

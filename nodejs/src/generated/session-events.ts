@@ -829,7 +829,7 @@ export type TaskBlockerReason =
   | "responder_unavailable"
   /** Historical compatibility value for a recovery resolved by an equivalent permitted alternative; new task blockers do not emit it. */
   | "equivalent_alternative_succeeded"
-  /** The epoch-wide consecutive-block or total-denial limit was reached. */
+  /** The epoch-wide consecutive-block or rolling denial-rate limit was reached. */
   | "permission_recovery_run_limit";
 /**
  * Semantic result of evaluating a task completion request
@@ -6989,6 +6989,10 @@ export interface PermissionRecoveryRunState {
    * Whether the claimed epoch terminal is an authoritative permission-recovery block that remains latched until the next genuine root user message
    */
   permissionRecoveryTerminalClaimed?: boolean;
+  /**
+   * Bounded oldest-to-newest rolling window of qualifying outcomes ('d' for a denial disposition, 'p' for a successful permitted effectful tool call) used by the run-wide denial-rate breaker
+   */
+  recentOutcomes?: string;
   /**
    * Whether a permission-recovery terminal completion has already been claimed for the epoch
    */

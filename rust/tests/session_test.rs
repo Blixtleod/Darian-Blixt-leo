@@ -2138,9 +2138,9 @@ async fn send_forwards_agent_authored_only_when_marked() {
     let handle = tokio::spawn({
         let session = session.clone();
         async move {
-            session
-                .send(MessageOptions::new("relayed").with_agent_authored(true))
-                .await
+            let mut options = MessageOptions::new("relayed");
+            options.agent_authored = Some(true);
+            session.send(options).await
         }
     });
     let request = server.read_request().await;
@@ -2150,11 +2150,7 @@ async fn send_forwards_agent_authored_only_when_marked() {
 
     let handle = tokio::spawn({
         let session = session.clone();
-        async move {
-            session
-                .send(MessageOptions::new("plain").with_agent_authored(false))
-                .await
-        }
+        async move { session.send(MessageOptions::new("plain")).await }
     });
     let request = server.read_request().await;
     assert!(

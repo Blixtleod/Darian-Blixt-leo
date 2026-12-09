@@ -12382,6 +12382,35 @@ type HistoryCompactResult struct {
 	TokensRemoved int64 `json:"tokensRemoved"`
 }
 
+// Where deferred shell output is written while the chat history is hydrated.
+// Experimental: HistoryGetChatMessagesRequest is part of an experimental API and may change
+// or be removed.
+// Internal: HistoryGetChatMessagesRequest is an internal SDK API and is not part of the
+// public surface.
+type HistoryGetChatMessagesRequest struct {
+	// Session filesystem directory that receives deferred shell output that is too large to
+	// return inline.
+	// Internal: OutputDir is part of the SDK's internal API surface and is not intended for
+	// external use.
+	OutputDir string `json:"outputDir"`
+	// Path separator of the session filesystem.
+	// Internal: PathSeparator is part of the SDK's internal API surface and is not intended for
+	// external use.
+	PathSeparator string `json:"pathSeparator"`
+}
+
+// The session's chat history with deferred shell output hydrated.
+// Experimental: HistoryGetChatMessagesResult is part of an experimental API and may change
+// or be removed.
+// Internal: HistoryGetChatMessagesResult is an internal SDK API and is not part of the
+// public surface.
+type HistoryGetChatMessagesResult struct {
+	// Chat completion messages in conversation order, without runtime-private fields.
+	// Internal: Messages is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Messages []any `json:"messages"`
+}
+
 // An assistant message from an external conversation.
 // Experimental: HistoryImportAssistantMessage is part of an experimental API and may change
 // or be removed.
@@ -17745,6 +17774,9 @@ type MCPConfigMergeSourcesResult struct {
 	OdrMsixDisabledServerNames []string `json:"odrMsixDisabledServerNames"`
 	// Server names discovered through the on-device registry.
 	OdrServerNames []string `json:"odrServerNames"`
+	// Plugin MCP config files or server entries omitted as invalid, as the loader's messages;
+	// absent when none.
+	PluginConfigErrors []string `json:"pluginConfigErrors,omitzero"`
 	// Invalid user entries omitted while valid siblings remained.
 	// Internal: UserConfigErrors is part of the SDK's internal API surface and is not intended
 	// for external use.
@@ -25889,6 +25921,10 @@ type PermissionRecoveryRunState struct {
 	// Whether the claimed epoch terminal is an authoritative permission-recovery block that
 	// remains latched until the next genuine root user message
 	PermissionRecoveryTerminalClaimed *bool `json:"permissionRecoveryTerminalClaimed,omitempty"`
+	// Bounded oldest-to-newest rolling window of qualifying outcomes ('d' for a denial
+	// disposition, 'p' for a successful permitted effectful tool call) used by the run-wide
+	// denial-rate breaker
+	RecentOutcomes *string `json:"recentOutcomes,omitempty"`
 	// Whether a permission-recovery terminal completion has already been claimed for the epoch
 	TerminalOutcomeClaimed bool `json:"terminalOutcomeClaimed"`
 	// Total deferred, denied, or blocked attempt transitions in the current
@@ -26745,6 +26781,19 @@ type PermissionsSetRequiredRequest struct {
 type PermissionsSetRequiredResult struct {
 	// Whether the operation succeeded
 	Success bool `json:"success"`
+}
+
+// Whether the runtime, not the terminal host's permission handler, settles the session's
+// custom-tool permission requests in unattended Assisted Autopilot.
+// Experimental: PermissionsSetRuntimeOwnedCustomToolsRequest is part of an experimental API
+// and may change or be removed.
+// Internal: PermissionsSetRuntimeOwnedCustomToolsRequest is an internal SDK API and is not
+// part of the public surface.
+type PermissionsSetRuntimeOwnedCustomToolsRequest struct {
+	// True when the host's permission handler leaves custom-tool requests to the runtime.
+	// Internal: Enabled is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Enabled bool `json:"enabled"`
 }
 
 // Indicates whether the operation succeeded.
@@ -33067,14 +33116,14 @@ type SendMessagesRequest struct {
 	// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged
 	// into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent
 	// makes while serving that turn, including calls from sub-agents it spawns and from
-	// Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running
-	// turn consumes hands it to a successor turn: the steering's value replaces the running
-	// turn's from the next model call onward, and steering without one clears it. System and
-	// hidden steering leave it unchanged. A turn started without one, including one the runtime
-	// starts itself, carries no turn ID. The `user.message` event for each message the send
-	// delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like
-	// other events; the value stamped on MCP calls is held in memory only and is not restored
-	// on resume.
+	// Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn
+	// consumes hands its value, whatever the steering's source, to a successor turn: the value
+	// replaces the running turn's from the next model call onward. Visible user steering
+	// without one clears it; other steering without one leaves it unchanged. A turn started
+	// without one, including one the runtime starts itself, carries no turn ID. The
+	// `user.message` event for each message the send delivers echoes it as `clientTurnId` when
+	// the message is consumed, and is persisted like other events; the value stamped on MCP
+	// calls is held in memory only and is not restored on resume.
 	ClientTurnID *string `json:"clientTurnId,omitempty"`
 	// Overrides the maximum logical model turns for the entire batch, including an empty batch.
 	// Zero permits no model turns. Not supported for immediate steering.
@@ -33150,14 +33199,14 @@ type SendRequest struct {
 	// Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged
 	// into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent
 	// makes while serving that turn, including calls from sub-agents it spawns and from
-	// Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running
-	// turn consumes hands it to a successor turn: the steering's value replaces the running
-	// turn's from the next model call onward, and steering without one clears it. System and
-	// hidden steering leave it unchanged. A turn started without one, including one the runtime
-	// starts itself, carries no turn ID. The `user.message` event for each message the send
-	// delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like
-	// other events; the value stamped on MCP calls is held in memory only and is not restored
-	// on resume.
+	// Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn
+	// consumes hands its value, whatever the steering's source, to a successor turn: the value
+	// replaces the running turn's from the next model call onward. Visible user steering
+	// without one clears it; other steering without one leaves it unchanged. A turn started
+	// without one, including one the runtime starts itself, carries no turn ID. The
+	// `user.message` event for each message the send delivers echoes it as `clientTurnId` when
+	// the message is consumed, and is persisted like other events; the value stamped on MCP
+	// calls is held in memory only and is not restored on resume.
 	ClientTurnID *string `json:"clientTurnId,omitempty"`
 	// If provided, this is shown in the timeline instead of `prompt`
 	DisplayPrompt *string `json:"displayPrompt,omitempty"`
@@ -37419,6 +37468,13 @@ type SessionPermissionsRecordPreServiceDecisionRequest struct {
 // Internal: SessionPermissionsRecordPreServiceDecisionResult is an internal SDK API and is
 // not part of the public surface.
 type SessionPermissionsRecordPreServiceDecisionResult struct {
+}
+
+// Experimental: SessionPermissionsSetRuntimeOwnedCustomToolsResult is part of an
+// experimental API and may change or be removed.
+// Internal: SessionPermissionsSetRuntimeOwnedCustomToolsResult is an internal SDK API and
+// is not part of the public surface.
+type SessionPermissionsSetRuntimeOwnedCustomToolsResult struct {
 }
 
 // A typed request to the original host's retained persistence resources.
@@ -54139,7 +54195,7 @@ const (
 	TaskBlockerReasonPermissionApproved TaskBlockerReason = "permission_approved"
 	// A responder denied the escalated permission request.
 	TaskBlockerReasonPermissionDenied TaskBlockerReason = "permission_denied"
-	// The epoch-wide consecutive-block or total-denial limit was reached.
+	// The epoch-wide consecutive-block or rolling denial-rate limit was reached.
 	TaskBlockerReasonPermissionRecoveryRunLimit TaskBlockerReason = "permission_recovery_run_limit"
 	// A required action is waiting on or could not obtain permission.
 	TaskBlockerReasonPermissionRequired TaskBlockerReason = "permission_required"
@@ -79719,6 +79775,34 @@ func (a *InternalGitHubAuthAPI) WaitForStaffModeActivation(ctx context.Context) 
 // Experimental: InternalHistoryAPI contains experimental APIs that may change or be removed.
 type InternalHistoryAPI internalSessionAPI
 
+// GetChatMessages returns the session's chat history in conversation order. Deferred shell
+// output is first written to the given directory or restored inline, and the hydrated
+// history is kept on the session. Runtime-private message fields are removed.
+//
+// RPC method: session.history.getChatMessages.
+//
+// Parameters: Where deferred shell output is written while the chat history is hydrated.
+//
+// Returns: The session's chat history with deferred shell output hydrated.
+// Internal: GetChatMessages is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalHistoryAPI) GetChatMessages(ctx context.Context, params *HistoryGetChatMessagesRequest) (*HistoryGetChatMessagesResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["outputDir"] = params.OutputDir
+		req["pathSeparator"] = params.PathSeparator
+	}
+	raw, err := a.client.Request(ctx, "session.history.getChatMessages", req)
+	if err != nil {
+		return nil, err
+	}
+	var result HistoryGetChatMessagesResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // WasFileChangeTrackingActive reports whether the local session's state directory holds
 // durable evidence that file-change tracking was active in an earlier run. A passive disk
 // read: it does not enable tracking or wait for the session to become idle. Reports false
@@ -81323,6 +81407,33 @@ func (a *InternalPermissionsAPI) RepositoryDisabledNames(ctx context.Context, pa
 		return nil, err
 	}
 	var result RepositoryDisabledNamesResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// SetRuntimeOwnedCustomTools declares whether the runtime settles the session's custom-tool
+// permission requests in unattended Assisted Autopilot instead of the terminal host's
+// permission handler. A headless terminal host whose handler does not answer custom-tool
+// requests sets it. Only the session's non-extension connections may set it.
+//
+// RPC method: session.permissions.setRuntimeOwnedCustomTools.
+//
+// Parameters: Whether the runtime, not the terminal host's permission handler, settles the
+// session's custom-tool permission requests in unattended Assisted Autopilot.
+// Internal: SetRuntimeOwnedCustomTools is part of the SDK's internal handshake/plumbing;
+// external callers should not use it.
+func (a *InternalPermissionsAPI) SetRuntimeOwnedCustomTools(ctx context.Context, params *PermissionsSetRuntimeOwnedCustomToolsRequest) (*SessionPermissionsSetRuntimeOwnedCustomToolsResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["enabled"] = params.Enabled
+	}
+	raw, err := a.client.Request(ctx, "session.permissions.setRuntimeOwnedCustomTools", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionPermissionsSetRuntimeOwnedCustomToolsResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}

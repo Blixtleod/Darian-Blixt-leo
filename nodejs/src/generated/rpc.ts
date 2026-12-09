@@ -27927,6 +27927,46 @@ export interface HistoryCompactResult {
   contextWindow?: HistoryCompactContextWindow;
 }
 /**
+ * Where deferred shell output is written while the chat history is hydrated.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "HistoryGetChatMessagesRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface HistoryGetChatMessagesRequest {
+  /**
+   * Session filesystem directory that receives deferred shell output that is too large to return inline.
+   *
+   * @internal
+   */
+  outputDir: string;
+  /**
+   * Path separator of the session filesystem.
+   *
+   * @internal
+   */
+  pathSeparator: string;
+}
+/**
+ * The session's chat history with deferred shell output hydrated.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "HistoryGetChatMessagesResult".
+ */
+/** @experimental */
+/** @internal */
+export interface HistoryGetChatMessagesResult {
+  /**
+   * Chat completion messages in conversation order, without runtime-private fields.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  messages: JsonValue[];
+}
+/**
  * An assistant message from an external conversation.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -34493,6 +34533,10 @@ export interface McpConfigMergeSourcesResult {
    * Invalid user entries omitted while valid siblings remained.
    */
   userConfigErrors: McpConfigSourceDiagnostic[];
+  /**
+   * Plugin MCP config files or server entries omitted as invalid, as the loader's messages; absent when none.
+   */
+  pluginConfigErrors?: string[];
   /**
    * Server names discovered through the on-device registry.
    */
@@ -44223,6 +44267,22 @@ export interface PermissionsSetRequiredResult {
   success: boolean;
 }
 /**
+ * Whether the runtime, not the terminal host's permission handler, settles the session's custom-tool permission requests in unattended Assisted Autopilot.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PermissionsSetRuntimeOwnedCustomToolsRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface PermissionsSetRuntimeOwnedCustomToolsRequest {
+  /**
+   * True when the host's permission handler leaves custom-tool requests to the runtime.
+   *
+   * @internal
+   */
+  enabled: boolean;
+}
+/**
  * Indicates whether the operation succeeded.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -50689,7 +50749,7 @@ export interface SendMessagesRequest {
    */
   tracestate?: string;
   /**
-   * Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+   * Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
    */
   clientTurnId?: string;
   /**
@@ -50789,7 +50849,7 @@ export interface SendRequest {
    */
   tracestate?: string;
   /**
-   * Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+   * Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
    */
   clientTurnId?: string;
   /**
@@ -79797,6 +79857,13 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             recordPreServiceDecision: async (params: SessionPermissionsRecordPreServiceDecisionRequest): Promise<void> =>
                 connection.sendRequest("session.permissions.recordPreServiceDecision", { ...params, sessionId }),
+            /**
+             * Declares whether the runtime settles the session's custom-tool permission requests in unattended Assisted Autopilot instead of the terminal host's permission handler. A headless terminal host whose handler does not answer custom-tool requests sets it. Only the session's non-extension connections may set it.
+             *
+             * @param params Whether the runtime, not the terminal host's permission handler, settles the session's custom-tool permission requests in unattended Assisted Autopilot.
+             */
+            setRuntimeOwnedCustomTools: async (params: PermissionsSetRuntimeOwnedCustomToolsRequest): Promise<void> =>
+                connection.sendRequest("session.permissions.setRuntimeOwnedCustomTools", { ...params, sessionId }),
             /** @experimental */
             locations: {
                 /**
@@ -79857,6 +79924,15 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             wasFileChangeTrackingActive: async (): Promise<HistoryWasFileChangeTrackingActiveResult> =>
                 connection.sendRequest("session.history.wasFileChangeTrackingActive", { sessionId }),
+            /**
+             * Returns the session's chat history in conversation order. Deferred shell output is first written to the given directory or restored inline, and the hydrated history is kept on the session. Runtime-private message fields are removed.
+             *
+             * @param params Where deferred shell output is written while the chat history is hydrated.
+             *
+             * @returns The session's chat history with deferred shell output hydrated.
+             */
+            getChatMessages: async (params: HistoryGetChatMessagesRequest): Promise<HistoryGetChatMessagesResult> =>
+                connection.sendRequest("session.history.getChatMessages", { ...params, sessionId }),
         },
         /** @experimental */
         memoryPressure: {

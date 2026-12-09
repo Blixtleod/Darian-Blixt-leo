@@ -6467,9 +6467,9 @@ pub struct MessageOptions {
     /// The runtime copies it unchanged into
     /// `_meta["com.github.copilot/turnId"]` on every MCP `tools/call` made
     /// while serving that turn, including calls from sub-agents and Autopilot
-    /// continuations. When a running turn consumes the message as visible user
-    /// steering, the value (or its absence) replaces the turn's ID from the
-    /// next model call onward. The `user.message` event for the message
+    /// continuations. When a running turn consumes the message as steering of
+    /// any source, the value (or, for visible user steering, its absence)
+    /// replaces the turn's ID from the next model call onward. The `user.message` event for the message
     /// echoes it as `clientTurnId` and is persisted like other events; the
     /// value stamped on MCP calls is held in memory only and is not restored
     /// on resume.
@@ -6596,15 +6596,6 @@ impl MessageOptions {
     /// See [`client_turn_id`](Self::client_turn_id).
     pub fn with_client_turn_id(mut self, client_turn_id: impl Into<String>) -> Self {
         self.client_turn_id = Some(client_turn_id.into());
-        self
-    }
-
-    /// Mark the message as agent-written though delivered in the user role.
-    ///
-    /// See [`agent_authored`](Self::agent_authored). Passing `false` omits
-    /// the field, as when this is not called.
-    pub fn with_agent_authored(mut self, agent_authored: bool) -> Self {
-        self.agent_authored = agent_authored.then_some(true);
         self
     }
 }

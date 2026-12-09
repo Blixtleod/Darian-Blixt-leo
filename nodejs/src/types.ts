@@ -3549,8 +3549,8 @@ export interface MessageOptions {
      * Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged
      * into `_meta["com.github.copilot/turnId"]` on every MCP `tools/call` made while serving that
      * turn, including calls from sub-agents and Autopilot continuations. When a running turn
-     * consumes the message as visible user steering, the value (or its absence) replaces the
-     * turn's ID from the next model call onward. The `user.message` event for the message echoes
+     * consumes the message as steering of any source, the value (or, for visible user steering,
+     * its absence) replaces the turn's ID from the next model call onward. The `user.message` event for the message echoes
      * it as `clientTurnId` and is persisted like other events; the value stamped on MCP calls is
      * held in memory only and is not restored on resume.
      */

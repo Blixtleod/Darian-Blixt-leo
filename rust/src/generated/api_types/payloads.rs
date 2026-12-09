@@ -1951,6 +1951,9 @@ pub mod rpc_methods {
     /// `session.permissions.recordPreServiceDecision`
     pub(crate) const SESSION_PERMISSIONS_RECORDPRESERVICEDECISION: &str =
         "session.permissions.recordPreServiceDecision";
+    /// `session.permissions.setRuntimeOwnedCustomTools`
+    pub(crate) const SESSION_PERMISSIONS_SETRUNTIMEOWNEDCUSTOMTOOLS: &str =
+        "session.permissions.setRuntimeOwnedCustomTools";
     /// `session.permissions.getRequired`
     pub const SESSION_PERMISSIONS_GETREQUIRED: &str = "session.permissions.getRequired";
     /// `session.permissions.setRequired`
@@ -2065,6 +2068,8 @@ pub mod rpc_methods {
     /// `session.history.wasFileChangeTrackingActive`
     pub(crate) const SESSION_HISTORY_WASFILECHANGETRACKINGACTIVE: &str =
         "session.history.wasFileChangeTrackingActive";
+    /// `session.history.getChatMessages`
+    pub(crate) const SESSION_HISTORY_GETCHATMESSAGES: &str = "session.history.getChatMessages";
     /// `session.history.previewRewind`
     pub const SESSION_HISTORY_PREVIEWREWIND: &str = "session.history.previewRewind";
     /// `session.history.rewind`
@@ -2963,30 +2968,30 @@ pub(crate) use api_domain_session::{
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccess,
     PermissionsLocationsAddToolApprovalDetailsExtensionPermissionAccessKind,
     PermissionsLocationsCleanupOrphanedResult, PermissionsRecordPreServiceDecisionRequest,
-    RemoteSessionPageEntry, RemoteSessionPageFailure, SessionAgentGetAvailableSnapshotParams,
-    SessionAgentGetAvailableSnapshotResult, SessionAgentStartMetadataGenerationResult,
-    SessionCapabilitiesGetLocalParams, SessionCapabilitiesGetLocalResult,
-    SessionCustomizationsGetPolicyParams, SessionCustomizationsGetPolicyResult,
-    SessionDiagnosticsLifecycleReadResult, SessionExtensionsConfigureHostRequest,
-    SessionExtensionsConfigureHostResult, SessionExtensionsGetHostStateParams,
-    SessionExtensionsGetHostStateResult, SessionExtensionsInspectServiceResult,
-    SessionExtensionsSetManagementToolsEnabledRequest, SessionExtensionsShutdownParams,
-    SessionFeatureFlagConfiguration, SessionFeatureFlagsMode,
+    PermissionsSetRuntimeOwnedCustomToolsRequest, RemoteSessionPageEntry, RemoteSessionPageFailure,
+    SessionAgentGetAvailableSnapshotParams, SessionAgentGetAvailableSnapshotResult,
+    SessionAgentStartMetadataGenerationResult, SessionCapabilitiesGetLocalParams,
+    SessionCapabilitiesGetLocalResult, SessionCustomizationsGetPolicyParams,
+    SessionCustomizationsGetPolicyResult, SessionDiagnosticsLifecycleReadResult,
+    SessionExtensionsConfigureHostRequest, SessionExtensionsConfigureHostResult,
+    SessionExtensionsGetHostStateParams, SessionExtensionsGetHostStateResult,
+    SessionExtensionsInspectServiceResult, SessionExtensionsSetManagementToolsEnabledRequest,
+    SessionExtensionsShutdownParams, SessionFeatureFlagConfiguration, SessionFeatureFlagsMode,
     SessionGitHubAuthGetCurrentAuthInfoResult, SessionGitHubAuthResolveCurrentAuthInfoResult,
     SessionGitHubAuthResolveCurrentStateResult, SessionGitHubCreateSecretGistResult,
-    SessionHistoryWasFileChangeTrackingActiveResult, SessionHostGetCallbackFileSinksResult,
-    SessionLoadedSkillSnapshotEntry, SessionMcpGetConfigStateResult,
-    SessionMcpInspectConfigurationRequest, SessionMcpInspectConfigurationResult,
-    SessionMcpOauthAuthenticateParams, SessionMcpOauthAuthenticateResult,
-    SessionMcpOauthCancelFlowParams, SessionMcpOauthDisposeStoreParams,
-    SessionMcpOauthHasValidTokensParams, SessionMcpOauthPrepareFlowParams,
-    SessionMcpOauthSaveStaticClientSecretParams, SessionMcpOauthStoreKeyParams,
-    SessionMcpOauthTestConnectionParams, SessionMcpOauthTryRefreshTokensParams,
-    SessionMcpSourceIdeClientParams, SessionMemoryPressureFinishCompactionParams,
-    SessionMemoryPressureFinishCompactionResult, SessionMemoryPressureReportReliefParams,
-    SessionMemoryPressureRespondParams, SessionMemoryPressureRespondResult,
-    SessionMetadataGetLiveMetadataResult, SessionModelApplyRequestedSessionLimitsParams,
-    SessionModelApplyRequestedSessionLimitsResult,
+    SessionHistoryGetChatMessagesResult, SessionHistoryWasFileChangeTrackingActiveResult,
+    SessionHostGetCallbackFileSinksResult, SessionLoadedSkillSnapshotEntry,
+    SessionMcpGetConfigStateResult, SessionMcpInspectConfigurationRequest,
+    SessionMcpInspectConfigurationResult, SessionMcpOauthAuthenticateParams,
+    SessionMcpOauthAuthenticateResult, SessionMcpOauthCancelFlowParams,
+    SessionMcpOauthDisposeStoreParams, SessionMcpOauthHasValidTokensParams,
+    SessionMcpOauthPrepareFlowParams, SessionMcpOauthSaveStaticClientSecretParams,
+    SessionMcpOauthStoreKeyParams, SessionMcpOauthTestConnectionParams,
+    SessionMcpOauthTryRefreshTokensParams, SessionMcpSourceIdeClientParams,
+    SessionMemoryPressureFinishCompactionParams, SessionMemoryPressureFinishCompactionResult,
+    SessionMemoryPressureReportReliefParams, SessionMemoryPressureRespondParams,
+    SessionMemoryPressureRespondResult, SessionMetadataGetLiveMetadataResult,
+    SessionModelApplyRequestedSessionLimitsParams, SessionModelApplyRequestedSessionLimitsResult,
     SessionModelClaimStartupDeprecationWarningsResult, SessionModelClearStartupSeedParams,
     SessionModelClearStartupSeedResult, SessionModelGenerateBranchSlugParams,
     SessionModelGenerateBranchSlugResult, SessionModelGetComplementaryCriticResult,
@@ -3991,8 +3996,9 @@ pub(crate) use api_domain_services::{
     FeedbackUploadReadResult, FeedbackUploadSnapshot, FeedbackUploadStartRequest,
     FeedbackUploadStartResult, FeedbackUploadStatus, FolderTrustIsTrustedParams,
     GlobalStateLoadForConfigDirRequest, GlobalStateLoadForConfigDirResult, GlobalStateLoadResult,
-    GlobalStateWriteKeyRequest, HistoryWasFileChangeTrackingActiveResult, HookInvokeRequest,
-    HookInvokeResponse, HookResourceRow, HooksListResourcesRequest, HooksListResourcesResult,
+    GlobalStateWriteKeyRequest, HistoryGetChatMessagesRequest, HistoryGetChatMessagesResult,
+    HistoryWasFileChangeTrackingActiveResult, HookInvokeRequest, HookInvokeResponse,
+    HookResourceRow, HooksListResourcesRequest, HooksListResourcesResult,
     HostApplicationCallbacksRegisterRequest, HostCallbackFileSinksResult,
     HostEditorAttributionRequest, HostForegroundSessionPublication, HostForegroundSessionUpdate,
     HostJsonRpcBootstrapOptions, HostManagedSessionOptions, HostMcpOauthAuthorizationUrlRequest,

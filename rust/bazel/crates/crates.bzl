@@ -846,12 +846,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__combine-4.6.9",
-        sha256 = "4356eba6976435498d05a311ee9fc486da3bc81c200d3f0d7dd9703b41913f92",
+        name = "sdk_vendor__combine-4.6.10",
+        sha256 = "4975c25ba6a0c525b83d1595ce81a38c8fdfe494c9d54a16d4b5509c57f8dc22",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/combine/4.6.9/download"],
-        strip_prefix = "combine-4.6.9",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.combine-4.6.9.bazel"),
+        urls = ["https://static.crates.io/crates/combine/4.6.10/download"],
+        strip_prefix = "combine-4.6.10",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.combine-4.6.10.bazel"),
     )
 
     maybe(
