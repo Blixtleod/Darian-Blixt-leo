@@ -216,12 +216,13 @@ class HandlerFailureReplyTest {
 
     @Test
     void toolHandlerThatThrowsAnErrorIsAnswered() throws Exception {
+        var thrown = new AssertionError("boom");
         ToolHandler throwing = invocation -> {
-            throw new AssertionError("boom");
+            throw thrown;
         };
         session.registerTools(List.of(tool("throws-error", throwing)));
 
-        assertEquals("boom", toolError("throws-error"));
+        ExpectedExceptionLogs.verify(thrown, () -> assertEquals("boom", toolError("throws-error")));
     }
 
     @Test

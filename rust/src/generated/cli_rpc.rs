@@ -53,6 +53,13 @@ impl<'a> ClientRpc<'a> {
         }
     }
 
+    /// `catalog.*` sub-namespace.
+    pub fn catalog(&self) -> ClientRpcCatalog<'a> {
+        ClientRpcCatalog {
+            client: self.client,
+        }
+    }
+
     /// `mcpSource.*` sub-namespace.
     pub fn mcp_source(&self) -> ClientRpcMcpSource<'a> {
         ClientRpcMcpSource {
@@ -941,6 +948,43 @@ impl<'a> ClientRpcCafeMetrics<'a> {
             .call_typed(rpc_methods::CAFEMETRICS_SHUTDOWN, Some(wire_params))
             .await?;
         Ok(())
+    }
+}
+
+/// `catalog.*` RPCs.
+#[derive(Clone, Copy)]
+pub struct ClientRpcCatalog<'a> {
+    pub(crate) client: &'a Client,
+}
+
+impl<'a> ClientRpcCatalog<'a> {
+    /// Discards a collection of unconsumed candidate or installation-plan handles in one operation. Returns one boolean per input in the same order: true only when that handle was removed; absent, consumed, foreign or wrong-kind handles return false. Repeated handles return true at most once. Does not install anything, cancel an installation, or release selection references. Server-scoped because catalog handles also exist before a session is created.
+    ///
+    /// Wire method: `catalog.releaseHandles`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Discards unconsumed catalog handles in one collection without installing anything.
+    ///
+    /// # Returns
+    ///
+    /// Whether each matching unconsumed handle was removed, in request order.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn release_handles(
+        &self,
+        params: CatalogReleaseHandlesRequest,
+    ) -> Result<CatalogReleaseHandlesResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::CATALOG_RELEASEHANDLES, Some(wire_params))
+            .await
     }
 }
 

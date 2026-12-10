@@ -829,6 +829,8 @@ class JsonRpcClientTest {
         requests.put("mcp.secrets.save", Map.of("secretId", "server/key", "value", "opaque-sensitive-mcp"));
         requests.put("sessions.import", Map.of("jsonl", "{\"token\":\"opaque-sensitive-session-import\"}\n"));
         requests.put("memories.import", Map.of("jsonl", "{\"token\":\"opaque-sensitive-memory-import\"}\n"));
+        requests.put("catalog.releaseHandles",
+                Map.of("handles", List.of(Map.of("kind", "candidate", "handle", "opaque-sensitive-candidate"))));
         String conditionalWrite = "user.settings.writeAllIfUnchanged";
         requests.put(conditionalWrite,
                 Map.of("expectedFileText", "{\n  \"proxy\": {\"password\": \"opaque-sensitive-proxy-password\"}\n}\n",

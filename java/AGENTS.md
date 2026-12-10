@@ -125,7 +125,13 @@ failed or aborted tests replay their diagnostics.
 Use `ExpectedExceptionLogs.runChild` for child entry points; pass `project.build.directory`.
 Method-only `@CaptureProxyDiagnostics`: pass resolved `ProxyDiagnostics` to `new CapiProxy(diagnostics)`.
 All owned stderr, even unverified output, may be quiet on success; no new JVM. Close proxies before teardown; see Javadoc.
-Other raw child output stays unfiltered. Inspect complete affected-suite diagnostics.
+Other raw child output stays unfiltered.
+Before pushing, run each changed test class and review every `com.microsoft.copilot`
+warning with a stack trace: register deliberately caused exceptions through
+`assertThrows`, `verify`, `verifyRecord`, or the diagnostic helpers above; leave any
+other warning visible and investigate it, never register it just to quiet output.
+After merging `main` into a branch that adds or changes tests, reread this section
+if it changed and repeat this check.
 
 ## Generated sources
 

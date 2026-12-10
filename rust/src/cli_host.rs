@@ -8,6 +8,10 @@
     not(copilot_cli_host),
     doc = "```compile_fail\nuse copilot_sdk::native_cli::start;\n```"
 )]
+#![cfg_attr(
+    not(copilot_cli_host),
+    doc = "```compile_fail\nuse copilot_sdk::diagnostics::ProcessDiagnostics;\n```"
+)]
 
 pub use crate::generated::cli_api_types::*;
 use crate::rpc::SessionOpenOptions;

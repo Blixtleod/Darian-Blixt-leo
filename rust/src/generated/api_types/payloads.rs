@@ -223,15 +223,21 @@ pub mod rpc_methods {
     /// `account.getGitHubApiUrlIfAuthenticated`
     pub(crate) const ACCOUNT_GETGITHUBAPIURLIFAUTHENTICATED: &str =
         "account.getGitHubApiUrlIfAuthenticated";
-    /// `account.deviceCodeLogin.begin`
-    pub(crate) const ACCOUNT_DEVICECODELOGIN_BEGIN: &str = "account.deviceCodeLogin.begin";
-    /// `account.deviceCodeLogin.advance`
-    pub(crate) const ACCOUNT_DEVICECODELOGIN_ADVANCE: &str = "account.deviceCodeLogin.advance";
-    /// `account.deviceCodeLogin.openBrowser`
-    pub(crate) const ACCOUNT_DEVICECODELOGIN_OPENBROWSER: &str =
-        "account.deviceCodeLogin.openBrowser";
-    /// `account.deviceCodeLogin.cancel`
-    pub(crate) const ACCOUNT_DEVICECODELOGIN_CANCEL: &str = "account.deviceCodeLogin.cancel";
+    /// `account.authenticate.begin`
+    pub const ACCOUNT_AUTHENTICATE_BEGIN: &str = "account.authenticate.begin";
+    /// `account.authenticate.advance`
+    pub const ACCOUNT_AUTHENTICATE_ADVANCE: &str = "account.authenticate.advance";
+    /// `account.authenticate.cancel`
+    pub const ACCOUNT_AUTHENTICATE_CANCEL: &str = "account.authenticate.cancel";
+    /// `account.webReauthorize.begin`
+    pub(crate) const ACCOUNT_WEBREAUTHORIZE_BEGIN: &str = "account.webReauthorize.begin";
+    /// `account.webReauthorize.advance`
+    pub(crate) const ACCOUNT_WEBREAUTHORIZE_ADVANCE: &str = "account.webReauthorize.advance";
+    /// `account.webReauthorize.openBrowser`
+    pub(crate) const ACCOUNT_WEBREAUTHORIZE_OPENBROWSER: &str =
+        "account.webReauthorize.openBrowser";
+    /// `account.webReauthorize.cancel`
+    pub(crate) const ACCOUNT_WEBREAUTHORIZE_CANCEL: &str = "account.webReauthorize.cancel";
     /// `account.describeAuthInfo`
     pub(crate) const ACCOUNT_DESCRIBEAUTHINFO: &str = "account.describeAuthInfo";
     /// `account.getGistSupport`
@@ -305,6 +311,8 @@ pub mod rpc_methods {
     pub const SESSIONS_SAVE: &str = "sessions.save";
     /// `sessions.releaseLock`
     pub const SESSIONS_RELEASELOCK: &str = "sessions.releaseLock";
+    /// `sessions.reserveNew`
+    pub(crate) const SESSIONS_RESERVENEW: &str = "sessions.reserveNew";
     /// `sessions.enrichMetadata`
     pub const SESSIONS_ENRICHMETADATA: &str = "sessions.enrichMetadata";
     /// `sessions.createWorkspace`
@@ -353,6 +361,8 @@ pub mod rpc_methods {
     pub const SECRETS_REMOVEFILTERVALUES: &str = "secrets.removeFilterValues";
     /// `secrets.filter`
     pub const SECRETS_FILTER: &str = "secrets.filter";
+    /// `debug.collectLogsForHost`
+    pub(crate) const DEBUG_COLLECTLOGSFORHOST: &str = "debug.collectLogsForHost";
     /// `git.branchName`
     pub(crate) const GIT_BRANCHNAME: &str = "git.branchName";
     /// `git.remotes`
@@ -601,6 +611,10 @@ pub mod rpc_methods {
     pub(crate) const PERMISSIONS_EVALUATEMANAGEDPOLICY: &str = "permissions.evaluateManagedPolicy";
     /// `feedback.upload.start`
     pub(crate) const FEEDBACK_UPLOAD_START: &str = "feedback.upload.start";
+    /// `feedback.upload.getConfiguration`
+    pub(crate) const FEEDBACK_UPLOAD_GETCONFIGURATION: &str = "feedback.upload.getConfiguration";
+    /// `feedback.upload.startForAccount`
+    pub(crate) const FEEDBACK_UPLOAD_STARTFORACCOUNT: &str = "feedback.upload.startForAccount";
     /// `feedback.upload.read`
     pub(crate) const FEEDBACK_UPLOAD_READ: &str = "feedback.upload.read";
     /// `feedback.upload.cancel`
@@ -903,6 +917,8 @@ pub mod rpc_methods {
     pub(crate) const INSTRUCTIONS_CLEARCACHE: &str = "instructions.clearCache";
     /// `registerExtensionLaunchProvider`
     pub const REGISTEREXTENSIONLAUNCHPROVIDER: &str = "registerExtensionLaunchProvider";
+    /// `catalog.releaseHandles`
+    pub(crate) const CATALOG_RELEASEHANDLES: &str = "catalog.releaseHandles";
     /// `catalog.search`
     pub const CATALOG_SEARCH: &str = "catalog.search";
     /// `catalog.recommend`
@@ -1505,22 +1521,14 @@ pub mod rpc_methods {
     /// `session.gitHubAuth.waitForStaffModeActivation`
     pub(crate) const SESSION_GITHUBAUTH_WAITFORSTAFFMODEACTIVATION: &str =
         "session.gitHubAuth.waitForStaffModeActivation";
-    /// `session.accounts.getActive`
-    pub const SESSION_ACCOUNTS_GETACTIVE: &str = "session.accounts.getActive";
-    /// `session.accounts.lastErrors`
-    pub const SESSION_ACCOUNTS_LASTERRORS: &str = "session.accounts.lastErrors";
-    /// `session.accounts.setActive`
-    pub const SESSION_ACCOUNTS_SETACTIVE: &str = "session.accounts.setActive";
-    /// `session.accounts.logout`
-    pub const SESSION_ACCOUNTS_LOGOUT: &str = "session.accounts.logout";
-    /// `session.accounts.setCredentials`
-    pub const SESSION_ACCOUNTS_SETCREDENTIALS: &str = "session.accounts.setCredentials";
-    /// `session.accounts.login.begin`
-    pub const SESSION_ACCOUNTS_LOGIN_BEGIN: &str = "session.accounts.login.begin";
-    /// `session.accounts.login.advance`
-    pub const SESSION_ACCOUNTS_LOGIN_ADVANCE: &str = "session.accounts.login.advance";
-    /// `session.accounts.login.cancel`
-    pub const SESSION_ACCOUNTS_LOGIN_CANCEL: &str = "session.accounts.login.cancel";
+    /// `session.account.getActive`
+    pub const SESSION_ACCOUNT_GETACTIVE: &str = "session.account.getActive";
+    /// `session.account.lastErrors`
+    pub const SESSION_ACCOUNT_LASTERRORS: &str = "session.account.lastErrors";
+    /// `session.account.setActive`
+    pub const SESSION_ACCOUNT_SETACTIVE: &str = "session.account.setActive";
+    /// `session.account.logout`
+    pub const SESSION_ACCOUNT_LOGOUT: &str = "session.account.logout";
     /// `session.debug.collectLogs`
     pub const SESSION_DEBUG_COLLECTLOGS: &str = "session.debug.collectLogs";
     /// `session.canvas.list`
@@ -1778,6 +1786,24 @@ pub mod rpc_methods {
     /// `session.connectors.withdrawProjection`
     pub(crate) const SESSION_CONNECTORS_WITHDRAWPROJECTION: &str =
         "session.connectors.withdrawProjection";
+    /// `session.connectors.gitHubCliAuthorization.begin`
+    pub(crate) const SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_BEGIN: &str =
+        "session.connectors.gitHubCliAuthorization.begin";
+    /// `session.connectors.gitHubCliAuthorization.readOutput`
+    pub(crate) const SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_READOUTPUT: &str =
+        "session.connectors.gitHubCliAuthorization.readOutput";
+    /// `session.connectors.gitHubCliAuthorization.complete`
+    pub(crate) const SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_COMPLETE: &str =
+        "session.connectors.gitHubCliAuthorization.complete";
+    /// `session.connectors.gitHubCliAuthorization.apply`
+    pub(crate) const SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_APPLY: &str =
+        "session.connectors.gitHubCliAuthorization.apply";
+    /// `session.connectors.gitHubCliAuthorization.cancel`
+    pub(crate) const SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_CANCEL: &str =
+        "session.connectors.gitHubCliAuthorization.cancel";
+    /// `session.connectors.gitHubCliAuthorization.abandon`
+    pub(crate) const SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_ABANDON: &str =
+        "session.connectors.gitHubCliAuthorization.abandon";
     /// `session.managedSettings.getCurrentSnapshot`
     pub const SESSION_MANAGEDSETTINGS_GETCURRENTSNAPSHOT: &str =
         "session.managedSettings.getCurrentSnapshot";
@@ -2267,19 +2293,13 @@ pub mod rpc_methods {
 mod api_domain_shared;
 pub use api_domain_shared::{
     Account, AccountHealth, AccountKind, AdaptiveThinkingSupport, AgentInfo, AgentInfoSource,
-    AuthIdentity, AuthIdentityMetadata, AuthInfoType, AuthLoginAccount, AuthLoginResultDto,
-    AuthLoginResultStatus, AuthLoginStep, AuthLoginStepAwaiting, AuthLoginStepAwaitingKind,
-    AuthLoginStepCompleted, AuthLoginStepCompletedKind, AuthLoginStepDeviceCode,
-    AuthLoginStepDeviceCodeKind, AuthLoginStepError, AuthLoginStepErrorKind,
-    AuthLoginStepInputRequired, AuthLoginStepInputRequiredKind, AuthLoginStepNeedsInteraction,
-    AuthLoginStepNeedsInteractionKind, AuthLoginStepOpenUrl, AuthLoginStepOpenUrlKind,
-    AuthValidationError, AutoTierBilling, AutoTierBillingPromo, AutoTierDescriptor,
-    AutoTierMetadata, AutoTierStatus, AutopilotEvaluateIdleContinuationOutcome,
-    AutopilotObjectiveCreditLimit, AutopilotObjectiveState, AutopilotObjectiveStatus,
-    AutopilotOptions, BuiltInModelCatalogEntry, CanvasAction, CapiSessionOptions,
-    CatalogAuthenticationRequiredError, CatalogAuthenticationRequiredErrorKind,
-    CatalogAuthenticationRequiredReason, CatalogCapability, CatalogClientContract,
-    CatalogContractViolationError, CatalogContractViolationErrorKind,
+    AuthIdentity, AuthIdentityMetadata, AuthInfoType, AuthValidationError, AutoTierBilling,
+    AutoTierBillingPromo, AutoTierDescriptor, AutoTierMetadata, AutoTierStatus,
+    AutopilotEvaluateIdleContinuationOutcome, AutopilotObjectiveCreditLimit,
+    AutopilotObjectiveState, AutopilotObjectiveStatus, AutopilotOptions, BuiltInModelCatalogEntry,
+    CanvasAction, CapiSessionOptions, CatalogAuthenticationRequiredError,
+    CatalogAuthenticationRequiredErrorKind, CatalogAuthenticationRequiredReason, CatalogCapability,
+    CatalogClientContract, CatalogContractViolationError, CatalogContractViolationErrorKind,
     CatalogContractViolationReason, CatalogInvalidRequestError, CatalogInvalidRequestErrorKind,
     CatalogInvalidRequestField, CatalogMalformedCardError, CatalogMalformedCardErrorKind,
     CatalogMalformedCardReason, CatalogMediaType, CatalogNegotiatedContract,
@@ -2291,11 +2311,13 @@ pub use api_domain_shared::{
     CatalogUnsafeRetrievalErrorKind, CatalogUnsafeRetrievalReason, ConnectedRemoteSessionMetadata,
     ConnectedRemoteSessionMetadataKind, ConnectedRemoteSessionMetadataRepository,
     ConnectorAuthorizationRequirement, ConnectorAuthorizationScope, ConnectorAvailability,
-    ConnectorCatalogEntry, ConnectorCatalogResult, ConnectorCatalogStatus, ConnectorMcpStatus,
-    ConnectorRuntimeStatus, ConnectorSessionAccount, ConnectorStatus, ContentExclusionPathCheck,
-    ContextHeaviestMessage, CopilotUserResponse, CopilotUserResponseEndpoints,
-    CopilotUserResponseEnterpriseListItem, CopilotUserResponseQuotaSnapshots,
-    CopilotUserResponseQuotaSnapshotsChat, CopilotUserResponseQuotaSnapshotsCompletions,
+    ConnectorCatalogEntry, ConnectorCatalogResult, ConnectorCatalogStatus, ConnectorEndpoints,
+    ConnectorEndpointsRegional, ConnectorEndpointsRegionalKind, ConnectorEndpointsSingle,
+    ConnectorEndpointsSingleKind, ConnectorMcpStatus, ConnectorRuntimeStatus,
+    ConnectorSessionAccount, ConnectorStatus, ContentExclusionPathCheck, ContextHeaviestMessage,
+    CopilotUserResponse, CopilotUserResponseEndpoints, CopilotUserResponseEnterpriseListItem,
+    CopilotUserResponseQuotaSnapshots, CopilotUserResponseQuotaSnapshotsChat,
+    CopilotUserResponseQuotaSnapshotsCompletions,
     CopilotUserResponseQuotaSnapshotsPremiumInteractions, CurrentModel,
     DebugCollectLogsCollectedEntry, DebugCollectLogsResultKind, DebugCollectLogsSkippedEntry,
     DebugCollectLogsSource, DiagnosticCursorStatus, DiagnosticLogLevel, DiagnosticSeverity,
@@ -2568,9 +2590,8 @@ pub use api_domain_session::{
     PermissionsUrlsSetUnrestrictedModeResult, ProtocolExternalToolDefer,
     ProtocolExternalToolDefinition, ProtocolExternalToolExposure, ProtocolExternalToolNamespace,
     RemoteControlConfig, RemoteControlConfigExistingMcSession, SemanticSessionImportCounts,
-    SessionAbortResult, SessionAccountsGetActiveParams, SessionAccountsGetActiveResult,
-    SessionAccountsLastErrorsParams, SessionAccountsLastErrorsResult,
-    SessionAccountsLoginBeginResult, SessionAccountsLogoutParams, SessionAccountsLogoutResult,
+    SessionAbortResult, SessionAccountGetActiveParams, SessionAccountGetActiveResult,
+    SessionAccountLastErrorsParams, SessionAccountLastErrorsResult, SessionAccountLogoutParams,
     SessionActivity, SessionAgentDeselectParams, SessionAgentFetchRemotePromptResult,
     SessionAgentGetCurrentParams, SessionAgentGetCurrentResult, SessionAgentListResult,
     SessionAgentReloadParams, SessionAgentReloadResult, SessionAgentSelectResult,
@@ -2591,13 +2612,16 @@ pub use api_domain_session::{
     SessionConnectorsGetAccountParams, SessionConnectorsGetAccountResult,
     SessionConnectorsGetCapabilitiesParams, SessionConnectorsGetCapabilitiesResult,
     SessionConnectorsGetStatusParams, SessionConnectorsGetStatusResult,
-    SessionConnectorsListResult, SessionConnectorsReconcileForStartupResult,
-    SessionConnectorsReconcileResult, SessionConnectorsRefreshResult,
-    SessionConnectorsWithdrawProjectionParams, SessionConnectorsWithdrawProjectionResult,
-    SessionContentExclusionCheckPathsResult, SessionContextAttribution,
-    SessionContextAttributionCategories, SessionContextAttributionCompactions,
-    SessionContextAttributionEntriesItem, SessionContextInfo, SessionCustomizationsReloadParams,
-    SessionDebugCollectLogsResult, SessionDiagnosticsConfigureResult, SessionDiagnosticsReadResult,
+    SessionConnectorsGitHubCliAuthorizationBeginResult,
+    SessionConnectorsGitHubCliAuthorizationCompleteResult,
+    SessionConnectorsGitHubCliAuthorizationReadOutputResult, SessionConnectorsListResult,
+    SessionConnectorsReconcileForStartupResult, SessionConnectorsReconcileResult,
+    SessionConnectorsRefreshResult, SessionConnectorsWithdrawProjectionParams,
+    SessionConnectorsWithdrawProjectionResult, SessionContentExclusionCheckPathsResult,
+    SessionContextAttribution, SessionContextAttributionCategories,
+    SessionContextAttributionCompactions, SessionContextAttributionEntriesItem, SessionContextInfo,
+    SessionCustomizationsReloadParams, SessionDebugCollectLogsResult,
+    SessionDiagnosticsConfigureResult, SessionDiagnosticsReadResult,
     SessionDiagnosticsReadResultEntriesItem, SessionDiagnosticsReadResultEntriesItemSource,
     SessionDynamicContextConfig, SessionDynamicContextGetConfigParams,
     SessionDynamicContextGetConfigResponse, SessionDynamicContextGetConfigResult,
@@ -2978,12 +3002,13 @@ pub(crate) use api_domain_session::{
     PermissionsSetRuntimeOwnedCustomToolsRequest, RemoteSessionPageEntry, RemoteSessionPageFailure,
     SessionAgentGetAvailableSnapshotParams, SessionAgentGetAvailableSnapshotResult,
     SessionAgentStartMetadataGenerationResult, SessionCapabilitiesGetLocalParams,
-    SessionCapabilitiesGetLocalResult, SessionCustomizationsGetPolicyParams,
-    SessionCustomizationsGetPolicyResult, SessionDiagnosticsLifecycleReadResult,
-    SessionExtensionsConfigureHostRequest, SessionExtensionsConfigureHostResult,
-    SessionExtensionsGetHostStateParams, SessionExtensionsGetHostStateResult,
-    SessionExtensionsInspectServiceResult, SessionExtensionsSetManagementToolsEnabledRequest,
-    SessionExtensionsShutdownParams, SessionFeatureFlagConfiguration, SessionFeatureFlagsMode,
+    SessionCapabilitiesGetLocalResult, SessionConnectorsGitHubCliAuthorizationAbandonResult,
+    SessionCustomizationsGetPolicyParams, SessionCustomizationsGetPolicyResult,
+    SessionDiagnosticsLifecycleReadResult, SessionExtensionsConfigureHostRequest,
+    SessionExtensionsConfigureHostResult, SessionExtensionsGetHostStateParams,
+    SessionExtensionsGetHostStateResult, SessionExtensionsInspectServiceResult,
+    SessionExtensionsSetManagementToolsEnabledRequest, SessionExtensionsShutdownParams,
+    SessionFeatureFlagConfiguration, SessionFeatureFlagsMode,
     SessionGitHubAuthGetCurrentAuthInfoResult, SessionGitHubAuthResolveCurrentAuthInfoResult,
     SessionGitHubAuthResolveCurrentStateResult, SessionGitHubCreateSecretGistResult,
     SessionHistoryGetChatMessagesResult, SessionHistoryWasFileChangeTrackingActiveResult,
@@ -3020,7 +3045,8 @@ pub(crate) use api_domain_session::{
     SessionSkillResourceInstallRequest, SessionSkillResourceRemoveRequest,
     SessionSkillsGetLoadedSnapshotResult, SessionSkillsInspectInventoryResult,
     SessionSkillsLoadedSnapshotResult, SessionUsageSetCodeChangesParams,
-    SessionsListRemotePageRequest, SessionsListRemotePageResult,
+    SessionsListRemotePageRequest, SessionsListRemotePageResult, SessionsReserveNewRequest,
+    SessionsReserveNewResult,
 };
 
 mod api_domain_configuration;
@@ -3373,20 +3399,37 @@ pub(crate) use api_domain_models::{
 
 mod api_domain_host;
 pub use api_domain_host::{
-    AccountAllUsers, AccountAuthProviderListResult, AccountDeviceCodeLoginAdvanceRequest,
-    AccountDeviceCodeLoginBeginRequest, AccountDeviceCodeLoginBeginResult,
-    AccountDeviceCodeLoginRequest, AccountGetAllUsersResult, AccountGetCurrentAuthResult,
+    AccountAllUsers, AccountAuthProviderListResult, AccountAuthenticateAdvanceRequest,
+    AccountAuthenticateBeginRequest, AccountAuthenticateBeginRequestEntra,
+    AccountAuthenticateBeginRequestEntraEmu, AccountAuthenticateBeginRequestEntraEmuKind,
+    AccountAuthenticateBeginRequestEntraKind, AccountAuthenticateBeginRequestGitHub,
+    AccountAuthenticateBeginRequestGitHubEnterpriseCloud,
+    AccountAuthenticateBeginRequestGitHubEnterpriseCloudKind,
+    AccountAuthenticateBeginRequestGitHubKind, AccountAuthenticateBeginRequestMicrosoft365Copilot,
+    AccountAuthenticateBeginRequestMicrosoft365CopilotKind, AccountAuthenticateBeginResult,
+    AccountAuthenticateFailure, AccountAuthenticateFlow, AccountAuthenticateStep,
+    AccountAuthenticateStepCompleted, AccountAuthenticateStepCompletedKind,
+    AccountAuthenticateStepDeviceCode, AccountAuthenticateStepDeviceCodeKind,
+    AccountAuthenticateStepFailed, AccountAuthenticateStepFailedKind,
+    AccountAuthenticateStepOpenUrl, AccountAuthenticateStepOpenUrlKind,
+    AccountAuthenticateStepPlaintextConsentRequired,
+    AccountAuthenticateStepPlaintextConsentRequiredKind, AccountGetActiveResult,
+    AccountGetAllUsersResult, AccountGetCurrentAuthResult,
     AccountGetGitHubApiUrlIfAuthenticatedResult, AccountGetQuotaOptions, AccountGetQuotaRequest,
     AccountGetQuotaResult, AccountGetRelayBootstrapConfigResult, AccountList, AccountListResult,
     AccountLoginRequest, AccountLoginResult, AccountLogoutCurrentResult, AccountLogoutOptions,
-    AccountLogoutRequest, AccountLogoutResult, AccountQuotaSnapshot, AccountRelayBootstrapConfig,
-    AccountsGetActiveResult, AccountsSetActiveRequest, AccountsSetCredentialsRequest,
-    AuthLoginAdvanceRequest, AuthLoginBeginRequest, AuthLoginBegun, AuthLoginCancelRequest,
-    AuthLoginMethod, AuthLoginMode, AuthProviderDescriptor, AuthProvidersList,
-    AuthValidationErrors, ClientMetadata, ClientTaskCancelReason, ClientTaskCancelRequest,
-    ClientTaskCancelResult, DiagnosticEntry, DiagnosticEntrySource, DiagnosticSource,
-    DiagnosticsConfiguration, DiagnosticsConfigureRequest, DiagnosticsReadRequest,
-    DiagnosticsReadResult, DiagnosticsReadResultEntriesItem,
+    AccountLogoutRequest, AccountQuotaSnapshot, AccountRelayBootstrapConfig,
+    AccountSetActiveRequest, AccountWebReauthorizeBeginResult, AuthLoginAccount, AuthLoginBegun,
+    AuthLoginResultDto, AuthLoginResultStatus, AuthLoginStep, AuthLoginStepAwaiting,
+    AuthLoginStepAwaitingKind, AuthLoginStepCompleted, AuthLoginStepCompletedKind,
+    AuthLoginStepDeviceCode, AuthLoginStepDeviceCodeKind, AuthLoginStepError,
+    AuthLoginStepErrorKind, AuthLoginStepInputRequired, AuthLoginStepInputRequiredKind,
+    AuthLoginStepNeedsInteraction, AuthLoginStepNeedsInteractionKind, AuthLoginStepOpenUrl,
+    AuthLoginStepOpenUrlKind, AuthProviderDescriptor, AuthProvidersList, AuthValidationErrors,
+    AuthenticateInteraction, AuthenticateMethod, ClientMetadata, ClientTaskCancelReason,
+    ClientTaskCancelRequest, ClientTaskCancelResult, DiagnosticEntry, DiagnosticEntrySource,
+    DiagnosticSource, DiagnosticsConfiguration, DiagnosticsConfigureRequest,
+    DiagnosticsReadRequest, DiagnosticsReadResult, DiagnosticsReadResultEntriesItem,
     DiagnosticsReadResultEntriesItemSource, FileLogLevel, FileLogOpenRequest, FileLogOperation,
     FileLogResource, FileLogWriteRequest, GitBooleanResult, GitBranchExistsResult,
     GitBranchNameResult, GitBranchRequest, GitChangeCountsResult, GitCommitAllRequest,
@@ -3499,8 +3542,9 @@ pub(crate) use api_domain_host::{
     AccountLoginProcessResultPolicy, AccountLoginProcessResultPolicyKind,
     AccountLoginProcessResultWeb, AccountLoginProcessResultWebKind,
     AccountResolveCurrentStateResult, AccountSubscribeCopilotFreeRequest,
-    AccountSubscribeCopilotFreeResult, GitCurrentBranchRemoteResult, GitCwdRequest,
-    GitHubBranchPullRequest, GitHubBranchPullRequestLookupRequest,
+    AccountSubscribeCopilotFreeResult, AccountWebReauthorizeAdvanceRequest,
+    AccountWebReauthorizeBeginRequest, AccountWebReauthorizeRequest, GitCurrentBranchRemoteResult,
+    GitCwdRequest, GitHubBranchPullRequest, GitHubBranchPullRequestLookupRequest,
     GitHubBranchPullRequestLookupResult, GitHubBranchPullRequestLookupStatus,
     GitHubCreateSecretGistRequest, GitHubCreateSecretGistResult,
     GitHubFetchAllocateRequestIdResult, GitHubFetchCancelResult, GitHubFetchHeader,
@@ -3726,22 +3770,24 @@ pub use api_domain_services::{
     ConnectorConnectResultPendingKind, ConnectorContinueRequest, ConnectorDisconnectResult,
     ConnectorDiscoveryAccount, ConnectorDiscoveryAccountList, ConnectorDiscoveryAccountRequest,
     ConnectorDiscoveryAuthInfo, ConnectorDiscoveryAvailability, ConnectorDiscoveryCapabilities,
-    ConnectorDiscoveryCatalogEntry, ConnectorDiscoveryCatalogResult, ConnectorReconcileRequest,
-    ConnectorSessionAccountResult, ConnectorsGetAccountsResult, ConnectorsGetCapabilitiesResult,
-    ConnectorsListResult, ConnectorsRefreshResult, ContentExclusionCheckPathsRequest,
-    ContentExclusionCheckPathsResult, ContentExclusionValidatePoliciesRequest,
-    ContentExclusionValidatePoliciesResult, ContentFilterMode, CredentialContextErrorCode,
-    CredentialContextErrorData, CustomizationReloadOutcome, CustomizationReloadStatus,
-    CustomizationReloadSubsystem, CustomizationsReloadResult, DebugCollectLogsDestination,
-    DebugCollectLogsDestinationArchive, DebugCollectLogsDestinationArchiveKind,
-    DebugCollectLogsDestinationDirectory, DebugCollectLogsDestinationDirectoryKind,
-    DebugCollectLogsEntry, DebugCollectLogsEntryKind, DebugCollectLogsInclude,
-    DebugCollectLogsRedaction, DebugCollectLogsRequest, DebugCollectLogsResult, DecisionAnswer,
-    DecisionAnswerBoolean, DecisionAnswerBooleanKind, DecisionAnswerChoice,
-    DecisionAnswerChoiceKind, DecisionAnswerRefused, DecisionAnswerRefusedKind,
-    DecisionAnswerScore, DecisionAnswerScoreKind, DecisionContext, DecisionContextJson,
-    DecisionContextJsonKind, DecisionContextText, DecisionContextTextKind, DecisionErrorData,
-    DecisionErrorKind, DecisionLevel, DecisionLevelProbability, DecisionOption,
+    ConnectorDiscoveryCatalogEntry, ConnectorDiscoveryCatalogResult,
+    ConnectorGitHubCliAuthorizationBeginRequest, ConnectorGitHubCliAuthorizationBegun,
+    ConnectorGitHubCliAuthorizationOutput, ConnectorGitHubCliAuthorizationRequest,
+    ConnectorReconcileRequest, ConnectorSessionAccountResult, ConnectorsGetAccountsResult,
+    ConnectorsGetCapabilitiesResult, ConnectorsListResult, ConnectorsRefreshResult,
+    ContentExclusionCheckPathsRequest, ContentExclusionCheckPathsResult,
+    ContentExclusionValidatePoliciesRequest, ContentExclusionValidatePoliciesResult,
+    ContentFilterMode, CredentialContextErrorCode, CredentialContextErrorData,
+    CustomizationReloadOutcome, CustomizationReloadStatus, CustomizationReloadSubsystem,
+    CustomizationsReloadResult, DebugCollectLogsDestination, DebugCollectLogsDestinationArchive,
+    DebugCollectLogsDestinationArchiveKind, DebugCollectLogsDestinationDirectory,
+    DebugCollectLogsDestinationDirectoryKind, DebugCollectLogsEntry, DebugCollectLogsEntryKind,
+    DebugCollectLogsInclude, DebugCollectLogsRedaction, DebugCollectLogsRequest,
+    DebugCollectLogsResult, DecisionAnswer, DecisionAnswerBoolean, DecisionAnswerBooleanKind,
+    DecisionAnswerChoice, DecisionAnswerChoiceKind, DecisionAnswerRefused,
+    DecisionAnswerRefusedKind, DecisionAnswerScore, DecisionAnswerScoreKind, DecisionContext,
+    DecisionContextJson, DecisionContextJsonKind, DecisionContextText, DecisionContextTextKind,
+    DecisionErrorData, DecisionErrorKind, DecisionLevel, DecisionLevelProbability, DecisionOption,
     DecisionOptionProbability, DecisionQuestion, DecisionQuestionBoolean,
     DecisionQuestionBooleanKind, DecisionQuestionChoice, DecisionQuestionChoiceKind,
     DecisionQuestionScore, DecisionQuestionScoreKind, DecisionUsage, DecisionViolation,
@@ -3982,28 +4028,32 @@ pub(crate) use api_domain_services::{
     CafeMetricsRecordResumeResultRequest, CafeMetricsRelease, CafeMetricsResolveAdmissionRequest,
     CafeMetricsResolveAdmissionResult, CafeMetricsResumeOutcome, CafeMetricsResumeReason,
     CafeMetricsResumeStage, CafeMetricsShutdownRequest, CafeMetricsStartRefusal,
-    CafeMetricsStartRequest, CafeMetricsStartResult, CloudTasksAssembleSessionEventsParams,
-    CloudTasksAssembleSessionEventsResult, CloudTasksBuildSessionMetadataParams,
-    CloudTasksBuildSessionMetadataResult, CloudTasksCreateParams, CloudTasksCreateResult,
-    CloudTasksDeleteParams, CloudTasksDeleteResult, CloudTasksGetParams, CloudTasksGetResult,
-    CloudTasksGetSessionLogsParams, CloudTasksGetSessionLogsResult, CloudTasksGetSessionParams,
-    CloudTasksGetSessionReplayParams, CloudTasksGetSessionReplayResult, CloudTasksGetSessionResult,
-    CloudTasksGetSharingStatusParams, CloudTasksGetSharingStatusResult, CloudTasksListParams,
-    CloudTasksListResult, CloudTasksLookupCloudHistoryIdParams,
-    CloudTasksLookupCloudHistoryIdResult, CloudTasksPlanSessionLogsParams,
-    CloudTasksPlanSessionLogsResult, CloudTasksReplaySessionEventsParams,
-    CloudTasksReplaySessionEventsResult, CloudTasksResolveResumeTargetParams,
-    CloudTasksResolveResumeTargetResult, CloudTasksResolveSessionFacetsParams,
-    CloudTasksResolveSessionFacetsResult, CloudTasksResolveTaskIdParams,
-    CloudTasksResolveTaskIdResult, CloudTasksResumeWorkingDirectory, CloudTasksSessionLog,
-    CloudTasksSessionLogsInput, CloudTasksSetSharingStatusParams, CloudTasksSetSharingStatusResult,
-    CloudTasksSharingStatusResult, ConnectClientInfo, ConnectRequest, ConnectResult,
-    CustomizationPolicy, FeedbackUploadCancelResult, FeedbackUploadOperationRequest,
-    FeedbackUploadOutcome, FeedbackUploadPhase, FeedbackUploadProgress, FeedbackUploadReadRequest,
-    FeedbackUploadReadResult, FeedbackUploadSnapshot, FeedbackUploadStartRequest,
-    FeedbackUploadStartResult, FeedbackUploadStatus, FolderTrustIsTrustedParams,
-    GlobalStateLoadForConfigDirRequest, GlobalStateLoadForConfigDirResult, GlobalStateLoadResult,
-    GlobalStateWriteKeyRequest, HistoryGetChatMessagesRequest, HistoryGetChatMessagesResult,
+    CafeMetricsStartRequest, CafeMetricsStartResult, CatalogReleasableHandle,
+    CatalogReleasableHandleKind, CatalogReleaseHandlesRequest, CatalogReleaseHandlesResult,
+    CloudTasksAssembleSessionEventsParams, CloudTasksAssembleSessionEventsResult,
+    CloudTasksBuildSessionMetadataParams, CloudTasksBuildSessionMetadataResult,
+    CloudTasksCreateParams, CloudTasksCreateResult, CloudTasksDeleteParams, CloudTasksDeleteResult,
+    CloudTasksGetParams, CloudTasksGetResult, CloudTasksGetSessionLogsParams,
+    CloudTasksGetSessionLogsResult, CloudTasksGetSessionParams, CloudTasksGetSessionReplayParams,
+    CloudTasksGetSessionReplayResult, CloudTasksGetSessionResult, CloudTasksGetSharingStatusParams,
+    CloudTasksGetSharingStatusResult, CloudTasksListParams, CloudTasksListResult,
+    CloudTasksLookupCloudHistoryIdParams, CloudTasksLookupCloudHistoryIdResult,
+    CloudTasksPlanSessionLogsParams, CloudTasksPlanSessionLogsResult,
+    CloudTasksReplaySessionEventsParams, CloudTasksReplaySessionEventsResult,
+    CloudTasksResolveResumeTargetParams, CloudTasksResolveResumeTargetResult,
+    CloudTasksResolveSessionFacetsParams, CloudTasksResolveSessionFacetsResult,
+    CloudTasksResolveTaskIdParams, CloudTasksResolveTaskIdResult, CloudTasksResumeWorkingDirectory,
+    CloudTasksSessionLog, CloudTasksSessionLogsInput, CloudTasksSetSharingStatusParams,
+    CloudTasksSetSharingStatusResult, CloudTasksSharingStatusResult, ConnectClientInfo,
+    ConnectRequest, ConnectResult, CustomizationPolicy, DebugCollectLogsForHostRequest,
+    FeedbackUploadCancelResult, FeedbackUploadConfigurationResult,
+    FeedbackUploadGetConfigurationResult, FeedbackUploadOperationRequest, FeedbackUploadOutcome,
+    FeedbackUploadPhase, FeedbackUploadProgress, FeedbackUploadReadRequest,
+    FeedbackUploadReadResult, FeedbackUploadSnapshot, FeedbackUploadStartForAccountRequest,
+    FeedbackUploadStartForAccountResult, FeedbackUploadStartRequest, FeedbackUploadStartResult,
+    FeedbackUploadStatus, FolderTrustIsTrustedParams, GlobalStateLoadForConfigDirRequest,
+    GlobalStateLoadForConfigDirResult, GlobalStateLoadResult, GlobalStateWriteKeyRequest,
+    HistoryGetChatMessagesRequest, HistoryGetChatMessagesResult,
     HistoryWasFileChangeTrackingActiveResult, HookInvokeRequest, HookInvokeResponse,
     HookResourceRow, HooksListResourcesRequest, HooksListResourcesResult,
     HostApplicationCallbacksRegisterRequest, HostCallbackFileSinksResult,

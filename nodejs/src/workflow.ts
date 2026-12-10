@@ -195,6 +195,14 @@ export interface WorkflowMeta {
  * change or be removed in future SDK or CLI releases.
  */
 export interface WorkflowAgentOptions {
+    /**
+     * Cancel only this invocation, including while queued. Its await rejects
+     * with AbortError after runtime cancellation; parallel/pipeline return a
+     * null item without aborting the run. Requires AUTOIMPROVE and host-attested
+     * developer admission. Not serialized or included in the journal key.
+     * @internal
+     */
+    signal?: AbortSignal;
     label?: string;
     schema?: WorkflowJsonSchema;
     model?: string;

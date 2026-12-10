@@ -98,6 +98,202 @@ export type AuthInfoType =
   /** Authentication from a Copilot API token. */
   | "copilot-api-token";
 /**
+ * Provider and optional identity for a connection-owned authentication flow.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountAuthenticateBeginRequest".
+ */
+/** @experimental */
+export type AccountAuthenticateBeginRequest =
+  | {
+      /**
+       * Account provider to authenticate.
+       */
+      kind: "gitHub";
+      /**
+       * Authorization method; omitted means web.
+       */
+      method?: AuthenticateMethod;
+    }
+  | {
+      /**
+       * Account provider to authenticate.
+       */
+      kind: "gitHubEnterpriseCloud";
+      /**
+       * GitHub Enterprise Cloud hostname or URL.
+       */
+      host: string;
+      /**
+       * Authorization method; omitted means web.
+       */
+      method?: AuthenticateMethod;
+    }
+  | {
+      /**
+       * Account provider to authenticate.
+       */
+      kind: "entra";
+      /**
+       * Existing Entra account to authenticate, if one was selected.
+       */
+      accountId?: string;
+      /**
+       * When to prompt; omitted means silent then interactive.
+       */
+      interaction?: AuthenticateInteraction;
+    }
+  | {
+      /**
+       * Account provider to authenticate.
+       */
+      kind: "entraEmu";
+      /**
+       * The saved Entra base account to use.
+       */
+      baseAccountId: string;
+      /**
+       * When to prompt; omitted means silent then interactive.
+       */
+      interaction?: AuthenticateInteraction;
+    }
+  | {
+      /**
+       * Account provider to authenticate.
+       */
+      kind: "microsoft365Copilot";
+      /**
+       * The saved Entra base account to use.
+       */
+      baseAccountId: string;
+    };
+/**
+ * How to authorize a GitHub account; defaults to web.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AuthenticateMethod".
+ */
+/** @experimental */
+export type AuthenticateMethod =
+  /** Browser authorization with a loopback callback. */
+  | "web"
+  /** Authorize a code at the GitHub device verification URL. */
+  | "device-code";
+/**
+ * When Microsoft authentication can interact with the user; defaults to silentThenInteractive.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AuthenticateInteraction".
+ */
+/** @experimental */
+export type AuthenticateInteraction =
+  /** Do not prompt the user. */
+  | "silentOnly"
+  /** Use a cached credential if possible, otherwise prompt. */
+  | "silentThenInteractive"
+  /** Prompt even if the credential is available silently. */
+  | "forceInteractive";
+/**
+ * The terminal authentication failure reason.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountAuthenticateFailure".
+ */
+/** @experimental */
+export type AccountAuthenticateFailure =
+  /** The provider needs user interaction. */
+  | "interaction-required"
+  /** The user or calling connection cancelled authentication. */
+  | "cancelled"
+  /** The user declined plaintext credential storage. */
+  | "storage-declined"
+  /** Tenant policy denies this provider. */
+  | "tenant-denied"
+  /** GitHub could not verify the account due to a temporary failure. */
+  | "github-verification-unavailable"
+  /** The requested account or provider is unavailable. */
+  | "unavailable"
+  /** Authentication failed for another reason. */
+  | "other";
+/**
+ * The next action or terminal result of a connection-owned authentication flow.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountAuthenticateStep".
+ */
+/** @experimental */
+export type AccountAuthenticateStep =
+  | {
+      /**
+       * Authentication step variant discriminator.
+       */
+      kind: "open-url";
+      /**
+       * URL to open in a browser.
+       */
+      url: string;
+    }
+  | {
+      /**
+       * Authentication step variant discriminator.
+       */
+      kind: "device-code";
+      /**
+       * Short code the user enters in their browser.
+       */
+      userCode: string;
+      /**
+       * Verification URL for the code.
+       */
+      verificationUri: string;
+      /**
+       * Time until the code expires, in seconds.
+       */
+      expiresIn: number;
+      /**
+       * Minimum polling interval, in seconds.
+       */
+      interval: number;
+    }
+  | {
+      /**
+       * Authentication step variant discriminator.
+       */
+      kind: "plaintext-consent-required";
+    }
+  | {
+      /**
+       * Authentication step variant discriminator.
+       */
+      kind: "completed";
+      /**
+       * Credential-free metadata for the saved account.
+       */
+      account: Account;
+    }
+  | {
+      /**
+       * Authentication step variant discriminator.
+       */
+      kind: "failed";
+      /**
+       * Machine-readable failure reason.
+       */
+      reason: AccountAuthenticateFailure;
+      /**
+       * Human-readable explanation.
+       */
+      message: string;
+    };
+/**
+ * The selected account, or null when none is active.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountGetActiveResult".
+ */
+/** @experimental */
+export type AccountGetActiveResult = Account | null;
+/**
  * Known shared accounts, one entry per canonical account identifier.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -281,14 +477,6 @@ export type AccountLogoutRequest = AccountLogoutRequest1 & AccountLogoutRequest2
 export type AccountLogoutRequest1 = {
   [k: string]: unknown | undefined;
 };
-/**
- * The selected account, or null when none is active.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AccountsGetActiveResult".
- */
-/** @experimental */
-export type AccountsGetActiveResult = Account | null;
 /**
  * The transaction step requested from the embedding host.
  *
@@ -693,6 +881,10 @@ export type AhpConnectionTransport =
        * Target environment identifier.
        */
       environmentId: string;
+      /**
+       * Saved GitHub.com account to use for this connection's reauthorization retry.
+       */
+      gitHubAccountId?: string | null;
     };
 /**
  * An event from the runtime-owned protocol engine.
@@ -897,44 +1089,6 @@ export type AuthInfo =
   | GhCliAuthInfo
   | ApiKeyAuthInfo;
 /**
- * A provider a consumer may interactively sign in with.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "LoginProviderKind".
- */
-/** @experimental */
-export type LoginProviderKind =
-  /** OAuth github.com sign-in, in the browser (web loopback + PKCE) or by device code — see the login method. */
-  | "gitHub"
-  /** A GitHub Enterprise Cloud account on a non-github.com host, e.g. *.ghe.com; the host is supplied interactively through the input-required step. */
-  | "gitHubEnterpriseCloud"
-  /** Microsoft Entra sign-in that derives service accounts from a base identity. */
-  | "entra";
-/**
- * How an interactive GitHub login is authorized.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AuthLoginMethod".
- */
-/** @experimental */
-export type AuthLoginMethod =
-  /** Browser authorization with a loopback callback; the flow surfaces an `open-url` step. */
-  | "web"
-  /** OAuth device authorization; the flow surfaces a `device-code` step with a one-time code, for terminals whose browser cannot reach a loopback callback. */
-  | "device-code";
-/**
- * How an interactive provider login should choose its base identity.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AuthLoginMode".
- */
-/** @experimental */
-export type AuthLoginMode =
-  /** Use normal provider behavior, optionally pinned to accountId. */
-  | "default"
-  /** Explicitly ask the provider to present its account-selection UI instead of serving from a retained identity. */
-  | "selectAccount";
-/**
  * One step in an interactive login flow. The consumer acts on the step and calls advance to proceed. Browser-open is encoded as two distinct steps by design: `open-url` is CONSUMER-driven (the provider surfaces the authorize URL and the consumer opens it — github.com/GHEC web), while `needs-interaction` is PROVIDER-driven (the provider opens the browser or broker UI itself and does not surface a URL — Entra). A device-code flow surfaces its one-time code as `device-code`; the consumer shows the code, may open the verification URI, and calls advance, which resolves once the user has authorized the device.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -1032,6 +1186,20 @@ export type AuthLoginResultStatus =
   | "needs-account-selection"
   /** The user declined plaintext persistence. */
   | "declined";
+/**
+ * A provider a consumer may interactively sign in with.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "LoginProviderKind".
+ */
+/** @experimental */
+export type LoginProviderKind =
+  /** OAuth github.com sign-in, in the browser (web loopback + PKCE) or by device code — see the login method. */
+  | "gitHub"
+  /** A GitHub Enterprise Cloud account on a non-github.com host, e.g. *.ghe.com; the host is supplied interactively through the input-required step. */
+  | "gitHubEnterpriseCloud"
+  /** Microsoft Entra sign-in that derives service accounts from a base identity. */
+  | "entra";
 /**
  * Authentication providers offered for interactive login.
  *
@@ -2365,6 +2533,19 @@ export type CatalogReferenceInstallationResult =
   | CatalogInvalidRequestError
   | CatalogNetworkFailureError;
 /**
+ * Kind of unconsumed catalog handle to discard.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CatalogReleasableHandleKind".
+ */
+/** @experimental */
+/** @internal */
+export type CatalogReleasableHandleKind =
+  /** A search candidate handle. */
+  | "candidate"
+  /** An installation plan handle. */
+  | "plan";
+/**
  * Outcome of catalog.getGeneratedFeed: the feed with its entries, or one typed refusal. An entry that cannot be presented never fails the feed.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -2687,6 +2868,36 @@ export type ConnectorAvailability =
   | "disabled"
   /** The session has no eligible host-owned GitHub account or does not support local Connector projection. */
   | "unavailable";
+/**
+ * Canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment, normalized from catalog metadata. A one-entry region map remains regional. Informational only, never a connection routing setting.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ConnectorEndpoints".
+ */
+/** @experimental */
+export type ConnectorEndpoints =
+  | {
+      /**
+       * Whether the catalog declares one upstream URL or a region/provider site map.
+       */
+      kind: "single";
+      /**
+       * Canonical upstream MCP HTTPS URL without userinfo, query, or fragment.
+       */
+      url: string;
+    }
+  | {
+      /**
+       * Whether the catalog declares one upstream URL or a region/provider site map.
+       */
+      kind: "regional";
+      /**
+       * Canonical upstream MCP HTTPS URLs without userinfo, query, or fragment, keyed by region/provider site code.
+       */
+      regions: {
+        [k: string]: string | undefined;
+      };
+    };
 /**
  * Authoritative service connection state for one Connector.
  *
@@ -11435,6 +11646,15 @@ export type ModelsHostAutoAvailabilityResult = boolean;
 /** @experimental */
 /** @internal */
 export type ExtensionsBeginProcessShutdownResult = number;
+/**
+ * Whether each matching unconsumed handle was removed, in request order.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CatalogReleaseHandlesResult".
+ */
+/** @experimental */
+/** @internal */
+export type CatalogReleaseHandlesResult = boolean[];
 
 /** @experimental */
 export type SessionExtensionsSetManagementToolsEnabledResult = boolean;
@@ -11549,14 +11769,6 @@ export type SessionGitHubAuthLogoutUserResult = boolean;
  */
 /** @experimental */
 export type SessionGitHubAuthWaitForStaffModeActivationResult = boolean;
-/**
- * Whether other signed-in accounts remain. Returns false when there is no active account to log out.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "SessionAccountsLogoutResult".
- */
-/** @experimental */
-export type SessionAccountsLogoutResult = boolean;
 /**
  * True when the session's current managed policy requires review.
  *
@@ -12171,6 +12383,36 @@ export interface AccountAuthChangedNotification {
   selectionId?: string;
 }
 /**
+ * Advance a flow, with a plaintext decision only when requested.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountAuthenticateAdvanceRequest".
+ */
+/** @experimental */
+export interface AccountAuthenticateAdvanceRequest {
+  /**
+   * Identifier returned by account.authenticate.begin.
+   */
+  flowId: string;
+  /**
+   * Explicit decision after a plaintext-consent-required result.
+   */
+  allowPlaintext?: boolean;
+}
+/**
+ * An opaque authentication identifier owned by the SDK connection.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountAuthenticateFlow".
+ */
+/** @experimental */
+export interface AccountAuthenticateFlow {
+  /**
+   * Identifier returned by account.authenticate.begin.
+   */
+  flowId: string;
+}
+/**
  * An interactive account whose model provider owns its credentials. It carries no GitHub credential.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -12222,49 +12464,6 @@ export interface AccountDescribeAuthInfoResult {
    * One-line description of the identity, suitable after a verb such as "Switched to".
    */
   description: string;
-}
-/**
- * Advances a device authorization flow. A plaintext decision is accepted only after the runtime requests consent.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AccountDeviceCodeLoginAdvanceRequest".
- */
-/** @experimental */
-export interface AccountDeviceCodeLoginAdvanceRequest {
-  /**
-   * Identifier returned by deviceCodeLogin.begin.
-   */
-  flowId: string;
-  /**
-   * Explicit storage decision after a needs-plaintext-consent result.
-   */
-  allowPlaintext?: boolean;
-}
-/**
- * The GitHub host to authorize through this connection's original account owner.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AccountDeviceCodeLoginBeginRequest".
- */
-/** @experimental */
-export interface AccountDeviceCodeLoginBeginRequest {
-  /**
-   * GitHub host for device authorization.
-   */
-  host: string;
-}
-/**
- * An opaque device authorization identifier owned by this connection.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AccountDeviceCodeLoginRequest".
- */
-/** @experimental */
-export interface AccountDeviceCodeLoginRequest {
-  /**
-   * Identifier returned by deviceCodeLogin.begin.
-   */
-  flowId: string;
 }
 /**
  * Current authentication state
@@ -12664,19 +12863,6 @@ export interface AccountLogoutRequest2 {
   authInfo?: AuthIdentity;
 }
 /**
- * Logout result indicating if more users remain
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AccountLogoutResult".
- */
-/** @experimental */
-export interface AccountLogoutResult {
-  /**
-   * Whether other authenticated users remain after logout
-   */
-  hasMoreUsers: boolean;
-}
-/**
  * Relay endpoints from the original account owner and its captured credential environment.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -12701,35 +12887,14 @@ export interface AccountRelayBootstrapConfig {
  * Select a signed-in account for this session.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AccountsSetActiveRequest".
+ * via the `definition` "AccountSetActiveRequest".
  */
 /** @experimental */
-export interface AccountsSetActiveRequest {
+export interface AccountSetActiveRequest {
   /**
    * Opaque account identifier from account.list. The runtime resolves the credential and checks its eligibility for this session.
    */
   accountId: string;
-}
-/**
- * A GitHub credential to install and persist.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AccountsSetCredentialsRequest".
- */
-/** @experimental */
-export interface AccountsSetCredentialsRequest {
-  /**
-   * GitHub authentication host URL.
-   */
-  host: string;
-  /**
-   * GitHub login/username for the credential.
-   */
-  login: string;
-  /**
-   * GitHub authentication token to install.
-   */
-  token: string;
 }
 /**
  * The authentication identity to enroll in Copilot Free.
@@ -12766,6 +12931,52 @@ export interface AccountSubscribeCopilotFreeResult {
    * Explanation to show the user. Present on `failed`, and optionally alongside a `subscribed` status.
    */
   message?: string;
+}
+/**
+ * Advances a browser reauthorization flow. A plaintext decision is accepted only after the runtime requests consent.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountWebReauthorizeAdvanceRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface AccountWebReauthorizeAdvanceRequest {
+  /**
+   * Identifier returned by webReauthorize.begin.
+   */
+  flowId: string;
+  /**
+   * Explicit storage decision after a needs-plaintext-consent result.
+   */
+  allowPlaintext?: boolean;
+}
+/**
+ * The saved GitHub.com OAuth account to reauthorize through this connection's original account owner.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountWebReauthorizeBeginRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface AccountWebReauthorizeBeginRequest {
+  /**
+   * Opaque credential selector returned by account.getAllUsers.
+   */
+  selectionId: string;
+}
+/**
+ * An opaque browser reauthorization identifier owned by this connection.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountWebReauthorizeRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface AccountWebReauthorizeRequest {
+  /**
+   * Identifier returned by webReauthorize.begin.
+   */
+  flowId: string;
 }
 /**
  * ACP transport configuration for an existing in-process SDK engine.
@@ -15345,48 +15556,6 @@ export interface AuthLoginAccount {
   kind: AccountKind;
 }
 /**
- * Advance an in-flight login flow, optionally fulfilling an input-required step.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AuthLoginAdvanceRequest".
- */
-/** @experimental */
-export interface AuthLoginAdvanceRequest {
-  /**
-   * Opaque flow id from begin.
-   */
-  flowId: string;
-  /**
-   * Neutral input fulfilling a preceding input-required step (e.g. a GHEC host); ignored otherwise.
-   */
-  input?: string;
-}
-/**
- * Begin an interactive login flow for a provider kind, optionally reusing a cached base identity or explicitly requesting provider account selection.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AuthLoginBeginRequest".
- */
-/** @experimental */
-export interface AuthLoginBeginRequest {
-  /**
-   * The provider kind to sign in with.
-   */
-  kind: LoginProviderKind;
-  /**
-   * How to authorize: `web` (default) or `device-code`. Device code is offered for `githubDotCom` and `proxima`; `proxima` still asks for its host through `input-required` first.
-   */
-  method?: AuthLoginMethod;
-  /**
-   * Neutral identity-selection intent. Omitted is equivalent to default.
-   */
-  mode?: AuthLoginMode;
-  /**
-   * Opaque accountId of a saved base identity returned by account.list. Valid only with default mode; consumers must not parse it.
-   */
-  accountId?: string;
-}
-/**
  * A started login flow: its opaque id and first step.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -15427,19 +15596,6 @@ export interface AuthLoginResultDto {
    * Available accounts when sign-in is awaiting account selection, ordered with Microsoft 365 first.
    */
   accounts?: AuthLoginAccount[];
-}
-/**
- * Cancel an in-flight login flow.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "AuthLoginCancelRequest".
- */
-/** @experimental */
-export interface AuthLoginCancelRequest {
-  /**
-   * Opaque flow id from begin.
-   */
-  flowId: string;
 }
 /**
  * An authentication provider offered for interactive login.
@@ -18617,6 +18773,38 @@ export interface PluginInstallationMcpServerReview {
   host?: string;
 }
 /**
+ * One unconsumed search candidate or installation plan to discard.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CatalogReleasableHandle".
+ */
+/** @experimental */
+/** @internal */
+export interface CatalogReleasableHandle {
+  /**
+   * Kind of disposable handle. Selection references require catalog.select instead.
+   */
+  kind: CatalogReleasableHandleKind;
+  /**
+   * Opaque handle returned by a catalog search or installation plan. Never log this value.
+   */
+  handle: string;
+}
+/**
+ * Discards unconsumed catalog handles in one collection without installing anything.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "CatalogReleaseHandlesRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface CatalogReleaseHandlesRequest {
+  /**
+   * Handles to discard. Results retain this order, including repeated handles.
+   */
+  handles: CatalogReleasableHandle[];
+}
+/**
  * Retrieval was refused by the runtime's hardened fetch boundary before any request left the process, or before a redirect was followed.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -20944,6 +21132,14 @@ export interface ConnectorCatalogEntry {
    */
   releaseTag?: string;
   /**
+   * Provider documentation HTTPS URL without userinfo, query, or fragment.
+   */
+  documentation?: string;
+  /**
+   * Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment; connections still use the GitHub proxy.
+   */
+  endpoints?: ConnectorEndpoints;
+  /**
    * Current authoritative service connection state.
    */
   status: ConnectorCatalogStatus;
@@ -21216,6 +21412,14 @@ export interface ConnectorDiscoveryCatalogEntry {
    */
   releaseTag?: string;
   /**
+   * Provider documentation HTTPS URL without userinfo, query, or fragment.
+   */
+  documentation?: string;
+  /**
+   * Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment; connections still use the GitHub proxy.
+   */
+  endpoints?: ConnectorEndpoints;
+  /**
    * Status.
    */
   status: ConnectorCatalogStatus;
@@ -21244,6 +21448,58 @@ export interface ConnectorDiscoveryCatalogResult {
    * Entries.
    */
   connectors: ConnectorDiscoveryCatalogEntry[];
+}
+/**
+ * Starts GitHub CLI scope expansion for the session's current GitHub CLI account.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ConnectorGitHubCliAuthorizationBeginRequest".
+ */
+/** @experimental */
+export interface ConnectorGitHubCliAuthorizationBeginRequest {
+  /**
+   * Opaque selection ID of the session's current credential. The flow fails when the session uses another credential.
+   */
+  selectionId: string;
+}
+/**
+ * A started GitHub CLI scope expansion.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ConnectorGitHubCliAuthorizationBegun".
+ */
+/** @experimental */
+export interface ConnectorGitHubCliAuthorizationBegun {
+  /**
+   * Opaque flow ID, owned by the session and the connection that started it.
+   */
+  flowId: string;
+}
+/**
+ * Transient GitHub CLI instructions.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ConnectorGitHubCliAuthorizationOutput".
+ */
+/** @experimental */
+export interface ConnectorGitHubCliAuthorizationOutput {
+  /**
+   * Output gh has written so far. It can contain a one-time code; do not persist or log it.
+   */
+  output: string;
+}
+/**
+ * Identifies one GitHub CLI scope expansion.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ConnectorGitHubCliAuthorizationRequest".
+ */
+/** @experimental */
+export interface ConnectorGitHubCliAuthorizationRequest {
+  /**
+   * Flow ID returned by begin.
+   */
+  flowId: string;
 }
 /**
  * Requests authoritative Connector-to-MCP reconciliation for the pinned account.
@@ -21763,6 +22019,44 @@ export interface DebugCollectLogsEntry {
    * When true, collection fails if this entry cannot be read. Defaults to false, which records the entry in `skippedEntries`.
    */
   required?: boolean;
+}
+/**
+ * Collects host diagnostics without creating or looking up a live session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "DebugCollectLogsForHostRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface DebugCollectLogsForHostRequest {
+  /**
+   * Archive metadata and process-log selection identity, not a live session reference.
+   */
+  sessionId: string;
+  /**
+   * Where the bundle should be written.
+   */
+  destination: DebugCollectLogsDestination;
+  /**
+   * Explicit diagnostic paths and selection. No session defaults are inferred.
+   */
+  include?: DebugCollectLogsInclude;
+  /**
+   * Caller-provided server-local files or directories to include.
+   */
+  additionalEntries?: DebugCollectLogsEntry[];
+  /**
+   * Caller environment snapshot. Only runtime-selected sensitive values affect this collection.
+   */
+  environment?: {
+    [k: string]: string | undefined;
+  };
+  /**
+   * Child environment snapshots whose selected secrets must also be redacted. Values are not registered globally.
+   */
+  additionalEnvironments?: {
+    [k: string]: string | undefined;
+  }[];
 }
 /**
  * Built-in session diagnostics to include in the bundle. Omitted fields default to true.
@@ -24766,6 +25060,24 @@ export interface FeedbackUploadCancelResult {
   cancelRequested: boolean;
 }
 /**
+ * Feedback upload destination resolved from the connection's credential environment. Exactly one field is present.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "FeedbackUploadConfigurationResult".
+ */
+/** @experimental */
+/** @internal */
+export interface FeedbackUploadConfigurationResult {
+  /**
+   * Validated feedback upload service origin.
+   */
+  apiUrl?: string;
+  /**
+   * Fixed safe text that explains why the configured destination is invalid.
+   */
+  errorMessage?: string;
+}
+/**
  * Identifies the upload owned by this connection.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -24854,7 +25166,7 @@ export interface FeedbackUploadReadRequest {
   afterRevision?: number;
 }
 /**
- * Connection-owned upload state retained until host shutdown.
+ * Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "FeedbackUploadSnapshot".
@@ -24863,7 +25175,7 @@ export interface FeedbackUploadReadRequest {
 /** @internal */
 export interface FeedbackUploadSnapshot {
   /**
-   * Opaque identifier scoped to the launch-authorized owner.
+   * Opaque identifier scoped to the owning connection.
    */
   operationId: string;
   /**
@@ -24878,6 +25190,28 @@ export interface FeedbackUploadSnapshot {
    * Present exactly when the operation is terminal.
    */
   outcome?: FeedbackUploadOutcome;
+}
+/**
+ * Fresh consent to upload one saved CLI feedback archive with one saved GitHub.com account of this connection's original account owner.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "FeedbackUploadStartForAccountRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface FeedbackUploadStartForAccountRequest {
+  /**
+   * Path of the saved gzip-compressed tar archive to upload. The runtime never deletes it.
+   */
+  archivePath: string;
+  /**
+   * Opaque credential selector returned by account.getAllUsers.
+   */
+  selectionId: string;
+  /**
+   * True only after the user has reviewed and affirmatively accepted the upload disclosure.
+   */
+  affirmativeConsent: boolean;
 }
 /**
  * Fresh consent to upload the one archive and account authorized at host launch.
@@ -48945,9 +49279,13 @@ export interface SandboxConfigUserPolicySeatbelt {
    */
   keychainAccess?: boolean;
   /**
-   * Exact macOS Mach service names that sandboxed processes may look up. Patterns are not supported.
+   * Additional macOS Mach service names or dot-terminated prefixes ending in .* that sandboxed processes may look up.
    */
   extraMachLookups?: string[];
+  /**
+   * Additional macOS Mach service names or dot-terminated prefixes ending in .* that sandboxed processes may register globally.
+   */
+  extraMachRegisters?: string[];
 }
 /**
  * Credential-injection capability flags applied while the sandbox is enabled. For the same capability independent of sandboxing, and matched to the credential's GitHub host, see `shell.credentials`; the two are additive.
@@ -56045,6 +56383,34 @@ export interface SessionsReloadPluginHooksRequest {
  */
 /** @experimental */
 export interface SessionsReloadPluginHooksResult {}
+/**
+ * Caller-supplied session ID to reserve for a new local session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsReserveNewRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsReserveNewRequest {
+  /**
+   * Session ID to reserve
+   */
+  sessionId: string;
+}
+/**
+ * Outcome of reserving a caller-supplied session ID.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsReserveNewResult".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsReserveNewResult {
+  /**
+   * True when this process now holds the in-use lock for the unused session ID. False when the ID already has persisted history or a live owner.
+   */
+  reserved: boolean;
+}
 /**
  * Session ID whose pending events should be flushed to disk.
  *
@@ -69191,6 +69557,23 @@ export interface SessionSkillsSourceGetDiagnosticsRequest {
    */
   attachId: number;
 }
+/**
+ * One resolved credential owner's selection and credential-free identity.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionConnectorsGitHubCliAuthorizationCompleteResult".
+ */
+/** @experimental */
+export interface SessionConnectorsGitHubCliAuthorizationCompleteResult {
+  /**
+   * Opaque credential-source identity, independent of Copilot user metadata.
+   */
+  selectionId: string;
+  /**
+   * Public identity from the same resolved account. Contains no credential.
+   */
+  authInfo: AuthIdentity;
+}
 
 /** @experimental */
 export interface SessionProviderGetEndpointRequest {
@@ -71398,7 +71781,7 @@ export function createServerRpc(connection: MessageConnection) {
             getAllUsers: async (): Promise<AccountGetAllUsersResult> =>
                 connection.sendRequest("account.getAllUsers", {}),
             /**
-             * Lists the calling connection's shared accounts, including saved identities with unavailable credentials. Returns one credential-free row per account, without session-specific state.
+             * Lists the calling connection's saved accounts, including identities with unavailable credentials. Does not include external credentials or session-specific state.
              *
              * @returns Known shared accounts, one entry per canonical account identifier.
              */
@@ -71427,10 +71810,8 @@ export function createServerRpc(connection: MessageConnection) {
              * Removes user authentication from keychain and persisted state.
              *
              * @param params User to log out. Do not combine accountId with selectionId or authInfo. When both legacy fields are present, selectionId takes precedence.
-             *
-             * @returns Logout result indicating if more users remain
              */
-            logout: async (params: AccountLogoutRequest): Promise<AccountLogoutResult> =>
+            logout: async (params: AccountLogoutRequest): Promise<void> =>
                 connection.sendRequest("account.logout", params),
             /**
              * Signs out the original connection's active Copilot-managed GitHub identity and clears its active authentication publication. Returns false when no identity exists. Refuses credentials owned by an environment variable, GitHub CLI, or an external host before changing authentication. Unlike account.logout, this does not immediately select a different saved account.
@@ -71439,6 +71820,34 @@ export function createServerRpc(connection: MessageConnection) {
              */
             logoutCurrent: async (): Promise<AccountLogoutCurrentResult> =>
                 connection.sendRequest("account.logoutCurrent", {}),
+            /** @experimental */
+            authenticate: {
+                /**
+                 * Creates a connection-owned flow to authenticate and save one provider account. Does not contact the provider or select an account.
+                 *
+                 * @param params Provider and optional identity for a connection-owned authentication flow.
+                 *
+                 * @returns An opaque authentication identifier owned by the SDK connection.
+                 */
+                begin: async (params: AccountAuthenticateBeginRequest): Promise<AccountAuthenticateFlow> =>
+                    connection.sendRequest("account.authenticate.begin", params),
+                /**
+                 * Advances authentication through the original owner. A completed flow saves the account without activating it or setting a default.
+                 *
+                 * @param params Advance a flow, with a plaintext decision only when requested.
+                 *
+                 * @returns The next action or terminal result of a connection-owned authentication flow.
+                 */
+                advance: async (params: AccountAuthenticateAdvanceRequest): Promise<AccountAuthenticateStep> =>
+                    connection.sendRequest("account.authenticate.advance", params),
+                /**
+                 * Cancels a flow owned by this connection. Does not undo an already saved account.
+                 *
+                 * @param params An opaque authentication identifier owned by the SDK connection.
+                 */
+                cancel: async (params: AccountAuthenticateFlow): Promise<void> =>
+                    connection.sendRequest("account.authenticate.cancel", params),
+            },
         },
         /** @experimental */
         sessions: {
@@ -73394,39 +73803,39 @@ export function createInternalServerRpc(connection: MessageConnection) {
             getGitHubApiUrlIfAuthenticated: async (): Promise<AccountGetGitHubApiUrlIfAuthenticatedResult> =>
                 connection.sendRequest("account.getGitHubApiUrlIfAuthenticated", {}),
             /** @experimental */
-            deviceCodeLogin: {
+            webReauthorize: {
                 /**
-                 * Starts device authorization through the original account owner without creating a session. The calling connection owns the flow; connection teardown cancels polling and pending persistence.
+                 * Starts a browser reauthorization of one saved GitHub.com OAuth account through the original account owner, without creating a session. Returns the authorize URL with the account login as a hint; the runtime rejects a credential for another account before persistence. The calling connection owns the flow; connection teardown cancels it.
                  *
-                 * @param params The GitHub host to authorize through this connection's original account owner.
+                 * @param params The saved GitHub.com OAuth account to reauthorize through this connection's original account owner.
                  *
                  * @returns A started login flow: its opaque id and first step.
                  */
-                begin: async (params: AccountDeviceCodeLoginBeginRequest): Promise<AuthLoginBegun> =>
-                    connection.sendRequest("account.deviceCodeLogin.begin", params),
+                begin: async (params: AccountWebReauthorizeBeginRequest): Promise<AuthLoginBegun> =>
+                    connection.sendRequest("account.webReauthorize.begin", params),
                 /**
-                 * Awaits device authorization or answers a previous plaintext-storage request. Never saves plaintext without a later explicit decision. Rejects another connection's flow and a changed original account owner.
+                 * Awaits the browser callback and token exchange, or answers a previous plaintext-storage request. Never saves plaintext without a later explicit decision. Rejects another connection's flow, a flow created by account.authenticate, and a changed original account owner.
                  *
-                 * @param params Advances a device authorization flow. A plaintext decision is accepted only after the runtime requests consent.
+                 * @param params Advances a browser reauthorization flow. A plaintext decision is accepted only after the runtime requests consent.
                  *
                  * @returns One step in an interactive login flow. The consumer acts on the step and calls advance to proceed. Browser-open is encoded as two distinct steps by design: `open-url` is CONSUMER-driven (the provider surfaces the authorize URL and the consumer opens it — github.com/GHEC web), while `needs-interaction` is PROVIDER-driven (the provider opens the browser or broker UI itself and does not surface a URL — Entra). A device-code flow surfaces its one-time code as `device-code`; the consumer shows the code, may open the verification URI, and calls advance, which resolves once the user has authorized the device.
                  */
-                advance: async (params: AccountDeviceCodeLoginAdvanceRequest): Promise<AuthLoginStep> =>
-                    connection.sendRequest("account.deviceCodeLogin.advance", params),
+                advance: async (params: AccountWebReauthorizeAdvanceRequest): Promise<AuthLoginStep> =>
+                    connection.sendRequest("account.webReauthorize.advance", params),
                 /**
-                 * Opens the verification URL for a device authorization flow owned by this connection.
+                 * Opens the authorize URL for a browser reauthorization flow owned by this connection.
                  *
-                 * @param params An opaque device authorization identifier owned by this connection.
+                 * @param params An opaque browser reauthorization identifier owned by this connection.
                  */
-                openBrowser: async (params: AccountDeviceCodeLoginRequest): Promise<void> =>
-                    connection.sendRequest("account.deviceCodeLogin.openBrowser", params),
+                openBrowser: async (params: AccountWebReauthorizeRequest): Promise<void> =>
+                    connection.sendRequest("account.webReauthorize.openBrowser", params),
                 /**
-                 * Cancels this connection's device authorization flow and discards any pending plaintext-storage decision.
+                 * Cancels this connection's browser reauthorization flow, stops its loopback listener, and discards any pending plaintext-storage decision.
                  *
-                 * @param params An opaque device authorization identifier owned by this connection.
+                 * @param params An opaque browser reauthorization identifier owned by this connection.
                  */
-                cancel: async (params: AccountDeviceCodeLoginRequest): Promise<void> =>
-                    connection.sendRequest("account.deviceCodeLogin.cancel", params),
+                cancel: async (params: AccountWebReauthorizeRequest): Promise<void> =>
+                    connection.sendRequest("account.webReauthorize.cancel", params),
             },
             /**
              * Renders the sign-in banner and the one-line account description the runtime uses for an authentication identity. The runtime words these in several places for its own callers, so a host that announces a sign-in or an account switch should render them from here rather than composing its own, which would let the two spellings drift apart.
@@ -73577,6 +73986,15 @@ export function createInternalServerRpc(connection: MessageConnection) {
             delete: async (params: SessionsDeleteRequest): Promise<void> =>
                 connection.sendRequest("sessions.delete", params),
             /**
+             * Atomically claims the in-use lock for an unused local session ID before the session is created. Internal: backs the CLI's `--new-session-id` collision check. A later create with the same ID takes over the claim, and `sessions.releaseLock` releases it.
+             *
+             * @param params Caller-supplied session ID to reserve for a new local session.
+             *
+             * @returns Outcome of reserving a caller-supplied session ID.
+             */
+            reserveNew: async (params: SessionsReserveNewRequest): Promise<SessionsReserveNewResult> =>
+                connection.sendRequest("sessions.reserveNew", params),
+            /**
              * Creates the workspace record for a session that has not been opened yet. A host that hands a session off to another application — writing the record and then launching that application against the session ID — needs the record on disk before any session exists to carry it, which the session-scoped workspace methods cannot do. Replaces any existing record and resets the checkpoint index. When writing to the local filesystem, a stored `fork_count` survives on disk. Returns the record it built, so a surviving stored `fork_count` can differ from the answer.
              *
              * @param params Identity, state location and starting context for a workspace record.
@@ -73673,6 +74091,18 @@ export function createInternalServerRpc(connection: MessageConnection) {
              */
             filterForHost: async (params: SecretsFilterForHostRequest): Promise<SecretsFilterForHostResult> =>
                 connection.sendRequest("secrets.filterForHost", params),
+        },
+        /** @experimental */
+        debug: {
+            /**
+             * Collects explicitly selected host diagnostics without a live session. Session identity is archive metadata only. Redacts against live process registrations and sensitive values selected from caller and child environment snapshots for this collection only. Extensions cannot call this method. IDE and SDK hosts can archive pre-collected diagnostics before session startup.
+             *
+             * @param params Collects host diagnostics without creating or looking up a live session.
+             *
+             * @returns Result of collecting a session debug bundle.
+             */
+            collectLogsForHost: async (params: DebugCollectLogsForHostRequest): Promise<DebugCollectLogsResult> =>
+                connection.sendRequest("debug.collectLogsForHost", params),
         },
         /** @experimental */
         git: {
@@ -74368,21 +74798,37 @@ export function createInternalServerRpc(connection: MessageConnection) {
                  *
                  * @param params Fresh consent to upload the one archive and account authorized at host launch.
                  *
-                 * @returns Connection-owned upload state retained until host shutdown.
+                 * @returns Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
                  */
                 start: async (params: FeedbackUploadStartRequest): Promise<FeedbackUploadSnapshot> =>
                     connection.sendRequest("feedback.upload.start", params),
                 /**
-                 * Reads connection-owned local upload progress, optionally waiting for a changed revision. Terminal outcomes return immediately. Canceling a read does not cancel the upload.
+                 * Resolves the feedback upload destination from this connection's credential environment without a network request. Returns the validated service origin, or fixed safe text when the configured destination is invalid.
+                 *
+                 * @returns Feedback upload destination resolved from the connection's credential environment. Exactly one field is present.
+                 */
+                getConfiguration: async (): Promise<FeedbackUploadConfigurationResult> =>
+                    connection.sendRequest("feedback.upload.getConfiguration", {}),
+                /**
+                 * Starts uploading one saved CLI feedback archive after fresh affirmative consent. Resolves the selected GitHub.com account through this connection's original account owner once, before the first request; the token never crosses the wire. The calling connection owns the upload; connection teardown cancels it. Read and cancel it with feedback.upload.read and feedback.upload.cancel.
+                 *
+                 * @param params Fresh consent to upload one saved CLI feedback archive with one saved GitHub.com account of this connection's original account owner.
+                 *
+                 * @returns Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
+                 */
+                startForAccount: async (params: FeedbackUploadStartForAccountRequest): Promise<FeedbackUploadSnapshot> =>
+                    connection.sendRequest("feedback.upload.startForAccount", params),
+                /**
+                 * Reads local progress of a launch-bound or account upload owned by this connection, optionally waiting for a changed revision. Terminal outcomes return immediately. Canceling a read does not cancel the upload.
                  *
                  * @param params Read local progress, optionally waiting for a changed revision or terminal outcome. Does not poll the service.
                  *
-                 * @returns Connection-owned upload state retained until host shutdown.
+                 * @returns Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
                  */
                 read: async (params: FeedbackUploadReadRequest, options?: { signal?: AbortSignal }): Promise<FeedbackUploadSnapshot> =>
                     sendCancellableRequest(connection, "feedback.upload.read", params, options?.signal),
                 /**
-                 * Requests cancellation of the owner-bound upload. Local archive remains available; remote cancellation is best effort, not erasure.
+                 * Requests cancellation of a launch-bound or account upload owned by this connection. Local archive remains available; remote cancellation is best effort, not erasure.
                  *
                  * @param params Identifies the upload owned by this connection.
                  *
@@ -75224,6 +75670,18 @@ export function createInternalServerRpc(connection: MessageConnection) {
              */
             clearCache: async (): Promise<void> =>
                 connection.sendRequest("instructions.clearCache", {}),
+        },
+        /** @experimental */
+        catalog: {
+            /**
+             * Discards a collection of unconsumed candidate or installation-plan handles in one operation. Returns one boolean per input in the same order: true only when that handle was removed; absent, consumed, foreign or wrong-kind handles return false. Repeated handles return true at most once. Does not install anything, cancel an installation, or release selection references. Server-scoped because catalog handles also exist before a session is created.
+             *
+             * @param params Discards unconsumed catalog handles in one collection without installing anything.
+             *
+             * @returns Whether each matching unconsumed handle was removed, in request order.
+             */
+            releaseHandles: async (params: CatalogReleaseHandlesRequest): Promise<CatalogReleaseHandlesResult> =>
+                connection.sendRequest("catalog.releaseHandles", params),
         },
         /** @experimental */
         agents: {
@@ -76806,70 +77264,33 @@ export function createSessionRpc(connection: MessageConnection, sessionId: strin
                 connection.sendRequest("session.gitHubAuth.setCredentials", { ...params, sessionId }),
         },
         /** @experimental */
-        accounts: {
+        account: {
             /**
              * Reads the session's already-selected account, or null when none is resolved. Does not discover or apply credentials.
              *
              * @returns The selected account, or null when none is active.
              */
-            getActive: async (): Promise<AccountsGetActiveResult> =>
-                connection.sendRequest("session.accounts.getActive", { sessionId }),
+            getActive: async (): Promise<AccountGetActiveResult> =>
+                connection.sendRequest("session.account.getActive", { sessionId }),
             /**
              * Gets validation errors from the most recent authentication attempt, not errors for a specific account.
              *
              * @returns Validation errors from the most recent authentication attempt.
              */
             lastErrors: async (): Promise<AuthValidationErrors> =>
-                connection.sendRequest("session.accounts.lastErrors", { sessionId }),
+                connection.sendRequest("session.account.lastErrors", { sessionId }),
             /**
-             * Switches to an available account by accountId. The runtime selects its credentials.
+             * Switches to an available saved account by accountId using its saved credentials. Does not select external credentials.
              *
              * @param params Select a signed-in account for this session.
              */
-            setActive: async (params: AccountsSetActiveRequest): Promise<void> =>
-                connection.sendRequest("session.accounts.setActive", { ...params, sessionId }),
+            setActive: async (params: AccountSetActiveRequest): Promise<void> =>
+                connection.sendRequest("session.account.setActive", { ...params, sessionId }),
             /**
              * Logs out the session's active account without selecting a fallback. Removes runtime-owned credentials without deleting externally owned credentials. To remove another saved account, use account.logout.
-             *
-             * @returns Whether other signed-in accounts remain. Returns false when there is no active account to log out.
              */
-            logout: async (): Promise<SessionAccountsLogoutResult> =>
-                connection.sendRequest("session.accounts.logout", { sessionId }),
-            /**
-             * Installs and persists a GitHub authentication token for the given host and login. This credential shape is specific to GitHub, not a general token setter for every authentication provider.
-             *
-             * @param params A GitHub credential to install and persist.
-             */
-            setCredentials: async (params: AccountsSetCredentialsRequest): Promise<void> =>
-                connection.sendRequest("session.accounts.setCredentials", { ...params, sessionId }),
-            /** @experimental */
-            login: {
-                /**
-                 * Begin an interactive login flow for a provider kind, optionally selecting how to authorize (`method`: `web` by default, or `device-code`), and return its opaque flow id and first step.
-                 *
-                 * @param params Begin an interactive login flow for a provider kind, optionally reusing a cached base identity or explicitly requesting provider account selection.
-                 *
-                 * @returns A started login flow: its opaque id and first step.
-                 */
-                begin: async (params: AuthLoginBeginRequest): Promise<AuthLoginBegun> =>
-                    connection.sendRequest("session.accounts.login.begin", { ...params, sessionId }),
-                /**
-                 * Advance an in-flight login flow, optionally fulfilling an input-required step, and return the next step.
-                 *
-                 * @param params Advance an in-flight login flow, optionally fulfilling an input-required step.
-                 *
-                 * @returns One step in an interactive login flow. The consumer acts on the step and calls advance to proceed. Browser-open is encoded as two distinct steps by design: `open-url` is CONSUMER-driven (the provider surfaces the authorize URL and the consumer opens it — github.com/GHEC web), while `needs-interaction` is PROVIDER-driven (the provider opens the browser or broker UI itself and does not surface a URL — Entra). A device-code flow surfaces its one-time code as `device-code`; the consumer shows the code, may open the verification URI, and calls advance, which resolves once the user has authorized the device.
-                 */
-                advance: async (params: AuthLoginAdvanceRequest): Promise<AuthLoginStep> =>
-                    connection.sendRequest("session.accounts.login.advance", { ...params, sessionId }),
-                /**
-                 * Cancel an in-flight login flow and release its resources.
-                 *
-                 * @param params Cancel an in-flight login flow.
-                 */
-                cancel: async (params: AuthLoginCancelRequest): Promise<void> =>
-                    connection.sendRequest("session.accounts.login.cancel", { ...params, sessionId }),
-            },
+            logout: async (): Promise<void> =>
+                connection.sendRequest("session.account.logout", { sessionId }),
         },
         /** @experimental */
         debug: {
@@ -79732,6 +80153,59 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             withdrawProjection: async (): Promise<ConnectorStatus> =>
                 connection.sendRequest("session.connectors.withdrawProjection", { sessionId }),
+            /** @experimental */
+            gitHubCliAuthorization: {
+                /**
+                 * Starts `gh auth refresh` to add the Connector scopes to the session's current GitHub CLI account. The selection ID must match the session's current credential. The flow belongs to this connection, and closing the connection abandons it.
+                 *
+                 * @param params Starts GitHub CLI scope expansion for the session's current GitHub CLI account.
+                 *
+                 * @returns A started GitHub CLI scope expansion.
+                 */
+                begin: async (params: ConnectorGitHubCliAuthorizationBeginRequest): Promise<ConnectorGitHubCliAuthorizationBegun> =>
+                    connection.sendRequest("session.connectors.gitHubCliAuthorization.begin", { ...params, sessionId }),
+                /**
+                 * Reads the GitHub CLI instructions written so far. The output can contain a one-time code.
+                 *
+                 * @param params Identifies one GitHub CLI scope expansion.
+                 *
+                 * @returns Transient GitHub CLI instructions.
+                 */
+                readOutput: async (params: ConnectorGitHubCliAuthorizationRequest): Promise<ConnectorGitHubCliAuthorizationOutput> =>
+                    connection.sendRequest("session.connectors.gitHubCliAuthorization.readOutput", { ...params, sessionId }),
+                /**
+                 * Waits for GitHub CLI authorization to finish and verifies that gh still uses the original account. Returns the refreshed credential-source selection and credential-free identity. It does not change the session credential.
+                 *
+                 * @param params Identifies one GitHub CLI scope expansion.
+                 *
+                 * @returns One resolved credential owner's selection and credential-free identity.
+                 */
+                complete: async (params: ConnectorGitHubCliAuthorizationRequest): Promise<SessionConnectorsGitHubCliAuthorizationCompleteResult> =>
+                    connection.sendRequest("session.connectors.gitHubCliAuthorization.complete", { ...params, sessionId }),
+                /**
+                 * Applies the verified GitHub CLI credential to the session. The flow ends when this succeeds.
+                 *
+                 * @param params Identifies one GitHub CLI scope expansion.
+                 */
+                apply: async (params: ConnectorGitHubCliAuthorizationRequest): Promise<void> =>
+                    connection.sendRequest("session.connectors.gitHubCliAuthorization.apply", { ...params, sessionId }),
+                /**
+                 * Requests cancellation of a running GitHub CLI authorization. Call abandon to end the flow.
+                 *
+                 * @param params Identifies one GitHub CLI scope expansion.
+                 */
+                cancel: async (params: ConnectorGitHubCliAuthorizationRequest): Promise<void> =>
+                    connection.sendRequest("session.connectors.gitHubCliAuthorization.cancel", { ...params, sessionId }),
+                /**
+                 * Ends the flow without applying it. When gh already rotated the credential, restores the session's previous credential if possible. Returns the credential the session was left on after an abandoned or failed apply, or null.
+                 *
+                 * @param params Identifies one GitHub CLI scope expansion.
+                 *
+                 * @returns The resolved credential-owner state, or null when no account is available.
+                 */
+                abandon: async (params: ConnectorGitHubCliAuthorizationRequest): Promise<SessionAuthState | null> =>
+                    connection.sendRequest("session.connectors.gitHubCliAuthorization.abandon", { ...params, sessionId }),
+            },
         },
         /** @experimental */
         managedSettings: {

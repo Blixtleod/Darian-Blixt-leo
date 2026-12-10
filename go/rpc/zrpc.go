@@ -88,6 +88,187 @@ type AccountAuthChangedNotification struct {
 type AccountAuthChangedResult struct {
 }
 
+// Advance a flow, with a plaintext decision only when requested.
+// Experimental: AccountAuthenticateAdvanceRequest is part of an experimental API and may
+// change or be removed.
+type AccountAuthenticateAdvanceRequest struct {
+	// Explicit decision after a plaintext-consent-required result.
+	AllowPlaintext *bool `json:"allowPlaintext,omitempty"`
+	// Identifier returned by account.authenticate.begin.
+	FlowID string `json:"flowId"`
+}
+
+// Provider and optional identity for a connection-owned authentication flow.
+// Experimental: AccountAuthenticateBeginRequest is part of an experimental API and may
+// change or be removed.
+type AccountAuthenticateBeginRequest interface {
+	accountAuthenticateBeginRequest()
+	Kind() AccountAuthenticateBeginRequestKind
+}
+
+type RawAccountAuthenticateBeginRequestData struct {
+	Discriminator AccountAuthenticateBeginRequestKind
+	Raw           json.RawMessage
+}
+
+func (RawAccountAuthenticateBeginRequestData) accountAuthenticateBeginRequest() {}
+func (r RawAccountAuthenticateBeginRequestData) Kind() AccountAuthenticateBeginRequestKind {
+	return r.Discriminator
+}
+
+// Establish a Microsoft Entra base identity.
+type AccountAuthenticateBeginRequestEntra struct {
+	// Existing Entra account to authenticate, if one was selected.
+	AccountID *string `json:"accountId,omitempty"`
+	// When to prompt; omitted means silent then interactive.
+	Interaction *AuthenticateInteraction `json:"interaction,omitempty"`
+}
+
+func (AccountAuthenticateBeginRequestEntra) accountAuthenticateBeginRequest() {}
+func (AccountAuthenticateBeginRequestEntra) Kind() AccountAuthenticateBeginRequestKind {
+	return AccountAuthenticateBeginRequestKindEntra
+}
+
+// Authenticate a GitHub Enterprise Managed User linked to an Entra identity.
+type AccountAuthenticateBeginRequestEntraEmu struct {
+	// The saved Entra base account to use.
+	BaseAccountID string `json:"baseAccountId"`
+	// When to prompt; omitted means silent then interactive.
+	Interaction *AuthenticateInteraction `json:"interaction,omitempty"`
+}
+
+func (AccountAuthenticateBeginRequestEntraEmu) accountAuthenticateBeginRequest() {}
+func (AccountAuthenticateBeginRequestEntraEmu) Kind() AccountAuthenticateBeginRequestKind {
+	return AccountAuthenticateBeginRequestKindEntraEmu
+}
+
+// Authenticate to github.com.
+type AccountAuthenticateBeginRequestGitHub struct {
+	// Authorization method; omitted means web.
+	Method *AuthenticateMethod `json:"method,omitempty"`
+}
+
+func (AccountAuthenticateBeginRequestGitHub) accountAuthenticateBeginRequest() {}
+func (AccountAuthenticateBeginRequestGitHub) Kind() AccountAuthenticateBeginRequestKind {
+	return AccountAuthenticateBeginRequestKindGitHub
+}
+
+// Authenticate to a GitHub Enterprise Cloud host.
+type AccountAuthenticateBeginRequestGitHubEnterpriseCloud struct {
+	// GitHub Enterprise Cloud hostname or URL.
+	Host string `json:"host"`
+	// Authorization method; omitted means web.
+	Method *AuthenticateMethod `json:"method,omitempty"`
+}
+
+func (AccountAuthenticateBeginRequestGitHubEnterpriseCloud) accountAuthenticateBeginRequest() {}
+func (AccountAuthenticateBeginRequestGitHubEnterpriseCloud) Kind() AccountAuthenticateBeginRequestKind {
+	return AccountAuthenticateBeginRequestKindGitHubEnterpriseCloud
+}
+
+// Silently authenticate Microsoft 365 Copilot with a saved Entra identity.
+type AccountAuthenticateBeginRequestMicrosoft365Copilot struct {
+	// The saved Entra base account to use.
+	BaseAccountID string `json:"baseAccountId"`
+}
+
+func (AccountAuthenticateBeginRequestMicrosoft365Copilot) accountAuthenticateBeginRequest() {}
+func (AccountAuthenticateBeginRequestMicrosoft365Copilot) Kind() AccountAuthenticateBeginRequestKind {
+	return AccountAuthenticateBeginRequestKindMicrosoft365Copilot
+}
+
+// Experimental: AccountAuthenticateCancelResult is part of an experimental API and may
+// change or be removed.
+type AccountAuthenticateCancelResult struct {
+}
+
+// An opaque authentication identifier owned by the SDK connection.
+// Experimental: AccountAuthenticateFlow is part of an experimental API and may change or be
+// removed.
+type AccountAuthenticateFlow struct {
+	// Identifier returned by account.authenticate.begin.
+	FlowID string `json:"flowId"`
+}
+
+// The next action or terminal result of a connection-owned authentication flow.
+// Experimental: AccountAuthenticateStep is part of an experimental API and may change or be
+// removed.
+type AccountAuthenticateStep interface {
+	accountAuthenticateStep()
+	Kind() AccountAuthenticateStepKind
+}
+
+type RawAccountAuthenticateStepData struct {
+	Discriminator AccountAuthenticateStepKind
+	Raw           json.RawMessage
+}
+
+func (RawAccountAuthenticateStepData) accountAuthenticateStep() {}
+func (r RawAccountAuthenticateStepData) Kind() AccountAuthenticateStepKind {
+	return r.Discriminator
+}
+
+// The account was saved but was not activated.
+type AccountAuthenticateStepCompleted struct {
+	// Credential-free metadata for the saved account.
+	Account Account `json:"account"`
+}
+
+func (AccountAuthenticateStepCompleted) accountAuthenticateStep() {}
+func (AccountAuthenticateStepCompleted) Kind() AccountAuthenticateStepKind {
+	return AccountAuthenticateStepKindCompleted
+}
+
+// Show the authorization code and verification URL.
+type AccountAuthenticateStepDeviceCode struct {
+	// Time until the code expires, in seconds.
+	ExpiresIn int64 `json:"expiresIn"`
+	// Minimum polling interval, in seconds.
+	Interval int64 `json:"interval"`
+	// Short code the user enters in their browser.
+	UserCode string `json:"userCode"`
+	// Verification URL for the code.
+	VerificationURI string `json:"verificationUri"`
+}
+
+func (AccountAuthenticateStepDeviceCode) accountAuthenticateStep() {}
+func (AccountAuthenticateStepDeviceCode) Kind() AccountAuthenticateStepKind {
+	return AccountAuthenticateStepKindDeviceCode
+}
+
+// Authentication ended without completing.
+type AccountAuthenticateStepFailed struct {
+	// Human-readable explanation.
+	Message string `json:"message"`
+	// Machine-readable failure reason.
+	Reason AccountAuthenticateFailure `json:"reason"`
+}
+
+func (AccountAuthenticateStepFailed) accountAuthenticateStep() {}
+func (AccountAuthenticateStepFailed) Kind() AccountAuthenticateStepKind {
+	return AccountAuthenticateStepKindFailed
+}
+
+// Open the GitHub authorization URL.
+type AccountAuthenticateStepOpenURL struct {
+	// URL to open in a browser.
+	URL string `json:"url"`
+}
+
+func (AccountAuthenticateStepOpenURL) accountAuthenticateStep() {}
+func (AccountAuthenticateStepOpenURL) Kind() AccountAuthenticateStepKind {
+	return AccountAuthenticateStepKindOpenURL
+}
+
+// Secure storage is unavailable; ask before saving plaintext.
+type AccountAuthenticateStepPlaintextConsentRequired struct {
+}
+
+func (AccountAuthenticateStepPlaintextConsentRequired) accountAuthenticateStep() {}
+func (AccountAuthenticateStepPlaintextConsentRequired) Kind() AccountAuthenticateStepKind {
+	return AccountAuthenticateStepKindPlaintextConsentRequired
+}
+
 // The authentication identity whose shared wording should be rendered.
 // Experimental: AccountDescribeAuthInfoRequest is part of an experimental API and may
 // change or be removed.
@@ -110,46 +291,10 @@ type AccountDescribeAuthInfoResult struct {
 	Message string `json:"message"`
 }
 
-// Advances a device authorization flow. A plaintext decision is accepted only after the
-// runtime requests consent.
-// Experimental: AccountDeviceCodeLoginAdvanceRequest is part of an experimental API and may
-// change or be removed.
-type AccountDeviceCodeLoginAdvanceRequest struct {
-	// Explicit storage decision after a needs-plaintext-consent result.
-	AllowPlaintext *bool `json:"allowPlaintext,omitempty"`
-	// Identifier returned by deviceCodeLogin.begin.
-	FlowID string `json:"flowId"`
-}
-
-// The GitHub host to authorize through this connection's original account owner.
-// Experimental: AccountDeviceCodeLoginBeginRequest is part of an experimental API and may
-// change or be removed.
-type AccountDeviceCodeLoginBeginRequest struct {
-	// GitHub host for device authorization.
-	Host string `json:"host"`
-}
-
-// Experimental: AccountDeviceCodeLoginCancelResult is part of an experimental API and may
-// change or be removed.
-// Internal: AccountDeviceCodeLoginCancelResult is an internal SDK API and is not part of
-// the public surface.
-type AccountDeviceCodeLoginCancelResult struct {
-}
-
-// Experimental: AccountDeviceCodeLoginOpenBrowserResult is part of an experimental API and
-// may change or be removed.
-// Internal: AccountDeviceCodeLoginOpenBrowserResult is an internal SDK API and is not part
-// of the public surface.
-type AccountDeviceCodeLoginOpenBrowserResult struct {
-}
-
-// An opaque device authorization identifier owned by this connection.
-// Experimental: AccountDeviceCodeLoginRequest is part of an experimental API and may change
-// or be removed.
-type AccountDeviceCodeLoginRequest struct {
-	// Identifier returned by deviceCodeLogin.begin.
-	FlowID string `json:"flowId"`
-}
+// The selected account, or null when none is active.
+// Experimental: AccountGetActiveResult is part of an experimental API and may change or be
+// removed.
+type AccountGetActiveResult = *Account
 
 // List of all authenticated users
 // Experimental: AccountGetAllUsersResult is part of an experimental API and may change or
@@ -634,12 +779,9 @@ type AccountLogoutRequest struct {
 	SelectionID *string `json:"selectionId,omitempty"`
 }
 
-// Logout result indicating if more users remain
 // Experimental: AccountLogoutResult is part of an experimental API and may change or be
 // removed.
 type AccountLogoutResult struct {
-	// Whether other authenticated users remain after logout
-	HasMoreUsers bool `json:"hasMoreUsers"`
 }
 
 // Quota usage snapshot for a Copilot quota type, including entitlement, used requests,
@@ -677,30 +819,13 @@ type AccountRelayBootstrapConfig struct {
 	TokenUpgradeable bool `json:"tokenUpgradeable"`
 }
 
-// The selected account, or null when none is active.
-// Experimental: AccountsGetActiveResult is part of an experimental API and may change or be
-// removed.
-type AccountsGetActiveResult = *Account
-
 // Select a signed-in account for this session.
-// Experimental: AccountsSetActiveRequest is part of an experimental API and may change or
-// be removed.
-type AccountsSetActiveRequest struct {
+// Experimental: AccountSetActiveRequest is part of an experimental API and may change or be
+// removed.
+type AccountSetActiveRequest struct {
 	// Opaque account identifier from account.list. The runtime resolves the credential and
 	// checks its eligibility for this session.
 	AccountID string `json:"accountId"`
-}
-
-// A GitHub credential to install and persist.
-// Experimental: AccountsSetCredentialsRequest is part of an experimental API and may change
-// or be removed.
-type AccountsSetCredentialsRequest struct {
-	// GitHub authentication host URL.
-	Host string `json:"host"`
-	// GitHub login/username for the credential.
-	Login string `json:"login"`
-	// GitHub authentication token to install.
-	Token string `json:"token"`
 }
 
 // The authentication identity to enroll in Copilot Free.
@@ -731,6 +856,54 @@ type AccountSubscribeCopilotFreeResult struct {
 	// GitHub's enrollment status when `kind` is `subscribed`, for example `subscribed` or
 	// `already_subscribed`. Absent otherwise.
 	Status *string `json:"status,omitempty"`
+}
+
+// Advances a browser reauthorization flow. A plaintext decision is accepted only after the
+// runtime requests consent.
+// Experimental: AccountWebReauthorizeAdvanceRequest is part of an experimental API and may
+// change or be removed.
+// Internal: AccountWebReauthorizeAdvanceRequest is an internal SDK API and is not part of
+// the public surface.
+type AccountWebReauthorizeAdvanceRequest struct {
+	// Explicit storage decision after a needs-plaintext-consent result.
+	AllowPlaintext *bool `json:"allowPlaintext,omitempty"`
+	// Identifier returned by webReauthorize.begin.
+	FlowID string `json:"flowId"`
+}
+
+// The saved GitHub.com OAuth account to reauthorize through this connection's original
+// account owner.
+// Experimental: AccountWebReauthorizeBeginRequest is part of an experimental API and may
+// change or be removed.
+// Internal: AccountWebReauthorizeBeginRequest is an internal SDK API and is not part of the
+// public surface.
+type AccountWebReauthorizeBeginRequest struct {
+	// Opaque credential selector returned by account.getAllUsers.
+	SelectionID string `json:"selectionId"`
+}
+
+// Experimental: AccountWebReauthorizeCancelResult is part of an experimental API and may
+// change or be removed.
+// Internal: AccountWebReauthorizeCancelResult is an internal SDK API and is not part of the
+// public surface.
+type AccountWebReauthorizeCancelResult struct {
+}
+
+// Experimental: AccountWebReauthorizeOpenBrowserResult is part of an experimental API and
+// may change or be removed.
+// Internal: AccountWebReauthorizeOpenBrowserResult is an internal SDK API and is not part
+// of the public surface.
+type AccountWebReauthorizeOpenBrowserResult struct {
+}
+
+// An opaque browser reauthorization identifier owned by this connection.
+// Experimental: AccountWebReauthorizeRequest is part of an experimental API and may change
+// or be removed.
+// Internal: AccountWebReauthorizeRequest is an internal SDK API and is not part of the
+// public surface.
+type AccountWebReauthorizeRequest struct {
+	// Identifier returned by webReauthorize.begin.
+	FlowID string `json:"flowId"`
 }
 
 // Experimental: AcpRequestShutdownResult is part of an experimental API and may change or
@@ -2184,6 +2357,8 @@ type AhpConnectionTransportMissionControl struct {
 	BaseURL *string `json:"baseUrl,omitempty"`
 	// Target environment identifier.
 	EnvironmentID string `json:"environmentId"`
+	// Saved GitHub.com account to use for this connection's reauthorization retry.
+	GitHubAccountID *string `json:"gitHubAccountId,omitempty"`
 }
 
 func (AhpConnectionTransportMissionControl) ahpConnectionTransport() {}
@@ -3079,35 +3254,6 @@ type AuthLoginAccount struct {
 	Login string `json:"login"`
 }
 
-// Advance an in-flight login flow, optionally fulfilling an input-required step.
-// Experimental: AuthLoginAdvanceRequest is part of an experimental API and may change or be
-// removed.
-type AuthLoginAdvanceRequest struct {
-	// Opaque flow id from begin.
-	FlowID string `json:"flowId"`
-	// Neutral input fulfilling a preceding input-required step (e.g. a GHEC host); ignored
-	// otherwise.
-	Input *string `json:"input,omitempty"`
-}
-
-// Begin an interactive login flow for a provider kind, optionally reusing a cached base
-// identity or explicitly requesting provider account selection.
-// Experimental: AuthLoginBeginRequest is part of an experimental API and may change or be
-// removed.
-type AuthLoginBeginRequest struct {
-	// Opaque accountId of a saved base identity returned by account.list. Valid only with
-	// default mode; consumers must not parse it.
-	AccountID *string `json:"accountId,omitempty"`
-	// The provider kind to sign in with.
-	Kind LoginProviderKind `json:"kind"`
-	// How to authorize: `web` (default) or `device-code`. Device code is offered for
-	// `githubDotCom` and `proxima`; `proxima` still asks for its host through `input-required`
-	// first.
-	Method *AuthLoginMethod `json:"method,omitempty"`
-	// Neutral identity-selection intent. Omitted is equivalent to default.
-	Mode *AuthLoginMode `json:"mode,omitempty"`
-}
-
 // A started login flow: its opaque id and first step.
 // Experimental: AuthLoginBegun is part of an experimental API and may change or be removed.
 type AuthLoginBegun struct {
@@ -3115,14 +3261,6 @@ type AuthLoginBegun struct {
 	FlowID string `json:"flowId"`
 	// The first step of the flow.
 	Step AuthLoginStep `json:"step"`
-}
-
-// Cancel an in-flight login flow.
-// Experimental: AuthLoginCancelRequest is part of an experimental API and may change or be
-// removed.
-type AuthLoginCancelRequest struct {
-	// Opaque flow id from begin.
-	FlowID string `json:"flowId"`
 }
 
 // Result of an interactive login flow. Pending consent or account selection is not terminal.
@@ -5147,6 +5285,39 @@ func (CatalogReferenceInstallationResultOutcome) Kind() CatalogReferenceInstalla
 	return CatalogReferenceInstallationResultKindOutcome
 }
 
+// One unconsumed search candidate or installation plan to discard.
+// Experimental: CatalogReleasableHandle is part of an experimental API and may change or be
+// removed.
+// Internal: CatalogReleasableHandle is an internal SDK API and is not part of the public
+// surface.
+type CatalogReleasableHandle struct {
+	// Opaque handle returned by a catalog search or installation plan. Never log this value.
+	Handle string `json:"handle"`
+	// Kind of disposable handle. Selection references require catalog.select instead.
+	// Internal: Kind is part of the SDK's internal API surface and is not intended for external
+	// use.
+	Kind CatalogReleasableHandleKind `json:"kind"`
+}
+
+// Discards unconsumed catalog handles in one collection without installing anything.
+// Experimental: CatalogReleaseHandlesRequest is part of an experimental API and may change
+// or be removed.
+// Internal: CatalogReleaseHandlesRequest is an internal SDK API and is not part of the
+// public surface.
+type CatalogReleaseHandlesRequest struct {
+	// Handles to discard. Results retain this order, including repeated handles.
+	// Internal: Handles is part of the SDK's internal API surface and is not intended for
+	// external use.
+	Handles []CatalogReleasableHandle `json:"handles"`
+}
+
+// Whether each matching unconsumed handle was removed, in request order.
+// Experimental: CatalogReleaseHandlesResult is part of an experimental API and may change
+// or be removed.
+// Internal: CatalogReleaseHandlesResult is an internal SDK API and is not part of the
+// public surface.
+type CatalogReleaseHandlesResult []bool
+
 // Outcome of catalog.getGeneratedFeed: the feed with its entries, or one typed refusal. An
 // entry that cannot be presented never fails the feed.
 // Experimental: CatalogResourceGeneratedFeedResult is part of an experimental API and may
@@ -7038,6 +7209,11 @@ type ConnectorCatalogEntry struct {
 	Description *string `json:"description,omitempty"`
 	// Untrusted display label from the service.
 	DisplayName string `json:"displayName"`
+	// Provider documentation HTTPS URL without userinfo, query, or fragment.
+	Documentation *string `json:"documentation,omitempty"`
+	// Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment;
+	// connections still use the GitHub proxy.
+	Endpoints ConnectorEndpoints `json:"endpoints,omitempty"`
 	// Optional catalog logo.
 	Logo *string `json:"logo,omitempty"`
 	// Canonical Connector name used by lifecycle methods.
@@ -7216,6 +7392,11 @@ type ConnectorDiscoveryCatalogEntry struct {
 	Description *string `json:"description,omitempty"`
 	// Display name.
 	DisplayName string `json:"displayName"`
+	// Provider documentation HTTPS URL without userinfo, query, or fragment.
+	Documentation *string `json:"documentation,omitempty"`
+	// Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment;
+	// connections still use the GitHub proxy.
+	Endpoints ConnectorEndpoints `json:"endpoints,omitempty"`
 	// Logo.
 	Logo *string `json:"logo,omitempty"`
 	// Name.
@@ -7240,6 +7421,80 @@ type ConnectorDiscoveryCatalogResult struct {
 	RefreshedAtMs int64 `json:"refreshedAtMs"`
 	// Revision.
 	Revision int64 `json:"revision"`
+}
+
+// Canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment, normalized
+// from catalog metadata. A one-entry region map remains regional. Informational only, never
+// a connection routing setting.
+// Experimental: ConnectorEndpoints is part of an experimental API and may change or be
+// removed.
+type ConnectorEndpoints interface {
+	connectorEndpoints()
+	Kind() ConnectorEndpointsKind
+}
+
+type RawConnectorEndpointsData struct {
+	Discriminator ConnectorEndpointsKind
+	Raw           json.RawMessage
+}
+
+func (RawConnectorEndpointsData) connectorEndpoints() {}
+func (r RawConnectorEndpointsData) Kind() ConnectorEndpointsKind {
+	return r.Discriminator
+}
+
+type ConnectorEndpointsRegional struct {
+	// Canonical upstream MCP HTTPS URLs without userinfo, query, or fragment, keyed by
+	// region/provider site code.
+	Regions map[string]string `json:"regions"`
+}
+
+func (ConnectorEndpointsRegional) connectorEndpoints() {}
+func (ConnectorEndpointsRegional) Kind() ConnectorEndpointsKind {
+	return ConnectorEndpointsKindRegional
+}
+
+type ConnectorEndpointsSingle struct {
+	// Canonical upstream MCP HTTPS URL without userinfo, query, or fragment.
+	URL string `json:"url"`
+}
+
+func (ConnectorEndpointsSingle) connectorEndpoints() {}
+func (ConnectorEndpointsSingle) Kind() ConnectorEndpointsKind {
+	return ConnectorEndpointsKindSingle
+}
+
+// Starts GitHub CLI scope expansion for the session's current GitHub CLI account.
+// Experimental: ConnectorGitHubCLIAuthorizationBeginRequest is part of an experimental API
+// and may change or be removed.
+type ConnectorGitHubCLIAuthorizationBeginRequest struct {
+	// Opaque selection ID of the session's current credential. The flow fails when the session
+	// uses another credential.
+	SelectionID string `json:"selectionId"`
+}
+
+// A started GitHub CLI scope expansion.
+// Experimental: ConnectorGitHubCLIAuthorizationBegun is part of an experimental API and may
+// change or be removed.
+type ConnectorGitHubCLIAuthorizationBegun struct {
+	// Opaque flow ID, owned by the session and the connection that started it.
+	FlowID string `json:"flowId"`
+}
+
+// Transient GitHub CLI instructions.
+// Experimental: ConnectorGitHubCLIAuthorizationOutput is part of an experimental API and
+// may change or be removed.
+type ConnectorGitHubCLIAuthorizationOutput struct {
+	// Output gh has written so far. It can contain a one-time code; do not persist or log it.
+	Output string `json:"output"`
+}
+
+// Identifies one GitHub CLI scope expansion.
+// Experimental: ConnectorGitHubCLIAuthorizationRequest is part of an experimental API and
+// may change or be removed.
+type ConnectorGitHubCLIAuthorizationRequest struct {
+	// Flow ID returned by begin.
+	FlowID string `json:"flowId"`
 }
 
 // Requests authoritative Connector-to-MCP reconciliation for the pinned account.
@@ -9963,6 +10218,19 @@ type FeedbackUploadCancelResult struct {
 	CancelRequested bool `json:"cancelRequested"`
 }
 
+// Feedback upload destination resolved from the connection's credential environment.
+// Exactly one field is present.
+// Experimental: FeedbackUploadConfigurationResult is part of an experimental API and may
+// change or be removed.
+// Internal: FeedbackUploadConfigurationResult is an internal SDK API and is not part of the
+// public surface.
+type FeedbackUploadConfigurationResult struct {
+	// Validated feedback upload service origin.
+	APIURL *string `json:"apiUrl,omitempty"`
+	// Fixed safe text that explains why the configured destination is invalid.
+	ErrorMessage *string `json:"errorMessage,omitempty"`
+}
+
 // Identifies the upload owned by this connection.
 // Experimental: FeedbackUploadOperationRequest is part of an experimental API and may
 // change or be removed.
@@ -10024,13 +10292,14 @@ type FeedbackUploadReadRequest struct {
 	OperationID string `json:"operationId"`
 }
 
-// Connection-owned upload state retained until host shutdown.
+// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an
+// account upload until its connection closes.
 // Experimental: FeedbackUploadSnapshot is part of an experimental API and may change or be
 // removed.
 // Internal: FeedbackUploadSnapshot is an internal SDK API and is not part of the public
 // surface.
 type FeedbackUploadSnapshot struct {
-	// Opaque identifier scoped to the launch-authorized owner.
+	// Opaque identifier scoped to the owning connection.
 	OperationID string `json:"operationId"`
 	// Present exactly when the operation is terminal.
 	// Internal: Outcome is part of the SDK's internal API surface and is not intended for
@@ -10042,6 +10311,21 @@ type FeedbackUploadSnapshot struct {
 	Progress FeedbackUploadProgress `json:"progress"`
 	// Monotonically increasing revision of the local snapshot.
 	Revision int64 `json:"revision"`
+}
+
+// Fresh consent to upload one saved CLI feedback archive with one saved GitHub.com account
+// of this connection's original account owner.
+// Experimental: FeedbackUploadStartForAccountRequest is part of an experimental API and may
+// change or be removed.
+// Internal: FeedbackUploadStartForAccountRequest is an internal SDK API and is not part of
+// the public surface.
+type FeedbackUploadStartForAccountRequest struct {
+	// True only after the user has reviewed and affirmatively accepted the upload disclosure.
+	AffirmativeConsent bool `json:"affirmativeConsent"`
+	// Path of the saved gzip-compressed tar archive to upload. The runtime never deletes it.
+	ArchivePath string `json:"archivePath"`
+	// Opaque credential selector returned by account.getAllUsers.
+	SelectionID string `json:"selectionId"`
 }
 
 // Fresh consent to upload the one archive and account authorized at host launch.
@@ -31596,9 +31880,12 @@ type SandboxConfigUserPolicyNetworkProxy struct {
 // Experimental: SandboxConfigUserPolicySeatbelt is part of an experimental API and may
 // change or be removed.
 type SandboxConfigUserPolicySeatbelt struct {
-	// Exact macOS Mach service names that sandboxed processes may look up. Patterns are not
-	// supported.
+	// Additional macOS Mach service names or dot-terminated prefixes ending in .* that
+	// sandboxed processes may look up.
 	ExtraMachLookups []string `json:"extraMachLookups,omitzero"`
+	// Additional macOS Mach service names or dot-terminated prefixes ending in .* that
+	// sandboxed processes may register globally.
+	ExtraMachRegisters []string `json:"extraMachRegisters,omitzero"`
 	// Whether the macOS seatbelt profile may access the keychain.
 	KeychainAccess *bool `json:"keychainAccess,omitempty"`
 }
@@ -33381,25 +33668,14 @@ type ServiceTierOptions struct {
 	TimeoutSeconds *int64 `json:"timeoutSeconds,omitempty"`
 }
 
-// Experimental: SessionAccountsLoginCancelResult is part of an experimental API and may
-// change or be removed.
-type SessionAccountsLoginCancelResult struct {
+// Experimental: SessionAccountLogoutResult is part of an experimental API and may change or
+// be removed.
+type SessionAccountLogoutResult struct {
 }
 
-// Whether other signed-in accounts remain. Returns false when there is no active account to
-// log out.
-// Experimental: SessionAccountsLogoutResult is part of an experimental API and may change
+// Experimental: SessionAccountSetActiveResult is part of an experimental API and may change
 // or be removed.
-type SessionAccountsLogoutResult bool
-
-// Experimental: SessionAccountsSetActiveResult is part of an experimental API and may
-// change or be removed.
-type SessionAccountsSetActiveResult struct {
-}
-
-// Experimental: SessionAccountsSetCredentialsResult is part of an experimental API and may
-// change or be removed.
-type SessionAccountsSetCredentialsResult struct {
+type SessionAccountSetActiveResult struct {
 }
 
 // Current activity flags for the session.
@@ -33661,6 +33937,30 @@ type SessionConnectedIdeInfo struct {
 	IdeName string `json:"ideName"`
 	// Absolute path of the workspace folder the IDE has open.
 	WorkspaceFolder string `json:"workspaceFolder"`
+}
+
+// Experimental: SessionConnectorsGitHubCLIAuthorizationApplyResult is part of an
+// experimental API and may change or be removed.
+// Internal: SessionConnectorsGitHubCLIAuthorizationApplyResult is an internal SDK API and
+// is not part of the public surface.
+type SessionConnectorsGitHubCLIAuthorizationApplyResult struct {
+}
+
+// Experimental: SessionConnectorsGitHubCLIAuthorizationCancelResult is part of an
+// experimental API and may change or be removed.
+// Internal: SessionConnectorsGitHubCLIAuthorizationCancelResult is an internal SDK API and
+// is not part of the public surface.
+type SessionConnectorsGitHubCLIAuthorizationCancelResult struct {
+}
+
+// One resolved credential owner's selection and credential-free identity.
+// Experimental: SessionConnectorsGitHubCLIAuthorizationCompleteResult is part of an
+// experimental API and may change or be removed.
+type SessionConnectorsGitHubCLIAuthorizationCompleteResult struct {
+	// Public identity from the same resolved account. Contains no credential.
+	AuthInfo AuthIdentity `json:"authInfo"`
+	// Opaque credential-source identity, independent of Copilot user metadata.
+	SelectionID string `json:"selectionId"`
 }
 
 // Pre-resolved working-directory context for session startup.
@@ -39289,6 +39589,27 @@ type SessionsReloadPluginHooksRequest struct {
 // Experimental: SessionsReloadPluginHooksResult is part of an experimental API and may
 // change or be removed.
 type SessionsReloadPluginHooksResult struct {
+}
+
+// Caller-supplied session ID to reserve for a new local session.
+// Experimental: SessionsReserveNewRequest is part of an experimental API and may change or
+// be removed.
+// Internal: SessionsReserveNewRequest is an internal SDK API and is not part of the public
+// surface.
+type SessionsReserveNewRequest struct {
+	// Session ID to reserve
+	SessionID string `json:"sessionId"`
+}
+
+// Outcome of reserving a caller-supplied session ID.
+// Experimental: SessionsReserveNewResult is part of an experimental API and may change or
+// be removed.
+// Internal: SessionsReserveNewResult is an internal SDK API and is not part of the public
+// surface.
+type SessionsReserveNewResult struct {
+	// True when this process now holds the in-use lock for the unused session ID. False when
+	// the ID already has persisted history or a live owner.
+	Reserved bool `json:"reserved"`
 }
 
 // Session ID whose pending events should be flushed to disk.
@@ -46509,6 +46830,54 @@ const (
 	AbortReasonUserInitiated AbortReason = "user_initiated"
 )
 
+// Kind discriminator for AccountAuthenticateBeginRequest.
+// Experimental: AccountAuthenticateBeginRequestKind is part of an experimental API and may
+// change or be removed.
+type AccountAuthenticateBeginRequestKind string
+
+const (
+	AccountAuthenticateBeginRequestKindEntra                 AccountAuthenticateBeginRequestKind = "entra"
+	AccountAuthenticateBeginRequestKindEntraEmu              AccountAuthenticateBeginRequestKind = "entraEmu"
+	AccountAuthenticateBeginRequestKindGitHub                AccountAuthenticateBeginRequestKind = "gitHub"
+	AccountAuthenticateBeginRequestKindGitHubEnterpriseCloud AccountAuthenticateBeginRequestKind = "gitHubEnterpriseCloud"
+	AccountAuthenticateBeginRequestKindMicrosoft365Copilot   AccountAuthenticateBeginRequestKind = "microsoft365Copilot"
+)
+
+// The terminal authentication failure reason.
+// Experimental: AccountAuthenticateFailure is part of an experimental API and may change or
+// be removed.
+type AccountAuthenticateFailure string
+
+const (
+	// The user or calling connection cancelled authentication.
+	AccountAuthenticateFailureCancelled AccountAuthenticateFailure = "cancelled"
+	// GitHub could not verify the account due to a temporary failure.
+	AccountAuthenticateFailureGitHubVerificationUnavailable AccountAuthenticateFailure = "github-verification-unavailable"
+	// The provider needs user interaction.
+	AccountAuthenticateFailureInteractionRequired AccountAuthenticateFailure = "interaction-required"
+	// Authentication failed for another reason.
+	AccountAuthenticateFailureOther AccountAuthenticateFailure = "other"
+	// The user declined plaintext credential storage.
+	AccountAuthenticateFailureStorageDeclined AccountAuthenticateFailure = "storage-declined"
+	// Tenant policy denies this provider.
+	AccountAuthenticateFailureTenantDenied AccountAuthenticateFailure = "tenant-denied"
+	// The requested account or provider is unavailable.
+	AccountAuthenticateFailureUnavailable AccountAuthenticateFailure = "unavailable"
+)
+
+// Kind discriminator for AccountAuthenticateStep.
+// Experimental: AccountAuthenticateStepKind is part of an experimental API and may change
+// or be removed.
+type AccountAuthenticateStepKind string
+
+const (
+	AccountAuthenticateStepKindCompleted                AccountAuthenticateStepKind = "completed"
+	AccountAuthenticateStepKindDeviceCode               AccountAuthenticateStepKind = "device-code"
+	AccountAuthenticateStepKindFailed                   AccountAuthenticateStepKind = "failed"
+	AccountAuthenticateStepKindOpenURL                  AccountAuthenticateStepKind = "open-url"
+	AccountAuthenticateStepKindPlaintextConsentRequired AccountAuthenticateStepKind = "plaintext-consent-required"
+)
+
 // Canonical availability treatment for an account row.
 // Experimental: AccountHealth is part of an experimental API and may change or be removed.
 type AccountHealth string
@@ -46945,6 +47314,33 @@ const (
 	AttachmentTypeSessionReference     AttachmentType = "session_reference"
 )
 
+// When Microsoft authentication can interact with the user; defaults to
+// silentThenInteractive.
+// Experimental: AuthenticateInteraction is part of an experimental API and may change or be
+// removed.
+type AuthenticateInteraction string
+
+const (
+	// Prompt even if the credential is available silently.
+	AuthenticateInteractionForceInteractive AuthenticateInteraction = "forceInteractive"
+	// Do not prompt the user.
+	AuthenticateInteractionSilentOnly AuthenticateInteraction = "silentOnly"
+	// Use a cached credential if possible, otherwise prompt.
+	AuthenticateInteractionSilentThenInteractive AuthenticateInteraction = "silentThenInteractive"
+)
+
+// How to authorize a GitHub account; defaults to web.
+// Experimental: AuthenticateMethod is part of an experimental API and may change or be
+// removed.
+type AuthenticateMethod string
+
+const (
+	// Authorize a code at the GitHub device verification URL.
+	AuthenticateMethodDeviceCode AuthenticateMethod = "device-code"
+	// Browser authorization with a loopback callback.
+	AuthenticateMethodWeb AuthenticateMethod = "web"
+)
+
 // Authentication type
 // Experimental: AuthInfoType is part of an experimental API and may change or be removed.
 type AuthInfoType string
@@ -46968,30 +47364,6 @@ const (
 	AuthInfoTypeTokenProvider AuthInfoType = "token-provider"
 	// Authentication from an interactive user sign-in.
 	AuthInfoTypeUser AuthInfoType = "user"
-)
-
-// How an interactive GitHub login is authorized.
-// Experimental: AuthLoginMethod is part of an experimental API and may change or be removed.
-type AuthLoginMethod string
-
-const (
-	// OAuth device authorization; the flow surfaces a `device-code` step with a one-time code,
-	// for terminals whose browser cannot reach a loopback callback.
-	AuthLoginMethodDeviceCode AuthLoginMethod = "device-code"
-	// Browser authorization with a loopback callback; the flow surfaces an `open-url` step.
-	AuthLoginMethodWeb AuthLoginMethod = "web"
-)
-
-// How an interactive provider login should choose its base identity.
-// Experimental: AuthLoginMode is part of an experimental API and may change or be removed.
-type AuthLoginMode string
-
-const (
-	// Use normal provider behavior, optionally pinned to accountId.
-	AuthLoginModeDefault AuthLoginMode = "default"
-	// Explicitly ask the provider to present its account-selection UI instead of serving from a
-	// retained identity.
-	AuthLoginModeSelectAccount AuthLoginMode = "selectAccount"
 )
 
 // Disposition of a login attempt, including pending user decisions.
@@ -47931,6 +48303,20 @@ const (
 	CatalogReferenceInstallationResultKindOutcome            CatalogReferenceInstallationResultKind = "outcome"
 )
 
+// Kind of unconsumed catalog handle to discard.
+// Experimental: CatalogReleasableHandleKind is part of an experimental API and may change
+// or be removed.
+// Internal: CatalogReleasableHandleKind is an internal SDK API and is not part of the
+// public surface.
+type CatalogReleasableHandleKind string
+
+const (
+	// A search candidate handle.
+	CatalogReleasableHandleKindCandidate CatalogReleasableHandleKind = "candidate"
+	// An installation plan handle.
+	CatalogReleasableHandleKindPlan CatalogReleasableHandleKind = "plan"
+)
+
 // Kind discriminator for CatalogResourceGeneratedFeedResult.
 type CatalogResourceGeneratedFeedResultKind string
 
@@ -48311,6 +48697,16 @@ const (
 	ConnectorDiscoveryAvailabilityEnabled ConnectorDiscoveryAvailability = "enabled"
 	// Unavailable.
 	ConnectorDiscoveryAvailabilityUnavailable ConnectorDiscoveryAvailability = "unavailable"
+)
+
+// Kind discriminator for ConnectorEndpoints.
+// Experimental: ConnectorEndpointsKind is part of an experimental API and may change or be
+// removed.
+type ConnectorEndpointsKind string
+
+const (
+	ConnectorEndpointsKindRegional ConnectorEndpointsKind = "regional"
+	ConnectorEndpointsKindSingle   ConnectorEndpointsKind = "single"
 )
 
 // Live MCP status of one Connector-owned runtime server.
@@ -54927,9 +55323,8 @@ func (a *ServerAccountAPI) GetQuotaWithOptions(ctx context.Context, params *Acco
 	return &result, nil
 }
 
-// Lists the calling connection's shared accounts, including saved identities with
-// unavailable credentials. Returns one credential-free row per account, without
-// session-specific state.
+// Lists the calling connection's saved accounts, including identities with unavailable
+// credentials. Does not include external credentials or session-specific state.
 //
 // RPC method: account.list.
 //
@@ -54973,8 +55368,6 @@ func (a *ServerAccountAPI) Login(ctx context.Context, params *AccountLoginReques
 //
 // Parameters: User to log out. Do not combine accountId with selectionId or authInfo. When
 // both legacy fields are present, selectionId takes precedence.
-//
-// Returns: Logout result indicating if more users remain
 // Pass nil for params to use the default request options.
 func (a *ServerAccountAPI) Logout(ctx context.Context, params *AccountLogoutRequest) (*AccountLogoutResult, error) {
 	if params == nil {
@@ -54997,8 +55390,6 @@ func (a *ServerAccountAPI) Logout(ctx context.Context, params *AccountLogoutRequ
 //
 // Parameters: User to log out. Do not combine accountId with selectionId or authInfo. When
 // both legacy fields are present, selectionId takes precedence.
-//
-// Returns: Logout result indicating if more users remain
 // Pass nil for params to use the default request options.
 func (a *ServerAccountAPI) LogoutWithOptions(ctx context.Context, params *AccountLogoutOptions) (*AccountLogoutResult, error) {
 	if params == nil {
@@ -55034,6 +55425,73 @@ func (a *ServerAccountAPI) LogoutCurrent(ctx context.Context) (*AccountLogoutCur
 		return nil, err
 	}
 	return &result, nil
+}
+
+// Experimental: ServerAccountAuthenticateAPI contains experimental APIs that may change or
+// be removed.
+type ServerAccountAuthenticateAPI serverAPI
+
+// Advances authentication through the original owner. A completed flow saves the account
+// without activating it or setting a default.
+//
+// RPC method: account.authenticate.advance.
+//
+// Parameters: Advance a flow, with a plaintext decision only when requested.
+//
+// Returns: The next action or terminal result of a connection-owned authentication flow.
+func (a *ServerAccountAuthenticateAPI) Advance(ctx context.Context, params *AccountAuthenticateAdvanceRequest) (AccountAuthenticateStep, error) {
+	raw, err := a.client.Request(ctx, "account.authenticate.advance", params)
+	if err != nil {
+		return nil, err
+	}
+	result, err := unmarshalAccountAuthenticateStep(raw)
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// Begin creates a connection-owned flow to authenticate and save one provider account. Does
+// not contact the provider or select an account.
+//
+// RPC method: account.authenticate.begin.
+//
+// Parameters: Provider and optional identity for a connection-owned authentication flow.
+//
+// Returns: An opaque authentication identifier owned by the SDK connection.
+func (a *ServerAccountAuthenticateAPI) Begin(ctx context.Context, params AccountAuthenticateBeginRequest) (*AccountAuthenticateFlow, error) {
+	// Keep nil interface requests as explicit JSON null, matching typed nil pointers.
+	raw, err := a.client.Request(ctx, "account.authenticate.begin", &params)
+	if err != nil {
+		return nil, err
+	}
+	var result AccountAuthenticateFlow
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Cancels a flow owned by this connection. Does not undo an already saved account.
+//
+// RPC method: account.authenticate.cancel.
+//
+// Parameters: An opaque authentication identifier owned by the SDK connection.
+func (a *ServerAccountAuthenticateAPI) Cancel(ctx context.Context, params *AccountAuthenticateFlow) (*AccountAuthenticateCancelResult, error) {
+	raw, err := a.client.Request(ctx, "account.authenticate.cancel", params)
+	if err != nil {
+		return nil, err
+	}
+	var result AccountAuthenticateCancelResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Experimental: Authenticate returns experimental APIs that may change or be removed.
+func (s *ServerAccountAPI) Authenticate() *ServerAccountAuthenticateAPI {
+	return (*ServerAccountAuthenticateAPI)(s)
 }
 
 // Experimental: ServerAccountAuthProviderAPI contains experimental APIs that may change or
@@ -61010,18 +61468,19 @@ func (a *InternalServerAccountAPI) SubscribeCopilotFree(ctx context.Context, par
 	return &result, nil
 }
 
-// Experimental: InternalServerAccountDeviceCodeLoginAPI contains experimental APIs that may
+// Experimental: InternalServerAccountWebReauthorizeAPI contains experimental APIs that may
 // change or be removed.
-type InternalServerAccountDeviceCodeLoginAPI internalServerAPI
+type InternalServerAccountWebReauthorizeAPI internalServerAPI
 
-// Advance awaits device authorization or answers a previous plaintext-storage request.
-// Never saves plaintext without a later explicit decision. Rejects another connection's
-// flow and a changed original account owner.
+// Advance awaits the browser callback and token exchange, or answers a previous
+// plaintext-storage request. Never saves plaintext without a later explicit decision.
+// Rejects another connection's flow, a flow created by account.authenticate, and a changed
+// original account owner.
 //
-// RPC method: account.deviceCodeLogin.advance.
+// RPC method: account.webReauthorize.advance.
 //
-// Parameters: Advances a device authorization flow. A plaintext decision is accepted only
-// after the runtime requests consent.
+// Parameters: Advances a browser reauthorization flow. A plaintext decision is accepted
+// only after the runtime requests consent.
 //
 // Returns: One step in an interactive login flow. The consumer acts on the step and calls
 // advance to proceed. Browser-open is encoded as two distinct steps by design: `open-url`
@@ -61033,8 +61492,8 @@ type InternalServerAccountDeviceCodeLoginAPI internalServerAPI
 // device.
 // Internal: Advance is part of the SDK's internal handshake/plumbing; external callers
 // should not use it.
-func (a *InternalServerAccountDeviceCodeLoginAPI) Advance(ctx context.Context, params *AccountDeviceCodeLoginAdvanceRequest) (AuthLoginStep, error) {
-	raw, err := a.client.Request(ctx, "account.deviceCodeLogin.advance", params)
+func (a *InternalServerAccountWebReauthorizeAPI) Advance(ctx context.Context, params *AccountWebReauthorizeAdvanceRequest) (AuthLoginStep, error) {
+	raw, err := a.client.Request(ctx, "account.webReauthorize.advance", params)
 	if err != nil {
 		return nil, err
 	}
@@ -61045,19 +61504,21 @@ func (a *InternalServerAccountDeviceCodeLoginAPI) Advance(ctx context.Context, p
 	return result, nil
 }
 
-// Begin starts device authorization through the original account owner without creating a
-// session. The calling connection owns the flow; connection teardown cancels polling and
-// pending persistence.
+// Begin starts a browser reauthorization of one saved GitHub.com OAuth account through the
+// original account owner, without creating a session. Returns the authorize URL with the
+// account login as a hint; the runtime rejects a credential for another account before
+// persistence. The calling connection owns the flow; connection teardown cancels it.
 //
-// RPC method: account.deviceCodeLogin.begin.
+// RPC method: account.webReauthorize.begin.
 //
-// Parameters: The GitHub host to authorize through this connection's original account owner.
+// Parameters: The saved GitHub.com OAuth account to reauthorize through this connection's
+// original account owner.
 //
 // Returns: A started login flow: its opaque id and first step.
 // Internal: Begin is part of the SDK's internal handshake/plumbing; external callers should
 // not use it.
-func (a *InternalServerAccountDeviceCodeLoginAPI) Begin(ctx context.Context, params *AccountDeviceCodeLoginBeginRequest) (*AuthLoginBegun, error) {
-	raw, err := a.client.Request(ctx, "account.deviceCodeLogin.begin", params)
+func (a *InternalServerAccountWebReauthorizeAPI) Begin(ctx context.Context, params *AccountWebReauthorizeBeginRequest) (*AuthLoginBegun, error) {
+	raw, err := a.client.Request(ctx, "account.webReauthorize.begin", params)
 	if err != nil {
 		return nil, err
 	}
@@ -61068,49 +61529,49 @@ func (a *InternalServerAccountDeviceCodeLoginAPI) Begin(ctx context.Context, par
 	return &result, nil
 }
 
-// Cancels this connection's device authorization flow and discards any pending
-// plaintext-storage decision.
+// Cancels this connection's browser reauthorization flow, stops its loopback listener, and
+// discards any pending plaintext-storage decision.
 //
-// RPC method: account.deviceCodeLogin.cancel.
+// RPC method: account.webReauthorize.cancel.
 //
-// Parameters: An opaque device authorization identifier owned by this connection.
+// Parameters: An opaque browser reauthorization identifier owned by this connection.
 // Internal: Cancel is part of the SDK's internal handshake/plumbing; external callers
 // should not use it.
-func (a *InternalServerAccountDeviceCodeLoginAPI) Cancel(ctx context.Context, params *AccountDeviceCodeLoginRequest) (*AccountDeviceCodeLoginCancelResult, error) {
-	raw, err := a.client.Request(ctx, "account.deviceCodeLogin.cancel", params)
+func (a *InternalServerAccountWebReauthorizeAPI) Cancel(ctx context.Context, params *AccountWebReauthorizeRequest) (*AccountWebReauthorizeCancelResult, error) {
+	raw, err := a.client.Request(ctx, "account.webReauthorize.cancel", params)
 	if err != nil {
 		return nil, err
 	}
-	var result AccountDeviceCodeLoginCancelResult
+	var result AccountWebReauthorizeCancelResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
 }
 
-// OpenBrowser opens the verification URL for a device authorization flow owned by this
+// OpenBrowser opens the authorize URL for a browser reauthorization flow owned by this
 // connection.
 //
-// RPC method: account.deviceCodeLogin.openBrowser.
+// RPC method: account.webReauthorize.openBrowser.
 //
-// Parameters: An opaque device authorization identifier owned by this connection.
+// Parameters: An opaque browser reauthorization identifier owned by this connection.
 // Internal: OpenBrowser is part of the SDK's internal handshake/plumbing; external callers
 // should not use it.
-func (a *InternalServerAccountDeviceCodeLoginAPI) OpenBrowser(ctx context.Context, params *AccountDeviceCodeLoginRequest) (*AccountDeviceCodeLoginOpenBrowserResult, error) {
-	raw, err := a.client.Request(ctx, "account.deviceCodeLogin.openBrowser", params)
+func (a *InternalServerAccountWebReauthorizeAPI) OpenBrowser(ctx context.Context, params *AccountWebReauthorizeRequest) (*AccountWebReauthorizeOpenBrowserResult, error) {
+	raw, err := a.client.Request(ctx, "account.webReauthorize.openBrowser", params)
 	if err != nil {
 		return nil, err
 	}
-	var result AccountDeviceCodeLoginOpenBrowserResult
+	var result AccountWebReauthorizeOpenBrowserResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
 }
 
-// Experimental: DeviceCodeLogin returns experimental APIs that may change or be removed.
-func (s *InternalServerAccountAPI) DeviceCodeLogin() *InternalServerAccountDeviceCodeLoginAPI {
-	return (*InternalServerAccountDeviceCodeLoginAPI)(s)
+// Experimental: WebReauthorize returns experimental APIs that may change or be removed.
+func (s *InternalServerAccountAPI) WebReauthorize() *InternalServerAccountWebReauthorizeAPI {
+	return (*InternalServerAccountWebReauthorizeAPI)(s)
 }
 
 // Experimental: InternalServerAcpAPI contains experimental APIs that may change or be
@@ -61913,6 +62374,44 @@ func (a *InternalServerCafeMetricsAPI) Start(ctx context.Context, params *CafeMe
 	return &result, nil
 }
 
+// Experimental: InternalServerCatalogAPI contains experimental APIs that may change or be
+// removed.
+type InternalServerCatalogAPI internalServerAPI
+
+// ReleaseHandles discards a collection of unconsumed candidate or installation-plan handles
+// in one operation. Returns one boolean per input in the same order: true only when that
+// handle was removed; absent, consumed, foreign or wrong-kind handles return false.
+// Repeated handles return true at most once. Does not install anything, cancel an
+// installation, or release selection references. Server-scoped because catalog handles also
+// exist before a session is created.
+//
+// RPC method: catalog.releaseHandles.
+//
+// Parameters: Discards unconsumed catalog handles in one collection without installing
+// anything.
+//
+// Returns: Whether each matching unconsumed handle was removed, in request order.
+// Internal: ReleaseHandles is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalServerCatalogAPI) ReleaseHandles(ctx context.Context, params *CatalogReleaseHandlesRequest) (*CatalogReleaseHandlesResult, error) {
+	if params != nil {
+		request := *params
+		if request.Handles == nil {
+			request.Handles = []CatalogReleasableHandle{}
+		}
+		params = &request
+	}
+	raw, err := a.client.Request(ctx, "catalog.releaseHandles", params)
+	if err != nil {
+		return nil, err
+	}
+	var result CatalogReleaseHandlesResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // Experimental: InternalServerCloudTasksAPI contains experimental APIs that may change or
 // be removed.
 type InternalServerCloudTasksAPI internalServerAPI
@@ -62563,8 +63062,9 @@ type InternalServerFeedbackAPI internalServerAPI
 // or be removed.
 type InternalServerFeedbackUploadAPI internalServerAPI
 
-// Cancel requests cancellation of the owner-bound upload. Local archive remains available;
-// remote cancellation is best effort, not erasure.
+// Cancel requests cancellation of a launch-bound or account upload owned by this
+// connection. Local archive remains available; remote cancellation is best effort, not
+// erasure.
 //
 // RPC method: feedback.upload.cancel.
 //
@@ -62585,15 +63085,39 @@ func (a *InternalServerFeedbackUploadAPI) Cancel(ctx context.Context, params *Fe
 	return &result, nil
 }
 
-// Reads connection-owned local upload progress, optionally waiting for a changed revision.
-// Terminal outcomes return immediately. Canceling a read does not cancel the upload.
+// GetConfiguration resolves the feedback upload destination from this connection's
+// credential environment without a network request. Returns the validated service origin,
+// or fixed safe text when the configured destination is invalid.
+//
+// RPC method: feedback.upload.getConfiguration.
+//
+// Returns: Feedback upload destination resolved from the connection's credential
+// environment. Exactly one field is present.
+// Internal: GetConfiguration is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalServerFeedbackUploadAPI) GetConfiguration(ctx context.Context) (*FeedbackUploadConfigurationResult, error) {
+	raw, err := a.client.Request(ctx, "feedback.upload.getConfiguration", nil)
+	if err != nil {
+		return nil, err
+	}
+	var result FeedbackUploadConfigurationResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Reads local progress of a launch-bound or account upload owned by this connection,
+// optionally waiting for a changed revision. Terminal outcomes return immediately.
+// Canceling a read does not cancel the upload.
 //
 // RPC method: feedback.upload.read.
 //
 // Parameters: Read local progress, optionally waiting for a changed revision or terminal
 // outcome. Does not poll the service.
 //
-// Returns: Connection-owned upload state retained until host shutdown.
+// Returns: Connection-owned upload state. A launch-bound upload is retained until host
+// shutdown; an account upload until its connection closes.
 // Internal: Read is part of the SDK's internal handshake/plumbing; external callers should
 // not use it.
 func (a *InternalServerFeedbackUploadAPI) Read(ctx context.Context, params *FeedbackUploadReadRequest) (*FeedbackUploadSnapshot, error) {
@@ -62616,11 +63140,39 @@ func (a *InternalServerFeedbackUploadAPI) Read(ctx context.Context, params *Feed
 //
 // Parameters: Fresh consent to upload the one archive and account authorized at host launch.
 //
-// Returns: Connection-owned upload state retained until host shutdown.
+// Returns: Connection-owned upload state. A launch-bound upload is retained until host
+// shutdown; an account upload until its connection closes.
 // Internal: Start is part of the SDK's internal handshake/plumbing; external callers should
 // not use it.
 func (a *InternalServerFeedbackUploadAPI) Start(ctx context.Context, params *FeedbackUploadStartRequest) (*FeedbackUploadSnapshot, error) {
 	raw, err := a.client.Request(ctx, "feedback.upload.start", params)
+	if err != nil {
+		return nil, err
+	}
+	var result FeedbackUploadSnapshot
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// StartForAccount starts uploading one saved CLI feedback archive after fresh affirmative
+// consent. Resolves the selected GitHub.com account through this connection's original
+// account owner once, before the first request; the token never crosses the wire. The
+// calling connection owns the upload; connection teardown cancels it. Read and cancel it
+// with feedback.upload.read and feedback.upload.cancel.
+//
+// RPC method: feedback.upload.startForAccount.
+//
+// Parameters: Fresh consent to upload one saved CLI feedback archive with one saved
+// GitHub.com account of this connection's original account owner.
+//
+// Returns: Connection-owned upload state. A launch-bound upload is retained until host
+// shutdown; an account upload until its connection closes.
+// Internal: StartForAccount is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalServerFeedbackUploadAPI) StartForAccount(ctx context.Context, params *FeedbackUploadStartForAccountRequest) (*FeedbackUploadSnapshot, error) {
+	raw, err := a.client.Request(ctx, "feedback.upload.startForAccount", params)
 	if err != nil {
 		return nil, err
 	}
@@ -67374,6 +67926,33 @@ func (a *InternalServerSessionsAPI) PrepareProcessExit(ctx context.Context) (*Se
 	return &result, nil
 }
 
+// ReserveNew atomically claims the in-use lock for an unused local session ID before the
+// session is created. Internal: backs the CLI's `--new-session-id` collision check. A later
+// create with the same ID takes over the claim, and `sessions.releaseLock` releases it.
+//
+// RPC method: sessions.reserveNew.
+//
+// Parameters: Caller-supplied session ID to reserve for a new local session.
+//
+// Returns: Outcome of reserving a caller-supplied session ID.
+// Pass nil for params to use the default request options.
+// Internal: ReserveNew is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalServerSessionsAPI) ReserveNew(ctx context.Context, params *SessionsReserveNewRequest) (*SessionsReserveNewResult, error) {
+	if params == nil {
+		params = &SessionsReserveNewRequest{}
+	}
+	raw, err := a.client.Request(ctx, "sessions.reserveNew", params)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionsReserveNewResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // ResolvePersistedPrefix resolves a UUID prefix across resident and persisted sessions,
 // including incomplete and detached sessions. Requires a trusted in-process CLI host.
 //
@@ -68703,6 +69282,7 @@ type InternalServerRPC struct {
 	Agents           *InternalServerAgentsAPI
 	Ahp              *InternalServerAhpAPI
 	CafeMetrics      *InternalServerCafeMetricsAPI
+	Catalog          *InternalServerCatalogAPI
 	CloudTasks       *InternalServerCloudTasksAPI
 	Extensions       *InternalServerExtensionsAPI
 	FeatureFlags     *InternalServerFeatureFlagsAPI
@@ -68781,6 +69361,7 @@ func NewInternalServerRPC(client *jsonrpc2.Client) *InternalServerRPC {
 	r.Agents = (*InternalServerAgentsAPI)(&r.common)
 	r.Ahp = (*InternalServerAhpAPI)(&r.common)
 	r.CafeMetrics = (*InternalServerCafeMetricsAPI)(&r.common)
+	r.Catalog = (*InternalServerCatalogAPI)(&r.common)
 	r.CloudTasks = (*InternalServerCloudTasksAPI)(&r.common)
 	r.Extensions = (*InternalServerExtensionsAPI)(&r.common)
 	r.FeatureFlags = (*InternalServerFeatureFlagsAPI)(&r.common)
@@ -68823,18 +69404,18 @@ type sessionAPI struct {
 	sessionID string
 }
 
-// Experimental: AccountsAPI contains experimental APIs that may change or be removed.
-type AccountsAPI sessionAPI
+// Experimental: AccountAPI contains experimental APIs that may change or be removed.
+type AccountAPI sessionAPI
 
 // GetActive reads the session's already-selected account, or null when none is resolved.
 // Does not discover or apply credentials.
 //
-// RPC method: session.accounts.getActive.
+// RPC method: session.account.getActive.
 //
 // Returns: The selected account, or null when none is active.
-func (a *AccountsAPI) GetActive(ctx context.Context) (*Account, error) {
+func (a *AccountAPI) GetActive(ctx context.Context) (*Account, error) {
 	req := map[string]any{"sessionId": a.sessionID}
-	raw, err := a.client.Request(ctx, "session.accounts.getActive", req)
+	raw, err := a.client.Request(ctx, "session.account.getActive", req)
 	if err != nil {
 		return nil, err
 	}
@@ -68848,12 +69429,12 @@ func (a *AccountsAPI) GetActive(ctx context.Context) (*Account, error) {
 // LastErrors gets validation errors from the most recent authentication attempt, not errors
 // for a specific account.
 //
-// RPC method: session.accounts.lastErrors.
+// RPC method: session.account.lastErrors.
 //
 // Returns: Validation errors from the most recent authentication attempt.
-func (a *AccountsAPI) LastErrors(ctx context.Context) (*AuthValidationErrors, error) {
+func (a *AccountAPI) LastErrors(ctx context.Context) (*AuthValidationErrors, error) {
 	req := map[string]any{"sessionId": a.sessionID}
-	raw, err := a.client.Request(ctx, "session.accounts.lastErrors", req)
+	raw, err := a.client.Request(ctx, "session.account.lastErrors", req)
 	if err != nil {
 		return nil, err
 	}
@@ -68868,166 +69449,40 @@ func (a *AccountsAPI) LastErrors(ctx context.Context) (*AuthValidationErrors, er
 // runtime-owned credentials without deleting externally owned credentials. To remove
 // another saved account, use account.logout.
 //
-// RPC method: session.accounts.logout.
-//
-// Returns: Whether other signed-in accounts remain. Returns false when there is no active
-// account to log out.
-func (a *AccountsAPI) Logout(ctx context.Context) (*SessionAccountsLogoutResult, error) {
+// RPC method: session.account.logout.
+func (a *AccountAPI) Logout(ctx context.Context) (*SessionAccountLogoutResult, error) {
 	req := map[string]any{"sessionId": a.sessionID}
-	raw, err := a.client.Request(ctx, "session.accounts.logout", req)
+	raw, err := a.client.Request(ctx, "session.account.logout", req)
 	if err != nil {
 		return nil, err
 	}
-	var result SessionAccountsLogoutResult
+	var result SessionAccountLogoutResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
 }
 
-// SetActive switches to an available account by accountId. The runtime selects its
-// credentials.
+// SetActive switches to an available saved account by accountId using its saved
+// credentials. Does not select external credentials.
 //
-// RPC method: session.accounts.setActive.
+// RPC method: session.account.setActive.
 //
 // Parameters: Select a signed-in account for this session.
-func (a *AccountsAPI) SetActive(ctx context.Context, params *AccountsSetActiveRequest) (*SessionAccountsSetActiveResult, error) {
+func (a *AccountAPI) SetActive(ctx context.Context, params *AccountSetActiveRequest) (*SessionAccountSetActiveResult, error) {
 	req := map[string]any{"sessionId": a.sessionID}
 	if params != nil {
 		req["accountId"] = params.AccountID
 	}
-	raw, err := a.client.Request(ctx, "session.accounts.setActive", req)
+	raw, err := a.client.Request(ctx, "session.account.setActive", req)
 	if err != nil {
 		return nil, err
 	}
-	var result SessionAccountsSetActiveResult
+	var result SessionAccountSetActiveResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
-}
-
-// SetCredentials installs and persists a GitHub authentication token for the given host and
-// login. This credential shape is specific to GitHub, not a general token setter for every
-// authentication provider.
-//
-// RPC method: session.accounts.setCredentials.
-//
-// Parameters: A GitHub credential to install and persist.
-func (a *AccountsAPI) SetCredentials(ctx context.Context, params *AccountsSetCredentialsRequest) (*SessionAccountsSetCredentialsResult, error) {
-	req := map[string]any{"sessionId": a.sessionID}
-	if params != nil {
-		req["host"] = params.Host
-		req["login"] = params.Login
-		req["token"] = params.Token
-	}
-	raw, err := a.client.Request(ctx, "session.accounts.setCredentials", req)
-	if err != nil {
-		return nil, err
-	}
-	var result SessionAccountsSetCredentialsResult
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
-// Experimental: AccountsLoginAPI contains experimental APIs that may change or be removed.
-type AccountsLoginAPI sessionAPI
-
-// Advance an in-flight login flow, optionally fulfilling an input-required step, and return
-// the next step.
-//
-// RPC method: session.accounts.login.advance.
-//
-// Parameters: Advance an in-flight login flow, optionally fulfilling an input-required step.
-//
-// Returns: One step in an interactive login flow. The consumer acts on the step and calls
-// advance to proceed. Browser-open is encoded as two distinct steps by design: `open-url`
-// is CONSUMER-driven (the provider surfaces the authorize URL and the consumer opens it —
-// github.com/GHEC web), while `needs-interaction` is PROVIDER-driven (the provider opens
-// the browser or broker UI itself and does not surface a URL — Entra). A device-code flow
-// surfaces its one-time code as `device-code`; the consumer shows the code, may open the
-// verification URI, and calls advance, which resolves once the user has authorized the
-// device.
-func (a *AccountsLoginAPI) Advance(ctx context.Context, params *AuthLoginAdvanceRequest) (AuthLoginStep, error) {
-	req := map[string]any{"sessionId": a.sessionID}
-	if params != nil {
-		req["flowId"] = params.FlowID
-		if params.Input != nil {
-			req["input"] = *params.Input
-		}
-	}
-	raw, err := a.client.Request(ctx, "session.accounts.login.advance", req)
-	if err != nil {
-		return nil, err
-	}
-	result, err := unmarshalAuthLoginStep(raw)
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-// Begin an interactive login flow for a provider kind, optionally selecting how to
-// authorize (`method`: `web` by default, or `device-code`), and return its opaque flow id
-// and first step.
-//
-// RPC method: session.accounts.login.begin.
-//
-// Parameters: Begin an interactive login flow for a provider kind, optionally reusing a
-// cached base identity or explicitly requesting provider account selection.
-//
-// Returns: A started login flow: its opaque id and first step.
-func (a *AccountsLoginAPI) Begin(ctx context.Context, params *AuthLoginBeginRequest) (*AuthLoginBegun, error) {
-	req := map[string]any{"sessionId": a.sessionID}
-	if params != nil {
-		if params.AccountID != nil {
-			req["accountId"] = *params.AccountID
-		}
-		req["kind"] = params.Kind
-		if params.Method != nil {
-			req["method"] = *params.Method
-		}
-		if params.Mode != nil {
-			req["mode"] = *params.Mode
-		}
-	}
-	raw, err := a.client.Request(ctx, "session.accounts.login.begin", req)
-	if err != nil {
-		return nil, err
-	}
-	var result AuthLoginBegun
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
-// Cancel an in-flight login flow and release its resources.
-//
-// RPC method: session.accounts.login.cancel.
-//
-// Parameters: Cancel an in-flight login flow.
-func (a *AccountsLoginAPI) Cancel(ctx context.Context, params *AuthLoginCancelRequest) (*SessionAccountsLoginCancelResult, error) {
-	req := map[string]any{"sessionId": a.sessionID}
-	if params != nil {
-		req["flowId"] = params.FlowID
-	}
-	raw, err := a.client.Request(ctx, "session.accounts.login.cancel", req)
-	if err != nil {
-		return nil, err
-	}
-	var result SessionAccountsLoginCancelResult
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
-// Experimental: Login returns experimental APIs that may change or be removed.
-func (s *AccountsAPI) Login() *AccountsLoginAPI {
-	return (*AccountsLoginAPI)(s)
 }
 
 // Experimental: AgentAPI contains experimental APIs that may change or be removed.
@@ -78256,7 +78711,7 @@ type SessionRPC struct {
 	// Reuse a single struct instead of allocating one for each service on the heap.
 	common sessionAPI
 
-	Accounts             *AccountsAPI
+	Account              *AccountAPI
 	Agent                *AgentAPI
 	AutopilotObjective   *AutopilotObjectiveAPI
 	Canvas               *CanvasAPI
@@ -78627,7 +79082,7 @@ func (a *SessionRPC) Suspend(ctx context.Context) (*SessionSuspendResult, error)
 func NewSessionRPC(client *jsonrpc2.Client, sessionID string) *SessionRPC {
 	r := &SessionRPC{}
 	r.common = sessionAPI{client: client, sessionID: sessionID}
-	r.Accounts = (*AccountsAPI)(&r.common)
+	r.Account = (*AccountAPI)(&r.common)
 	r.Agent = (*AgentAPI)(&r.common)
 	r.AutopilotObjective = (*AutopilotObjectiveAPI)(&r.common)
 	r.Canvas = (*CanvasAPI)(&r.common)
@@ -79135,6 +79590,172 @@ func (a *InternalConnectorsAPI) WithdrawProjection(ctx context.Context) (*Connec
 		return nil, err
 	}
 	return &result, nil
+}
+
+// Experimental: InternalConnectorsGitHubCLIAuthorizationAPI contains experimental APIs that
+// may change or be removed.
+type InternalConnectorsGitHubCLIAuthorizationAPI internalSessionAPI
+
+// Abandon ends the flow without applying it. When gh already rotated the credential,
+// restores the session's previous credential if possible. Returns the credential the
+// session was left on after an abandoned or failed apply, or null.
+//
+// RPC method: session.connectors.gitHubCliAuthorization.abandon.
+//
+// Parameters: Identifies one GitHub CLI scope expansion.
+//
+// Returns: The resolved credential-owner state, or null when no account is available.
+// Internal: Abandon is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalConnectorsGitHubCLIAuthorizationAPI) Abandon(ctx context.Context, params *ConnectorGitHubCLIAuthorizationRequest) (*SessionAuthState, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["flowId"] = params.FlowID
+	}
+	raw, err := a.client.Request(ctx, "session.connectors.gitHubCliAuthorization.abandon", req)
+	if err != nil {
+		return nil, err
+	}
+	var result *SessionAuthState
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// Apply applies the verified GitHub CLI credential to the session. The flow ends when this
+// succeeds.
+//
+// RPC method: session.connectors.gitHubCliAuthorization.apply.
+//
+// Parameters: Identifies one GitHub CLI scope expansion.
+// Internal: Apply is part of the SDK's internal handshake/plumbing; external callers should
+// not use it.
+func (a *InternalConnectorsGitHubCLIAuthorizationAPI) Apply(ctx context.Context, params *ConnectorGitHubCLIAuthorizationRequest) (*SessionConnectorsGitHubCLIAuthorizationApplyResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["flowId"] = params.FlowID
+	}
+	raw, err := a.client.Request(ctx, "session.connectors.gitHubCliAuthorization.apply", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionConnectorsGitHubCLIAuthorizationApplyResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Begin starts `gh auth refresh` to add the Connector scopes to the session's current
+// GitHub CLI account. The selection ID must match the session's current credential. The
+// flow belongs to this connection, and closing the connection abandons it.
+//
+// RPC method: session.connectors.gitHubCliAuthorization.begin.
+//
+// Parameters: Starts GitHub CLI scope expansion for the session's current GitHub CLI
+// account.
+//
+// Returns: A started GitHub CLI scope expansion.
+// Internal: Begin is part of the SDK's internal handshake/plumbing; external callers should
+// not use it.
+func (a *InternalConnectorsGitHubCLIAuthorizationAPI) Begin(ctx context.Context, params *ConnectorGitHubCLIAuthorizationBeginRequest) (*ConnectorGitHubCLIAuthorizationBegun, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["selectionId"] = params.SelectionID
+	}
+	raw, err := a.client.Request(ctx, "session.connectors.gitHubCliAuthorization.begin", req)
+	if err != nil {
+		return nil, err
+	}
+	var result ConnectorGitHubCLIAuthorizationBegun
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Cancel requests cancellation of a running GitHub CLI authorization. Call abandon to end
+// the flow.
+//
+// RPC method: session.connectors.gitHubCliAuthorization.cancel.
+//
+// Parameters: Identifies one GitHub CLI scope expansion.
+// Internal: Cancel is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalConnectorsGitHubCLIAuthorizationAPI) Cancel(ctx context.Context, params *ConnectorGitHubCLIAuthorizationRequest) (*SessionConnectorsGitHubCLIAuthorizationCancelResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["flowId"] = params.FlowID
+	}
+	raw, err := a.client.Request(ctx, "session.connectors.gitHubCliAuthorization.cancel", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionConnectorsGitHubCLIAuthorizationCancelResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Complete waits for GitHub CLI authorization to finish and verifies that gh still uses the
+// original account. Returns the refreshed credential-source selection and credential-free
+// identity. It does not change the session credential.
+//
+// RPC method: session.connectors.gitHubCliAuthorization.complete.
+//
+// Parameters: Identifies one GitHub CLI scope expansion.
+//
+// Returns: One resolved credential owner's selection and credential-free identity.
+// Internal: Complete is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalConnectorsGitHubCLIAuthorizationAPI) Complete(ctx context.Context, params *ConnectorGitHubCLIAuthorizationRequest) (*SessionConnectorsGitHubCLIAuthorizationCompleteResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["flowId"] = params.FlowID
+	}
+	raw, err := a.client.Request(ctx, "session.connectors.gitHubCliAuthorization.complete", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionConnectorsGitHubCLIAuthorizationCompleteResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// ReadOutput reads the GitHub CLI instructions written so far. The output can contain a
+// one-time code.
+//
+// RPC method: session.connectors.gitHubCliAuthorization.readOutput.
+//
+// Parameters: Identifies one GitHub CLI scope expansion.
+//
+// Returns: Transient GitHub CLI instructions.
+// Internal: ReadOutput is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalConnectorsGitHubCLIAuthorizationAPI) ReadOutput(ctx context.Context, params *ConnectorGitHubCLIAuthorizationRequest) (*ConnectorGitHubCLIAuthorizationOutput, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["flowId"] = params.FlowID
+	}
+	raw, err := a.client.Request(ctx, "session.connectors.gitHubCliAuthorization.readOutput", req)
+	if err != nil {
+		return nil, err
+	}
+	var result ConnectorGitHubCLIAuthorizationOutput
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Experimental: GitHubCLIAuthorization returns experimental APIs that may change or be
+// removed.
+func (s *InternalConnectorsAPI) GitHubCLIAuthorization() *InternalConnectorsGitHubCLIAuthorizationAPI {
+	return (*InternalConnectorsGitHubCLIAuthorizationAPI)(s)
 }
 
 // Experimental: InternalCustomizationsAPI contains experimental APIs that may change or be

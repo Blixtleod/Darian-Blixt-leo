@@ -415,6 +415,17 @@ public final class ServerSessionsApi {
     }
 
     /**
+     * Atomically claims the in-use lock for an unused local session ID before the session is created. Internal: backs the CLI's `--new-session-id` collision check. A later create with the same ID takes over the claim, and `sessions.releaseLock` releases it.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<SessionsReserveNewResult> reserveNew(SessionsReserveNewParams params) {
+        return caller.invoke("sessions.reserveNew", params, SessionsReserveNewResult.class);
+    }
+
+    /**
      * Backfills missing summary and context fields on the supplied session metadata records.
      *
      * @apiNote This method is experimental and may change in a future version.

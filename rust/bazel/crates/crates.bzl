@@ -317,7 +317,7 @@ _NORMAL_DEPENDENCIES = {
             "parking_lot": Label("@sdk_vendor//parking_lot-0.12.5"),
             "regex": Label("@sdk_vendor//regex-1.13.2"),
             "reqwest": Label("@sdk_vendor//reqwest-0.13.5"),
-            "serde": Label("@sdk_vendor//serde-1.0.229"),
+            "serde": Label("@sdk_vendor//serde-1.0.230"),
             "serde_json": Label("@sdk_vendor//serde_json-1.0.157"),
             "tar": Label("@sdk_vendor//tar-0.4.46"),
             "tokio": Label("@sdk_vendor//tokio-1.54.1"),
@@ -1366,12 +1366,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__hashlink-0.12.2",
-        sha256 = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb",
+        name = "sdk_vendor__hashlink-0.12.3",
+        sha256 = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/hashlink/0.12.2/download"],
-        strip_prefix = "hashlink-0.12.2",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.hashlink-0.12.2.bazel"),
+        urls = ["https://static.crates.io/crates/hashlink/0.12.3/download"],
+        strip_prefix = "hashlink-0.12.3",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.hashlink-0.12.3.bazel"),
     )
 
     maybe(
@@ -2036,12 +2036,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__rand-0.10.4",
-        sha256 = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11",
+        name = "sdk_vendor__rand-0.10.5",
+        sha256 = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/rand/0.10.4/download"],
-        strip_prefix = "rand-0.10.4",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.rand-0.10.4.bazel"),
+        urls = ["https://static.crates.io/crates/rand/0.10.5/download"],
+        strip_prefix = "rand-0.10.5",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.rand-0.10.5.bazel"),
     )
 
     maybe(
@@ -2296,12 +2296,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__schannel-0.1.30",
-        sha256 = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5",
+        name = "sdk_vendor__schannel-0.1.31",
+        sha256 = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/schannel/0.1.30/download"],
-        strip_prefix = "schannel-0.1.30",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.schannel-0.1.30.bazel"),
+        urls = ["https://static.crates.io/crates/schannel/0.1.31/download"],
+        strip_prefix = "schannel-0.1.31",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.schannel-0.1.31.bazel"),
     )
 
     maybe(
@@ -2366,32 +2366,32 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__serde-1.0.229",
-        sha256 = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+        name = "sdk_vendor__serde-1.0.230",
+        sha256 = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/serde/1.0.229/download"],
-        strip_prefix = "serde-1.0.229",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.serde-1.0.229.bazel"),
+        urls = ["https://static.crates.io/crates/serde/1.0.230/download"],
+        strip_prefix = "serde-1.0.230",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.serde-1.0.230.bazel"),
     )
 
     maybe(
         http_archive,
-        name = "sdk_vendor__serde_core-1.0.229",
-        sha256 = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+        name = "sdk_vendor__serde_core-1.0.230",
+        sha256 = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/serde_core/1.0.229/download"],
-        strip_prefix = "serde_core-1.0.229",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.serde_core-1.0.229.bazel"),
+        urls = ["https://static.crates.io/crates/serde_core/1.0.230/download"],
+        strip_prefix = "serde_core-1.0.230",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.serde_core-1.0.230.bazel"),
     )
 
     maybe(
         http_archive,
-        name = "sdk_vendor__serde_derive-1.0.229",
-        sha256 = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
+        name = "sdk_vendor__serde_derive-1.0.230",
+        sha256 = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/serde_derive/1.0.229/download"],
-        strip_prefix = "serde_derive-1.0.229",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.serde_derive-1.0.229.bazel"),
+        urls = ["https://static.crates.io/crates/serde_derive/1.0.230/download"],
+        strip_prefix = "serde_derive-1.0.230",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.serde_derive-1.0.230.bazel"),
     )
 
     maybe(
@@ -3442,7 +3442,7 @@ def crate_repositories():
         struct(repo = "sdk_vendor__regex-1.13.2", is_dev_dep = False),
         struct(repo = "sdk_vendor__reqwest-0.13.5", is_dev_dep = False),
         struct(repo = "sdk_vendor__rustls-platform-verifier-0.7.1", is_dev_dep = False),
-        struct(repo = "sdk_vendor__serde-1.0.229", is_dev_dep = False),
+        struct(repo = "sdk_vendor__serde-1.0.230", is_dev_dep = False),
         struct(repo = "sdk_vendor__serde_json-1.0.157", is_dev_dep = False),
         struct(repo = "sdk_vendor__tar-0.4.46", is_dev_dep = False),
         struct(repo = "sdk_vendor__tokio-1.54.1", is_dev_dep = False),

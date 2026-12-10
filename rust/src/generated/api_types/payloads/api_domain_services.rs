@@ -1498,10 +1498,12 @@ pub struct AhpConnectionTransportMissionControl {
     pub base_url: Option<String>,
     /// Target environment identifier.
     pub environment_id: String,
+    /// Saved GitHub.com account to use for this connection's reauthorization retry.
+    pub git_hub_account_id: Option<String>,
     /// Outgoing AHP transport discriminator.
     pub kind: AhpConnectionTransportMissionControlKind,
 }
-crate::record_serde::wire_record!(AhpConnectionTransportMissionControl { base_url: "baseUrl" if is_none, environment_id: "environmentId", kind: "kind" });
+crate::record_serde::wire_record!(AhpConnectionTransportMissionControl { base_url: "baseUrl" if is_none, environment_id: "environmentId", git_hub_account_id: "gitHubAccountId" if is_none, kind: "kind" });
 
 /// Creates an inert outgoing connection under the caller's existing runtime auth owner.
 ///
@@ -4326,6 +4328,49 @@ pub struct CatalogReferenceInstallationResultOutcome {
     pub outcome: CatalogReferenceInstallationOutcome,
 }
 
+/// One unconsumed search candidate or installation plan to discard.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CatalogReleasableHandle {
+    /// Opaque handle returned by a catalog search or installation plan. Never log this value.
+    pub handle: String,
+    /// Kind of disposable handle. Selection references require catalog.select instead.
+    #[doc(hidden)]
+    pub(crate) kind: CatalogReleasableHandleKind,
+}
+
+impl std::fmt::Debug for CatalogReleasableHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CatalogReleasableHandle")
+            .field("handle", &"<redacted>")
+            .field("kind", &self.kind)
+            .finish()
+    }
+}
+
+/// Discards unconsumed catalog handles in one collection without installing anything.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CatalogReleaseHandlesRequest {
+    /// Handles to discard. Results retain this order, including repeated handles.
+    #[doc(hidden)]
+    pub(crate) handles: Vec<CatalogReleasableHandle>,
+}
+crate::record_serde::wire_record!(CatalogReleaseHandlesRequest { handles: "handles" });
+
 /// An explicit numbered-page request. SDK consumers treat the token as opaque. For bound search, the runtime unwraps an expiring owner-bound reference to the private authority token; only the runtime changes the authority token's targetPage. Legacy unbound navigation keeps its authority-issued token semantics. No snapshot stability is promised.
 ///
 /// <div class="warning">
@@ -6392,6 +6437,10 @@ pub struct ConnectorDiscoveryCatalogEntry {
     pub description: Option<String>,
     /// Display name.
     pub display_name: String,
+    /// Provider documentation HTTPS URL without userinfo, query, or fragment.
+    pub documentation: Option<String>,
+    /// Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment; connections still use the GitHub proxy.
+    pub endpoints: Option<ConnectorEndpoints>,
     /// Logo.
     pub logo: Option<String>,
     /// Name.
@@ -6403,7 +6452,7 @@ pub struct ConnectorDiscoveryCatalogEntry {
     /// Tier.
     pub tier: Option<String>,
 }
-crate::record_serde::wire_record!(ConnectorDiscoveryCatalogEntry { description: "description" if is_none, display_name: "displayName", logo: "logo" if is_none, name: "name", release_tag: "releaseTag" if is_none, status: "status", tier: "tier" if is_none });
+crate::record_serde::wire_record!(ConnectorDiscoveryCatalogEntry { description: "description" if is_none, display_name: "displayName", documentation: "documentation" if is_none, endpoints: "endpoints" if is_none, logo: "logo" if is_none, name: "name", release_tag: "releaseTag" if is_none, status: "status", tier: "tier" if is_none });
 
 /// Entries for the selected account.
 ///
@@ -6430,6 +6479,68 @@ crate::record_serde::wire_record!(ConnectorDiscoveryCatalogResult {
     refreshed_at_ms: "refreshedAtMs",
     revision: "revision"
 });
+
+/// Starts GitHub CLI scope expansion for the session's current GitHub CLI account.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorGitHubCliAuthorizationBeginRequest {
+    /// Opaque selection ID of the session's current credential. The flow fails when the session uses another credential.
+    pub selection_id: String,
+}
+crate::record_serde::wire_record!(ConnectorGitHubCliAuthorizationBeginRequest {
+    selection_id: "selectionId"
+});
+
+/// A started GitHub CLI scope expansion.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorGitHubCliAuthorizationBegun {
+    /// Opaque flow ID, owned by the session and the connection that started it.
+    pub flow_id: String,
+}
+crate::record_serde::wire_record!(ConnectorGitHubCliAuthorizationBegun { flow_id: "flowId" });
+
+/// Transient GitHub CLI instructions.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorGitHubCliAuthorizationOutput {
+    /// Output gh has written so far. It can contain a one-time code; do not persist or log it.
+    pub output: String,
+}
+crate::record_serde::wire_record!(ConnectorGitHubCliAuthorizationOutput { output: "output" });
+
+/// Identifies one GitHub CLI scope expansion.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorGitHubCliAuthorizationRequest {
+    /// Flow ID returned by begin.
+    pub flow_id: String,
+}
+crate::record_serde::wire_record!(ConnectorGitHubCliAuthorizationRequest { flow_id: "flowId" });
 
 /// Requests authoritative Connector-to-MCP reconciliation for the pinned account.
 ///
@@ -6820,6 +6931,35 @@ pub struct DebugCollectLogsInclude {
     pub shell_logs: Option<bool>,
 }
 crate::record_serde::wire_record!(DebugCollectLogsInclude { current_process_log_path: "currentProcessLogPath" if is_none, events: "events" if is_none, events_path: "eventsPath" if is_none, previous_process_log_limit: "previousProcessLogLimit" if is_none, process_log_directory: "processLogDirectory" if is_none, process_logs: "processLogs" if is_none, shell_logs: "shellLogs" if is_none });
+
+/// Collects host diagnostics without creating or looking up a live session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DebugCollectLogsForHostRequest {
+    /// Caller-provided server-local files or directories to include.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub additional_entries: Option<Vec<DebugCollectLogsEntry>>,
+    /// Child environment snapshots whose selected secrets must also be redacted. Values are not registered globally.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub additional_environments: Option<Vec<HashMap<String, String>>>,
+    /// Where the bundle should be written.
+    pub destination: DebugCollectLogsDestination,
+    /// Caller environment snapshot. Only runtime-selected sensitive values affect this collection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<HashMap<String, String>>,
+    /// Explicit diagnostic paths and selection. No session defaults are inferred.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include: Option<DebugCollectLogsInclude>,
+    /// Archive metadata and process-log selection identity, not a live session reference.
+    pub session_id: SessionId,
+}
 
 /// Options for collecting a session debug bundle with configurable redaction.
 ///
@@ -8155,6 +8295,23 @@ crate::record_serde::wire_record!(FeedbackUploadCancelResult {
     cancel_requested: "cancelRequested"
 });
 
+/// Feedback upload destination resolved from the connection's credential environment. Exactly one field is present.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedbackUploadConfigurationResult {
+    /// Validated feedback upload service origin.
+    pub api_url: Option<String>,
+    /// Fixed safe text that explains why the configured destination is invalid.
+    pub error_message: Option<String>,
+}
+crate::record_serde::wire_record!(FeedbackUploadConfigurationResult { api_url: "apiUrl" if is_none, error_message: "errorMessage" if is_none });
+
 /// Identifies the upload owned by this connection.
 ///
 /// <div class="warning">
@@ -8235,7 +8392,7 @@ pub(crate) struct FeedbackUploadReadRequest {
 }
 crate::record_serde::wire_record!(FeedbackUploadReadRequest { after_revision: "afterRevision" if is_none, operation_id: "operationId" });
 
-/// Connection-owned upload state retained until host shutdown.
+/// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
 ///
 /// <div class="warning">
 ///
@@ -8245,7 +8402,7 @@ crate::record_serde::wire_record!(FeedbackUploadReadRequest { after_revision: "a
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FeedbackUploadSnapshot {
-    /// Opaque identifier scoped to the launch-authorized owner.
+    /// Opaque identifier scoped to the owning connection.
     pub operation_id: String,
     /// Present exactly when the operation is terminal.
     #[doc(hidden)]
@@ -8257,6 +8414,29 @@ pub(crate) struct FeedbackUploadSnapshot {
     pub revision: i64,
 }
 crate::record_serde::wire_record!(FeedbackUploadSnapshot { operation_id: "operationId", outcome: "outcome" if is_none, progress: "progress", revision: "revision" });
+
+/// Fresh consent to upload one saved CLI feedback archive with one saved GitHub.com account of this connection's original account owner.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedbackUploadStartForAccountRequest {
+    /// True only after the user has reviewed and affirmatively accepted the upload disclosure.
+    pub affirmative_consent: bool,
+    /// Path of the saved gzip-compressed tar archive to upload. The runtime never deletes it.
+    pub archive_path: String,
+    /// Opaque credential selector returned by account.getAllUsers.
+    pub selection_id: String,
+}
+crate::record_serde::wire_record!(FeedbackUploadStartForAccountRequest {
+    affirmative_consent: "affirmativeConsent",
+    archive_path: "archivePath",
+    selection_id: "selectionId"
+});
 
 /// Fresh consent to upload the one archive and account authorized at host launch.
 ///
@@ -18582,7 +18762,7 @@ pub struct AhpConnectionLogsOpenResult {
 }
 crate::record_serde::wire_record!(AhpConnectionLogsOpenResult { log_id: "logId" });
 
-/// Connection-owned upload state retained until host shutdown.
+/// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
 ///
 /// <div class="warning">
 ///
@@ -18592,7 +18772,7 @@ crate::record_serde::wire_record!(AhpConnectionLogsOpenResult { log_id: "logId" 
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FeedbackUploadStartResult {
-    /// Opaque identifier scoped to the launch-authorized owner.
+    /// Opaque identifier scoped to the owning connection.
     pub operation_id: String,
     /// Present exactly when the operation is terminal.
     #[doc(hidden)]
@@ -18605,7 +18785,47 @@ pub(crate) struct FeedbackUploadStartResult {
 }
 crate::record_serde::wire_record!(FeedbackUploadStartResult { operation_id: "operationId", outcome: "outcome" if is_none, progress: "progress", revision: "revision" });
 
-/// Connection-owned upload state retained until host shutdown.
+/// Feedback upload destination resolved from the connection's credential environment. Exactly one field is present.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedbackUploadGetConfigurationResult {
+    /// Validated feedback upload service origin.
+    pub api_url: Option<String>,
+    /// Fixed safe text that explains why the configured destination is invalid.
+    pub error_message: Option<String>,
+}
+crate::record_serde::wire_record!(FeedbackUploadGetConfigurationResult { api_url: "apiUrl" if is_none, error_message: "errorMessage" if is_none });
+
+/// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedbackUploadStartForAccountResult {
+    /// Opaque identifier scoped to the owning connection.
+    pub operation_id: String,
+    /// Present exactly when the operation is terminal.
+    #[doc(hidden)]
+    pub(crate) outcome: Option<FeedbackUploadOutcome>,
+    /// Current local upload progress.
+    #[doc(hidden)]
+    pub(crate) progress: FeedbackUploadProgress,
+    /// Monotonically increasing revision of the local snapshot.
+    pub revision: i64,
+}
+crate::record_serde::wire_record!(FeedbackUploadStartForAccountResult { operation_id: "operationId", outcome: "outcome" if is_none, progress: "progress", revision: "revision" });
+
+/// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
 ///
 /// <div class="warning">
 ///
@@ -18615,7 +18835,7 @@ crate::record_serde::wire_record!(FeedbackUploadStartResult { operation_id: "ope
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FeedbackUploadReadResult {
-    /// Opaque identifier scoped to the launch-authorized owner.
+    /// Opaque identifier scoped to the owning connection.
     pub operation_id: String,
     /// Present exactly when the operation is terminal.
     #[doc(hidden)]
@@ -19265,6 +19485,16 @@ pub type UIElicitationResponseContent = HashMap<String, serde_json::Value>;
 ///
 /// </div>
 pub type AhpConnectionsAuthenticateResult = Vec<AhpConnectionResourceAuthResult>;
+
+/// Whether each matching unconsumed handle was removed, in request order.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type CatalogReleaseHandlesResult = Vec<bool>;
 
 /// Indicates whether the command was accepted into the local execution queue.
 ///
@@ -22335,6 +22565,43 @@ pub enum CatalogReferenceInstallationResult {
     NegotiationRefused(CatalogNegotiationRefusedError),
     InvalidRequest(CatalogInvalidRequestError),
     NetworkFailure(CatalogNetworkFailureError),
+}
+
+/// Kind of unconsumed catalog handle to discard.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum CatalogReleasableHandleKind {
+    /// A search candidate handle.
+    #[serde(rename = "candidate")]
+    Candidate,
+    /// An installation plan handle.
+    #[serde(rename = "plan")]
+    Plan,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for CatalogReleasableHandleKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "CatalogReleasableHandleKind",
+            &["candidate", "plan", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Candidate,
+            1 => Self::Plan,
+            _ => Self::Unknown,
+        })
+    }
 }
 
 /// Outcome of catalog.getGeneratedFeed: the feed with its entries, or one typed refusal. An entry that cannot be presented never fails the feed.

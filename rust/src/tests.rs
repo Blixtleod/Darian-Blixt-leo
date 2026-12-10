@@ -1793,6 +1793,7 @@ fn in_process_auth_args_carry_the_native_entra_descriptor() {
     );
     let cli = StartupOptions {
         in_process_cli_host: true,
+        in_process_auth_directory: Some("/home/user/.copilot".to_owned()),
         ..sdk
     };
     assert_eq!(
@@ -1802,6 +1803,24 @@ fn in_process_auth_args_carry_the_native_entra_descriptor() {
             "--entra-client-id=cli-client",
             "--entra-mats-app-name=copilot-cli",
             "--entra-one-auth-application-id=native-application",
+            "--auth-config-dir=/home/user/.copilot",
+        ]
+    );
+}
+
+#[test]
+fn in_process_cli_process_args_carry_the_allocator_and_broker_flags() {
+    assert!(Client::in_process_cli_process_args(&StartupOptions::default()).is_empty());
+    let cli = StartupOptions {
+        in_process_cli_allocator_release: true,
+        in_process_cli_debug_entra_broker_url: Some("http://127.0.0.1:9/broker".to_owned()),
+        ..StartupOptions::default()
+    };
+    assert_eq!(
+        Client::in_process_cli_process_args(&cli),
+        [
+            "--cli-allocator-release",
+            "--cli-debug-entra-broker-url=http://127.0.0.1:9/broker",
         ]
     );
 }
@@ -1826,10 +1845,19 @@ async fn cli_startup_auth_rejects_another_credential_or_transport() {
         in_process_cli_host: true,
         ..Default::default()
     };
+    let spawned_auth_directory = StartupOptions {
+        transport: Transport::SpawnedStdio(SpawnedProcessOptions::default()),
+        in_process_auth_directory: Some("account".to_owned()),
+        ..Default::default()
+    };
     for (options, message) in [
         (with_token, "cannot be combined with another credential"),
         (with_owner, "cannot be combined with another credential"),
         (spawned_cli_host, "requires SDK-owned in-process startup"),
+        (
+            spawned_auth_directory,
+            "requires SDK-owned in-process startup",
+        ),
     ] {
         let error = Client::start_with_options(options, None, None)
             .await

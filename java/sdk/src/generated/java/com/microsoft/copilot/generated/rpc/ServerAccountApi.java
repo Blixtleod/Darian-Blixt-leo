@@ -24,14 +24,17 @@ public final class ServerAccountApi {
 
     /** API methods for the {@code account.authProvider} sub-namespace. */
     public final ServerAccountAuthProviderApi authProvider;
-    /** API methods for the {@code account.deviceCodeLogin} sub-namespace. */
-    final ServerAccountDeviceCodeLoginApi deviceCodeLogin;
+    /** API methods for the {@code account.authenticate} sub-namespace. */
+    public final ServerAccountAuthenticateApi authenticate;
+    /** API methods for the {@code account.webReauthorize} sub-namespace. */
+    final ServerAccountWebReauthorizeApi webReauthorize;
 
     /** @param caller the RPC transport function */
     ServerAccountApi(RpcCaller caller) {
         this.caller = caller;
         this.authProvider = new ServerAccountAuthProviderApi(caller);
-        this.deviceCodeLogin = new ServerAccountDeviceCodeLoginApi(caller);
+        this.authenticate = new ServerAccountAuthenticateApi(caller);
+        this.webReauthorize = new ServerAccountWebReauthorizeApi(caller);
     }
 
     /**
@@ -107,7 +110,7 @@ public final class ServerAccountApi {
     }
 
     /**
-     * Lists the calling connection's shared accounts, including saved identities with unavailable credentials. Returns one credential-free row per account, without session-specific state.
+     * Lists the calling connection's saved accounts, including identities with unavailable credentials. Does not include external credentials or session-specific state.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
@@ -135,8 +138,8 @@ public final class ServerAccountApi {
      * @since 1.0.0
      */
     @CopilotExperimental
-    public CompletableFuture<AccountLogoutResult> logout(AccountLogoutParams params) {
-        return caller.invoke("account.logout", params, AccountLogoutResult.class);
+    public CompletableFuture<Void> logout(AccountLogoutParams params) {
+        return caller.invoke("account.logout", params, Void.class);
     }
 
     /**

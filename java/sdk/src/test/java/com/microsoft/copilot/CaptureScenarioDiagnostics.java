@@ -51,8 +51,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * Only throwable JUL records from {@code com.microsoft.copilot.} accepted by
  * existing root console handlers are captured. Logger levels, original filters,
  * non-console handlers, unrelated records, and raw stdout/stderr are unchanged.
- * Every withheld diagnostic is written and synced before it is quieted.
- * Existing strict exception assertions still execute normally.
+ * Every withheld diagnostic is written before it is quieted. Existing strict
+ * exception assertions still execute normally.
  *
  * <p>
  * Journals, unfiltered child stdout/stderr, and the final invocation verdict

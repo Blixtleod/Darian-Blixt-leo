@@ -8187,6 +8187,40 @@ impl SessionsReloadPluginHooksOptions {
 #[serde(rename_all = "camelCase")]
 pub struct SessionsReloadPluginHooksResult {}
 
+/// Caller-supplied session ID to reserve for a new local session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionsReserveNewRequest {
+    /// Session ID to reserve
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionsReserveNewRequest {
+    session_id: "sessionId"
+});
+
+/// Outcome of reserving a caller-supplied session ID.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionsReserveNewResult {
+    /// True when this process now holds the in-use lock for the unused session ID. False when the ID already has persisted history or a live owner.
+    pub reserved: bool,
+}
+crate::record_serde::wire_record!(SessionsReserveNewResult {
+    reserved: "reserved"
+});
+
 /// Session ID whose pending events should be flushed to disk.
 ///
 /// <div class="warning">
@@ -14774,11 +14808,11 @@ crate::record_serde::wire_record!(SessionGitHubAuthWaitForStaffModeActivationPar
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub struct SessionAccountsGetActiveParams {
+pub struct SessionAccountGetActiveParams {
     /// Target session identifier
     pub session_id: SessionId,
 }
-crate::record_serde::wire_record!(SessionAccountsGetActiveParams {
+crate::record_serde::wire_record!(SessionAccountGetActiveParams {
     session_id: "sessionId"
 });
 
@@ -14791,11 +14825,11 @@ crate::record_serde::wire_record!(SessionAccountsGetActiveParams {
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub struct SessionAccountsLastErrorsParams {
+pub struct SessionAccountLastErrorsParams {
     /// Target session identifier
     pub session_id: SessionId,
 }
-crate::record_serde::wire_record!(SessionAccountsLastErrorsParams {
+crate::record_serde::wire_record!(SessionAccountLastErrorsParams {
     session_id: "sessionId"
 });
 
@@ -14808,30 +14842,13 @@ crate::record_serde::wire_record!(SessionAccountsLastErrorsParams {
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub struct SessionAccountsLogoutParams {
+pub struct SessionAccountLogoutParams {
     /// Target session identifier
     pub session_id: SessionId,
 }
-crate::record_serde::wire_record!(SessionAccountsLogoutParams {
+crate::record_serde::wire_record!(SessionAccountLogoutParams {
     session_id: "sessionId"
 });
-
-/// A started login flow: its opaque id and first step.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionAccountsLoginBeginResult {
-    /// Opaque flow id used to advance or cancel this login.
-    pub flow_id: String,
-    /// The first step of the flow.
-    pub step: AuthLoginStep,
-}
 
 /// Result of collecting a session debug bundle.
 ///
@@ -17747,6 +17764,60 @@ pub struct SessionConnectorsWithdrawProjectionResult {
     pub runtime_servers: Vec<ConnectorRuntimeStatus>,
 }
 crate::record_serde::wire_record!(SessionConnectorsWithdrawProjectionResult { account_id: "accountId" if is_none, api_version: "apiVersion", authorization_requirement: "authorizationRequirement" if is_none, availability: "availability", catalog: "catalog" if is_none, pending_connections: "pendingConnections", runtime_servers: "runtimeServers" });
+
+/// A started GitHub CLI scope expansion.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionConnectorsGitHubCliAuthorizationBeginResult {
+    /// Opaque flow ID, owned by the session and the connection that started it.
+    pub flow_id: String,
+}
+crate::record_serde::wire_record!(SessionConnectorsGitHubCliAuthorizationBeginResult {
+    flow_id: "flowId"
+});
+
+/// Transient GitHub CLI instructions.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionConnectorsGitHubCliAuthorizationReadOutputResult {
+    /// Output gh has written so far. It can contain a one-time code; do not persist or log it.
+    pub output: String,
+}
+crate::record_serde::wire_record!(SessionConnectorsGitHubCliAuthorizationReadOutputResult {
+    output: "output"
+});
+
+/// One resolved credential owner's selection and credential-free identity.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionConnectorsGitHubCliAuthorizationCompleteResult {
+    /// Public identity from the same resolved account. Contains no credential.
+    pub auth_info: AuthIdentity,
+    /// Opaque credential-source identity, independent of Copilot user metadata.
+    pub selection_id: String,
+}
+crate::record_serde::wire_record!(SessionConnectorsGitHubCliAuthorizationCompleteResult {
+    auth_info: "authInfo",
+    selection_id: "selectionId"
+});
 
 /// Identifies the target session.
 ///
@@ -22190,7 +22261,7 @@ pub type SessionGitHubAuthWaitForStaffModeActivationResult = bool;
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-pub type SessionAccountsGetActiveResult = Option<Account>;
+pub type SessionAccountGetActiveResult = Option<Account>;
 
 /// Validation errors from the most recent authentication attempt.
 ///
@@ -22200,17 +22271,7 @@ pub type SessionAccountsGetActiveResult = Option<Account>;
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-pub type SessionAccountsLastErrorsResult = Vec<AuthValidationError>;
-
-/// Whether other signed-in accounts remain. Returns false when there is no active account to log out.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-pub type SessionAccountsLogoutResult = bool;
+pub type SessionAccountLastErrorsResult = Vec<AuthValidationError>;
 
 /// Session account selection, or null.
 ///
@@ -22221,6 +22282,16 @@ pub type SessionAccountsLogoutResult = bool;
 ///
 /// </div>
 pub type SessionConnectorsGetAccountResult = Option<ConnectorSessionAccount>;
+
+/// The resolved credential-owner state, or null when no account is available.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type SessionConnectorsGitHubCliAuthorizationAbandonResult = Option<SessionAuthState>;
 
 /// Current retained policy event payload, or null before policy resolution.
 ///

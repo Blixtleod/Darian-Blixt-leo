@@ -46,7 +46,7 @@ public sealed partial class ClientSessionLifetimeTests
     {
         await using var server = await FakeCopilotServer.StartAsync();
         server.ResponseFactory = request => request.Method == "account.logout"
-            ? new Dictionary<string, object?> { ["hasMoreUsers"] = false }
+            ? null
             : throw new InvalidOperationException($"Unexpected account request '{request.Method}'.");
         await using var client = new CopilotClient(new CopilotClientOptions
         {
@@ -115,7 +115,7 @@ public sealed partial class ClientSessionLifetimeTests
         server.ResponseFactory = request => request.Method switch
         {
             "account.getCurrentAuth" => new Dictionary<string, object?> { ["authInfo"] = identity.RootElement },
-            "account.logout" => new Dictionary<string, object?> { ["hasMoreUsers"] = false },
+            "account.logout" => null,
             _ => throw new InvalidOperationException($"Unexpected account request '{request.Method}'."),
         };
         await using var client = new CopilotClient(new CopilotClientOptions
@@ -127,9 +127,7 @@ public sealed partial class ClientSessionLifetimeTests
         server.ClearRequests();
 
         var current = await client.Rpc.Account.GetCurrentAuthAsync();
-        var result = await client.Rpc.Account.LogoutAsync(authInfo: current.AuthInfo);
-
-        Assert.False(result.HasMoreUsers);
+        await client.Rpc.Account.LogoutAsync(authInfo: current.AuthInfo);
         var logout = server.Requests.Single(request => request.Method == "account.logout");
         AssertJsonEqual(identity.RootElement.GetRawText(), logout.Params.GetProperty("authInfo"));
     }

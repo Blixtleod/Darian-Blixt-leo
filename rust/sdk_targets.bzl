@@ -363,7 +363,7 @@ _LOCAL_RUNTIME_DEPS = [
     "@vendor__libloading-0.9.1//:libloading",
     "@vendor__parking_lot-0.12.5//:parking_lot",
     "@vendor__regex-1.13.2//:regex",
-    "@vendor__serde-1.0.229//:serde",
+    "@vendor__serde-1.0.230//:serde",
     "@vendor__serde_json-1.0.157//:serde_json",
     "@vendor//tokio",
     "@vendor__tokio-stream-0.1.19//:tokio_stream",

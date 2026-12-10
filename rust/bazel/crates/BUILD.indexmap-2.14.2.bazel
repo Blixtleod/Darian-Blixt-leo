@@ -67,6 +67,6 @@ rust_library(
     deps = [
         "@sdk_vendor__equivalent-1.0.3//:equivalent",
         "@sdk_vendor__hashbrown-0.17.2//:hashbrown",
-        "@sdk_vendor__serde_core-1.0.229//:serde_core",
+        "@sdk_vendor__serde_core-1.0.230//:serde_core",
     ],
 )

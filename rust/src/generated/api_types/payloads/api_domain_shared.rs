@@ -641,185 +641,6 @@ crate::record_serde::wire_record!(AuthIdentityMetadata {
     r#type: "type"
 });
 
-/// A credential-free account choice after sign-in.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginAccount {
-    /// Opaque identifier supplied to the next login step to select this account.
-    pub account_id: String,
-    /// Host coordinate owned by the selected account's provider.
-    pub host: String,
-    /// Provider kind that owns this account choice.
-    pub kind: AccountKind,
-    /// Human-readable login for the account choice.
-    pub login: String,
-}
-crate::record_serde::wire_record!(AuthLoginAccount {
-    account_id: "accountId",
-    host: "host",
-    kind: "kind",
-    login: "login"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepOpenUrl {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepOpenUrlKind,
-    /// Authorize URL the consumer should open in a browser (consumer-driven browser-open).
-    pub url: String,
-}
-crate::record_serde::wire_record!(AuthLoginStepOpenUrl {
-    kind: "kind",
-    url: "url"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepInputRequired {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepInputRequiredKind,
-    /// Prompt for the value the provider needs; the consumer supplies it as advance input (e.g. a GitHub Enterprise Cloud host, *.ghe.com).
-    pub prompt: String,
-}
-crate::record_serde::wire_record!(AuthLoginStepInputRequired {
-    kind: "kind",
-    prompt: "prompt"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepAwaiting {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepAwaitingKind,
-}
-crate::record_serde::wire_record!(AuthLoginStepAwaiting { kind: "kind" });
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepNeedsInteraction {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepNeedsInteractionKind,
-}
-crate::record_serde::wire_record!(AuthLoginStepNeedsInteraction { kind: "kind" });
-
-/// Result of an interactive login flow. Pending consent or account selection is not terminal.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginResultDto {
-    /// Available accounts when sign-in is awaiting account selection, ordered with Microsoft 365 first.
-    pub accounts: Option<Vec<AuthLoginAccount>>,
-    /// Host that was signed in, when completed.
-    pub host: Option<String>,
-    /// Login that was signed in, when completed.
-    pub login: Option<String>,
-    /// Current disposition of the login, including pending user decisions.
-    pub status: AuthLoginResultStatus,
-}
-crate::record_serde::wire_record!(AuthLoginResultDto { accounts: "accounts" if is_none, host: "host" if is_none, login: "login" if is_none, status: "status" });
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepCompleted {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepCompletedKind,
-    /// Login result. When status is needs-plaintext-consent or needs-account-selection, advance with the user's decision to continue.
-    pub result: AuthLoginResultDto,
-}
-crate::record_serde::wire_record!(AuthLoginStepCompleted {
-    kind: "kind",
-    result: "result"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepError {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepErrorKind,
-    /// Human-readable failure message.
-    pub message: String,
-}
-crate::record_serde::wire_record!(AuthLoginStepError {
-    kind: "kind",
-    message: "message"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepDeviceCode {
-    /// Seconds until the one-time code expires, measured from when this step was produced. Consumers can show a countdown or pick their own timeout instead of blocking until the provider rejects the code.
-    pub expires_in: i64,
-    /// Minimum seconds between authorization polls required by the provider. The runtime performs the polling itself for the duration of the single `advance` call, so this is informational (for example to drive a progress indicator); repeating `advance` is rejected as already advancing.
-    pub interval: i64,
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepDeviceCodeKind,
-    /// One-time code the user enters at the verification URI.
-    pub user_code: String,
-    /// Page where the user enters the one-time code (consumer-driven browser-open).
-    pub verification_uri: String,
-}
-crate::record_serde::wire_record!(AuthLoginStepDeviceCode {
-    expires_in: "expiresIn",
-    interval: "interval",
-    kind: "kind",
-    user_code: "userCode",
-    verification_uri: "verificationUri"
-});
-
 /// Validation error from an authentication attempt.
 ///
 /// <div class="warning">
@@ -2173,6 +1994,30 @@ crate::record_serde::wire_record!(ConnectorAuthorizationRequirement {
     scope: "scope"
 });
 
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorEndpointsSingle {
+    /// Whether the catalog declares one upstream URL or a region/provider site map.
+    pub kind: ConnectorEndpointsSingleKind,
+    /// Canonical upstream MCP HTTPS URL without userinfo, query, or fragment.
+    pub url: String,
+}
+crate::record_serde::wire_record!(ConnectorEndpointsSingle {
+    kind: "kind",
+    url: "url"
+});
+
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorEndpointsRegional {
+    /// Whether the catalog declares one upstream URL or a region/provider site map.
+    pub kind: ConnectorEndpointsRegionalKind,
+    /// Canonical upstream MCP HTTPS URLs without userinfo, query, or fragment, keyed by region/provider site code.
+    pub regions: HashMap<String, String>,
+}
+crate::record_serde::wire_record!(ConnectorEndpointsRegional {
+    kind: "kind",
+    regions: "regions"
+});
+
 /// Credential-free Connector catalog entry.
 ///
 /// <div class="warning">
@@ -2187,6 +2032,10 @@ pub struct ConnectorCatalogEntry {
     pub description: Option<String>,
     /// Untrusted display label from the service.
     pub display_name: String,
+    /// Provider documentation HTTPS URL without userinfo, query, or fragment.
+    pub documentation: Option<String>,
+    /// Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment; connections still use the GitHub proxy.
+    pub endpoints: Option<ConnectorEndpoints>,
     /// Optional catalog logo.
     pub logo: Option<String>,
     /// Canonical Connector name used by lifecycle methods.
@@ -2200,7 +2049,7 @@ pub struct ConnectorCatalogEntry {
     /// Optional catalog tier.
     pub tier: Option<String>,
 }
-crate::record_serde::wire_record!(ConnectorCatalogEntry { description: "description" if is_none, display_name: "displayName", logo: "logo" if is_none, name: "name", release_tag: "releaseTag" if is_none, runtime_server_ids: "runtimeServerIds", status: "status", tier: "tier" if is_none });
+crate::record_serde::wire_record!(ConnectorCatalogEntry { description: "description" if is_none, display_name: "displayName", documentation: "documentation" if is_none, endpoints: "endpoints" if is_none, logo: "logo" if is_none, name: "name", release_tag: "releaseTag" if is_none, runtime_server_ids: "runtimeServerIds", status: "status", tier: "tier" if is_none });
 
 /// Validated Connector catalog snapshot cached by the session.
 ///
@@ -6375,12 +6224,14 @@ crate::record_serde::wire_record!(SandboxConfigUserPolicyNetwork { allowed_hosts
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct SandboxConfigUserPolicySeatbelt {
-    /// Exact macOS Mach service names that sandboxed processes may look up. Patterns are not supported.
+    /// Additional macOS Mach service names or dot-terminated prefixes ending in .* that sandboxed processes may look up.
     pub extra_mach_lookups: Option<Vec<String>>,
+    /// Additional macOS Mach service names or dot-terminated prefixes ending in .* that sandboxed processes may register globally.
+    pub extra_mach_registers: Option<Vec<String>>,
     /// Whether the macOS seatbelt profile may access the keychain.
     pub keychain_access: Option<bool>,
 }
-crate::record_serde::wire_record!(SandboxConfigUserPolicySeatbelt { extra_mach_lookups: "extraMachLookups" if is_none, keychain_access: "keychainAccess" if is_none });
+crate::record_serde::wire_record!(SandboxConfigUserPolicySeatbelt { extra_mach_lookups: "extraMachLookups" if is_none, extra_mach_registers: "extraMachRegisters" if is_none, keychain_access: "keychainAccess" if is_none });
 
 /// User-managed sandbox policy fragment merged into the auto-discovered base policy.
 ///
@@ -8281,210 +8132,6 @@ impl<'de> Deserialize<'de> for ProviderConfigWireApi {
     }
 }
 
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepOpenUrlKind {
-    #[serde(rename = "open-url")]
-    #[default]
-    OpenUrl,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepOpenUrlKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepOpenUrlKind",
-            &["open-url"],
-            None,
-        )?;
-        Ok(Self::OpenUrl)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepInputRequiredKind {
-    #[serde(rename = "input-required")]
-    #[default]
-    InputRequired,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepInputRequiredKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepInputRequiredKind",
-            &["input-required"],
-            None,
-        )?;
-        Ok(Self::InputRequired)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepAwaitingKind {
-    #[serde(rename = "awaiting")]
-    #[default]
-    Awaiting,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepAwaitingKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepAwaitingKind",
-            &["awaiting"],
-            None,
-        )?;
-        Ok(Self::Awaiting)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepNeedsInteractionKind {
-    #[serde(rename = "needs-interaction")]
-    #[default]
-    NeedsInteraction,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepNeedsInteractionKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepNeedsInteractionKind",
-            &["needs-interaction"],
-            None,
-        )?;
-        Ok(Self::NeedsInteraction)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepCompletedKind {
-    #[serde(rename = "completed")]
-    #[default]
-    Completed,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepCompletedKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepCompletedKind",
-            &["completed"],
-            None,
-        )?;
-        Ok(Self::Completed)
-    }
-}
-
-/// Disposition of a login attempt, including pending user decisions.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginResultStatus {
-    /// The credential was persisted and the selected account is signed in.
-    #[serde(rename = "completed")]
-    Completed,
-    /// Persistence needs explicit consent to store the token in plaintext.
-    #[serde(rename = "needs-plaintext-consent")]
-    NeedsPlaintextConsent,
-    /// Credentials are saved; select an account using a returned accountId as advance input to complete sign-in.
-    #[serde(rename = "needs-account-selection")]
-    NeedsAccountSelection,
-    /// The user declined plaintext persistence.
-    #[serde(rename = "declined")]
-    Declined,
-    /// Unknown variant for forward compatibility.
-    #[default]
-    #[serde(other)]
-    Unknown,
-}
-impl<'de> Deserialize<'de> for AuthLoginResultStatus {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let index = crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginResultStatus",
-            &[
-                "completed",
-                "needs-plaintext-consent",
-                "needs-account-selection",
-                "declined",
-                "Unknown",
-            ],
-            Some(4),
-        )?;
-        Ok(match index {
-            0 => Self::Completed,
-            1 => Self::NeedsPlaintextConsent,
-            2 => Self::NeedsAccountSelection,
-            3 => Self::Declined,
-            _ => Self::Unknown,
-        })
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepErrorKind {
-    #[serde(rename = "error")]
-    #[default]
-    Error,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepErrorKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepErrorKind",
-            &["error"],
-            None,
-        )?;
-        Ok(Self::Error)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepDeviceCodeKind {
-    #[serde(rename = "device-code")]
-    #[default]
-    DeviceCode,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepDeviceCodeKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepDeviceCodeKind",
-            &["device-code"],
-            None,
-        )?;
-        Ok(Self::DeviceCode)
-    }
-}
-
-/// One step in an interactive login flow. The consumer acts on the step and calls advance to proceed. Browser-open is encoded as two distinct steps by design: `open-url` is CONSUMER-driven (the provider surfaces the authorize URL and the consumer opens it — github.com/GHEC web), while `needs-interaction` is PROVIDER-driven (the provider opens the browser or broker UI itself and does not surface a URL — Entra). A device-code flow surfaces its one-time code as `device-code`; the consumer shows the code, may open the verification URI, and calls advance, which resolves once the user has authorized the device.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum AuthLoginStep {
-    OpenUrl(AuthLoginStepOpenUrl),
-    InputRequired(AuthLoginStepInputRequired),
-    Awaiting(AuthLoginStepAwaiting),
-    NeedsInteraction(AuthLoginStepNeedsInteraction),
-    Completed(AuthLoginStepCompleted),
-    Error(AuthLoginStepError),
-    DeviceCode(AuthLoginStepDeviceCode),
-}
-
 /// Outcome of applying the session-idle Autopilot continuation policy.
 ///
 /// <div class="warning">
@@ -10198,6 +9845,59 @@ impl<'de> Deserialize<'de> for ConnectorAvailability {
             _ => Self::Unknown,
         })
     }
+}
+
+/// Whether the catalog declares one upstream URL or a region/provider site map.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum ConnectorEndpointsSingleKind {
+    #[serde(rename = "single")]
+    #[default]
+    Single,
+}
+impl<'de> Deserialize<'de> for ConnectorEndpointsSingleKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "ConnectorEndpointsSingleKind",
+            &["single"],
+            None,
+        )?;
+        Ok(Self::Single)
+    }
+}
+
+/// Whether the catalog declares one upstream URL or a region/provider site map.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum ConnectorEndpointsRegionalKind {
+    #[serde(rename = "regional")]
+    #[default]
+    Regional,
+}
+impl<'de> Deserialize<'de> for ConnectorEndpointsRegionalKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "ConnectorEndpointsRegionalKind",
+            &["regional"],
+            None,
+        )?;
+        Ok(Self::Regional)
+    }
+}
+
+/// Canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment, normalized from catalog metadata. A one-entry region map remains regional. Informational only, never a connection routing setting.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ConnectorEndpoints {
+    Single(ConnectorEndpointsSingle),
+    Regional(ConnectorEndpointsRegional),
 }
 
 /// Authoritative service connection state for one Connector.

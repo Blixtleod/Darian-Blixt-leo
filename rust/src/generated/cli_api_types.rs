@@ -58,6 +58,8 @@ pub mod rpc_methods {
     pub const MODELS_HOSTAUTOAVAILABILITY: &str = "models.hostAutoAvailability";
     /// `providersSource.addModel`
     pub const PROVIDERSSOURCE_ADDMODEL: &str = "providersSource.addModel";
+    /// `catalog.releaseHandles`
+    pub const CATALOG_RELEASEHANDLES: &str = "catalog.releaseHandles";
     /// `agents.getBuiltins`
     pub const AGENTS_GETBUILTINS: &str = "agents.getBuiltins";
     /// `agents.getAvailableBuiltins`
@@ -361,10 +363,12 @@ pub struct AhpConnectionTransportMissionControl {
     pub base_url: Option<String>,
     /// Target environment identifier.
     pub environment_id: String,
+    /// Saved GitHub.com account to use for this connection's reauthorization retry.
+    pub git_hub_account_id: Option<String>,
     /// Outgoing AHP transport discriminator.
     pub kind: AhpConnectionTransportMissionControlKind,
 }
-crate::record_serde::wire_record!(AhpConnectionTransportMissionControl { base_url: "baseUrl" if is_none, environment_id: "environmentId", kind: "kind" });
+crate::record_serde::wire_record!(AhpConnectionTransportMissionControl { base_url: "baseUrl" if is_none, environment_id: "environmentId", git_hub_account_id: "gitHubAccountId" if is_none, kind: "kind" });
 
 /// Creates an inert outgoing connection under the caller's existing runtime auth owner.
 ///
@@ -1231,6 +1235,47 @@ pub struct CafeMetricsStartResult {
     pub started: bool,
 }
 crate::record_serde::wire_record!(CafeMetricsStartResult { reason: "reason" if is_none, started: "started" });
+
+/// One unconsumed search candidate or installation plan to discard.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogReleasableHandle {
+    /// Opaque handle returned by a catalog search or installation plan. Never log this value.
+    pub handle: String,
+    /// Kind of disposable handle. Selection references require catalog.select instead.
+    pub kind: CatalogReleasableHandleKind,
+}
+
+impl std::fmt::Debug for CatalogReleasableHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CatalogReleasableHandle")
+            .field("handle", &"<redacted>")
+            .field("kind", &self.kind)
+            .finish()
+    }
+}
+
+/// Discards unconsumed catalog handles in one collection without installing anything.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct CatalogReleaseHandlesRequest {
+    /// Handles to discard. Results retain this order, including repeated handles.
+    pub handles: Vec<CatalogReleasableHandle>,
+}
+crate::record_serde::wire_record!(CatalogReleaseHandlesRequest { handles: "handles" });
 
 /// Event payload with its binary-asset references resolved to inline data.
 ///
@@ -3401,6 +3446,16 @@ pub type AhpConnectionsAuthenticateResult = Vec<AhpConnectionResourceAuthResult>
 /// </div>
 pub type ModelsHostAutoAvailabilityResult = bool;
 
+/// Whether each matching unconsumed handle was removed, in request order.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub type CatalogReleaseHandlesResult = Vec<bool>;
+
 /// Whether the credential operation succeeded.
 ///
 /// <div class="warning">
@@ -4234,6 +4289,43 @@ impl<'de> Deserialize<'de> for CafeMetricsStartRefusal {
             0 => Self::Offline,
             1 => Self::UnsupportedPlatform,
             2 => Self::AlreadyStarted,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Kind of unconsumed catalog handle to discard.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum CatalogReleasableHandleKind {
+    /// A search candidate handle.
+    #[serde(rename = "candidate")]
+    Candidate,
+    /// An installation plan handle.
+    #[serde(rename = "plan")]
+    Plan,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for CatalogReleasableHandleKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "CatalogReleasableHandleKind",
+            &["candidate", "plan", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Candidate,
+            1 => Self::Plan,
             _ => Self::Unknown,
         })
     }

@@ -27,6 +27,10 @@ mod canvas_dispatch;
 #[cfg(feature = "local-runtime")]
 #[doc(hidden)]
 pub mod cli_host;
+/// Sessionless diagnostic collection without full runtime host startup.
+#[cfg(all(copilot_cli_host, feature = "runtime", feature = "in-process"))]
+#[doc(hidden)]
+pub mod diagnostics;
 /// Local process discovery for in-process SDK hosts.
 #[cfg(feature = "in-process")]
 pub mod discovery;
@@ -768,6 +772,24 @@ struct StartupOptions {
     /// no value, so the runtime reads it as empty, not from the host process.
     #[doc(hidden)]
     pub in_process_auth_token_env_unset: bool,
+    /// Directory of the runtime's own account state, when it differs from
+    /// [`Self::base_directory`].
+    ///
+    /// Only used with SDK-owned in-process startup.
+    #[doc(hidden)]
+    pub in_process_auth_directory: Option<String>,
+    /// Process state the Copilot CLI host applies when the runtime starts:
+    /// the root of its bundled binaries and assets, the allocator release for
+    /// a long-running host, the host version in the process user agent, and
+    /// the debug Entra broker URL. These are process-wide.
+    #[doc(hidden)]
+    pub in_process_cli_bundle_root: Option<PathBuf>,
+    #[doc(hidden)]
+    pub in_process_cli_allocator_release: bool,
+    #[doc(hidden)]
+    pub in_process_cli_process_version: Option<String>,
+    #[doc(hidden)]
+    pub in_process_cli_debug_entra_broker_url: Option<String>,
     /// Give [`Self::entra`] to the runtime's own manager at startup, so the
     /// runtime's process account uses this client's Entra app.
     ///
@@ -997,6 +1019,26 @@ impl std::fmt::Debug for StartupOptions {
             .field(
                 "in_process_auth_token_env_unset",
                 &self.in_process_auth_token_env_unset,
+            )
+            .field("in_process_auth_directory", &self.in_process_auth_directory)
+            .field(
+                "in_process_cli_bundle_root",
+                &self.in_process_cli_bundle_root.as_ref().map(|_| "<set>"),
+            )
+            .field(
+                "in_process_cli_allocator_release",
+                &self.in_process_cli_allocator_release,
+            )
+            .field(
+                "in_process_cli_process_version",
+                &self.in_process_cli_process_version,
+            )
+            .field(
+                "in_process_cli_debug_entra_broker_url",
+                &self
+                    .in_process_cli_debug_entra_broker_url
+                    .as_ref()
+                    .map(|_| "<set>"),
             )
             .field("in_process_startup_entra", &self.in_process_startup_entra)
             .field(
@@ -1312,6 +1354,11 @@ impl Default for StartupOptions {
             in_process_cli_host: false,
             in_process_auth_token_env_var: None,
             in_process_auth_token_env_unset: false,
+            in_process_auth_directory: None,
+            in_process_cli_bundle_root: None,
+            in_process_cli_allocator_release: false,
+            in_process_cli_process_version: None,
+            in_process_cli_debug_entra_broker_url: None,
             in_process_startup_entra: false,
             in_process_ignore_inherited_sdk_token: false,
             in_process_host_configuration: None,
@@ -2118,7 +2165,9 @@ impl Client {
                 "a live auth owner cannot be combined with github_token",
             ));
         }
-        if (options.in_process_cli_host || options.in_process_auth_token_env_var.is_some())
+        if (options.in_process_cli_host
+            || options.in_process_auth_token_env_var.is_some()
+            || options.in_process_auth_directory.is_some())
             && (!matches!(options.transport, Transport::InProcess)
                 || options.in_process_server_id.is_some()
                 || options.in_process_session_binding.is_some())
@@ -2508,6 +2557,7 @@ impl Client {
                         ]);
                     }
                     args.extend(Self::in_process_auth_args(&options));
+                    args.extend(Self::in_process_cli_process_args(&options));
                     let use_logged_in_user = options.use_logged_in_user.unwrap_or(
                         options.github_token.is_none()
                             && options.in_process_auth_token_env_var.is_none(),
@@ -3391,6 +3441,29 @@ impl Client {
         }
         if let Some(name) = &options.in_process_auth_token_env_var {
             args.extend(["--auth-token-env".to_owned(), name.clone()]);
+        }
+        if let Some(directory) = &options.in_process_auth_directory {
+            args.push(format!("--auth-config-dir={directory}"));
+        }
+        args
+    }
+
+    /// Returns the process-state flags a Copilot CLI host applies when its
+    /// in-process runtime starts.
+    #[cfg(all(feature = "runtime", any(feature = "in-process", test)))]
+    fn in_process_cli_process_args(options: &StartupOptions) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some(root) = &options.in_process_cli_bundle_root {
+            args.push(format!("--cli-bundle-root={}", root.display()));
+        }
+        if options.in_process_cli_allocator_release {
+            args.push("--cli-allocator-release".to_owned());
+        }
+        if let Some(version) = &options.in_process_cli_process_version {
+            args.push(format!("--cli-process-version={version}"));
+        }
+        if let Some(url) = &options.in_process_cli_debug_entra_broker_url {
+            args.push(format!("--cli-debug-entra-broker-url={url}"));
         }
         args
     }

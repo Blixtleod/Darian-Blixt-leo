@@ -332,14 +332,14 @@ alias(
 )
 
 alias(
-    name = "serde-1.0.229",
-    actual = "@sdk_vendor__serde-1.0.229//:serde",
+    name = "serde-1.0.230",
+    actual = "@sdk_vendor__serde-1.0.230//:serde",
     tags = ["manual"],
 )
 
 alias(
     name = "serde",
-    actual = "@sdk_vendor__serde-1.0.229//:serde",
+    actual = "@sdk_vendor__serde-1.0.230//:serde",
     tags = ["manual"],
 )
 

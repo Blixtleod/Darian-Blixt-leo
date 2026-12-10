@@ -33,7 +33,7 @@ import javax.annotation.processing.Generated;
 @CopilotExperimental
 @JsonIgnoreProperties(ignoreUnknown = true)
 @javax.annotation.processing.Generated("copilot-sdk-codegen")
-public abstract class AuthLoginStep {
+abstract class AuthLoginStep {
 
     /**
      * Returns the discriminator value for this variant.

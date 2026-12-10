@@ -25,7 +25,7 @@ import javax.annotation.processing.Generated;
 @javax.annotation.processing.Generated("copilot-sdk-codegen")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record AuthLoginResultDto(
+record AuthLoginResultDto(
     /** Current disposition of the login, including pending user decisions. */
     @JsonProperty("status") AuthLoginResultStatus status,
     /** Host that was signed in, when completed. */
@@ -40,7 +40,7 @@ public record AuthLoginResultDto(
      * Creates a record positionally.
      * Use {@link #builder()} for named construction.
      */
-    public AuthLoginResultDto {}
+    AuthLoginResultDto {}
 
     /**
      * Returns a named builder.

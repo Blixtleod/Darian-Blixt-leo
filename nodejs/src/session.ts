@@ -26,6 +26,7 @@ import type {
     Model,
     ProtocolExternalToolDefinition,
     WorkflowAgentOptions as WireWorkflowAgentOptions,
+    WorkflowAgentResult as WireWorkflowAgentResult,
     WorkflowLogLine,
     WorkflowRunResult as WireWorkflowRunResult,
     ModelSetServiceTierResult,
@@ -126,6 +127,8 @@ import {
     type WorkflowStepOptions,
 } from "./workflow.js";
 
+import { sendCancellableRequest } from "./rpcCancellation.js";
+
 type PrivateWorkflowAgentTransportOptions = WireWorkflowAgentOptions & {
     role?: string;
     serviceTier?: WorkflowAgentOptions["serviceTier"];
@@ -149,11 +152,9 @@ function isWorkflowResumeErrorCode(value: unknown): value is WorkflowResumeError
     );
 }
 
-function copyDefinedWorkflowAgentOption<TKey extends Exclude<keyof WorkflowAgentOptions, "agent">>(
-    source: WorkflowAgentOptions,
-    target: PrivateWorkflowAgentTransportOptions,
-    key: TKey
-): void {
+function copyDefinedWorkflowAgentOption<
+    TKey extends Exclude<keyof WorkflowAgentOptions, "agent" | "signal">,
+>(source: WorkflowAgentOptions, target: PrivateWorkflowAgentTransportOptions, key: TKey): void {
     const value = source[key];
     if (value !== undefined) {
         target[key] = value as PrivateWorkflowAgentTransportOptions[TKey];
@@ -552,6 +553,12 @@ function throwIfWorkflowAborted(signal: AbortSignal): void {
     }
 }
 
+class WorkflowAgentAbortError extends DOMException {
+    constructor(readonly reason: unknown) {
+        super("Workflow agent invocation was cancelled", "AbortError");
+    }
+}
+
 /**
  * Whether an error represents workflow run cancellation (an `AbortError`-shaped
  * rejection from {@link awaitWorkflowOperation}). Cancellation must bubble out of
@@ -559,6 +566,7 @@ function throwIfWorkflowAborted(signal: AbortSignal): void {
  */
 function isWorkflowAbortError(error: unknown): boolean {
     return (
+        !(error instanceof WorkflowAgentAbortError) &&
         typeof error === "object" &&
         error !== null &&
         "name" in error &&
@@ -2522,6 +2530,10 @@ export class CopilotSession {
                         },
                         agent: async (prompt, options = {}) => {
                             await progress.flush();
+                            throwIfWorkflowAborted(controller.signal);
+                            if (options.signal?.aborted) {
+                                throw new WorkflowAgentAbortError(options.signal.reason);
+                            }
                             const opts: PrivateWorkflowAgentTransportOptions = {};
                             for (const key of WORKFLOW_AGENT_OPTION_KEYS) {
                                 if (key === "agent") {
@@ -2539,17 +2551,34 @@ export class CopilotSession {
                             }
                             copyDefinedWorkflowAgentOption(options, opts, "workingDirectory");
                             copyDefinedWorkflowAgentOption(options, opts, "sandbox");
-                            const response = await awaitWorkflowOperation(
-                                () =>
-                                    self.rpc.workflow.agent({
-                                        workflowRunId: params.runId,
-                                        executionToken: params.executionToken,
-                                        prompt,
-                                        opts,
-                                    }),
-                                controller.signal
-                            );
-                            return response.result ?? null;
+                            try {
+                                const response = await awaitWorkflowOperation(
+                                    () =>
+                                        sendCancellableRequest<WireWorkflowAgentResult>(
+                                            self.connection,
+                                            "session.workflow.agent",
+                                            {
+                                                sessionId: self.sessionId,
+                                                workflowRunId: params.runId,
+                                                executionToken: params.executionToken,
+                                                prompt,
+                                                opts,
+                                            },
+                                            options.signal
+                                        ),
+                                    controller.signal
+                                );
+                                return response.result ?? null;
+                            } catch (error) {
+                                if (
+                                    !controller.signal.aborted &&
+                                    error instanceof ResponseError &&
+                                    error.data?.code === "workflow_agent_cancelled"
+                                ) {
+                                    throw new WorkflowAgentAbortError(options.signal?.reason);
+                                }
+                                throw error;
+                            }
                         },
                         step: async (
                             key: string,

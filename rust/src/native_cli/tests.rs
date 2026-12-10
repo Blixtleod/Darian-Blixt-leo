@@ -182,4 +182,14 @@ fn the_native_cli_runtime_gives_its_entra_app_to_the_runtime_account() {
         ["--entra-client-id=cli-client"]
     );
     assert!(startup.in_process_ignore_inherited_sdk_token);
+    let options = crate::ClientOptions::new(crate::ClientMode::CodingAgent);
+    let account = StartupConfig {
+        auth_directory: Some("account".to_owned()),
+        ..Default::default()
+    };
+    let startup = startup_options(options, None, account).unwrap();
+    assert_eq!(
+        Client::in_process_auth_args(&startup),
+        ["--auth-config-dir=account"]
+    );
 }

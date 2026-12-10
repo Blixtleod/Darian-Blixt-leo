@@ -15,6 +15,12 @@ export async function sendCancellableRequest<R>(
 ): Promise<R> {
     signal?.throwIfAborted();
     if (!signal) return connection.sendRequest<R>(method, params);
+    if (method === "session.workflow.agent") {
+        if (typeof params !== "object" || params === null) {
+            throw new TypeError("Workflow agent request must be an object");
+        }
+        params = { ...params, cancellable: true };
+    }
 
     const cancellation = new CancellationTokenSource();
     let rejectAbort: ((reason: unknown) => void) | undefined;

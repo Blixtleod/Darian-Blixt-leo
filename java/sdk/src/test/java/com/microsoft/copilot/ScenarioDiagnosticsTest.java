@@ -227,7 +227,7 @@ class ScenarioDiagnosticsTest {
         try {
             console.publish(first);
             assertTrue(Files.readString(journal).contains("before journal failure"),
-                    "Withholding must wait until the full record is durable");
+                    "Withholding must wait until the full record is written");
             assertEquals("", consoleBytes.toString());
             stream.close();
             console.publish(second);

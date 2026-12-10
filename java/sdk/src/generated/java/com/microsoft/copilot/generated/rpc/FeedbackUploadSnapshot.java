@@ -13,7 +13,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import javax.annotation.processing.Generated;
 
 /**
- * Connection-owned upload state retained until host shutdown.
+ * Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
  *
  * @since 1.0.0
  */
@@ -21,7 +21,7 @@ import javax.annotation.processing.Generated;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 record FeedbackUploadSnapshot(
-    /** Opaque identifier scoped to the launch-authorized owner. */
+    /** Opaque identifier scoped to the owning connection. */
     @JsonProperty("operationId") String operationId,
     /** Monotonically increasing revision of the local snapshot. */
     @JsonProperty("revision") Long revision,

@@ -325,37 +325,35 @@ func TestSessionInfoDecodesWithInternalReasoningMetadata(t *testing.T) {
 	}
 }
 
-func TestLoginBeginOptionsOnWire(t *testing.T) {
-	for _, name := range []string{"legacy", "device-code", "nil"} {
+func TestAuthenticateBeginOptionsOnWire(t *testing.T) {
+	for _, name := range []string{"pinned-emu", "device-code"} {
 		t.Run(name, func(t *testing.T) {
-			client, requests, stop := startWireRecorder(1, json.RawMessage(`{"flowId":"flow","step":{"kind":"complete","success":true}}`), "session.accounts.login.begin")
+			client, requests, stop := startWireRecorder(1, json.RawMessage(`{"flowId":"flow"}`), "account.authenticate.begin")
 			defer stop()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			api := NewSessionRPC(client, "login-session").Accounts.Login()
+			api := NewServerRPC(client).Account.Authenticate()
 			var err error
-			expected := map[string]any{"sessionId": "login-session"}
+			expected := map[string]any{}
 			switch name {
-			case "legacy":
-				accountID := "cached-account"
-				mode := AuthLoginModeDefault
-				_, err = api.Begin(ctx, &AuthLoginBeginRequest{
-					AccountID: &accountID,
-					Kind:      LoginProviderKindGitHub,
-					Mode:      &mode,
+			case "pinned-emu":
+				accountID := "entra:cached-account"
+				interaction := AuthenticateInteractionSilentOnly
+				_, err = api.Begin(ctx, AccountAuthenticateBeginRequestEntraEmu{
+					BaseAccountID: accountID,
+					Interaction:   &interaction,
 				})
-				expected["accountId"] = accountID
-				expected["kind"] = "gitHub"
-				expected["mode"] = "default"
+				expected["baseAccountId"] = accountID
+				expected["kind"] = "entraEmu"
+				expected["interaction"] = "silentOnly"
 			case "device-code":
-				method := AuthLoginMethodDeviceCode
-				_, err = api.Begin(ctx, &AuthLoginBeginRequest{
-					Kind: LoginProviderKindGitHub, Method: &method,
+				method := AuthenticateMethodDeviceCode
+				_, err = api.Begin(ctx, AccountAuthenticateBeginRequestGitHubEnterpriseCloud{
+					Host: "example.ghe.com", Method: &method,
 				})
-				expected["kind"] = "gitHub"
+				expected["kind"] = "gitHubEnterpriseCloud"
+				expected["host"] = "example.ghe.com"
 				expected["method"] = "device-code"
-			case "nil":
-				_, err = api.Begin(ctx, nil)
 			}
 			if err != nil {
 				t.Fatal(err)

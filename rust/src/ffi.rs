@@ -1105,6 +1105,48 @@ pub(crate) fn prepare_host_session_construction(
     })
 }
 
+/// Resolve the CLI's saved proxy settings through the runtime image before
+/// any host starts. Returns the runtime's JSON result.
+#[cfg(copilot_cli_host)]
+pub(crate) fn cli_saved_proxy_settings(
+    library_path: &Path,
+    context_json: &[u8],
+) -> Result<Vec<u8>, Error> {
+    unsafe extern "C" fn collect(user_data: *mut c_void, bytes_ptr: *const u8, bytes_len: usize) {
+        // SAFETY: user_data is the Vec passed below, alive for this synchronous call.
+        let result = unsafe { &mut *(user_data as *mut Vec<u8>) };
+        if !bytes_ptr.is_null() && bytes_len > 0 {
+            // SAFETY: the runtime passes bytes_len initialized bytes for this callback.
+            result.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes_ptr, bytes_len) });
+        }
+    }
+
+    let library = load_library(library_path)?;
+    let resolve = *bind::<CliSavedProxySettingsFn>(
+        library,
+        b"copilot_runtime_cli_saved_proxy_settings\0",
+        library_path,
+    )?;
+    let mut result = Vec::new();
+    // SAFETY: the runtime reads the initialized context slice and calls collect
+    // synchronously with result before this call returns.
+    let ok = unsafe {
+        resolve(
+            context_json.as_ptr(),
+            context_json.len(),
+            collect,
+            (&mut result as *mut Vec<u8>).cast(),
+        )
+    };
+    if !ok {
+        return Err(Error::with_message(
+            ErrorKind::InvalidConfig,
+            "the runtime could not resolve saved proxy settings",
+        ));
+    }
+    Ok(result)
+}
+
 fn release_callback_state(state: usize) {
     if state == 0 {
         return;
@@ -1119,6 +1161,9 @@ type HostPrepareFn =
 type HostInitializeFn = unsafe extern "C" fn(u32, bool, HostResultCallback, *mut c_void) -> bool;
 type HostReleaseFn = unsafe extern "C" fn(u32) -> bool;
 type HostBeginPermissionUpdateFn = unsafe extern "C" fn(u32) -> u32;
+#[cfg(copilot_cli_host)]
+type CliSavedProxySettingsFn =
+    unsafe extern "C" fn(*const u8, usize, HostResultCallback, *mut c_void) -> bool;
 
 /// A pending permission update on one original in-process host registration.
 #[doc(hidden)]
@@ -1391,6 +1436,51 @@ pub(crate) struct FfiHost {
     connection_close: ConnectionCloseFn,
     connection_set_ui_thread_handler: ConnectionSetUiThreadHandlerFn,
     connection_run_ui_action: ConnectionRunUiActionFn,
+}
+
+#[cfg(copilot_cli_host)]
+pub(crate) struct ProcessDiagnosticsServer {
+    id: u32,
+    remove: unsafe extern "C" fn(u32) -> bool,
+}
+
+#[cfg(copilot_cli_host)]
+impl ProcessDiagnosticsServer {
+    pub(crate) fn create(image: &Path) -> Result<Self, Error> {
+        let library = load_library(image)?;
+        let create = bind::<unsafe extern "C" fn(u32) -> u32>(
+            library,
+            b"copilot_runtime_server_create_with_options\0",
+            image,
+        )?;
+        let remove = *bind::<unsafe extern "C" fn(u32) -> bool>(
+            library,
+            b"copilot_runtime_server_remove\0",
+            image,
+        )?;
+        // The diagnostics mode omits ambient auth, session setup, and warmups.
+        const PROCESS_DIAGNOSTICS_ONLY: u32 = 1 << 2;
+        let id = unsafe { create(PROCESS_DIAGNOSTICS_ONLY) };
+        if id == 0 {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "Failed to create a process diagnostics server",
+            ));
+        }
+        Ok(Self { id, remove })
+    }
+
+    pub(crate) fn id(&self) -> u32 {
+        self.id
+    }
+}
+
+#[cfg(copilot_cli_host)]
+impl Drop for ProcessDiagnosticsServer {
+    fn drop(&mut self) {
+        // Connections retain their engine until their own close completes.
+        unsafe { (self.remove)(self.id) };
+    }
 }
 
 pub(crate) struct FfiHostTarget<'a> {

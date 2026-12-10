@@ -116,6 +116,7 @@ export type {
     ConnectorCatalogEntry,
     ConnectorCatalogResult,
     ConnectorCatalogStatus,
+    ConnectorEndpoints,
     ConnectorConnectRequest,
     ConnectorConnectResult,
     ConnectorContinueRequest,

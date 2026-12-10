@@ -437,8 +437,9 @@ public final class ScenarioDiagnostics implements BeforeEachCallback, Invocation
                     output.println(record.getLevel().getName() + ": " + new SimpleFormatter().formatMessage(record));
                     record.getThrown().printStackTrace(output);
                 }
+                // Direct writes survive child termination. Forcing the disk here
+                // can block the JVM-wide timeout thread that logs this record.
                 journal.write(formatted.toString().getBytes(StandardCharsets.UTF_8));
-                journal.getFD().sync();
                 return true;
             } catch (IOException error) {
                 failure = error;

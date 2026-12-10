@@ -24,7 +24,7 @@ import javax.annotation.processing.Generated;
 @javax.annotation.processing.Generated("copilot-sdk-codegen")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record AuthLoginBegun(
+record AuthLoginBegun(
     /** Opaque flow id used to advance or cancel this login. */
     @JsonProperty("flowId") String flowId,
     /** The first step of the flow. */
@@ -35,7 +35,7 @@ public record AuthLoginBegun(
      * Creates a record positionally.
      * Use {@link #builder()} for named construction.
      */
-    public AuthLoginBegun {}
+    AuthLoginBegun {}
 
     /**
      * Returns a named builder.

@@ -209,12 +209,12 @@ async fn account_logout_accepts_the_current_auth_identity() {
         let logout = read_request(&mut reader).await;
         assert_eq!(logout["method"], "account.logout");
         assert_eq!(logout["params"], json!({"authInfo": server_identity}));
-        respond(&mut server_write, &logout, json!({"hasMoreUsers": false})).await;
+        respond(&mut server_write, &logout, json!(null)).await;
     });
 
     let account = client.rpc().account();
     let current = account.get_current_auth().await.unwrap();
-    let result = account
+    account
         .logout(AccountLogoutRequest {
             auth_info: current.auth_info,
             selection_id: None,
@@ -222,7 +222,6 @@ async fn account_logout_accepts_the_current_auth_identity() {
         .await
         .unwrap();
     server.await.unwrap();
-    assert!(!result.has_more_users);
 }
 
 #[test]

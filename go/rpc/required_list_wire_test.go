@@ -182,6 +182,36 @@ func TestRequiredListsNilSentAsEmpty(t *testing.T) {
 	}
 }
 
+func TestCatalogReleaseHandlesEmptyList(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		handles []CatalogReleasableHandle
+	}{
+		{"nil", nil},
+		{"empty", []CatalogReleasableHandle{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client, requests, stop := startWireRecorder(1, json.RawMessage(`[]`), "catalog.releaseHandles")
+			defer stop()
+			request := CatalogReleaseHandlesRequest{Handles: test.handles}
+			result, err := NewInternalServerRPC(client).Catalog.ReleaseHandles(t.Context(), &request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result == nil || len(*result) != 0 {
+				t.Fatalf("release result = %#v, want an empty result", result)
+			}
+			raw := receiveWireParams(t, t.Context(), requests)
+			if got, ok := wireField(t, raw, "handles"); !ok || got != "[]" {
+				t.Errorf("handles = %s (present %v), want []; params %s", got, ok, raw)
+			}
+			if (request.Handles == nil) != (test.handles == nil) {
+				t.Fatal("ReleaseHandles changed the caller's nil slice")
+			}
+		})
+	}
+}
+
 // Rows the nil-list coercion must leave as they are.
 func TestRequestWireUnchanged(t *testing.T) {
 	for _, test := range []struct {

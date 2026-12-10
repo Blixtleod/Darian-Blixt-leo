@@ -22,7 +22,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.microsoft.copilot.generated.rpc.AccountLogoutParams;
 import com.microsoft.copilot.generated.rpc.CatalogClientContract;
-import com.microsoft.copilot.generated.rpc.AuthLoginStepAwaiting;
 import com.microsoft.copilot.generated.rpc.AutopilotObjectiveState;
 import com.microsoft.copilot.generated.rpc.AutopilotObjectiveStatus;
 import com.microsoft.copilot.generated.rpc.AutopilotObjectiveCreditLimit;
@@ -44,7 +43,6 @@ import com.microsoft.copilot.generated.rpc.SessionFeatureFlagsReadParams;
 import com.microsoft.copilot.generated.rpc.SessionFeatureFlagsReadResult;
 import com.microsoft.copilot.generated.rpc.SessionOpenOptions;
 import com.microsoft.copilot.generated.rpc.SessionUpdateAgentOptions;
-import com.microsoft.copilot.generated.rpc.SessionAccountsLoginBeginResult;
 import com.microsoft.copilot.generated.rpc.SessionOptionsUpdateParams;
 import com.microsoft.copilot.generated.rpc.SessionSettingsPatch;
 import com.microsoft.copilot.generated.rpc.SessionPermissionsSetRequiredParams;
@@ -145,19 +143,6 @@ class LegacyRequestCompatibilityTest {
                 .configured(true).explicitOptOut(false).build()));
         assertEquals(currentList, MAPPER.valueToTree(SessionExtensionsReconcileResult.builder()
                 .extensions(List.of(current)).configured(true).explicitOptOut(false).build()));
-    }
-
-    @Test
-    void loginBeginAcceptsThePublishedObjectConstructorAndKeepsTypedSteps() throws Exception {
-        var wireStep = Map.of("kind", "awaiting");
-        var constructor = SessionAccountsLoginBeginResult.class.getConstructor(String.class, Object.class);
-        var result = constructor.newInstance("flow", wireStep);
-        assertInstanceOf(AuthLoginStepAwaiting.class, result.step());
-        assertEquals(MAPPER.valueToTree(Map.of("flowId", "flow", "step", wireStep)), MAPPER.valueToTree(result));
-
-        var typed = AuthLoginStepAwaiting.builder().build();
-        assertSame(typed, constructor.newInstance("flow", typed).step());
-        assertNull(constructor.newInstance("flow", null).step());
     }
 
     @Test
@@ -339,10 +324,10 @@ class LegacyRequestCompatibilityTest {
             server.account.logout(MAPPER.convertValue(value, AccountLogoutParams.class)).join();
         }
         server.account.logout(AccountLogoutParams.builder().accountId("account").build()).join();
-        new SessionRpc(caller, "session").accounts.logout().join();
+        new SessionRpc(caller, "session").account.logout().join();
 
         var remove = new RecordingCaller.Call("account.logout", MAPPER.valueToTree(wire));
-        var signOut = new RecordingCaller.Call("session.accounts.logout",
+        var signOut = new RecordingCaller.Call("session.account.logout",
                 MAPPER.valueToTree(Map.of("sessionId", "session")));
         assertEquals(List.of(remove, remove, remove, signOut), caller.calls);
     }

@@ -40,6 +40,9 @@ from copilot._generated.rpc import (
     UserSettingsWriteKeyRequest,
     _AgentGeneratedMetadata,
     _AgentMetadataGenerationRequest,
+    _CatalogReleasableHandle,
+    _CatalogReleasableHandleKind,
+    _CatalogReleaseHandlesRequest,
     _InternalServerRpc,
     _InternalSessionRpc,
     _SettingsRedactValueForDisplayRequest,
@@ -944,6 +947,25 @@ async def test_raw_setting_write_keeps_required_null():
     )
 
 
+@pytest.mark.asyncio
+async def test_catalog_release_handle_preserves_typed_request_wire():
+    client = Mock(request=AsyncMock(return_value=[True]))
+    handle = _CatalogReleasableHandle(
+        kind=_CatalogReleasableHandleKind.CANDIDATE,
+        handle="candidate-to-release",
+    )
+    request = _CatalogReleaseHandlesRequest(handles=[handle])
+    assert handle.handle not in repr(request)
+
+    released = await _InternalServerRpc(client).catalog._release_handles(request)
+
+    assert released == [True]
+    client.request.assert_awaited_once_with(
+        "catalog.releaseHandles",
+        {"handles": [{"kind": "candidate", "handle": "candidate-to-release"}]},
+    )
+
+
 def test_catalog_product_validation_refusal_preserves_typed_field():
     payload = {
         "kind": "invalid-request",
@@ -1393,14 +1415,14 @@ async def test_get_active_account_decodes_flat_account_or_null():
     }
     client = Mock()
     client.request = AsyncMock(side_effect=[payload, None])
-    accounts = SessionRpc(client, "account-session").accounts
+    accounts = SessionRpc(client, "account-session").account
 
     account = await accounts.get_active()
     assert isinstance(account, Account)
     assert account.to_dict() == payload
     assert await accounts.get_active() is None
     client.request.assert_awaited_with(
-        "session.accounts.getActive", {"sessionId": "account-session"}
+        "session.account.getActive", {"sessionId": "account-session"}
     )
 
 

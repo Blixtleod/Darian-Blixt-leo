@@ -492,26 +492,10 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         "session.gitHubAuth.waitForStaffModeActivation",
         &["gitHubAuth", "waitForStaffModeActivation"],
     ),
-    ("session.accounts.getActive", &["accounts", "getActive"]),
-    ("session.accounts.lastErrors", &["accounts", "lastErrors"]),
-    ("session.accounts.setActive", &["accounts", "setActive"]),
-    ("session.accounts.logout", &["accounts", "logout"]),
-    (
-        "session.accounts.setCredentials",
-        &["accounts", "setCredentials"],
-    ),
-    (
-        "session.accounts.login.begin",
-        &["accounts", "login", "begin"],
-    ),
-    (
-        "session.accounts.login.advance",
-        &["accounts", "login", "advance"],
-    ),
-    (
-        "session.accounts.login.cancel",
-        &["accounts", "login", "cancel"],
-    ),
+    ("session.account.getActive", &["account", "getActive"]),
+    ("session.account.lastErrors", &["account", "lastErrors"]),
+    ("session.account.setActive", &["account", "setActive"]),
+    ("session.account.logout", &["account", "logout"]),
     ("session.debug.collectLogs", &["debug", "collectLogs"]),
     ("session.canvas.list", &["canvas", "list"]),
     ("session.canvas.listOpen", &["canvas", "listOpen"]),
@@ -804,6 +788,30 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
     (
         "session.connectors.withdrawProjection",
         &["connectors", "withdrawProjection"],
+    ),
+    (
+        "session.connectors.gitHubCliAuthorization.begin",
+        &["connectors", "gitHubCliAuthorization", "begin"],
+    ),
+    (
+        "session.connectors.gitHubCliAuthorization.readOutput",
+        &["connectors", "gitHubCliAuthorization", "readOutput"],
+    ),
+    (
+        "session.connectors.gitHubCliAuthorization.complete",
+        &["connectors", "gitHubCliAuthorization", "complete"],
+    ),
+    (
+        "session.connectors.gitHubCliAuthorization.apply",
+        &["connectors", "gitHubCliAuthorization", "apply"],
+    ),
+    (
+        "session.connectors.gitHubCliAuthorization.cancel",
+        &["connectors", "gitHubCliAuthorization", "cancel"],
+    ),
+    (
+        "session.connectors.gitHubCliAuthorization.abandon",
+        &["connectors", "gitHubCliAuthorization", "abandon"],
     ),
     (
         "session.managedSettings.getCurrentSnapshot",
@@ -1427,6 +1435,13 @@ impl<'a> ClientRpc<'a> {
         }
     }
 
+    /// `debug.*` sub-namespace.
+    pub(crate) fn debug(&self) -> ClientRpcDebug<'a> {
+        ClientRpcDebug {
+            client: self.client,
+        }
+    }
+
     /// `decisions.*` sub-namespace.
     pub fn decisions(&self) -> ClientRpcDecisions<'a> {
         ClientRpcDecisions {
@@ -1825,9 +1840,16 @@ impl<'a> ClientRpcAccount<'a> {
         }
     }
 
-    /// `account.deviceCodeLogin.*` sub-namespace.
-    pub(crate) fn device_code_login(&self) -> ClientRpcAccountDeviceCodeLogin<'a> {
-        ClientRpcAccountDeviceCodeLogin {
+    /// `account.authenticate.*` sub-namespace.
+    pub fn authenticate(&self) -> ClientRpcAccountAuthenticate<'a> {
+        ClientRpcAccountAuthenticate {
+            client: self.client,
+        }
+    }
+
+    /// `account.webReauthorize.*` sub-namespace.
+    pub(crate) fn web_reauthorize(&self) -> ClientRpcAccountWebReauthorize<'a> {
+        ClientRpcAccountWebReauthorize {
             client: self.client,
         }
     }
@@ -2009,7 +2031,7 @@ impl<'a> ClientRpcAccount<'a> {
             .await
     }
 
-    /// Lists the calling connection's shared accounts, including saved identities with unavailable credentials. Returns one credential-free row per account, without session-specific state.
+    /// Lists the calling connection's saved accounts, including identities with unavailable credentials. Does not include external credentials or session-specific state.
     ///
     /// Wire method: `account.list`.
     ///
@@ -2065,10 +2087,6 @@ impl<'a> ClientRpcAccount<'a> {
     ///
     /// * `params` - User to log out. Do not combine accountId with selectionId or authInfo. When both legacy fields are present, selectionId takes precedence.
     ///
-    /// # Returns
-    ///
-    /// Logout result indicating if more users remain
-    ///
     /// <div class="warning">
     ///
     /// **Experimental.** This API is part of an experimental wire-protocol surface
@@ -2076,11 +2094,13 @@ impl<'a> ClientRpcAccount<'a> {
     /// SDK and CLI versions if your code depends on it.
     ///
     /// </div>
-    pub async fn logout(&self, params: AccountLogoutRequest) -> Result<AccountLogoutResult, Error> {
+    pub async fn logout(&self, params: AccountLogoutRequest) -> Result<(), Error> {
         let wire_params = serde_json::to_value(params)?;
-        self.client
+        let _: serde::de::IgnoredAny = self
+            .client
             .call_typed(rpc_methods::ACCOUNT_LOGOUT, Some(wire_params))
-            .await
+            .await?;
+        Ok(())
     }
 
     /// Removes user authentication from keychain and persisted state.
@@ -2091,10 +2111,6 @@ impl<'a> ClientRpcAccount<'a> {
     ///
     /// * `params` - User to log out. Do not combine accountId with selectionId or authInfo. When both legacy fields are present, selectionId takes precedence.
     ///
-    /// # Returns
-    ///
-    /// Logout result indicating if more users remain
-    ///
     /// <div class="warning">
     ///
     /// **Experimental.** This API is part of an experimental wire-protocol surface
@@ -2104,14 +2120,13 @@ impl<'a> ClientRpcAccount<'a> {
     /// </div>
     ///
     /// Accepts [`AccountLogoutOptions`], including inputs added after [`AccountLogoutRequest`].
-    pub async fn logout_with_options(
-        &self,
-        params: AccountLogoutOptions,
-    ) -> Result<AccountLogoutResult, Error> {
+    pub async fn logout_with_options(&self, params: AccountLogoutOptions) -> Result<(), Error> {
         let wire_params = serde_json::to_value(params)?;
-        self.client
+        let _: serde::de::IgnoredAny = self
+            .client
             .call_typed(rpc_methods::ACCOUNT_LOGOUT, Some(wire_params))
-            .await
+            .await?;
+        Ok(())
     }
 
     /// Signs out the original connection's active Copilot-managed GitHub identity and clears its active authentication publication. Returns false when no identity exists. Refuses credentials owned by an environment variable, GitHub CLI, or an external host before changing authentication. Unlike account.logout, this does not immediately select a different saved account.
@@ -2388,20 +2403,110 @@ impl<'a> ClientRpcAccountAuthProvider<'a> {
     }
 }
 
-/// `account.deviceCodeLogin.*` RPCs.
+/// `account.authenticate.*` RPCs.
 #[derive(Clone, Copy)]
-pub(crate) struct ClientRpcAccountDeviceCodeLogin<'a> {
+pub struct ClientRpcAccountAuthenticate<'a> {
     pub(crate) client: &'a Client,
 }
 
-impl<'a> ClientRpcAccountDeviceCodeLogin<'a> {
-    /// Starts device authorization through the original account owner without creating a session. The calling connection owns the flow; connection teardown cancels polling and pending persistence.
+impl<'a> ClientRpcAccountAuthenticate<'a> {
+    /// Creates a connection-owned flow to authenticate and save one provider account. Does not contact the provider or select an account.
     ///
-    /// Wire method: `account.deviceCodeLogin.begin`.
+    /// Wire method: `account.authenticate.begin`.
     ///
     /// # Parameters
     ///
-    /// * `params` - The GitHub host to authorize through this connection's original account owner.
+    /// * `params` - Provider and optional identity for a connection-owned authentication flow.
+    ///
+    /// # Returns
+    ///
+    /// An opaque authentication identifier owned by the SDK connection.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn begin(
+        &self,
+        params: AccountAuthenticateBeginRequest,
+    ) -> Result<AccountAuthenticateFlow, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::ACCOUNT_AUTHENTICATE_BEGIN, Some(wire_params))
+            .await
+    }
+
+    /// Advances authentication through the original owner. A completed flow saves the account without activating it or setting a default.
+    ///
+    /// Wire method: `account.authenticate.advance`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Advance a flow, with a plaintext decision only when requested.
+    ///
+    /// # Returns
+    ///
+    /// The next action or terminal result of a connection-owned authentication flow.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn advance(
+        &self,
+        params: AccountAuthenticateAdvanceRequest,
+    ) -> Result<AccountAuthenticateStep, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::ACCOUNT_AUTHENTICATE_ADVANCE, Some(wire_params))
+            .await
+    }
+
+    /// Cancels a flow owned by this connection. Does not undo an already saved account.
+    ///
+    /// Wire method: `account.authenticate.cancel`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - An opaque authentication identifier owned by the SDK connection.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn cancel(&self, params: AccountAuthenticateFlow) -> Result<(), Error> {
+        let wire_params = serde_json::to_value(params)?;
+        let _: serde::de::IgnoredAny = self
+            .client
+            .call_typed(rpc_methods::ACCOUNT_AUTHENTICATE_CANCEL, Some(wire_params))
+            .await?;
+        Ok(())
+    }
+}
+
+/// `account.webReauthorize.*` RPCs.
+#[derive(Clone, Copy)]
+pub(crate) struct ClientRpcAccountWebReauthorize<'a> {
+    pub(crate) client: &'a Client,
+}
+
+impl<'a> ClientRpcAccountWebReauthorize<'a> {
+    /// Starts a browser reauthorization of one saved GitHub.com OAuth account through the original account owner, without creating a session. Returns the authorize URL with the account login as a hint; the runtime rejects a credential for another account before persistence. The calling connection owns the flow; connection teardown cancels it.
+    ///
+    /// Wire method: `account.webReauthorize.begin`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - The saved GitHub.com OAuth account to reauthorize through this connection's original account owner.
     ///
     /// # Returns
     ///
@@ -2416,24 +2521,21 @@ impl<'a> ClientRpcAccountDeviceCodeLogin<'a> {
     /// </div>
     pub(crate) async fn begin(
         &self,
-        params: AccountDeviceCodeLoginBeginRequest,
+        params: AccountWebReauthorizeBeginRequest,
     ) -> Result<AuthLoginBegun, Error> {
         let wire_params = serde_json::to_value(params)?;
         self.client
-            .call_typed(
-                rpc_methods::ACCOUNT_DEVICECODELOGIN_BEGIN,
-                Some(wire_params),
-            )
+            .call_typed(rpc_methods::ACCOUNT_WEBREAUTHORIZE_BEGIN, Some(wire_params))
             .await
     }
 
-    /// Awaits device authorization or answers a previous plaintext-storage request. Never saves plaintext without a later explicit decision. Rejects another connection's flow and a changed original account owner.
+    /// Awaits the browser callback and token exchange, or answers a previous plaintext-storage request. Never saves plaintext without a later explicit decision. Rejects another connection's flow, a flow created by account.authenticate, and a changed original account owner.
     ///
-    /// Wire method: `account.deviceCodeLogin.advance`.
+    /// Wire method: `account.webReauthorize.advance`.
     ///
     /// # Parameters
     ///
-    /// * `params` - Advances a device authorization flow. A plaintext decision is accepted only after the runtime requests consent.
+    /// * `params` - Advances a browser reauthorization flow. A plaintext decision is accepted only after the runtime requests consent.
     ///
     /// # Returns
     ///
@@ -2448,24 +2550,24 @@ impl<'a> ClientRpcAccountDeviceCodeLogin<'a> {
     /// </div>
     pub(crate) async fn advance(
         &self,
-        params: AccountDeviceCodeLoginAdvanceRequest,
+        params: AccountWebReauthorizeAdvanceRequest,
     ) -> Result<AuthLoginStep, Error> {
         let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(
-                rpc_methods::ACCOUNT_DEVICECODELOGIN_ADVANCE,
+                rpc_methods::ACCOUNT_WEBREAUTHORIZE_ADVANCE,
                 Some(wire_params),
             )
             .await
     }
 
-    /// Opens the verification URL for a device authorization flow owned by this connection.
+    /// Opens the authorize URL for a browser reauthorization flow owned by this connection.
     ///
-    /// Wire method: `account.deviceCodeLogin.openBrowser`.
+    /// Wire method: `account.webReauthorize.openBrowser`.
     ///
     /// # Parameters
     ///
-    /// * `params` - An opaque device authorization identifier owned by this connection.
+    /// * `params` - An opaque browser reauthorization identifier owned by this connection.
     ///
     /// <div class="warning">
     ///
@@ -2476,26 +2578,26 @@ impl<'a> ClientRpcAccountDeviceCodeLogin<'a> {
     /// </div>
     pub(crate) async fn open_browser(
         &self,
-        params: AccountDeviceCodeLoginRequest,
+        params: AccountWebReauthorizeRequest,
     ) -> Result<(), Error> {
         let wire_params = serde_json::to_value(params)?;
         let _: serde::de::IgnoredAny = self
             .client
             .call_typed(
-                rpc_methods::ACCOUNT_DEVICECODELOGIN_OPENBROWSER,
+                rpc_methods::ACCOUNT_WEBREAUTHORIZE_OPENBROWSER,
                 Some(wire_params),
             )
             .await?;
         Ok(())
     }
 
-    /// Cancels this connection's device authorization flow and discards any pending plaintext-storage decision.
+    /// Cancels this connection's browser reauthorization flow, stops its loopback listener, and discards any pending plaintext-storage decision.
     ///
-    /// Wire method: `account.deviceCodeLogin.cancel`.
+    /// Wire method: `account.webReauthorize.cancel`.
     ///
     /// # Parameters
     ///
-    /// * `params` - An opaque device authorization identifier owned by this connection.
+    /// * `params` - An opaque browser reauthorization identifier owned by this connection.
     ///
     /// <div class="warning">
     ///
@@ -2504,12 +2606,12 @@ impl<'a> ClientRpcAccountDeviceCodeLogin<'a> {
     /// SDK and CLI versions if your code depends on it.
     ///
     /// </div>
-    pub(crate) async fn cancel(&self, params: AccountDeviceCodeLoginRequest) -> Result<(), Error> {
+    pub(crate) async fn cancel(&self, params: AccountWebReauthorizeRequest) -> Result<(), Error> {
         let wire_params = serde_json::to_value(params)?;
         let _: serde::de::IgnoredAny = self
             .client
             .call_typed(
-                rpc_methods::ACCOUNT_DEVICECODELOGIN_CANCEL,
+                rpc_methods::ACCOUNT_WEBREAUTHORIZE_CANCEL,
                 Some(wire_params),
             )
             .await?;
@@ -4135,6 +4237,35 @@ pub struct ClientRpcCatalog<'a> {
 }
 
 impl<'a> ClientRpcCatalog<'a> {
+    /// Discards a collection of unconsumed candidate or installation-plan handles in one operation. Returns one boolean per input in the same order: true only when that handle was removed; absent, consumed, foreign or wrong-kind handles return false. Repeated handles return true at most once. Does not install anything, cancel an installation, or release selection references. Server-scoped because catalog handles also exist before a session is created.
+    ///
+    /// Wire method: `catalog.releaseHandles`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Discards unconsumed catalog handles in one collection without installing anything.
+    ///
+    /// # Returns
+    ///
+    /// Whether each matching unconsumed handle was removed, in request order.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn release_handles(
+        &self,
+        params: CatalogReleaseHandlesRequest,
+    ) -> Result<CatalogReleaseHandlesResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::CATALOG_RELEASEHANDLES, Some(wire_params))
+            .await
+    }
+
     /// Requests a bounded catalog search. This host-implemented server method is available through SDK/TUI hosts; standalone and C-ABI runtimes whose host does not implement server-method dispatch return JSON-RPC MethodNotFound. A runtime with search available returns inert candidate summaries, each with an opaque single-use handle scoped to this runtime instance; a runtime without it returns the typed search-unavailable result. Public authorities may be searched anonymously, while an authority that requires credentials yields the typed authentication-required result. All returned text, URLs, and package metadata are untrusted external data and can never trigger instructions, tools, or installation. Read-only: nothing is installed, configured, or persisted.
     ///
     /// Wire method: `catalog.search`.
@@ -5097,6 +5228,43 @@ impl<'a> ClientRpcContextBoard<'a> {
     }
 }
 
+/// `debug.*` RPCs.
+#[derive(Clone, Copy)]
+pub(crate) struct ClientRpcDebug<'a> {
+    pub(crate) client: &'a Client,
+}
+
+impl<'a> ClientRpcDebug<'a> {
+    /// Collects explicitly selected host diagnostics without a live session. Session identity is archive metadata only. Redacts against live process registrations and sensitive values selected from caller and child environment snapshots for this collection only. Extensions cannot call this method. IDE and SDK hosts can archive pre-collected diagnostics before session startup.
+    ///
+    /// Wire method: `debug.collectLogsForHost`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Collects host diagnostics without creating or looking up a live session.
+    ///
+    /// # Returns
+    ///
+    /// Result of collecting a session debug bundle.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn collect_logs_for_host(
+        &self,
+        params: DebugCollectLogsForHostRequest,
+    ) -> Result<DebugCollectLogsResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::DEBUG_COLLECTLOGSFORHOST, Some(wire_params))
+            .await
+    }
+}
+
 /// `decisions.*` RPCs.
 #[derive(Clone, Copy)]
 pub struct ClientRpcDecisions<'a> {
@@ -5485,7 +5653,7 @@ impl<'a> ClientRpcFeedbackUpload<'a> {
     ///
     /// # Returns
     ///
-    /// Connection-owned upload state retained until host shutdown.
+    /// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
     ///
     /// <div class="warning">
     ///
@@ -5504,7 +5672,66 @@ impl<'a> ClientRpcFeedbackUpload<'a> {
             .await
     }
 
-    /// Reads connection-owned local upload progress, optionally waiting for a changed revision. Terminal outcomes return immediately. Canceling a read does not cancel the upload.
+    /// Resolves the feedback upload destination from this connection's credential environment without a network request. Returns the validated service origin, or fixed safe text when the configured destination is invalid.
+    ///
+    /// Wire method: `feedback.upload.getConfiguration`.
+    ///
+    /// # Returns
+    ///
+    /// Feedback upload destination resolved from the connection's credential environment. Exactly one field is present.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn get_configuration(
+        &self,
+    ) -> Result<FeedbackUploadConfigurationResult, Error> {
+        let wire_params = serde_json::json!({});
+        self.client
+            .call_typed(
+                rpc_methods::FEEDBACK_UPLOAD_GETCONFIGURATION,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Starts uploading one saved CLI feedback archive after fresh affirmative consent. Resolves the selected GitHub.com account through this connection's original account owner once, before the first request; the token never crosses the wire. The calling connection owns the upload; connection teardown cancels it. Read and cancel it with feedback.upload.read and feedback.upload.cancel.
+    ///
+    /// Wire method: `feedback.upload.startForAccount`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Fresh consent to upload one saved CLI feedback archive with one saved GitHub.com account of this connection's original account owner.
+    ///
+    /// # Returns
+    ///
+    /// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn start_for_account(
+        &self,
+        params: FeedbackUploadStartForAccountRequest,
+    ) -> Result<FeedbackUploadSnapshot, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::FEEDBACK_UPLOAD_STARTFORACCOUNT,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Reads local progress of a launch-bound or account upload owned by this connection, optionally waiting for a changed revision. Terminal outcomes return immediately. Canceling a read does not cancel the upload.
     ///
     /// Wire method: `feedback.upload.read`.
     ///
@@ -5514,7 +5741,7 @@ impl<'a> ClientRpcFeedbackUpload<'a> {
     ///
     /// # Returns
     ///
-    /// Connection-owned upload state retained until host shutdown.
+    /// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
     ///
     /// <div class="warning">
     ///
@@ -5533,7 +5760,7 @@ impl<'a> ClientRpcFeedbackUpload<'a> {
             .await
     }
 
-    /// Requests cancellation of the owner-bound upload. Local archive remains available; remote cancellation is best effort, not erasure.
+    /// Requests cancellation of a launch-bound or account upload owned by this connection. Local archive remains available; remote cancellation is best effort, not erasure.
     ///
     /// Wire method: `feedback.upload.cancel`.
     ///
@@ -15592,6 +15819,35 @@ impl<'a> ClientRpcSessions<'a> {
             .await
     }
 
+    /// Atomically claims the in-use lock for an unused local session ID before the session is created. Internal: backs the CLI's `--new-session-id` collision check. A later create with the same ID takes over the claim, and `sessions.releaseLock` releases it.
+    ///
+    /// Wire method: `sessions.reserveNew`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Caller-supplied session ID to reserve for a new local session.
+    ///
+    /// # Returns
+    ///
+    /// Outcome of reserving a caller-supplied session ID.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn reserve_new(
+        &self,
+        params: SessionsReserveNewRequest,
+    ) -> Result<SessionsReserveNewResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::SESSIONS_RESERVENEW, Some(wire_params))
+            .await
+    }
+
     /// Backfills missing summary and context fields on the supplied session metadata records.
     ///
     /// Wire method: `sessions.enrichMetadata`.
@@ -18373,9 +18629,9 @@ pub struct SessionRpc<'a> {
 }
 
 impl<'a> SessionRpc<'a> {
-    /// `session.accounts.*` sub-namespace.
-    pub fn accounts(&self) -> SessionRpcAccounts<'a> {
-        SessionRpcAccounts {
+    /// `session.account.*` sub-namespace.
+    pub fn account(&self) -> SessionRpcAccount<'a> {
+        SessionRpcAccount {
             session: self.session,
         }
     }
@@ -19263,23 +19519,16 @@ impl<'a> SessionRpc<'a> {
     }
 }
 
-/// `session.accounts.*` RPCs.
+/// `session.account.*` RPCs.
 #[derive(Clone, Copy)]
-pub struct SessionRpcAccounts<'a> {
+pub struct SessionRpcAccount<'a> {
     pub(crate) session: &'a dyn SessionRpcTarget,
 }
 
-impl<'a> SessionRpcAccounts<'a> {
-    /// `session.accounts.login.*` sub-namespace.
-    pub fn login(&self) -> SessionRpcAccountsLogin<'a> {
-        SessionRpcAccountsLogin {
-            session: self.session,
-        }
-    }
-
+impl<'a> SessionRpcAccount<'a> {
     /// Reads the session's already-selected account, or null when none is resolved. Does not discover or apply credentials.
     ///
-    /// Wire method: `session.accounts.getActive`.
+    /// Wire method: `session.account.getActive`.
     ///
     /// # Returns
     ///
@@ -19292,17 +19541,17 @@ impl<'a> SessionRpcAccounts<'a> {
     /// SDK and CLI versions if your code depends on it.
     ///
     /// </div>
-    pub async fn get_active(&self) -> Result<AccountsGetActiveResult, Error> {
+    pub async fn get_active(&self) -> Result<AccountGetActiveResult, Error> {
         let wire_params = serde_json::json!({ "sessionId": self.session.id() });
         self.session
             .client()
-            .call_typed(rpc_methods::SESSION_ACCOUNTS_GETACTIVE, Some(wire_params))
+            .call_typed(rpc_methods::SESSION_ACCOUNT_GETACTIVE, Some(wire_params))
             .await
     }
 
     /// Gets validation errors from the most recent authentication attempt, not errors for a specific account.
     ///
-    /// Wire method: `session.accounts.lastErrors`.
+    /// Wire method: `session.account.lastErrors`.
     ///
     /// # Returns
     ///
@@ -19319,13 +19568,13 @@ impl<'a> SessionRpcAccounts<'a> {
         let wire_params = serde_json::json!({ "sessionId": self.session.id() });
         self.session
             .client()
-            .call_typed(rpc_methods::SESSION_ACCOUNTS_LASTERRORS, Some(wire_params))
+            .call_typed(rpc_methods::SESSION_ACCOUNT_LASTERRORS, Some(wire_params))
             .await
     }
 
-    /// Switches to an available account by accountId. The runtime selects its credentials.
+    /// Switches to an available saved account by accountId using its saved credentials. Does not select external credentials.
     ///
-    /// Wire method: `session.accounts.setActive`.
+    /// Wire method: `session.account.setActive`.
     ///
     /// # Parameters
     ///
@@ -19338,24 +19587,20 @@ impl<'a> SessionRpcAccounts<'a> {
     /// SDK and CLI versions if your code depends on it.
     ///
     /// </div>
-    pub async fn set_active(&self, params: AccountsSetActiveRequest) -> Result<(), Error> {
+    pub async fn set_active(&self, params: AccountSetActiveRequest) -> Result<(), Error> {
         let mut wire_params = serde_json::to_value(params)?;
         wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
         let _: serde::de::IgnoredAny = self
             .session
             .client()
-            .call_typed(rpc_methods::SESSION_ACCOUNTS_SETACTIVE, Some(wire_params))
+            .call_typed(rpc_methods::SESSION_ACCOUNT_SETACTIVE, Some(wire_params))
             .await?;
         Ok(())
     }
 
     /// Logs out the session's active account without selecting a fallback. Removes runtime-owned credentials without deleting externally owned credentials. To remove another saved account, use account.logout.
     ///
-    /// Wire method: `session.accounts.logout`.
-    ///
-    /// # Returns
-    ///
-    /// Whether other signed-in accounts remain. Returns false when there is no active account to log out.
+    /// Wire method: `session.account.logout`.
     ///
     /// <div class="warning">
     ///
@@ -19364,138 +19609,12 @@ impl<'a> SessionRpcAccounts<'a> {
     /// SDK and CLI versions if your code depends on it.
     ///
     /// </div>
-    pub async fn logout(&self) -> Result<SessionAccountsLogoutResult, Error> {
+    pub async fn logout(&self) -> Result<(), Error> {
         let wire_params = serde_json::json!({ "sessionId": self.session.id() });
-        self.session
-            .client()
-            .call_typed(rpc_methods::SESSION_ACCOUNTS_LOGOUT, Some(wire_params))
-            .await
-    }
-
-    /// Installs and persists a GitHub authentication token for the given host and login. This credential shape is specific to GitHub, not a general token setter for every authentication provider.
-    ///
-    /// Wire method: `session.accounts.setCredentials`.
-    ///
-    /// # Parameters
-    ///
-    /// * `params` - A GitHub credential to install and persist.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This API is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases. Pin both the
-    /// SDK and CLI versions if your code depends on it.
-    ///
-    /// </div>
-    pub async fn set_credentials(
-        &self,
-        params: AccountsSetCredentialsRequest,
-    ) -> Result<(), Error> {
-        let mut wire_params = serde_json::to_value(params)?;
-        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
         let _: serde::de::IgnoredAny = self
             .session
             .client()
-            .call_typed(
-                rpc_methods::SESSION_ACCOUNTS_SETCREDENTIALS,
-                Some(wire_params),
-            )
-            .await?;
-        Ok(())
-    }
-}
-
-/// `session.accounts.login.*` RPCs.
-#[derive(Clone, Copy)]
-pub struct SessionRpcAccountsLogin<'a> {
-    pub(crate) session: &'a dyn SessionRpcTarget,
-}
-
-impl<'a> SessionRpcAccountsLogin<'a> {
-    /// Begin an interactive login flow for a provider kind, optionally selecting how to authorize (`method`: `web` by default, or `device-code`), and return its opaque flow id and first step.
-    ///
-    /// Wire method: `session.accounts.login.begin`.
-    ///
-    /// # Parameters
-    ///
-    /// * `params` - Begin an interactive login flow for a provider kind, optionally reusing a cached base identity or explicitly requesting provider account selection.
-    ///
-    /// # Returns
-    ///
-    /// A started login flow: its opaque id and first step.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This API is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases. Pin both the
-    /// SDK and CLI versions if your code depends on it.
-    ///
-    /// </div>
-    pub async fn begin(&self, params: AuthLoginBeginRequest) -> Result<AuthLoginBegun, Error> {
-        let mut wire_params = serde_json::to_value(params)?;
-        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
-        self.session
-            .client()
-            .call_typed(rpc_methods::SESSION_ACCOUNTS_LOGIN_BEGIN, Some(wire_params))
-            .await
-    }
-
-    /// Advance an in-flight login flow, optionally fulfilling an input-required step, and return the next step.
-    ///
-    /// Wire method: `session.accounts.login.advance`.
-    ///
-    /// # Parameters
-    ///
-    /// * `params` - Advance an in-flight login flow, optionally fulfilling an input-required step.
-    ///
-    /// # Returns
-    ///
-    /// One step in an interactive login flow. The consumer acts on the step and calls advance to proceed. Browser-open is encoded as two distinct steps by design: `open-url` is CONSUMER-driven (the provider surfaces the authorize URL and the consumer opens it — github.com/GHEC web), while `needs-interaction` is PROVIDER-driven (the provider opens the browser or broker UI itself and does not surface a URL — Entra). A device-code flow surfaces its one-time code as `device-code`; the consumer shows the code, may open the verification URI, and calls advance, which resolves once the user has authorized the device.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This API is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases. Pin both the
-    /// SDK and CLI versions if your code depends on it.
-    ///
-    /// </div>
-    pub async fn advance(&self, params: AuthLoginAdvanceRequest) -> Result<AuthLoginStep, Error> {
-        let mut wire_params = serde_json::to_value(params)?;
-        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
-        self.session
-            .client()
-            .call_typed(
-                rpc_methods::SESSION_ACCOUNTS_LOGIN_ADVANCE,
-                Some(wire_params),
-            )
-            .await
-    }
-
-    /// Cancel an in-flight login flow and release its resources.
-    ///
-    /// Wire method: `session.accounts.login.cancel`.
-    ///
-    /// # Parameters
-    ///
-    /// * `params` - Cancel an in-flight login flow.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This API is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases. Pin both the
-    /// SDK and CLI versions if your code depends on it.
-    ///
-    /// </div>
-    pub async fn cancel(&self, params: AuthLoginCancelRequest) -> Result<(), Error> {
-        let mut wire_params = serde_json::to_value(params)?;
-        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
-        let _: serde::de::IgnoredAny = self
-            .session
-            .client()
-            .call_typed(
-                rpc_methods::SESSION_ACCOUNTS_LOGIN_CANCEL,
-                Some(wire_params),
-            )
+            .call_typed(rpc_methods::SESSION_ACCOUNT_LOGOUT, Some(wire_params))
             .await?;
         Ok(())
     }
@@ -20749,6 +20868,15 @@ pub struct SessionRpcConnectors<'a> {
 }
 
 impl<'a> SessionRpcConnectors<'a> {
+    /// `session.connectors.gitHubCliAuthorization.*` sub-namespace.
+    pub(crate) fn git_hub_cli_authorization(
+        &self,
+    ) -> SessionRpcConnectorsGitHubCliAuthorization<'a> {
+        SessionRpcConnectorsGitHubCliAuthorization {
+            session: self.session,
+        }
+    }
+
     /// Returns feature availability and bounded polling limits for the EXPERIMENTAL session connector API. This method never performs a Connector service request.
     ///
     /// Wire method: `session.connectors.getCapabilities`.
@@ -21102,6 +21230,214 @@ impl<'a> SessionRpcConnectors<'a> {
             .client()
             .call_typed(
                 rpc_methods::SESSION_CONNECTORS_WITHDRAWPROJECTION,
+                Some(wire_params),
+            )
+            .await
+    }
+}
+
+/// `session.connectors.gitHubCliAuthorization.*` RPCs.
+#[derive(Clone, Copy)]
+pub(crate) struct SessionRpcConnectorsGitHubCliAuthorization<'a> {
+    pub(crate) session: &'a dyn SessionRpcTarget,
+}
+
+impl<'a> SessionRpcConnectorsGitHubCliAuthorization<'a> {
+    /// Starts `gh auth refresh` to add the Connector scopes to the session's current GitHub CLI account. The selection ID must match the session's current credential. The flow belongs to this connection, and closing the connection abandons it.
+    ///
+    /// Wire method: `session.connectors.gitHubCliAuthorization.begin`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Starts GitHub CLI scope expansion for the session's current GitHub CLI account.
+    ///
+    /// # Returns
+    ///
+    /// A started GitHub CLI scope expansion.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn begin(
+        &self,
+        params: ConnectorGitHubCliAuthorizationBeginRequest,
+    ) -> Result<ConnectorGitHubCliAuthorizationBegun, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_BEGIN,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Reads the GitHub CLI instructions written so far. The output can contain a one-time code.
+    ///
+    /// Wire method: `session.connectors.gitHubCliAuthorization.readOutput`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Identifies one GitHub CLI scope expansion.
+    ///
+    /// # Returns
+    ///
+    /// Transient GitHub CLI instructions.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn read_output(
+        &self,
+        params: ConnectorGitHubCliAuthorizationRequest,
+    ) -> Result<ConnectorGitHubCliAuthorizationOutput, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_READOUTPUT,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Waits for GitHub CLI authorization to finish and verifies that gh still uses the original account. Returns the refreshed credential-source selection and credential-free identity. It does not change the session credential.
+    ///
+    /// Wire method: `session.connectors.gitHubCliAuthorization.complete`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Identifies one GitHub CLI scope expansion.
+    ///
+    /// # Returns
+    ///
+    /// One resolved credential owner's selection and credential-free identity.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn complete(
+        &self,
+        params: ConnectorGitHubCliAuthorizationRequest,
+    ) -> Result<SessionAuthState, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_COMPLETE,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Applies the verified GitHub CLI credential to the session. The flow ends when this succeeds.
+    ///
+    /// Wire method: `session.connectors.gitHubCliAuthorization.apply`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Identifies one GitHub CLI scope expansion.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn apply(
+        &self,
+        params: ConnectorGitHubCliAuthorizationRequest,
+    ) -> Result<(), Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_APPLY,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Requests cancellation of a running GitHub CLI authorization. Call abandon to end the flow.
+    ///
+    /// Wire method: `session.connectors.gitHubCliAuthorization.cancel`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Identifies one GitHub CLI scope expansion.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn cancel(
+        &self,
+        params: ConnectorGitHubCliAuthorizationRequest,
+    ) -> Result<(), Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_CANCEL,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Ends the flow without applying it. When gh already rotated the credential, restores the session's previous credential if possible. Returns the credential the session was left on after an abandoned or failed apply, or null.
+    ///
+    /// Wire method: `session.connectors.gitHubCliAuthorization.abandon`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Identifies one GitHub CLI scope expansion.
+    ///
+    /// # Returns
+    ///
+    /// The resolved credential-owner state, or null when no account is available.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn abandon(
+        &self,
+        params: ConnectorGitHubCliAuthorizationRequest,
+    ) -> Result<SessionAuthStateResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_CONNECTORS_GITHUBCLIAUTHORIZATION_ABANDON,
                 Some(wire_params),
             )
             .await

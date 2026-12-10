@@ -53,8 +53,8 @@ public final class SessionRpc {
     public final SessionSandboxApi sandbox;
     /** API methods for the {@code gitHubAuth} namespace. */
     public final SessionGitHubAuthApi gitHubAuth;
-    /** API methods for the {@code accounts} namespace. */
-    public final SessionAccountsApi accounts;
+    /** API methods for the {@code account} namespace. */
+    public final SessionAccountApi account;
     /** API methods for the {@code debug} namespace. */
     public final SessionDebugApi debug;
     /** API methods for the {@code canvas} namespace. */
@@ -181,7 +181,7 @@ public final class SessionRpc {
         this.providers = new SessionProvidersApi(caller, sessionId);
         this.sandbox = new SessionSandboxApi(caller, sessionId);
         this.gitHubAuth = new SessionGitHubAuthApi(caller, sessionId);
-        this.accounts = new SessionAccountsApi(caller, sessionId);
+        this.account = new SessionAccountApi(caller, sessionId);
         this.debug = new SessionDebugApi(caller, sessionId);
         this.canvas = new SessionCanvasApi(caller, sessionId);
         this.canvasSource = new SessionCanvasSourceApi(caller, sessionId);
