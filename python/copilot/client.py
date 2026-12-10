@@ -3582,8 +3582,10 @@ class CopilotClient:
 
         Args:
             permissions.on_request: Optional handler for permission requests. When
-                omitted, permission requests are surfaced as events and left pending
-                for the consumer to resolve via the pending permission RPC.
+                omitted and no other connected client handles permissions, the
+                runtime denies requests that need approval (``user-not-available``).
+                Return ``PermissionNoResult()`` to leave a request pending for the
+                pending permission RPC.
             model: The model to use for the session (e.g. ``"gpt-5.4"``).
             session_id: Optional session ID. If not provided, a UUID is generated.
             name: Names the session at creation, as ``session.name.set`` would, and
@@ -3783,7 +3785,7 @@ class CopilotClient:
             state.memory: Session memory configuration. **Experimental:** set
                 ``store_memory`` to store memories in the app instead of the
                 built-in memory backends; see :class:`MemoryConfiguration`.
-            tools.image_generation: **Experimental.** Image generation opt-in; re-supply
+            tools.image_generation: Image generation opt-in; re-supply
                 after runtime restart. See :class:`ImageGenerationConfig`.
             tools.programmatic_tool_calling: Programmatic tool calling opt-in, which exposes
                 the ``run_program`` tool so the model can call tools from a short program.
@@ -4758,8 +4760,10 @@ class CopilotClient:
         Args:
             session_id: The ID of the session to resume.
             permissions.on_request: Optional handler for permission requests. When
-                omitted, permission requests are surfaced as events and left pending
-                for the consumer to resolve via the pending permission RPC.
+                omitted and no other connected client handles permissions, the
+                runtime denies requests that need approval (``user-not-available``).
+                Return ``PermissionNoResult()`` to leave a request pending for the
+                pending permission RPC.
             model: The model to use for the resumed session.
             client_name: Optional client name for identification.
             inference.reasoning_effort: Reasoning effort level for the model.
@@ -4947,7 +4951,7 @@ class CopilotClient:
             state.memory: Session memory configuration. **Experimental:** set
                 ``store_memory`` to store memories in the app instead of the
                 built-in memory backends; see :class:`MemoryConfiguration`.
-            tools.image_generation: **Experimental.** Image generation opt-in. Omission preserves a
+            tools.image_generation: Image generation opt-in. Omission preserves a
                 resident session's setting; re-supply after runtime restart.
             tools.programmatic_tool_calling: Programmatic tool calling opt-in, which exposes
                 the ``run_program`` tool so the model can call tools from a short program.

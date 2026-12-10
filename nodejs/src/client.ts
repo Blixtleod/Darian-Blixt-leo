@@ -3494,7 +3494,9 @@ export class CopilotClient {
                         : {}),
                 },
                 permissions: {
-                    request: config.permissions?.onRequest !== defaultJoinSessionPermissionHandler,
+                    request:
+                        !!config.permissions?.onRequest &&
+                        config.permissions.onRequest !== defaultJoinSessionPermissionHandler,
                     sandbox: config.permissions?.sandbox,
                     mode: config.permissions?.mode,
                 },

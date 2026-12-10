@@ -5397,12 +5397,20 @@ pub struct ModelCallFailureData {
     /// Content-free structural summary of the failing request. Contains only counts and shape flags (no prompt content), so it is safe for unrestricted telemetry. Populated only for client-error (4xx) failures.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_fingerprint: Option<ModelCallFailureRequestFingerprint>,
+    /// Whether the runtime received this transport failure's response identifiers directly from GitHub, without a caller-supplied request handler.
+    #[doc(hidden)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) response_ids_from_git_hub: Option<bool>,
     /// Zero-based orchestrator retry index of the failed attempt
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_attempt: Option<i64>,
     /// Per-request treatment/eligibility signal returned by the Copilot API in the `X-GitHub-Copilot-Request-TE` response header for the associated model call; `false` when the header was absent or unparseable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rte: Option<bool>,
+    /// Runtime-generated outgoing first-party request identifier for transport-failure telemetry. Never a configured client value or a response-header value.
+    #[doc(hidden)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) runtime_request_id: Option<String>,
     /// Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation
     #[serde(skip_serializing_if = "Option::is_none")]
     pub service_request_id: Option<String>,
@@ -5417,12 +5425,21 @@ pub struct ModelCallFailureData {
     /// Transport used for the failed model call (http or websocket)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transport: Option<ModelCallFailureTransport>,
+    /// Whether the existing transport classifier identifies connection establishment as the failure stage. Absent for API failures and older runtimes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport_connect_stage: Option<bool>,
     /// Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transport_error_kind: Option<String>,
     /// Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transport_error_phase: Option<String>,
+    /// Typed transport failure class: configuration, connection, timeout, or incomplete_stream. Absent for API failures and older runtimes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport_failure_class: Option<String>,
+    /// Allowlisted network error code recognized on this attempt. Absent when no code is recognized or for older runtimes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport_network_error_code: Option<String>,
     /// Milliseconds spent on the WebSocket attempt before falling back to HTTP
     #[serde(skip_serializing_if = "Option::is_none")]
     pub websocket_fallback_after_ms: Option<i64>,

@@ -200,7 +200,13 @@ class TestEventForwardCompatibility:
     @pytest.mark.parametrize("with_diagnostics", [False, True])
     def test_transport_diagnostics_preserve_positional_fallback_arguments(self, with_diagnostics):
         diagnostics = (
-            {"transport_error_kind": "connection_reset", "transport_error_phase": "read"}
+            {
+                "transport_error_kind": "connection_reset",
+                "transport_error_phase": "read",
+                "transport_connect_stage": False,
+                "transport_failure_class": "connection",
+                "transport_network_error_code": "ECONNRESET",
+            }
             if with_diagnostics
             else {}
         )
@@ -229,9 +235,15 @@ class TestEventForwardCompatibility:
         if with_diagnostics:
             assert wire["transportErrorKind"] == "connection_reset"
             assert wire["transportErrorPhase"] == "read"
+            assert wire["transportConnectStage"] is False
+            assert wire["transportFailureClass"] == "connection"
+            assert wire["transportNetworkErrorCode"] == "ECONNRESET"
         else:
             assert "transportErrorKind" not in wire
             assert "transportErrorPhase" not in wire
+            assert "transportConnectStage" not in wire
+            assert "transportFailureClass" not in wire
+            assert "transportNetworkErrorCode" not in wire
 
     def test_reasoning_receipts_preserve_positional_event_constructor_and_match_arguments(self):
         info = SessionInfoData("notification", "hello", None, None, "tip", "url")

@@ -1913,9 +1913,7 @@ class LargeToolOutputConfig(TypedDict, total=False):
 
 
 class ImageGenerationConfig(TypedDict, total=False):
-    """**Experimental.** Opt in to an authorized Copilot image model.
-
-    This API may change or be removed in a future release.
+    """Opt in to an authorized Copilot image model.
 
     Omission disables on create/cold resume and preserves resident state on
     resume. Not persisted: re-supply after runtime restart. Policy, permissions,
@@ -1934,7 +1932,7 @@ class ImageGenerationConfig(TypedDict, total=False):
     """
 
     save_to_disk: bool
-    """**Experimental.** Save generated and edited images to the session folder.
+    """Save generated and edited images to the session folder.
 
     Images go under the session-state directory's ``images`` folder, and the
     model sees each path as a ``saved_to:`` line in the tool result. Defaults to

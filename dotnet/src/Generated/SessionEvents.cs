@@ -6810,6 +6810,12 @@ public sealed partial class ModelCallFailureData
     [JsonPropertyName("requestFingerprint")]
     public ModelCallFailureRequestFingerprint? RequestFingerprint { get; set; }
 
+    /// <summary>Whether the runtime received this transport failure's response identifiers directly from GitHub, without a caller-supplied request handler.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("responseIdsFromGitHub")]
+    internal bool? ResponseIdsFromGitHub { get; set; }
+
     /// <summary>Zero-based orchestrator retry index of the failed attempt.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("retryAttempt")]
@@ -6819,6 +6825,12 @@ public sealed partial class ModelCallFailureData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("rte")]
     public bool? Rte { get; set; }
+
+    /// <summary>Runtime-generated outgoing first-party request identifier for transport-failure telemetry. Never a configured client value or a response-header value.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("runtimeRequestId")]
+    internal string? RuntimeRequestId { get; set; }
 
     /// <summary>Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -6844,6 +6856,11 @@ public sealed partial class ModelCallFailureData
     [JsonPropertyName("transport")]
     public ModelCallFailureTransport? Transport { get; set; }
 
+    /// <summary>Whether the existing transport classifier identifies connection establishment as the failure stage. Absent for API failures and older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportConnectStage")]
+    public bool? TransportConnectStage { get; set; }
+
     /// <summary>Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("transportErrorKind")]
@@ -6853,6 +6870,16 @@ public sealed partial class ModelCallFailureData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("transportErrorPhase")]
     public string? TransportErrorPhase { get; set; }
+
+    /// <summary>Typed transport failure class: configuration, connection, timeout, or incomplete_stream. Absent for API failures and older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportFailureClass")]
+    public string? TransportFailureClass { get; set; }
+
+    /// <summary>Allowlisted network error code recognized on this attempt. Absent when no code is recognized or for older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportNetworkErrorCode")]
+    public string? TransportNetworkErrorCode { get; set; }
 
     /// <summary>Milliseconds spent on the WebSocket attempt before falling back to HTTP.</summary>
     [JsonConverter(typeof(MillisecondsTimeSpanConverter))]

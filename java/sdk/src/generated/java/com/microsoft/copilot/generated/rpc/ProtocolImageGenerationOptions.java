@@ -10,7 +10,6 @@ package com.microsoft.copilot.generated.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
@@ -24,23 +23,19 @@ import javax.annotation.processing.Generated;
 public record ProtocolImageGenerationOptions(
     /** Disabled by default for SDK sessions. CAPI model access and permissions still apply. */
     @JsonProperty("enabled") Boolean enabled,
-    /** Experimental. Request a visible "Made with AI" label on generated and edited images.
-This option may change or be removed in a future release.
+    /** Request a visible "Made with AI" label on generated and edited images.
 Overrides the user's imageGenerationWatermark preference for this session;
 otherwise that preference applies, defaulting to false. Re-supply after a
 cold resume. Does not enable image generation or enforce enterprise policy. */
-    @CopilotExperimental
     @JsonProperty("watermark") Boolean watermark,
-    /** Experimental. Save each generated or edited image under the session-state
+    /** Save each generated or edited image under the session-state
 directory's `images` folder and add a `saved_to: &lt;path>` line per image to
 the tool result the model sees. Defaults to true; set false to opt out.
 Subagents follow their
 parent's value unless they set their own. A failed save still returns the
 image, without `saved_to`. Sessions without a local session-state
 directory, such as those using a session filesystem provider, never save.
-Re-supply after a cold resume. Does not enable image generation.
-This option may change or be removed in a future release. */
-    @CopilotExperimental
+Re-supply after a cold resume. Does not enable image generation. */
     @JsonProperty("saveToDisk") Boolean saveToDisk
 ) {
 
@@ -84,7 +79,6 @@ This option may change or be removed in a future release. */
          * @return this builder
          * @since 2.0.0
          */
-        @com.microsoft.copilot.CopilotExperimental
         public Builder watermark(Boolean value) {
             this.watermark = value;
             return this;
@@ -96,7 +90,6 @@ This option may change or be removed in a future release. */
          * @return this builder
          * @since 2.0.0
          */
-        @com.microsoft.copilot.CopilotExperimental
         public Builder saveToDisk(Boolean value) {
             this.saveToDisk = value;
             return this;

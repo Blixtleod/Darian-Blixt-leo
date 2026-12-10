@@ -1801,7 +1801,6 @@ type LargeToolOutputConfig struct {
 }
 
 // ImageGenerationConfig opts in to an authorized Copilot image model.
-// Experimental: this API may change or be removed in a future release.
 // Omission disables on create/cold resume and preserves resident resume state.
 // Not persisted: re-supply after runtime restart. Policy, permissions, offline
 // mode, and tool filters still apply. BYOK image generation is not supported.
@@ -1813,7 +1812,7 @@ type ImageGenerationConfig struct {
 	// false). Re-supply after cold resume. Does not enable image generation or
 	// enforce enterprise policy.
 	Watermark *bool `json:"watermark,omitempty"`
-	// SaveToDisk is experimental. It saves generated and edited images under the
+	// SaveToDisk saves generated and edited images under the
 	// session-state directory's images folder and gives the model each path as a
 	// "saved_to:" line in the tool result. Defaults to true; set false to opt
 	// out. Subagents follow
@@ -2124,8 +2123,11 @@ type sessionOptions struct {
 	// on warm resume. Not persisted; re-supply on resume after restart.
 	IncludedBuiltInAgents []string
 	// OnPermissionRequest is an optional handler for permission requests from the server.
-	// When nil, permission requests are surfaced as events and left pending for the
-	// consumer to resolve via pending permission RPCs.
+	// When it and OnPermissionRequestWithPrompt are both nil and no other connected
+	// client handles permissions, the runtime denies
+	// requests that need approval (user-not-available). Return
+	// &rpc.PermissionDecisionNoResult{} to leave a request pending for the pending
+	// permission RPC.
 	OnPermissionRequest PermissionHandlerFunc
 	// OnPermissionRequestWithPrompt receives the optional derived user-facing
 	// prompt supplied by newer runtimes. When both permission handlers are set,
@@ -2328,7 +2330,6 @@ type sessionOptions struct {
 	// default applies.
 	ToolSearch *ToolSearchConfig
 	// ImageGeneration is the non-persisted image generation opt-in.
-	// Experimental: this API may change or be removed in a future release.
 	ImageGeneration *ImageGenerationConfig
 	// ProgrammaticToolCalling is the programmatic tool calling opt-in, which
 	// exposes the `run_program` tool so the model can call tools from a short
@@ -3125,8 +3126,11 @@ type resumeOptions struct {
 	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
 	ServiceTier *ServiceTierOptions
 	// OnPermissionRequest is an optional handler for permission requests from the server.
-	// When nil, permission requests are surfaced as events and left pending for the
-	// consumer to resolve via pending permission RPCs.
+	// When it and OnPermissionRequestWithPrompt are both nil and no other connected
+	// client handles permissions, the runtime denies
+	// requests that need approval (user-not-available). Return
+	// &rpc.PermissionDecisionNoResult{} to leave a request pending for the pending
+	// permission RPC.
 	OnPermissionRequest PermissionHandlerFunc
 	// OnPermissionRequestWithPrompt receives the optional derived user-facing
 	// prompt supplied by newer runtimes. When both permission handlers are set,
@@ -3301,7 +3305,6 @@ type resumeOptions struct {
 	// default applies.
 	ToolSearch *ToolSearchConfig
 	// ImageGeneration is the non-persisted image generation opt-in.
-	// Experimental: this API may change or be removed in a future release.
 	ImageGeneration *ImageGenerationConfig
 	// ProgrammaticToolCalling is the programmatic tool calling opt-in, which
 	// exposes the `run_program` tool so the model can call tools from a short

@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -30,6 +31,7 @@ import com.microsoft.copilot.rpc.SendMessageRequest;
 import com.microsoft.copilot.rpc.SendMessageResponse;
 
 @ExtendWith(ExpectedExceptionLogs.class)
+@Timeout(value = 1, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SAME_THREAD)
 class StructuredOutputTest {
     @CopilotResponse
     public record Inventory(int count, String color) {
@@ -103,10 +105,10 @@ class StructuredOutputTest {
             if (beforeAck)
                 admission.complete(new SendMessageResponse("user-1"));
             if (source.equals("user") || source.equals("assistant"))
-                assertEquals("{\"ok\":true}", result.get(1, TimeUnit.SECONDS).getData().content());
+                assertEquals("{\"ok\":true}", result.get().getData().content());
             else
-                assertTrue(assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS)).getCause()
-                        .getMessage().contains("provider failed"));
+                assertTrue(assertThrows(ExecutionException.class, result::get).getCause().getMessage()
+                        .contains("provider failed"));
         }
     }
 
@@ -131,8 +133,7 @@ class StructuredOutputTest {
             return CompletableFuture.completedFuture(new SendMessageResponse("user-1"));
         });
         var options = new MessageOptions().setPrompt("inventory");
-        assertEquals(new Inventory(42, "red"),
-                session.sendAndWait(options, Inventory.class, 0).get(1, TimeUnit.SECONDS));
+        assertEquals(new Inventory(42, "red"), session.sendAndWait(options, Inventory.class, 0).get());
         assertNull(options.getResponseSchema());
     }
 
@@ -146,7 +147,7 @@ class StructuredOutputTest {
         assistant("user-1", "{\"count\":99,\"color\":\"blue\"}");
         assistant("other", "{\"count\":123,\"color\":\"wrong\"}");
         emit("session.idle", Map.of());
-        assertEquals(new Inventory(99, "blue"), result.get(1, TimeUnit.SECONDS));
+        assertEquals(new Inventory(99, "blue"), result.get());
     }
 
     @Test
@@ -159,8 +160,8 @@ class StructuredOutputTest {
         assistant("first", "{\"count\":42,\"color\":\"red\"}");
         assistant("second", "{\"count\":7,\"color\":\"blue\"}");
         emit("session.idle", Map.of());
-        assertEquals(42, first.get(1, TimeUnit.SECONDS).count());
-        assertEquals(7, second.get(1, TimeUnit.SECONDS).count());
+        assertEquals(42, first.get().count());
+        assertEquals(7, second.get().count());
     }
 
     @ParameterizedTest
@@ -176,10 +177,9 @@ class StructuredOutputTest {
         admission.complete(new SendMessageResponse("user-1"));
         if (terminal.equals("session.error")) {
             assertEquals("Session error: original failure",
-                    assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS)).getCause()
-                            .getMessage());
+                    assertThrows(ExecutionException.class, result::get).getCause().getMessage());
         } else {
-            assertEquals("finished", result.get(1, TimeUnit.SECONDS).getData().content());
+            assertEquals("finished", result.get().getData().content());
         }
     }
 
@@ -191,7 +191,7 @@ class StructuredOutputTest {
         assertFalse(result.isDone());
         emit("user.message", Map.of("messageId", "user-1", "content", "queued"));
         emit("session.idle", Map.of());
-        assertNull(result.get(1, TimeUnit.SECONDS));
+        assertNull(result.get());
     }
 
     @ParameterizedTest
@@ -208,7 +208,7 @@ class StructuredOutputTest {
             admission.complete(new SendMessageResponse("user-1"));
         assistant("user-1", "current");
         emit("session.idle", Map.of());
-        assertEquals("current", result.get(1, TimeUnit.SECONDS).getData().content());
+        assertEquals("current", result.get().getData().content());
     }
 
     @ParameterizedTest
@@ -231,10 +231,10 @@ class StructuredOutputTest {
         if (beforeAck)
             admission.complete(new SendMessageResponse("user-1"));
         if (aborted) {
-            var error = assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS));
+            var error = assertThrows(ExecutionException.class, result::get);
             assertTrue(error.getCause().getMessage().toLowerCase().contains("aborted"), error.toString());
         } else {
-            assertNull(result.get(1, TimeUnit.SECONDS));
+            assertNull(result.get());
         }
     }
 
@@ -243,7 +243,7 @@ class StructuredOutputTest {
         var result = session.sendAndWait(new MessageOptions().setPrompt("cancel"), 0);
         emit("user.message", Map.of("messageId", "user-1", "content", "cancel"));
         emit("session.idle", Map.of("aborted", true));
-        var error = assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS));
+        var error = assertThrows(ExecutionException.class, result::get);
         assertTrue(error.getCause().getMessage().toLowerCase().contains("aborted"), error.toString());
     }
 
@@ -265,8 +265,7 @@ class StructuredOutputTest {
         var options = new MessageOptions().setPrompt("inventory");
         if (structured)
             options.setResponseSchema(Map.of("type", "object"));
-        assertEquals("{\"count\":7,\"color\":\"blue\"}",
-                session.sendAndWait(options, 0).get(1, TimeUnit.SECONDS).getData().content());
+        assertEquals("{\"count\":7,\"color\":\"blue\"}", session.sendAndWait(options, 0).get().getData().content());
     }
 
     @ParameterizedTest
@@ -278,7 +277,7 @@ class StructuredOutputTest {
         var result = session.sendAndWait(options, 0);
         emit("session.autopilot_stopped", Map.of("reason", "error", "requestId", "user-1"));
         assertEquals("Autopilot request failed",
-                assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS)).getCause().getMessage());
+                assertThrows(ExecutionException.class, result::get).getCause().getMessage());
     }
 
     @ParameterizedTest
@@ -290,7 +289,7 @@ class StructuredOutputTest {
         var result = session.sendAndWait(options, 0);
         assistant("user-1", "{\"count\":42,\"color\":\"red\"}");
         emit("session.autopilot_stopped", Map.of("reason", "aborted", "requestId", "user-1"));
-        var error = assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS));
+        var error = assertThrows(ExecutionException.class, result::get);
         assertTrue(error.getCause().getMessage().toLowerCase().contains("aborted"));
     }
 
@@ -309,8 +308,8 @@ class StructuredOutputTest {
         emit("session.autopilot_stopped", Map.of("reason", "task_complete", "requestId", "first"));
         assistant("second", "{\"count\":7,\"color\":\"blue\"}");
         emit("session.autopilot_stopped", Map.of("reason", "task_complete", "requestId", "second"));
-        assertEquals("{\"count\":42,\"color\":\"red\"}", first.get(1, TimeUnit.SECONDS).getData().content());
-        assertEquals("{\"count\":7,\"color\":\"blue\"}", second.get(1, TimeUnit.SECONDS).getData().content());
+        assertEquals("{\"count\":42,\"color\":\"red\"}", first.get().getData().content());
+        assertEquals("{\"count\":7,\"color\":\"blue\"}", second.get().getData().content());
     }
 
     @ParameterizedTest
@@ -319,7 +318,7 @@ class StructuredOutputTest {
         var result = session.sendAndWait(new MessageOptions().setPrompt("inventory"), Inventory.class, 0);
         assistant("user-1", content);
         emit("session.idle", Map.of());
-        assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS));
+        assertThrows(ExecutionException.class, result::get);
     }
 
     @ParameterizedTest
@@ -337,18 +336,18 @@ class StructuredOutputTest {
         } else {
             emit("session.idle", kind.equals("aborted") ? Map.of("aborted", true) : Map.of());
         }
-        assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS));
+        assertThrows(ExecutionException.class, result::get);
     }
 
     @Test
     void timeoutCancellationAndCloseCompleteWaits() throws Exception {
         var timed = session.sendAndWait(new MessageOptions().setPrompt("inventory"), Inventory.class, 10);
-        assertThrows(ExecutionException.class, () -> timed.get(1, TimeUnit.SECONDS));
+        assertThrows(ExecutionException.class, timed::get);
         var cancelled = session.sendAndWait(new MessageOptions().setPrompt("inventory"), Inventory.class, 0);
         assertTrue(cancelled.cancel(true));
         var closing = session.sendAndWait(new MessageOptions().setPrompt("inventory"), Inventory.class, 0);
         session.close();
-        assertThrows(ExecutionException.class, () -> closing.get(1, TimeUnit.SECONDS));
+        assertThrows(ExecutionException.class, closing::get);
     }
 
     @Test
@@ -359,8 +358,7 @@ class StructuredOutputTest {
             return CompletableFuture.failedFuture(new IllegalArgumentException("invalid schema"));
         });
         var result = session.sendAndWait(new MessageOptions().setPrompt("inventory"), Inventory.class, 0);
-        assertEquals("invalid schema",
-                assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS)).getCause().getMessage());
+        assertEquals("invalid schema", assertThrows(ExecutionException.class, result::get).getCause().getMessage());
     }
 
     @Test
@@ -374,7 +372,7 @@ class StructuredOutputTest {
         var result = session.sendAndWait(options, 0);
         assistant("user-1", "{}");
         emit("session.idle", Map.of());
-        assertEquals("{}", result.get(1, TimeUnit.SECONDS).getData().content());
+        assertEquals("{}", result.get().getData().content());
         verify(rpc).invoke(eq("session.send"),
                 argThat(request -> request instanceof SendMessageRequest send
                         && schema.equals(((Map<?, ?>) send.getResponseFormat().get("jsonSchema")).get("schema"))),

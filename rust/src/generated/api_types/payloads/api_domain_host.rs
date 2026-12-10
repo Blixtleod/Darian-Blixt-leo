@@ -2249,6 +2249,8 @@ pub(crate) struct GitHubReleaseDownloadAssetRequest {
     pub asset_url: String,
     /// The credential the download runs under, carried opaquely because its shape is the host's own and the runtime only resolves a token from it. No credential travels: this selects one the runtime already holds. Omitted when the caller has no credential, which still succeeds against the public release repository at a lower rate limit.
     pub auth_info: Option<serde_json::Value>,
+    /// True runs the download under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo and snapshotRequestId. If the account cannot be captured, for example after a rejected login or revocation, the download continues anonymously. Omission preserves ordinary downloads.
+    pub connection_account: Option<bool>,
     /// Expected SHA-256 of the asset: 64 hex digits in either case, or the release asset's `digest` value as is (`sha256:` and the hex digits). When given and the downloaded bytes differ, the file is removed and the result is `digest-mismatch`.
     pub expected_sha256: Option<String>,
     /// Request id from `gitHubRelease.allocateRequestId`. An id that was never registered, or one already used, is refused rather than silently running uncancellable.
@@ -2256,7 +2258,7 @@ pub(crate) struct GitHubReleaseDownloadAssetRequest {
     /// Snapshot request id from this connection. The download retains that snapshot's original credential source instead of authInfo. Missing, foreign, canceled, or revoked references fail without fallback. Omission preserves ordinary downloads. The download still uses its own requestId for progress and cancellation.
     pub snapshot_request_id: Option<i64>,
 }
-crate::record_serde::wire_record!(GitHubReleaseDownloadAssetRequest { asset_url: "assetUrl", auth_info: "authInfo" if is_none, expected_sha256: "expectedSha256" if is_none, request_id: "requestId", snapshot_request_id: "snapshotRequestId" if is_none });
+crate::record_serde::wire_record!(GitHubReleaseDownloadAssetRequest { asset_url: "assetUrl", auth_info: "authInfo" if is_none, connection_account: "connectionAccount" if is_none, expected_sha256: "expectedSha256" if is_none, request_id: "requestId", snapshot_request_id: "snapshotRequestId" if is_none });
 
 /// Outcome of an asset download. Each field is present only for the kinds its description names.
 ///
@@ -2332,6 +2334,8 @@ crate::record_serde::wire_record!(GitHubReleaseDownloadProgressResult { received
 pub(crate) struct GitHubReleaseLookupRequest {
     /// The credential the lookup runs under, carried opaquely because its shape is the host's own and the runtime only resolves a token and a GitHub host from it. No credential travels: this selects one the runtime already holds. Omitted when the caller has no credential, which still succeeds against the public release repository at a lower rate limit.
     pub auth_info: Option<serde_json::Value>,
+    /// True runs the lookup under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo. If the account cannot be captured, for example after a rejected login or revocation, the lookup uses the standard environment token, else no credential. Omission preserves ordinary lookups.
+    pub connection_account: Option<bool>,
     /// Which release to look up.
     #[doc(hidden)]
     pub(crate) query: GitHubReleaseQuery,
@@ -2340,7 +2344,7 @@ pub(crate) struct GitHubReleaseLookupRequest {
     /// The tag to look up. Required by the `tag` query and ignored by the others.
     pub value: Option<String>,
 }
-crate::record_serde::wire_record!(GitHubReleaseLookupRequest { auth_info: "authInfo" if is_none, query: "query", request_id: "requestId", value: "value" if is_none });
+crate::record_serde::wire_record!(GitHubReleaseLookupRequest { auth_info: "authInfo" if is_none, connection_account: "connectionAccount" if is_none, query: "query", request_id: "requestId", value: "value" if is_none });
 
 /// Outcome of a release lookup. `releaseJson` is present only for `found`, and `message` only for the kinds that carry an explanation.
 ///

@@ -1806,10 +1806,16 @@ type ModelCallFailureData struct {
 	RequestBodyWireBytes *int64 `json:"requestBodyWireBytes,omitempty"`
 	// Content-free structural summary of the failing request. Contains only counts and shape flags (no prompt content), so it is safe for unrestricted telemetry. Populated only for client-error (4xx) failures.
 	RequestFingerprint *ModelCallFailureRequestFingerprint `json:"requestFingerprint,omitempty"`
+	// Whether the runtime received this transport failure's response identifiers directly from GitHub, without a caller-supplied request handler.
+	// Internal: ResponseIDsFromGitHub is part of the SDK's internal API surface and is not intended for external use.
+	ResponseIDsFromGitHub *bool `json:"responseIdsFromGitHub,omitempty"`
 	// Zero-based orchestrator retry index of the failed attempt
 	RetryAttempt *int64 `json:"retryAttempt,omitempty"`
 	// Per-request treatment/eligibility signal returned by the Copilot API in the `X-GitHub-Copilot-Request-TE` response header for the associated model call; `false` when the header was absent or unparseable.
 	Rte *bool `json:"rte,omitempty"`
+	// Runtime-generated outgoing first-party request identifier for transport-failure telemetry. Never a configured client value or a response-header value.
+	// Internal: RuntimeRequestID is part of the SDK's internal API surface and is not intended for external use.
+	RuntimeRequestID *string `json:"runtimeRequestId,omitempty"`
 	// Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation
 	ServiceRequestID *string `json:"serviceRequestId,omitempty"`
 	// Where the failed model call originated
@@ -1820,10 +1826,16 @@ type ModelCallFailureData struct {
 	StreamDoneReceived *bool `json:"streamDoneReceived,omitempty"`
 	// Transport used for the failed model call (http or websocket)
 	Transport *ModelCallFailureTransport `json:"transport,omitempty"`
+	// Whether the existing transport classifier identifies connection establishment as the failure stage. Absent for API failures and older runtimes.
+	TransportConnectStage *bool `json:"transportConnectStage,omitempty"`
 	// Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.
 	TransportErrorKind *string `json:"transportErrorKind,omitempty"`
 	// Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes.
 	TransportErrorPhase *string `json:"transportErrorPhase,omitempty"`
+	// Typed transport failure class: configuration, connection, timeout, or incomplete_stream. Absent for API failures and older runtimes.
+	TransportFailureClass *string `json:"transportFailureClass,omitempty"`
+	// Allowlisted network error code recognized on this attempt. Absent when no code is recognized or for older runtimes.
+	TransportNetworkErrorCode *string `json:"transportNetworkErrorCode,omitempty"`
 	// Milliseconds spent on the WebSocket attempt before falling back to HTTP
 	WebsocketFallbackAfterMs *int64 `json:"websocketFallbackAfterMs,omitempty"`
 	// WebSocket close code received before the HTTP fallback

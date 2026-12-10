@@ -1322,8 +1322,9 @@ func (c *Client) ensureConnected(ctx context.Context) (*jsonrpc2.Client, error) 
 // Sessions maintain conversation state, handle events, and manage tool execution.
 // If the client is not connected, this will automatically start the runtime.
 //
-// The config parameter is optional. If no OnPermissionRequest handler is provided,
-// permission requests are surfaced as events for the caller to resolve manually.
+// The config parameter is optional. If no permission handler is provided and no
+// other connected client handles permissions, the runtime denies requests that
+// need approval (user-not-available).
 //
 // Returns the created session or an error if session creation fails.
 //

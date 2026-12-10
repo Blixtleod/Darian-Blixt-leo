@@ -28,7 +28,9 @@ record RemoteSessionPageEntry(
     /** ID of the task's current environment, when Mission Control reports one. */
     @JsonProperty("environmentId") String environmentId,
     /** Session ID on the host running the task's latest session, when known. */
-    @JsonProperty("hostSessionId") String hostSessionId
+    @JsonProperty("hostSessionId") String hostSessionId,
+    /** Whether Mission Control reports at least one underlying session for the task. */
+    @JsonProperty("hasSession") Boolean hasSession
 ) {
 
     /**
@@ -54,6 +56,7 @@ record RemoteSessionPageEntry(
         private String environmentKind;
         private String environmentId;
         private String hostSessionId;
+        private Boolean hasSession;
 
         /**
          * Sets the {@code metadata} property.
@@ -100,6 +103,17 @@ record RemoteSessionPageEntry(
         }
 
         /**
+         * Sets the {@code hasSession} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder hasSession(Boolean value) {
+            this.hasSession = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -107,7 +121,7 @@ record RemoteSessionPageEntry(
          */
         public RemoteSessionPageEntry build() {
             if (metadata == null) throw new IllegalStateException("Missing required property: metadata");
-            return new RemoteSessionPageEntry(metadata, environmentKind, environmentId, hostSessionId);
+            return new RemoteSessionPageEntry(metadata, environmentKind, environmentId, hostSessionId, hasSession);
         }
     }
 }

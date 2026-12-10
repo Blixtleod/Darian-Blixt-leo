@@ -8368,14 +8368,21 @@ class ModelCallFailureData:
     request_body_encoding: ModelCallRequestBodyEncoding | None = None
     request_body_wire_bytes: int | None = None
     request_fingerprint: ModelCallFailureRequestFingerprint | None = None
+    # Internal: this field is an internal SDK API and is not part of the public surface.
+    _response_ids_from_git_hub: bool | None = field(default=None, kw_only=True)
     retry_attempt: int | None = None
     rte: bool | None = None
+    # Internal: this field is an internal SDK API and is not part of the public surface.
+    _runtime_request_id: str | None = field(default=None, kw_only=True)
     service_request_id: str | None = None
     status_code: int | None = None
     stream_done_received: bool | None = None
     transport: ModelCallFailureTransport | None = None
+    transport_connect_stage: bool | None = field(default=None, kw_only=True)
     transport_error_kind: str | None = field(default=None, kw_only=True)
     transport_error_phase: str | None = field(default=None, kw_only=True)
+    transport_failure_class: str | None = field(default=None, kw_only=True)
+    transport_network_error_code: str | None = field(default=None, kw_only=True)
     websocket_fallback_after: timedelta | None = None
     websocket_fallback_close_code: int | None = None
     websocket_fallback_error_kind: ModelCallWebSocketFallbackErrorKind | None = None
@@ -8423,14 +8430,19 @@ class ModelCallFailureData:
         request_body_encoding = from_union([from_none, lambda x: parse_enum(ModelCallRequestBodyEncoding, x)], obj.get("requestBodyEncoding"))
         request_body_wire_bytes = from_union([from_none, from_int], obj.get("requestBodyWireBytes"))
         request_fingerprint = from_union([from_none, ModelCallFailureRequestFingerprint.from_dict], obj.get("requestFingerprint"))
+        _response_ids_from_git_hub = from_union([from_none, from_bool], obj.get("responseIdsFromGitHub"))
         retry_attempt = from_union([from_none, from_int], obj.get("retryAttempt"))
         rte = from_union([from_none, from_bool], obj.get("rte"))
+        _runtime_request_id = from_union([from_none, from_str], obj.get("runtimeRequestId"))
         service_request_id = from_union([from_none, from_str], obj.get("serviceRequestId"))
         status_code = from_union([from_none, from_int], obj.get("statusCode"))
         stream_done_received = from_union([from_none, from_bool], obj.get("streamDoneReceived"))
         transport = from_union([from_none, lambda x: parse_enum(ModelCallFailureTransport, x)], obj.get("transport"))
+        transport_connect_stage = from_union([from_none, from_bool], obj.get("transportConnectStage"))
         transport_error_kind = from_union([from_none, from_str], obj.get("transportErrorKind"))
         transport_error_phase = from_union([from_none, from_str], obj.get("transportErrorPhase"))
+        transport_failure_class = from_union([from_none, from_str], obj.get("transportFailureClass"))
+        transport_network_error_code = from_union([from_none, from_str], obj.get("transportNetworkErrorCode"))
         websocket_fallback_after = from_union([from_none, from_timedelta], obj.get("websocketFallbackAfterMs"))
         websocket_fallback_close_code = from_union([from_none, from_int], obj.get("websocketFallbackCloseCode"))
         websocket_fallback_error_kind = from_union([from_none, lambda x: parse_enum(ModelCallWebSocketFallbackErrorKind, x)], obj.get("websocketFallbackErrorKind"))
@@ -8475,14 +8487,19 @@ class ModelCallFailureData:
             request_body_encoding=request_body_encoding,
             request_body_wire_bytes=request_body_wire_bytes,
             request_fingerprint=request_fingerprint,
+            _response_ids_from_git_hub=_response_ids_from_git_hub,
             retry_attempt=retry_attempt,
             rte=rte,
+            _runtime_request_id=_runtime_request_id,
             service_request_id=service_request_id,
             status_code=status_code,
             stream_done_received=stream_done_received,
             transport=transport,
+            transport_connect_stage=transport_connect_stage,
             transport_error_kind=transport_error_kind,
             transport_error_phase=transport_error_phase,
+            transport_failure_class=transport_failure_class,
+            transport_network_error_code=transport_network_error_code,
             websocket_fallback_after=websocket_fallback_after,
             websocket_fallback_close_code=websocket_fallback_close_code,
             websocket_fallback_error_kind=websocket_fallback_error_kind,
@@ -8565,10 +8582,14 @@ class ModelCallFailureData:
             result["requestBodyWireBytes"] = from_union([from_none, to_int], self.request_body_wire_bytes)
         if self.request_fingerprint is not None:
             result["requestFingerprint"] = from_union([from_none, lambda x: to_class(ModelCallFailureRequestFingerprint, x)], self.request_fingerprint)
+        if self._response_ids_from_git_hub is not None:
+            result["responseIdsFromGitHub"] = from_union([from_none, from_bool], self._response_ids_from_git_hub)
         if self.retry_attempt is not None:
             result["retryAttempt"] = from_union([from_none, to_int], self.retry_attempt)
         if self.rte is not None:
             result["rte"] = from_union([from_none, from_bool], self.rte)
+        if self._runtime_request_id is not None:
+            result["runtimeRequestId"] = from_union([from_none, from_str], self._runtime_request_id)
         if self.service_request_id is not None:
             result["serviceRequestId"] = from_union([from_none, from_str], self.service_request_id)
         if self.status_code is not None:
@@ -8577,10 +8598,16 @@ class ModelCallFailureData:
             result["streamDoneReceived"] = from_union([from_none, from_bool], self.stream_done_received)
         if self.transport is not None:
             result["transport"] = from_union([from_none, lambda x: to_enum(ModelCallFailureTransport, x)], self.transport)
+        if self.transport_connect_stage is not None:
+            result["transportConnectStage"] = from_union([from_none, from_bool], self.transport_connect_stage)
         if self.transport_error_kind is not None:
             result["transportErrorKind"] = from_union([from_none, from_str], self.transport_error_kind)
         if self.transport_error_phase is not None:
             result["transportErrorPhase"] = from_union([from_none, from_str], self.transport_error_phase)
+        if self.transport_failure_class is not None:
+            result["transportFailureClass"] = from_union([from_none, from_str], self.transport_failure_class)
+        if self.transport_network_error_code is not None:
+            result["transportNetworkErrorCode"] = from_union([from_none, from_str], self.transport_network_error_code)
         if self.websocket_fallback_after is not None:
             result["websocketFallbackAfterMs"] = from_union([from_none, to_timedelta_int], self.websocket_fallback_after)
         if self.websocket_fallback_close_code is not None:

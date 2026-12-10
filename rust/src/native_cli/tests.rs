@@ -171,3 +171,15 @@ async fn image_validation_rejects_before_private_symbol_access() {
     assert_eq!(handle.in_process_connection_id(), None);
     assert_eq!(borrowed.shutdowns(), 0);
 }
+
+#[test]
+fn the_native_cli_runtime_gives_its_entra_app_to_the_runtime_account() {
+    let options = crate::ClientOptions::new(crate::ClientMode::CodingAgent)
+        .with_entra(crate::types::EntraAuthOptions::new("cli-client"));
+    let startup = startup_options(options, None, StartupConfig::default()).unwrap();
+    assert_eq!(
+        Client::in_process_auth_args(&startup),
+        ["--entra-client-id=cli-client"]
+    );
+    assert!(startup.in_process_ignore_inherited_sdk_token);
+}

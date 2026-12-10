@@ -45,6 +45,7 @@ import com.microsoft.copilot.rpc.PermissionRequestResult;
 import com.microsoft.copilot.rpc.PermissionRequestResultKind;
 import com.microsoft.copilot.rpc.PingResponse;
 import com.microsoft.copilot.rpc.ResumeSessionOptions;
+import com.microsoft.copilot.rpc.ResumeSessionRequest;
 import com.microsoft.copilot.rpc.ResumeSessionResponse;
 import com.microsoft.copilot.rpc.SendMessageResponse;
 import com.microsoft.copilot.rpc.CreateSessionOptions;
@@ -393,6 +394,39 @@ public class CopilotClientTest {
             assertFalse(optionsPatches.get(0).path("skipCustomInstructions").asBoolean());
             assertEquals("resume-options-session", optionsPatches.get(1).path("sessionId").asText());
             assertFalse(optionsPatches.get(1).path("skipCustomInstructions").asBoolean());
+        } finally {
+            client.forceStop().get();
+        }
+    }
+
+    @Test
+    void createAndResumeWithoutPermissionHandlerDoNotRequestPermissions() throws Exception {
+        var client = new CopilotClient(new CopilotClientOptions().setAutoStart(false).setMode(CopilotClientMode.EMPTY)
+                .setRuntime(RuntimeConnection.forDefault().setBaseDirectory(System.getProperty("java.io.tmpdir"))));
+        var rpc = mock(JsonRpcClient.class);
+        setConnectionFuture(client, rpc, null);
+        var createRequest = new AtomicReference<CreateSessionRequest>();
+        var resumeRequest = new AtomicReference<ResumeSessionRequest>();
+
+        when(rpc.invoke(eq("session.create"), any(), eq(CreateSessionResponse.class))).thenAnswer(invocation -> {
+            createRequest.set(invocation.getArgument(1));
+            return CompletableFuture.completedFuture(new CreateSessionResponse("no-handler-session", null, null, null));
+        });
+        when(rpc.invoke(eq("session.resume"), any(), eq(ResumeSessionResponse.class), any())).thenAnswer(invocation -> {
+            resumeRequest.set(invocation.getArgument(1));
+            return CompletableFuture.completedFuture(new ResumeSessionResponse("no-handler-resumed", null, null, null));
+        });
+        when(rpc.invoke(eq("session.options.update"), any(), eq(SessionOptionsUpdateResult.class)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        try {
+            client.createSession(new CreateSessionOptions().setSessionId("no-handler-session")
+                    .setTools(new SessionToolOptions().setAvailableTools(List.of()))).get();
+            client.resumeSession("no-handler-resumed",
+                    new ResumeSessionOptions().setTools(new SessionToolOptions().setAvailableTools(List.of()))).get();
+
+            assertFalse(createRequest.get().getPermissions().getRequest());
+            assertFalse(resumeRequest.get().getPermissions().getRequest());
         } finally {
             client.forceStop().get();
         }

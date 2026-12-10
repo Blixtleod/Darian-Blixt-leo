@@ -10758,6 +10758,12 @@ export interface ModelCallFailureData {
    */
   requestFingerprint?: ModelCallFailureRequestFingerprint;
   /**
+   * Whether the runtime received this transport failure's response identifiers directly from GitHub, without a caller-supplied request handler.
+   *
+   * @internal
+   */
+  responseIdsFromGitHub?: boolean;
+  /**
    * Zero-based orchestrator retry index of the failed attempt
    */
   retryAttempt?: number;
@@ -10765,6 +10771,12 @@ export interface ModelCallFailureData {
    * Per-request treatment/eligibility signal returned by the Copilot API in the `X-GitHub-Copilot-Request-TE` response header for the associated model call; `false` when the header was absent or unparseable.
    */
   rte?: boolean;
+  /**
+   * Runtime-generated outgoing first-party request identifier for transport-failure telemetry. Never a configured client value or a response-header value.
+   *
+   * @internal
+   */
+  runtimeRequestId?: string;
   /**
    * Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation
    */
@@ -10786,6 +10798,10 @@ export interface ModelCallFailureData {
    */
   transport?: ModelCallFailureTransport;
   /**
+   * Whether the existing transport classifier identifies connection establishment as the failure stage. Absent for API failures and older runtimes.
+   */
+  transportConnectStage?: boolean;
+  /**
    * Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.
    */
   transportErrorKind?: string;
@@ -10793,6 +10809,14 @@ export interface ModelCallFailureData {
    * Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes.
    */
   transportErrorPhase?: string;
+  /**
+   * Typed transport failure class: configuration, connection, timeout, or incomplete_stream. Absent for API failures and older runtimes.
+   */
+  transportFailureClass?: string;
+  /**
+   * Allowlisted network error code recognized on this attempt. Absent when no code is recognized or for older runtimes.
+   */
+  transportNetworkErrorCode?: string;
   /**
    * Milliseconds spent on the WebSocket attempt before falling back to HTTP
    */

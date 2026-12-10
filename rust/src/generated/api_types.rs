@@ -981,6 +981,7 @@ pub use payloads::{
     SessionHistoryAbortManualCompactionParams, SessionHistoryAbortManualCompactionResult,
     SessionHistoryCancelBackgroundCompactionParams, SessionHistoryCancelBackgroundCompactionResult,
     SessionHistoryClearContextResult, SessionHistoryCompactResult,
+    SessionHistoryDisableFileChangeTrackingParams, SessionHistoryEnableFileChangeTrackingParams,
     SessionHistoryImportConversationParams, SessionHistoryListRewindPointsParams,
     SessionHistoryListRewindPointsResult, SessionHistoryPreviewRewindResult,
     SessionHistoryRewindResult, SessionHistorySummarizeForHandoffParams,

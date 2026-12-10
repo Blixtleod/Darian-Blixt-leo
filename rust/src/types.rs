@@ -1125,8 +1125,6 @@ impl LargeToolOutputConfig {
 
 /// Opt in to image generation through an authorized Copilot image model.
 ///
-/// **Experimental.** This API may change or be removed in a future release.
-///
 /// Omission disables on create/cold resume and preserves resident resume state.
 /// Not persisted: re-supply after runtime restart. Policy, permissions, offline
 /// mode, and tool filters still apply. BYOK image generation is not supported.
@@ -1143,7 +1141,7 @@ pub struct ImageGenerationConfig {
     /// enterprise policy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark: Option<bool>,
-    /// Experimental. Save generated and edited images under the session-state
+    /// Save generated and edited images under the session-state
     /// directory's `images` folder and give the model each path as a
     /// `saved_to:` line in the tool result. Defaults to true; set false to opt
     /// out. Subagents follow
@@ -3064,7 +3062,7 @@ pub struct SessionToolOptions {
     /// Overrides the runtime's built-in tool-search behavior on resume. When
     /// unset, the runtime default applies.
     pub search: Option<ToolSearchConfig>,
-    /// **Experimental.** Non-persisted image generation opt-in. Re-supply after runtime restart.
+    /// Non-persisted image generation opt-in. Re-supply after runtime restart.
     pub image_generation: Option<ImageGenerationConfig>,
     /// Opt in to programmatic tool calling, which exposes the `run_program` tool so the model
     /// can call tools from a short program. Off by default. Re-supply after runtime restart.
@@ -3136,7 +3134,7 @@ impl SessionToolOptions {
         self
     }
 
-    /// **Experimental.** Set the image generation opt-in on resume, including after runtime restart.
+    /// Set the image generation opt-in on resume, including after runtime restart.
     pub fn with_image_generation(mut self, config: ImageGenerationConfig) -> Self {
         self.image_generation = Some(config);
         self

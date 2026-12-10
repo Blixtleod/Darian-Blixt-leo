@@ -2,7 +2,6 @@
 package com.microsoft.copilot.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.microsoft.copilot.CopilotExperimental;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -156,7 +155,6 @@ public class SessionToolOptions {
      *
      * @return the image generation config, or null when unset
      */
-    @CopilotExperimental
     public ImageGenerationConfig getImageGeneration() {
         return imageGeneration;
     }
@@ -168,7 +166,6 @@ public class SessionToolOptions {
      *            the image generation config
      * @return this config for method chaining
      */
-    @CopilotExperimental
     public SessionToolOptions setImageGeneration(ImageGenerationConfig imageGeneration) {
         this.imageGeneration = imageGeneration;
         return this;

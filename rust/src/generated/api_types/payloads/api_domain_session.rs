@@ -3137,12 +3137,14 @@ pub(crate) struct RemoteSessionPageEntry {
     pub environment_id: Option<String>,
     /// Kind of the task's current environment, when Mission Control reports one.
     pub environment_kind: Option<String>,
+    /// Whether Mission Control reports at least one underlying session for the task.
+    pub has_session: Option<bool>,
     /// Session ID on the host running the task's latest session, when known.
     pub host_session_id: Option<String>,
     /// Remote session metadata for the task.
     pub metadata: RemoteSessionMetadataValue,
 }
-crate::record_serde::wire_record!(RemoteSessionPageEntry { environment_id: "environmentId" if is_none, environment_kind: "environmentKind" if is_none, host_session_id: "hostSessionId" if is_none, metadata: "metadata" });
+crate::record_serde::wire_record!(RemoteSessionPageEntry { environment_id: "environmentId" if is_none, environment_kind: "environmentKind" if is_none, has_session: "hasSession" if is_none, host_session_id: "hostSessionId" if is_none, metadata: "metadata" });
 
 /// Why a remote listing step failed, with the HTTP details needed to rebuild the caller's typed error.
 ///
@@ -20630,6 +20632,40 @@ pub(crate) struct SessionHistoryWasFileChangeTrackingActiveResult {
 }
 crate::record_serde::wire_record!(SessionHistoryWasFileChangeTrackingActiveResult {
     active: "active"
+});
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionHistoryEnableFileChangeTrackingParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionHistoryEnableFileChangeTrackingParams {
+    session_id: "sessionId"
+});
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionHistoryDisableFileChangeTrackingParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionHistoryDisableFileChangeTrackingParams {
+    session_id: "sessionId"
 });
 
 /// The session's chat history with deferred shell output hydrated.

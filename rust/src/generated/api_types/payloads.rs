@@ -2068,6 +2068,12 @@ pub mod rpc_methods {
     /// `session.history.wasFileChangeTrackingActive`
     pub(crate) const SESSION_HISTORY_WASFILECHANGETRACKINGACTIVE: &str =
         "session.history.wasFileChangeTrackingActive";
+    /// `session.history.enableFileChangeTracking`
+    pub(crate) const SESSION_HISTORY_ENABLEFILECHANGETRACKING: &str =
+        "session.history.enableFileChangeTracking";
+    /// `session.history.disableFileChangeTracking`
+    pub(crate) const SESSION_HISTORY_DISABLEFILECHANGETRACKING: &str =
+        "session.history.disableFileChangeTracking";
     /// `session.history.getChatMessages`
     pub(crate) const SESSION_HISTORY_GETCHATMESSAGES: &str = "session.history.getChatMessages";
     /// `session.history.previewRewind`
@@ -2640,6 +2646,7 @@ pub use api_domain_session::{
     SessionHistoryAbortManualCompactionParams, SessionHistoryAbortManualCompactionResult,
     SessionHistoryCancelBackgroundCompactionParams, SessionHistoryCancelBackgroundCompactionResult,
     SessionHistoryClearContextResult, SessionHistoryCompactResult,
+    SessionHistoryDisableFileChangeTrackingParams, SessionHistoryEnableFileChangeTrackingParams,
     SessionHistoryImportConversationParams, SessionHistoryListRewindPointsParams,
     SessionHistoryListRewindPointsResult, SessionHistoryPreviewRewindResult,
     SessionHistoryRewindResult, SessionHistorySummarizeForHandoffParams,

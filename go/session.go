@@ -646,9 +646,10 @@ func (s *Session) SendPrompt(ctx context.Context, prompt string) (string, error)
 // Sub-agent events with a non-empty AgentID do not complete the wait or supply its reply.
 //
 // Parameters:
+//   - ctx: Controls how long to wait. If ctx has no deadline, a 60-second
+//     timeout applies. Cancellation and timeout stop waiting; they do not abort
+//     in-flight agent work.
 //   - options: The message options including the prompt and optional attachments.
-//   - timeout: How long to wait for completion. Defaults to 60 seconds if zero.
-//     Controls how long to wait; does not abort in-flight agent work.
 //
 // Returns the final assistant message event, or nil if none was received.
 // Returns an error if the request is aborted, the timeout is reached, the

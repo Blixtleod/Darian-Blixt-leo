@@ -4052,8 +4052,6 @@ public sealed class LargeToolOutputConfig
 }
 
 /// <summary>Non-persisted opt-in to image generation.</summary>
-/// <remarks>Experimental. This API may change or be removed in a future release.</remarks>
-[Experimental(Diagnostics.Experimental)]
 public sealed class ImageGenerationConfig
 {
     /// <summary>
@@ -4075,7 +4073,7 @@ public sealed class ImageGenerationConfig
     public bool? Watermark { get; set; }
 
     /// <summary>
-    /// Experimental. Save generated and edited images under the session-state
+    /// Save generated and edited images under the session-state
     /// directory's <c>images</c> folder and give the model each path as a
     /// <c>saved_to:</c> line in the tool result. Defaults to true; set false to
     /// opt out. Subagents
@@ -6168,7 +6166,6 @@ public class SessionToolOptions
     public ToolSearchConfig? Search { get; set; }
 
     /// <summary>Non-persisted image generation opt-in. Re-supply after runtime restart.</summary>
-    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
     [JsonPropertyName("imageGeneration")]
     public ImageGenerationConfig? ImageGeneration { get; set; }
 

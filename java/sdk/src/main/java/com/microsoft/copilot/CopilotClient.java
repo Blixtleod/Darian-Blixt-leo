@@ -4,8 +4,6 @@
 
 package com.microsoft.copilot;
 
-import com.microsoft.copilot.rpc.SessionPermissionOptions;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -1155,10 +1153,12 @@ public final class CopilotClient implements AutoCloseable {
      * The session maintains conversation state and can be used to send messages and
      * receive responses. Remember to close the session when done.
      * <p>
-     * A permission handler is required when creating a session. Use
+     * A permission handler is optional. Use
      * {@link com.microsoft.copilot.rpc.PermissionHandler#APPROVE_ALL} to approve
      * all permission requests, or provide a custom handler to control permissions
-     * selectively.
+     * selectively. Without a handler, this client does not handle permission
+     * requests; when no connected client does, the runtime denies requests that
+     * need approval with {@code user-not-available}.
      *
      * <p>
      * Example:
@@ -1169,24 +1169,16 @@ public final class CopilotClient implements AutoCloseable {
      * }</pre>
      *
      * @param config
-     *            configuration for the session, including the required
-     *            {@link SessionPermissionOptions#setOnRequest(com.microsoft.copilot.rpc.PermissionHandler)}
-     *            handler
+     *            configuration for the session, or {@code null} for defaults
      * @return a future that resolves with the created CopilotSession
-     * @throws IllegalArgumentException
-     *             if {@code config} is {@code null} or does not have a permission
-     *             handler set
      * @see CreateSessionOptions
      * @see com.microsoft.copilot.rpc.PermissionHandler#APPROVE_ALL
      */
     public CompletableFuture<CopilotSession> createSession(CreateSessionOptions config) {
-        if (config == null || config.getPermissions().getOnRequest() == null) {
-            return CompletableFuture.failedFuture(
-                    new IllegalArgumentException("An onPermissionRequest handler is required when creating a session. "
-                            + "For example, to allow all permissions, use: "
-                            + "new CreateSessionOptions().setPermissions(new SessionPermissionOptions()"
-                            + ".setOnRequest(PermissionHandler.APPROVE_ALL))"));
-        }
+        return createSessionWithOptions(config != null ? config : new CreateSessionOptions());
+    }
+
+    private CompletableFuture<CopilotSession> createSessionWithOptions(CreateSessionOptions config) {
         if (config.getInteraction().isAutoModeRecovery()
                 && config.getInteraction().getOnAutoModeSwitchRequest() == null) {
             return CompletableFuture
@@ -1517,7 +1509,8 @@ public final class CopilotClient implements AutoCloseable {
      * This restores a previously saved session, allowing you to continue a
      * conversation. The session's history is preserved.
      * <p>
-     * A permission handler is required when resuming a session. Use
+     * A permission handler is optional, with the same behavior as
+     * {@link #createSession(CreateSessionOptions)}. Use
      * {@link com.microsoft.copilot.rpc.PermissionHandler#APPROVE_ALL} to approve
      * all permission requests, or provide a custom handler to control permissions
      * selectively.
@@ -1525,28 +1518,21 @@ public final class CopilotClient implements AutoCloseable {
      * @param sessionId
      *            the ID of the session to resume
      * @param config
-     *            configuration for the resumed session, including the required
-     *            {@link SessionPermissionOptions#setOnRequest(com.microsoft.copilot.rpc.PermissionHandler)}
-     *            handler
+     *            configuration for the resumed session, or {@code null} for
+     *            defaults
      * @return a future that resolves with the resumed CopilotSession. Cancelling it
      *         asks the runtime to cancel the pending {@code session.resume}; the
      *         local registration is rolled back only if the runtime does not resume
      *         the session, otherwise the client still completes its local setup.
-     * @throws IllegalArgumentException
-     *             if {@code config} is {@code null} or does not have a permission
-     *             handler set
      * @see #listSessions()
      * @see #getLastSessionId()
      * @see com.microsoft.copilot.rpc.PermissionHandler#APPROVE_ALL
      */
     public CompletableFuture<CopilotSession> resumeSession(String sessionId, ResumeSessionOptions config) {
-        if (config == null || config.getPermissions().getOnRequest() == null) {
-            return CompletableFuture.failedFuture(
-                    new IllegalArgumentException("An onPermissionRequest handler is required when resuming a session. "
-                            + "For example, to allow all permissions, use: "
-                            + "new ResumeSessionOptions().setPermissions(new SessionPermissionOptions()"
-                            + ".setOnRequest(PermissionHandler.APPROVE_ALL))"));
-        }
+        return resumeSessionWithOptions(sessionId, config != null ? config : new ResumeSessionOptions());
+    }
+
+    private CompletableFuture<CopilotSession> resumeSessionWithOptions(String sessionId, ResumeSessionOptions config) {
         if (config.getInteraction().isAutoModeRecovery()
                 && config.getInteraction().getOnAutoModeSwitchRequest() == null) {
             return CompletableFuture

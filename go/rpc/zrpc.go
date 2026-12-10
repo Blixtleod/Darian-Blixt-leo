@@ -11368,6 +11368,11 @@ type GitHubReleaseDownloadAssetRequest struct {
 	// one the runtime already holds. Omitted when the caller has no credential, which still
 	// succeeds against the public release repository at a lower rate limit.
 	AuthInfo any `json:"authInfo,omitempty"`
+	// True runs the download under this connection's selected account, as
+	// `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo and
+	// snapshotRequestId. If the account cannot be captured, for example after a rejected login
+	// or revocation, the download continues anonymously. Omission preserves ordinary downloads.
+	ConnectionAccount *bool `json:"connectionAccount,omitempty"`
 	// Expected SHA-256 of the asset: 64 hex digits in either case, or the release asset's
 	// `digest` value as is (`sha256:` and the hex digits). When given and the downloaded bytes
 	// differ, the file is removed and the result is `digest-mismatch`.
@@ -11443,6 +11448,12 @@ type GitHubReleaseLookupRequest struct {
 	// credential, which still succeeds against the public release repository at a lower rate
 	// limit.
 	AuthInfo any `json:"authInfo,omitempty"`
+	// True runs the lookup under this connection's selected account, as
+	// `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo. If the
+	// account cannot be captured, for example after a rejected login or revocation, the lookup
+	// uses the standard environment token, else no credential. Omission preserves ordinary
+	// lookups.
+	ConnectionAccount *bool `json:"connectionAccount,omitempty"`
 	// Which release to look up.
 	// Internal: Query is part of the SDK's internal API surface and is not intended for
 	// external use.
@@ -28326,12 +28337,10 @@ type ProtocolExternalToolNamespace struct {
 }
 
 // Opt into native CAPI image generation.
-// Experimental: ProtocolImageGenerationOptions is part of an experimental API and may
-// change or be removed.
 type ProtocolImageGenerationOptions struct {
 	// Disabled by default for SDK sessions. CAPI model access and permissions still apply.
 	Enabled *bool `json:"enabled,omitempty"`
-	// Experimental. Save each generated or edited image under the session-state
+	// Save each generated or edited image under the session-state
 	// directory's `images` folder and add a `saved_to: <path>` line per image to
 	// the tool result the model sees. Defaults to true; set false to opt out.
 	// Subagents follow their
@@ -28339,15 +28348,11 @@ type ProtocolImageGenerationOptions struct {
 	// image, without `saved_to`. Sessions without a local session-state
 	// directory, such as those using a session filesystem provider, never save.
 	// Re-supply after a cold resume. Does not enable image generation.
-	// This option may change or be removed in a future release.
-	// Experimental: SaveToDisk is part of an experimental API and may change or be removed.
 	SaveToDisk *bool `json:"saveToDisk,omitempty"`
-	// Experimental. Request a visible "Made with AI" label on generated and edited images.
-	// This option may change or be removed in a future release.
+	// Request a visible "Made with AI" label on generated and edited images.
 	// Overrides the user's imageGenerationWatermark preference for this session;
 	// otherwise that preference applies, defaulting to false. Re-supply after a
 	// cold resume. Does not enable image generation or enforce enterprise policy.
-	// Experimental: Watermark is part of an experimental API and may change or be removed.
 	Watermark *bool `json:"watermark,omitempty"`
 }
 
@@ -30787,6 +30792,8 @@ type RemoteSessionPageEntry struct {
 	EnvironmentID *string `json:"environmentId,omitempty"`
 	// Kind of the task's current environment, when Mission Control reports one.
 	EnvironmentKind *string `json:"environmentKind,omitempty"`
+	// Whether Mission Control reports at least one underlying session for the task.
+	HasSession *bool `json:"hasSession,omitempty"`
 	// Session ID on the host running the task's latest session, when known.
 	HostSessionID *string `json:"hostSessionId,omitempty"`
 	// Remote session metadata for the task.
@@ -34754,6 +34761,20 @@ type SessionHistoryCompactRequest struct {
 	// `session.compaction_start` / `session.compaction_complete` events. When absent, the
 	// compaction is persisted without trigger attribution (initiator unknown).
 	Trigger *SessionHistoryCompactRequestTrigger `json:"trigger,omitempty"`
+}
+
+// Experimental: SessionHistoryDisableFileChangeTrackingResult is part of an experimental
+// API and may change or be removed.
+// Internal: SessionHistoryDisableFileChangeTrackingResult is an internal SDK API and is not
+// part of the public surface.
+type SessionHistoryDisableFileChangeTrackingResult struct {
+}
+
+// Experimental: SessionHistoryEnableFileChangeTrackingResult is part of an experimental API
+// and may change or be removed.
+// Internal: SessionHistoryEnableFileChangeTrackingResult is an internal SDK API and is not
+// part of the public surface.
+type SessionHistoryEnableFileChangeTrackingResult struct {
 }
 
 // Conversation history to append through the session's canonical event writer.
@@ -63544,13 +63565,14 @@ func (a *InternalServerGitHubReleaseAPI) Cancel(ctx context.Context, params *Git
 
 // DownloadAsset streams a published Copilot release asset to a private file and computes
 // its SHA-256. The URL must name an HTTPS release download in a supported repository. A
-// snapshotRequestId retains that snapshot's original credential source. Otherwise, a bound
-// host uses its original owner, and other SDK callers keep the authInfo path. Each request
-// and redirect resolves credentials again. Revocation fails without an auth fallback.
-// Ordinary credential rejection and transport fallback keep their existing behavior. A
-// digest mismatch removes the file. The result contains file metadata, not archive bytes.
-// The caller must dispose the completed file after use. The download's own requestId
-// controls progress and cancellation. Extensions cannot use this method.
+// snapshotRequestId retains that snapshot's original credential source, and
+// connectionAccount selects the connection's selected account. Otherwise, a bound host uses
+// its original owner, and other SDK callers keep the authInfo path. Each request and
+// redirect resolves credentials again. Revocation after the credential is captured fails
+// without an auth fallback. Ordinary credential rejection and transport fallback keep their
+// existing behavior. A digest mismatch removes the file. The result contains file metadata,
+// not archive bytes. The caller must dispose the completed file after use. The download's
+// own requestId controls progress and cancellation. Extensions cannot use this method.
 //
 // RPC method: gitHubRelease.downloadAsset.
 //
@@ -63626,10 +63648,11 @@ func (a *InternalServerGitHubReleaseAPI) GetSnapshot(ctx context.Context, params
 }
 
 // Lookup looks up a published release or release list. A bound host connection uses its
-// original auth source. Other SDK callers keep the existing authInfo path. The runtime
-// resolves credentials for each request and redirect. Public releases also permit anonymous
-// access. The kind field distinguishes a result, a missing tag, no release, a rate limit,
-// and failure. This raw lookup does not return a shared snapshot.
+// original auth source. connectionAccount selects the connection's selected account. Other
+// SDK callers keep the existing authInfo path. The runtime resolves credentials for each
+// request and redirect. Public releases also permit anonymous access. The kind field
+// distinguishes a result, a missing tag, no release, a rate limit, and failure. This raw
+// lookup does not return a shared snapshot.
 //
 // RPC method: gitHubRelease.lookup.
 //
@@ -79774,6 +79797,48 @@ func (a *InternalGitHubAuthAPI) WaitForStaffModeActivation(ctx context.Context) 
 
 // Experimental: InternalHistoryAPI contains experimental APIs that may change or be removed.
 type InternalHistoryAPI internalSessionAPI
+
+// DisableFileChangeTracking stops rewind file-change tracking for the session's current
+// registration. The rewind store finalizes the active turn and flushes it to disk. A later
+// enable for the same registration does nothing. A no-op when the session does not track
+// file changes.
+//
+// RPC method: session.history.disableFileChangeTracking.
+// Internal: DisableFileChangeTracking is part of the SDK's internal handshake/plumbing;
+// external callers should not use it.
+func (a *InternalHistoryAPI) DisableFileChangeTracking(ctx context.Context) (*SessionHistoryDisableFileChangeTrackingResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.history.disableFileChangeTracking", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionHistoryDisableFileChangeTrackingResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// EnableFileChangeTracking enables rewind file-change tracking for a session with a local
+// state directory. The rewind store loads earlier snapshots from that directory.
+// Idempotent: a session that already tracks file changes is left unchanged. Fails for a
+// session without a local state directory.
+//
+// RPC method: session.history.enableFileChangeTracking.
+// Internal: EnableFileChangeTracking is part of the SDK's internal handshake/plumbing;
+// external callers should not use it.
+func (a *InternalHistoryAPI) EnableFileChangeTracking(ctx context.Context) (*SessionHistoryEnableFileChangeTrackingResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.history.enableFileChangeTracking", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionHistoryEnableFileChangeTrackingResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
 
 // GetChatMessages returns the session's chat history in conversation order. Deferred shell
 // output is first written to the given directory or restored inline, and the hydrated

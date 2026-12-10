@@ -1052,7 +1052,6 @@ export function defineTool<T = unknown>(
 
 /**
  * Non-persisted opt-in to image generation.
- * @experimental This API may change or be removed in a future release.
  */
 export interface ImageGenerationConfig {
     /**
@@ -1071,7 +1070,7 @@ export interface ImageGenerationConfig {
      */
     watermark?: boolean;
     /**
-     * Experimental. Save generated and edited images under the session-state
+     * Save generated and edited images under the session-state
      * directory's `images` folder and give the model each path as a
      * `saved_to:` line in the tool result. Defaults to true; set false to opt
      * out. Subagents follow
@@ -4166,7 +4165,6 @@ export interface SessionToolOptions {
     search?: ToolSearchConfig;
     /**
      * Image generation opt-in. Re-supply after runtime restart.
-     * @experimental This API may change or be removed in a future release.
      */
     imageGeneration?: ImageGenerationConfig;
     /**
@@ -4588,12 +4586,16 @@ export interface SessionGitOptions {
     enableHostGitOperations?: boolean;
 }
 
-/** Permission decisions and sandboxing. Omitting onRequest preserves pending-request behavior. */
+/**
+ * Permission decisions and sandboxing. Omitting onRequest lets the runtime deny
+ * requests that need approval unless another connected client handles them.
+ */
 export interface SessionPermissionOptions {
     /**
      * Optional handler for permission requests from the server.
-     * When omitted, permission requests are surfaced as events and left pending for
-     * the consumer to resolve via the pending permission RPC.
+     * When omitted and no other connected client handles permissions, the runtime
+     * denies requests that need approval (`user-not-available`). Return
+     * `{ kind: "no-result" }` to leave a request pending for the pending permission RPC.
      */
     onRequest?: PermissionHandler;
     /**

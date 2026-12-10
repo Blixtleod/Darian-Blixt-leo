@@ -6066,18 +6066,11 @@ pub struct PrAutoStatusResult {
 crate::record_serde::wire_record!(PrAutoStatusResult { active: "active", blocked_reason: "blockedReason" if is_none, goal: "goal" if is_none, head_sha: "headSha" if is_none, number: "number" if is_none, owner: "owner" if is_none, repo: "repo" if is_none, state: "state", summary: "summary" if is_none, transport_mode: "transportMode" if is_none });
 
 /// Opt into native CAPI image generation.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
 #[derive(Debug, Clone, Default)]
 pub struct ProtocolImageGenerationOptions {
     /// Disabled by default for SDK sessions. CAPI model access and permissions still apply.
     pub enabled: Option<bool>,
-    /// Experimental. Save each generated or edited image under the session-state
+    /// Save each generated or edited image under the session-state
     /// directory's `images` folder and add a `saved_to: <path>` line per image to
     /// the tool result the model sees. Defaults to true; set false to opt out.
     /// Subagents follow their
@@ -6085,27 +6078,11 @@ pub struct ProtocolImageGenerationOptions {
     /// image, without `saved_to`. Sessions without a local session-state
     /// directory, such as those using a session filesystem provider, never save.
     /// Re-supply after a cold resume. Does not enable image generation.
-    /// This option may change or be removed in a future release.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This type is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases.
-    ///
-    /// </div>
     pub save_to_disk: Option<bool>,
-    /// Experimental. Request a visible "Made with AI" label on generated and edited images.
-    /// This option may change or be removed in a future release.
+    /// Request a visible "Made with AI" label on generated and edited images.
     /// Overrides the user's imageGenerationWatermark preference for this session;
     /// otherwise that preference applies, defaulting to false. Re-supply after a
     /// cold resume. Does not enable image generation or enforce enterprise policy.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This type is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases.
-    ///
-    /// </div>
     pub watermark: Option<bool>,
 }
 crate::record_serde::wire_record!(ProtocolImageGenerationOptions { enabled: "enabled" if is_none, save_to_disk: "saveToDisk" if is_none, watermark: "watermark" if is_none });

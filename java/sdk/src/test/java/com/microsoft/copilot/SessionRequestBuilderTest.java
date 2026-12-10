@@ -63,6 +63,7 @@ import com.microsoft.copilot.rpc.GitHubMcpToolConfig;
 import com.microsoft.copilot.rpc.GitHubTokenProviderResult;
 import com.microsoft.copilot.rpc.LargeToolOutputConfig;
 import com.microsoft.copilot.rpc.MemoryConfiguration;
+import com.microsoft.copilot.rpc.PermissionHandler;
 import com.microsoft.copilot.rpc.ResumeSessionOptions;
 import com.microsoft.copilot.rpc.ResumeSessionRequest;
 import com.microsoft.copilot.rpc.ResumeSessionResponse;
@@ -258,7 +259,7 @@ public class SessionRequestBuilderTest {
         assertNotNull(request);
         assertEquals("test-session-id", request.getSessionId());
         assertNull(request.getModel());
-        assertTrue(request.getPermissions().getRequest(), "requestPermission should be true even for null config");
+        assertFalse(request.getPermissions().getRequest(), "requestPermission should be false without a handler");
         assertEquals("direct", request.getMcp().getEnvValueMode(),
                 "envValueMode should be 'direct' even for null config");
         assertNull(request.getSkills().getHasProvider());
@@ -410,6 +411,17 @@ public class SessionRequestBuilderTest {
         CreateSessionRequest request = SessionRequestBuilder.buildCreateRequest(config, "test-session-id");
 
         assertTrue(request.getHooks().getHasHandlers(), "Should be true when hooks have handlers");
+    }
+
+    @Test
+    void testBuildCreateRequestRequestsPermissionOnlyWithHandler() {
+        assertFalse(SessionRequestBuilder.buildCreateRequest(new CreateSessionOptions(), "test-session-id")
+                .getPermissions().getRequest());
+        assertTrue(
+                SessionRequestBuilder.buildCreateRequest(
+                        new CreateSessionOptions().setPermissions(
+                                new SessionPermissionOptions().setOnRequest(PermissionHandler.APPROVE_ALL)),
+                        "test-session-id").getPermissions().getRequest());
     }
 
     @Test
@@ -586,7 +598,7 @@ public class SessionRequestBuilderTest {
         assertEquals("sid-1", request.getSessionId());
         assertNull(request.getModel());
         assertNull(request.getContinuePendingWork());
-        assertTrue(request.getPermissions().getRequest(), "requestPermission should be true even for null config");
+        assertFalse(request.getPermissions().getRequest(), "requestPermission should be false without a handler");
         assertEquals("direct", request.getMcp().getEnvValueMode(),
                 "envValueMode should be 'direct' even for null config");
         assertNull(request.getSkills().getHasProvider());
@@ -724,6 +736,17 @@ public class SessionRequestBuilderTest {
         ResumeSessionRequest request = SessionRequestBuilder.buildResumeRequest("sid-7", config);
 
         assertTrue(request.getEvents().getStreaming());
+    }
+
+    @Test
+    void testBuildResumeRequestRequestsPermissionOnlyWithHandler() {
+        assertFalse(SessionRequestBuilder.buildResumeRequest("sid-9", new ResumeSessionOptions()).getPermissions()
+                .getRequest());
+        assertTrue(SessionRequestBuilder
+                .buildResumeRequest("sid-9",
+                        new ResumeSessionOptions().setPermissions(
+                                new SessionPermissionOptions().setOnRequest(PermissionHandler.APPROVE_ALL)))
+                .getPermissions().getRequest());
     }
 
     @Test

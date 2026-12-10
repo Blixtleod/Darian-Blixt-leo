@@ -30,7 +30,10 @@ duplicating them in these contributor instructions.
 - Use typed event handlers and the existing `ToolDefinition` and
   `ToolInvocation` helpers rather than ad hoc wire payloads. Prefer
   `getArgumentsAs()` for typed tool arguments.
-- Creating and resuming sessions requires a permission handler.
+- Permission handlers are optional when creating and resuming sessions, as in
+  the other SDKs. Without `permissions.onRequest`, the session sends
+  `permissions.request: false` and the runtime denies requests that need
+  approval unless another connected client handles them. Documentation samples still set a handler.
   `PermissionHandler.APPROVE_ALL` is for scenarios that do not exercise
   permission decisions; it cannot bypass managed-settings approval.
 - Handle exceptional future completion and `SessionErrorEvent`. Streaming

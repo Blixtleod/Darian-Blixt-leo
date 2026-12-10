@@ -26602,6 +26602,10 @@ export interface GitHubReleaseDownloadAssetRequest {
    * Snapshot request id from this connection. The download retains that snapshot's original credential source instead of authInfo. Missing, foreign, canceled, or revoked references fail without fallback. Omission preserves ordinary downloads. The download still uses its own requestId for progress and cancellation.
    */
   snapshotRequestId?: number;
+  /**
+   * True runs the download under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo and snapshotRequestId. If the account cannot be captured, for example after a rejected login or revocation, the download continues anonymously. Omission preserves ordinary downloads.
+   */
+  connectionAccount?: boolean;
 }
 /**
  * Outcome of an asset download. Each field is present only for the kinds its description names.
@@ -26698,6 +26702,10 @@ export interface GitHubReleaseLookupRequest {
    * The tag to look up. Required by the `tag` query and ignored by the others.
    */
   value?: string;
+  /**
+   * True runs the lookup under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo. If the account cannot be captured, for example after a rejected login or revocation, the lookup uses the standard environment token, else no credential. Omission preserves ordinary lookups.
+   */
+  connectionAccount?: boolean;
 }
 /**
  * Outcome of a release lookup. `releaseJson` is present only for `found`, and `message` only for the kinds that carry an explanation.
@@ -45935,24 +45943,20 @@ export interface ProtocolExternalToolNamespace {
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "ProtocolImageGenerationOptions".
  */
-/** @experimental */
 export interface ProtocolImageGenerationOptions {
   /**
    * Disabled by default for SDK sessions. CAPI model access and permissions still apply.
    */
   enabled?: boolean;
   /**
-   * Experimental. Request a visible "Made with AI" label on generated and edited images.
-   * This option may change or be removed in a future release.
+   * Request a visible "Made with AI" label on generated and edited images.
    * Overrides the user's imageGenerationWatermark preference for this session;
    * otherwise that preference applies, defaulting to false. Re-supply after a
    * cold resume. Does not enable image generation or enforce enterprise policy.
-   *
-   * @experimental
    */
   watermark?: boolean;
   /**
-   * Experimental. Save each generated or edited image under the session-state
+   * Save each generated or edited image under the session-state
    * directory's `images` folder and add a `saved_to: <path>` line per image to
    * the tool result the model sees. Defaults to true; set false to opt out.
    * Subagents follow their
@@ -45960,9 +45964,6 @@ export interface ProtocolImageGenerationOptions {
    * image, without `saved_to`. Sessions without a local session-state
    * directory, such as those using a session filesystem provider, never save.
    * Re-supply after a cold resume. Does not enable image generation.
-   * This option may change or be removed in a future release.
-   *
-   * @experimental
    */
   saveToDisk?: boolean;
 }
@@ -48060,6 +48061,10 @@ export interface RemoteSessionPageEntry {
    * Session ID on the host running the task's latest session, when known.
    */
   hostSessionId?: string;
+  /**
+   * Whether Mission Control reports at least one underlying session for the task.
+   */
+  hasSession?: boolean;
 }
 /**
  * Why a remote listing step failed, with the HTTP details needed to rebuild the caller's typed error.
@@ -75508,7 +75513,7 @@ export function createInternalServerRpc(connection: MessageConnection) {
             abandonRequest: async (params: GitHubReleaseAbandonRequestParams): Promise<GitHubReleaseAbandonRequestResult> =>
                 connection.sendRequest("gitHubRelease.abandonRequest", params),
             /**
-             * Looks up a published release or release list. A bound host connection uses its original auth source. Other SDK callers keep the existing authInfo path. The runtime resolves credentials for each request and redirect. Public releases also permit anonymous access. The kind field distinguishes a result, a missing tag, no release, a rate limit, and failure. This raw lookup does not return a shared snapshot.
+             * Looks up a published release or release list. A bound host connection uses its original auth source. connectionAccount selects the connection's selected account. Other SDK callers keep the existing authInfo path. The runtime resolves credentials for each request and redirect. Public releases also permit anonymous access. The kind field distinguishes a result, a missing tag, no release, a rate limit, and failure. This raw lookup does not return a shared snapshot.
              *
              * @param params Which release to look up, the credential to look it up under, and the request id that makes the lookup cancellable.
              *
@@ -75535,7 +75540,7 @@ export function createInternalServerRpc(connection: MessageConnection) {
             cancel: async (params: GitHubReleaseCancelRequest): Promise<GitHubReleaseCancelResult> =>
                 connection.sendRequest("gitHubRelease.cancel", params),
             /**
-             * Streams a published Copilot release asset to a private file and computes its SHA-256. The URL must name an HTTPS release download in a supported repository. A snapshotRequestId retains that snapshot's original credential source. Otherwise, a bound host uses its original owner, and other SDK callers keep the authInfo path. Each request and redirect resolves credentials again. Revocation fails without an auth fallback. Ordinary credential rejection and transport fallback keep their existing behavior. A digest mismatch removes the file. The result contains file metadata, not archive bytes. The caller must dispose the completed file after use. The download's own requestId controls progress and cancellation. Extensions cannot use this method.
+             * Streams a published Copilot release asset to a private file and computes its SHA-256. The URL must name an HTTPS release download in a supported repository. A snapshotRequestId retains that snapshot's original credential source, and connectionAccount selects the connection's selected account. Otherwise, a bound host uses its original owner, and other SDK callers keep the authInfo path. Each request and redirect resolves credentials again. Revocation after the credential is captured fails without an auth fallback. Ordinary credential rejection and transport fallback keep their existing behavior. A digest mismatch removes the file. The result contains file metadata, not archive bytes. The caller must dispose the completed file after use. The download's own requestId controls progress and cancellation. Extensions cannot use this method.
              *
              * @param params Which release asset to download, the credential to download it under, and the request id that makes the download cancellable.
              *
@@ -79924,6 +79929,16 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             wasFileChangeTrackingActive: async (): Promise<HistoryWasFileChangeTrackingActiveResult> =>
                 connection.sendRequest("session.history.wasFileChangeTrackingActive", { sessionId }),
+            /**
+             * Enables rewind file-change tracking for a session with a local state directory. The rewind store loads earlier snapshots from that directory. Idempotent: a session that already tracks file changes is left unchanged. Fails for a session without a local state directory.
+             */
+            enableFileChangeTracking: async (): Promise<void> =>
+                connection.sendRequest("session.history.enableFileChangeTracking", { sessionId }),
+            /**
+             * Stops rewind file-change tracking for the session's current registration. The rewind store finalizes the active turn and flushes it to disk. A later enable for the same registration does nothing. A no-op when the session does not track file changes.
+             */
+            disableFileChangeTracking: async (): Promise<void> =>
+                connection.sendRequest("session.history.disableFileChangeTracking", { sessionId }),
             /**
              * Returns the session's chat history in conversation order. Deferred shell output is first written to the given directory or restored inline, and the hydrated history is kept on the session. Runtime-private message fields are removed.
              *

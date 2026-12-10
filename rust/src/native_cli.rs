@@ -374,7 +374,7 @@ where
         options,
         None,
         client_type,
-        StartupAuth::default(),
+        StartupConfig::default(),
         validate_image,
     )
     .await
@@ -397,27 +397,32 @@ where
         options,
         Some(configuration),
         client_type,
-        StartupAuth::default(),
+        StartupConfig::default(),
         validate_image,
     )
     .await
 }
 
-/// Startup authentication for the repository's CLI-owned host.
+/// Startup settings for the repository's CLI-owned host.
 #[derive(Default)]
-pub struct StartupAuth {
+pub struct StartupConfig {
     /// Apply CLI startup policy even when no live process auth owner is supplied.
     pub cli_host: bool,
     /// The host environment variable to read; never the credential itself.
     pub token_env_var: Option<String>,
+    /// The host already found `token_env_var` unset or empty, so the runtime
+    /// must not read the process value.
+    pub token_env_unset: bool,
+    /// Resolved CLI cache directory, independent of its state directory.
+    pub cache_directory: Option<String>,
 }
 
-/// Start the native CLI with its host defaults and startup auth before admission.
+/// Start the native CLI with its host defaults and startup settings before admission.
 pub async fn start_configured<E>(
     options: ClientOptions,
     configuration: Option<Value>,
     client_type: Option<&str>,
-    auth: StartupAuth,
+    startup: StartupConfig,
     validate_image: impl FnOnce(&Client) -> Result<(), E>,
 ) -> Result<Client, E>
 where
@@ -427,7 +432,7 @@ where
         options,
         configuration,
         client_type,
-        auth,
+        startup,
         None,
         validate_image,
     )
@@ -443,7 +448,7 @@ pub async fn start_configured_with_cli_entrypoint<E>(
     options: ClientOptions,
     configuration: Option<Value>,
     client_type: Option<&str>,
-    auth: StartupAuth,
+    startup: StartupConfig,
     cli_entrypoint: Option<&Path>,
     validate_image: impl FnOnce(&Client) -> Result<(), E>,
 ) -> Result<Client, E>
@@ -466,16 +471,32 @@ where
         .unwrap_or_else(|| "copilot-developer-cli".to_owned());
     // Keep SDK startup out of the native host's nested initialization frames.
     let client = Box::pin(async move {
-        let mut options = options.into_startup()?;
-        options.in_process_host_configuration = configuration;
-        options.in_process_cli_host = auth.cli_host;
-        options.in_process_auth_token_env_var = auth.token_env_var;
+        let mut options = startup_options(options, configuration, startup)?;
         options.in_process_cli_entrypoint = cli_entrypoint.map(Path::to_path_buf);
         Client::start_with_options(options, Some(integration_id), client_type).await
     })
     .await
     .map_err(E::from)?;
     finish_start(client, validate_image)
+}
+
+/// The SDK startup options of the native CLI's in-process runtime.
+pub(crate) fn startup_options(
+    options: ClientOptions,
+    configuration: Option<Value>,
+    startup: StartupConfig,
+) -> Result<crate::StartupOptions, Error> {
+    let mut options = options.into_startup()?;
+    options.in_process_host_configuration = configuration;
+    options.in_process_cli_host = startup.cli_host;
+    options.in_process_auth_token_env_var = startup.token_env_var;
+    options.in_process_auth_token_env_unset = startup.token_env_unset;
+    options.in_process_cache_directory = startup.cache_directory;
+    // The runtime's own account uses the CLI's Entra app.
+    options.in_process_startup_entra = true;
+    // The CLI reads its token only from its own flags and variables.
+    options.in_process_ignore_inherited_sdk_token = true;
+    Ok(options)
 }
 
 /// Open the original CLI stdio stream with its live process principal.

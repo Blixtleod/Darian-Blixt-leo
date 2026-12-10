@@ -11,6 +11,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -35,6 +36,13 @@ internal sealed partial class JsonRpc : IDisposable
     private const int MaxOutgoingMessageDepth = 64;
     private const int InitialReadBufferSize = 256;
     private const int MaximumRetainedReadBufferSize = 1024 * 1024;
+
+    // Frames carry UTF-8 JSON, not HTML. In particular, don't expand base64 '+' to "\u002B".
+    private static readonly JsonWriterOptions s_wireWriterOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        MaxDepth = MaxOutgoingMessageDepth,
+    };
 
     /// <summary>
     /// The deepest nesting of arrays and objects read from an incoming message, counting its envelope.
@@ -403,7 +411,7 @@ internal sealed partial class JsonRpc : IDisposable
 
             var frame = _sendBuffer ??= new SendBuffer();
             frame.Reset();
-            var writer = _sendWriter ??= new Utf8JsonWriter(frame, new JsonWriterOptions { MaxDepth = MaxOutgoingMessageDepth });
+            var writer = _sendWriter ??= new Utf8JsonWriter(frame, s_wireWriterOptions);
             writer.Reset(frame);
             try
             {
@@ -520,6 +528,7 @@ internal sealed partial class JsonRpc : IDisposable
         var buffer = new ReceiveBuffer();
         int start = 0;
         int end = 0;
+        Exception? readError = null;
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -581,12 +590,13 @@ internal sealed partial class JsonRpc : IDisposable
         }
         catch (Exception ex)
         {
+            readError = ex;
             _logger.LogDebug(ex, "JSON-RPC read loop ended");
         }
         finally
         {
             buffer.Dispose();
-            FailPendingRequests(new ConnectionLostException());
+            FailPendingRequests(readError as ConnectionLostException ?? new ConnectionLostException(readError));
             _ = CancelConnectionClosedAsync();
             _completionSource.TrySetResult();
         }
@@ -1191,7 +1201,7 @@ internal sealed partial class JsonRpc : IDisposable
         // so build the JSON array manually, serializing each element with a TypeInfo
         // looked up by its runtime type from the merged resolver.
         var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { MaxDepth = MaxOutgoingMessageDepth }))
+        using (var writer = new Utf8JsonWriter(buffer, s_wireWriterOptions))
         {
             writer.WriteStartArray();
             foreach (var arg in args)
@@ -1528,7 +1538,7 @@ internal sealed partial class JsonRpc : IDisposable
 /// <summary>
 /// Thrown when the JSON-RPC connection is lost unexpectedly.
 /// </summary>
-internal sealed class ConnectionLostException() : IOException("The JSON-RPC connection was lost.");
+internal sealed class ConnectionLostException(Exception? innerException = null) : IOException("The JSON-RPC connection was lost.", innerException);
 
 /// <summary>
 /// Thrown when the remote side returns a JSON-RPC error response.

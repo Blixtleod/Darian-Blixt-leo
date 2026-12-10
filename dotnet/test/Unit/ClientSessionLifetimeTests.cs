@@ -3757,6 +3757,25 @@ public sealed partial class ClientSessionLifetimeTests
     }
 
     [Fact]
+    public async Task SendAsync_Sends_Base64_Literally_And_Preserves_Prompt_Text()
+    {
+        const string prompt = "<&> \"\\\n\0 caf\u00e9 \ud83d\ude00";
+        await using var server = await FakeCopilotServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp(server.Host, server.Port) });
+        await using var session = await client.CreateSessionAsync(new CreateSessionOptions());
+
+        await session.SendAsync(new MessageOptions
+        {
+            Prompt = prompt,
+            Attachments = [new AttachmentBlob { Data = "+/8=", MimeType = "image/png" }],
+        });
+
+        var request = Assert.Single(server.Requests, request => request.Method == "session.send").Params;
+        Assert.Equal(prompt, request.GetProperty("prompt").GetString());
+        Assert.Equal("\"+/8=\"", request.GetProperty("attachments")[0].GetProperty("data").GetRawText());
+    }
+
+    [Fact]
     public async Task SendAsync_MessageSource_Is_Omitted_By_Default()
     {
         await using var server = await FakeCopilotServer.StartAsync();

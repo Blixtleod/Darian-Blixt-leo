@@ -1189,6 +1189,14 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["history", "wasFileChangeTrackingActive"],
     ),
     (
+        "session.history.enableFileChangeTracking",
+        &["history", "enableFileChangeTracking"],
+    ),
+    (
+        "session.history.disableFileChangeTracking",
+        &["history", "disableFileChangeTracking"],
+    ),
+    (
         "session.history.getChatMessages",
         &["history", "getChatMessages"],
     ),
@@ -6827,7 +6835,7 @@ impl<'a> ClientRpcGitHubRelease<'a> {
             .await
     }
 
-    /// Looks up a published release or release list. A bound host connection uses its original auth source. Other SDK callers keep the existing authInfo path. The runtime resolves credentials for each request and redirect. Public releases also permit anonymous access. The kind field distinguishes a result, a missing tag, no release, a rate limit, and failure. This raw lookup does not return a shared snapshot.
+    /// Looks up a published release or release list. A bound host connection uses its original auth source. connectionAccount selects the connection's selected account. Other SDK callers keep the existing authInfo path. The runtime resolves credentials for each request and redirect. Public releases also permit anonymous access. The kind field distinguishes a result, a missing tag, no release, a rate limit, and failure. This raw lookup does not return a shared snapshot.
     ///
     /// Wire method: `gitHubRelease.lookup`.
     ///
@@ -6914,7 +6922,7 @@ impl<'a> ClientRpcGitHubRelease<'a> {
             .await
     }
 
-    /// Streams a published Copilot release asset to a private file and computes its SHA-256. The URL must name an HTTPS release download in a supported repository. A snapshotRequestId retains that snapshot's original credential source. Otherwise, a bound host uses its original owner, and other SDK callers keep the authInfo path. Each request and redirect resolves credentials again. Revocation fails without an auth fallback. Ordinary credential rejection and transport fallback keep their existing behavior. A digest mismatch removes the file. The result contains file metadata, not archive bytes. The caller must dispose the completed file after use. The download's own requestId controls progress and cancellation. Extensions cannot use this method.
+    /// Streams a published Copilot release asset to a private file and computes its SHA-256. The URL must name an HTTPS release download in a supported repository. A snapshotRequestId retains that snapshot's original credential source, and connectionAccount selects the connection's selected account. Otherwise, a bound host uses its original owner, and other SDK callers keep the authInfo path. Each request and redirect resolves credentials again. Revocation after the credential is captured fails without an auth fallback. Ordinary credential rejection and transport fallback keep their existing behavior. A digest mismatch removes the file. The result contains file metadata, not archive bytes. The caller must dispose the completed file after use. The download's own requestId controls progress and cancellation. Extensions cannot use this method.
     ///
     /// Wire method: `gitHubRelease.downloadAsset`.
     ///
@@ -22742,6 +22750,54 @@ impl<'a> SessionRpcHistory<'a> {
                 Some(wire_params),
             )
             .await
+    }
+
+    /// Enables rewind file-change tracking for a session with a local state directory. The rewind store loads earlier snapshots from that directory. Idempotent: a session that already tracks file changes is left unchanged. Fails for a session without a local state directory.
+    ///
+    /// Wire method: `session.history.enableFileChangeTracking`.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn enable_file_change_tracking(&self) -> Result<(), Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_HISTORY_ENABLEFILECHANGETRACKING,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Stops rewind file-change tracking for the session's current registration. The rewind store finalizes the active turn and flushes it to disk. A later enable for the same registration does nothing. A no-op when the session does not track file changes.
+    ///
+    /// Wire method: `session.history.disableFileChangeTracking`.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn disable_file_change_tracking(&self) -> Result<(), Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_HISTORY_DISABLEFILECHANGETRACKING,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
     }
 
     /// Returns the session's chat history in conversation order. Deferred shell output is first written to the given directory or restored inline, and the hydrated history is kept on the session. Runtime-private message fields are removed.

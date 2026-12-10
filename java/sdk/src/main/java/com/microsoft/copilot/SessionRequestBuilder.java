@@ -218,8 +218,8 @@ final class SessionRequestBuilder {
     static CreateSessionRequest buildCreateRequest(CreateSessionOptions config, String sessionId,
             CopilotClientMode mode) {
         var request = new CreateSessionRequest();
-        // Always request permission callbacks to enable deny-by-default behavior
-        request.setPermissions(request.getPermissions().setRequest(true));
+        request.setPermissions(
+                request.getPermissions().setRequest(config != null && config.getPermissions().getOnRequest() != null));
         // Always send envValueMode=direct for MCP servers
         request.setMcp(request.getMcp().setEnvValueMode("direct"));
         request.setSessionId(sessionId);
@@ -386,8 +386,8 @@ final class SessionRequestBuilder {
             CopilotClientMode mode) {
         var request = new ResumeSessionRequest();
         request.setSessionId(sessionId);
-        // Always request permission callbacks to enable deny-by-default behavior
-        request.setPermissions(request.getPermissions().setRequest(true));
+        request.setPermissions(
+                request.getPermissions().setRequest(config != null && config.getPermissions().getOnRequest() != null));
         // Always send envValueMode=direct for MCP servers
         request.setMcp(request.getMcp().setEnvValueMode("direct"));
 

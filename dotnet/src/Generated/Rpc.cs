@@ -11240,6 +11240,11 @@ internal sealed class RemoteSessionPageEntry
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? EnvironmentKind { get; set; }
 
+    /// <summary>Whether Mission Control reports at least one underlying session for the task.</summary>
+    [JsonPropertyName("hasSession")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HasSession { get; set; }
+
     /// <summary>Session ID on the host running the task's latest session, when known.</summary>
     [JsonPropertyName("hostSessionId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -29783,6 +29788,11 @@ internal sealed class GitHubReleaseLookupRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? AuthInfo { get; set; }
 
+    /// <summary>True runs the lookup under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo. If the account cannot be captured, for example after a rejected login or revocation, the lookup uses the standard environment token, else no credential. Omission preserves ordinary lookups.</summary>
+    [JsonPropertyName("connectionAccount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ConnectionAccount { get; set; }
+
     /// <summary>Which release to look up.</summary>
     [JsonPropertyName("query")]
     public GitHubReleaseQuery Query { get; set; }
@@ -30004,6 +30014,11 @@ internal sealed class GitHubReleaseDownloadAssetRequest
     [JsonPropertyName("authInfo")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? AuthInfo { get; set; }
+
+    /// <summary>True runs the download under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo and snapshotRequestId. If the account cannot be captured, for example after a rejected login or revocation, the download continues anonymously. Omission preserves ordinary downloads.</summary>
+    [JsonPropertyName("connectionAccount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ConnectionAccount { get; set; }
 
     /// <summary>Expected SHA-256 of the asset: 64 hex digits in either case, or the release asset's `digest` value as is (`sha256:` and the hex digits). When given and the downloaded bytes differ, the file is removed and the result is `digest-mismatch`.</summary>
     [JsonPropertyName("expectedSha256")]
@@ -47540,7 +47555,6 @@ public sealed class SessionUpdateStateOptions
 }
 
 /// <summary>Opt into native CAPI image generation.</summary>
-[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class ProtocolImageGenerationOptions
 {
     /// <summary>Disabled by default for SDK sessions. CAPI model access and permissions still apply.</summary>
@@ -47549,7 +47563,7 @@ public sealed class ProtocolImageGenerationOptions
     public bool? Enabled { get; set; }
 
     /// <summary>
-    /// Experimental. Save each generated or edited image under the session-state
+    /// Save each generated or edited image under the session-state
     /// directory's `images` folder and add a `saved_to: &lt;path&gt;` line per image to
     /// the tool result the model sees. Defaults to true; set false to opt out.
     /// Subagents follow their
@@ -47557,21 +47571,17 @@ public sealed class ProtocolImageGenerationOptions
     /// image, without `saved_to`. Sessions without a local session-state
     /// directory, such as those using a session filesystem provider, never save.
     /// Re-supply after a cold resume. Does not enable image generation.
-    /// This option may change or be removed in a future release.
     /// </summary>
-    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
     [JsonPropertyName("saveToDisk")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? SaveToDisk { get; set; }
 
     /// <summary>
-    /// Experimental. Request a visible "Made with AI" label on generated and edited images.
-    /// This option may change or be removed in a future release.
+    /// Request a visible "Made with AI" label on generated and edited images.
     /// Overrides the user's imageGenerationWatermark preference for this session;
     /// otherwise that preference applies, defaulting to false. Re-supply after a
     /// cold resume. Does not enable image generation or enforce enterprise policy.
     /// </summary>
-    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
     [JsonPropertyName("watermark")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Watermark { get; set; }
@@ -54313,6 +54323,24 @@ internal sealed class HistoryWasFileChangeTrackingActiveResult
 /// <summary>Identifies the target session.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class SessionHistoryWasFileChangeTrackingActiveRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionHistoryEnableFileChangeTrackingRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionHistoryDisableFileChangeTrackingRequest
 {
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
@@ -91299,16 +91327,17 @@ public sealed class ServerGitHubReleaseApi
         return await CopilotClient.InvokeRpcAsync<GitHubReleaseAbandonRequestResult>(_rpc, "gitHubRelease.abandonRequest", [request], cancellationToken);
     }
 
-    /// <summary>Looks up a published release or release list. A bound host connection uses its original auth source. Other SDK callers keep the existing authInfo path. The runtime resolves credentials for each request and redirect. Public releases also permit anonymous access. The kind field distinguishes a result, a missing tag, no release, a rate limit, and failure. This raw lookup does not return a shared snapshot.</summary>
+    /// <summary>Looks up a published release or release list. A bound host connection uses its original auth source. connectionAccount selects the connection's selected account. Other SDK callers keep the existing authInfo path. The runtime resolves credentials for each request and redirect. Public releases also permit anonymous access. The kind field distinguishes a result, a missing tag, no release, a rate limit, and failure. This raw lookup does not return a shared snapshot.</summary>
     /// <param name="requestId">Request id from `gitHubRelease.allocateRequestId`. An id that was never registered, or one already used, is refused rather than silently running uncancellable.</param>
     /// <param name="query">Which release to look up.</param>
     /// <param name="authInfo">The credential the lookup runs under, carried opaquely because its shape is the host's own and the runtime only resolves a token and a GitHub host from it. No credential travels: this selects one the runtime already holds. Omitted when the caller has no credential, which still succeeds against the public release repository at a lower rate limit.</param>
     /// <param name="value">The tag to look up. Required by the `tag` query and ignored by the others.</param>
+    /// <param name="connectionAccount">True runs the lookup under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo. If the account cannot be captured, for example after a rejected login or revocation, the lookup uses the standard environment token, else no credential. Omission preserves ordinary lookups.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Outcome of a release lookup. `releaseJson` is present only for `found`, and `message` only for the kinds that carry an explanation.</returns>
-    internal async Task<GitHubReleaseLookupResult> LookupAsync(long requestId, GitHubReleaseQuery query, object? authInfo = null, string? value = null, CancellationToken cancellationToken = default)
+    internal async Task<GitHubReleaseLookupResult> LookupAsync(long requestId, GitHubReleaseQuery query, object? authInfo = null, string? value = null, bool? connectionAccount = null, CancellationToken cancellationToken = default)
     {
-        var request = new GitHubReleaseLookupRequest { RequestId = requestId, Query = query, AuthInfo = CopilotClient.ToJsonElementForWire(authInfo), Value = value };
+        var request = new GitHubReleaseLookupRequest { RequestId = requestId, Query = query, AuthInfo = CopilotClient.ToJsonElementForWire(authInfo), Value = value, ConnectionAccount = connectionAccount };
         return await CopilotClient.InvokeRpcAsync<GitHubReleaseLookupResult>(_rpc, "gitHubRelease.lookup", [request], cancellationToken);
     }
 
@@ -91338,19 +91367,20 @@ public sealed class ServerGitHubReleaseApi
         return await CopilotClient.InvokeRpcAsync<GitHubReleaseCancelResult>(_rpc, "gitHubRelease.cancel", [request], cancellationToken);
     }
 
-    /// <summary>Streams a published Copilot release asset to a private file and computes its SHA-256. The URL must name an HTTPS release download in a supported repository. A snapshotRequestId retains that snapshot's original credential source. Otherwise, a bound host uses its original owner, and other SDK callers keep the authInfo path. Each request and redirect resolves credentials again. Revocation fails without an auth fallback. Ordinary credential rejection and transport fallback keep their existing behavior. A digest mismatch removes the file. The result contains file metadata, not archive bytes. The caller must dispose the completed file after use. The download's own requestId controls progress and cancellation. Extensions cannot use this method.</summary>
+    /// <summary>Streams a published Copilot release asset to a private file and computes its SHA-256. The URL must name an HTTPS release download in a supported repository. A snapshotRequestId retains that snapshot's original credential source, and connectionAccount selects the connection's selected account. Otherwise, a bound host uses its original owner, and other SDK callers keep the authInfo path. Each request and redirect resolves credentials again. Revocation after the credential is captured fails without an auth fallback. Ordinary credential rejection and transport fallback keep their existing behavior. A digest mismatch removes the file. The result contains file metadata, not archive bytes. The caller must dispose the completed file after use. The download's own requestId controls progress and cancellation. Extensions cannot use this method.</summary>
     /// <param name="requestId">Request id from `gitHubRelease.allocateRequestId`. An id that was never registered, or one already used, is refused rather than silently running uncancellable.</param>
     /// <param name="assetUrl">The asset's `browser_download_url` from the release JSON: an HTTPS release download URL of a repository that `gitHubRelease.lookup` serves.</param>
     /// <param name="authInfo">The credential the download runs under, carried opaquely because its shape is the host's own and the runtime only resolves a token from it. No credential travels: this selects one the runtime already holds. Omitted when the caller has no credential, which still succeeds against the public release repository at a lower rate limit.</param>
     /// <param name="expectedSha256">Expected SHA-256 of the asset: 64 hex digits in either case, or the release asset's `digest` value as is (`sha256:` and the hex digits). When given and the downloaded bytes differ, the file is removed and the result is `digest-mismatch`.</param>
     /// <param name="snapshotRequestId">Snapshot request id from this connection. The download retains that snapshot's original credential source instead of authInfo. Missing, foreign, canceled, or revoked references fail without fallback. Omission preserves ordinary downloads. The download still uses its own requestId for progress and cancellation.</param>
+    /// <param name="connectionAccount">True runs the download under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo and snapshotRequestId. If the account cannot be captured, for example after a rejected login or revocation, the download continues anonymously. Omission preserves ordinary downloads.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Outcome of an asset download. Each field is present only for the kinds its description names.</returns>
-    internal async Task<GitHubReleaseDownloadAssetResult> DownloadAssetAsync(long requestId, string assetUrl, object? authInfo = null, string? expectedSha256 = null, long? snapshotRequestId = null, CancellationToken cancellationToken = default)
+    internal async Task<GitHubReleaseDownloadAssetResult> DownloadAssetAsync(long requestId, string assetUrl, object? authInfo = null, string? expectedSha256 = null, long? snapshotRequestId = null, bool? connectionAccount = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(assetUrl);
 
-        var request = new GitHubReleaseDownloadAssetRequest { RequestId = requestId, AssetUrl = assetUrl, AuthInfo = CopilotClient.ToJsonElementForWire(authInfo), ExpectedSha256 = expectedSha256, SnapshotRequestId = snapshotRequestId };
+        var request = new GitHubReleaseDownloadAssetRequest { RequestId = requestId, AssetUrl = assetUrl, AuthInfo = CopilotClient.ToJsonElementForWire(authInfo), ExpectedSha256 = expectedSha256, SnapshotRequestId = snapshotRequestId, ConnectionAccount = connectionAccount };
         return await CopilotClient.InvokeRpcAsync<GitHubReleaseDownloadAssetResult>(_rpc, "gitHubRelease.downloadAsset", [request], cancellationToken);
     }
 
@@ -99175,6 +99205,26 @@ public sealed class HistoryApi
         return await CopilotClient.InvokeRpcAsync<HistoryWasFileChangeTrackingActiveResult>(_session.Rpc, "session.history.wasFileChangeTrackingActive", [request], cancellationToken);
     }
 
+    /// <summary>Enables rewind file-change tracking for a session with a local state directory. The rewind store loads earlier snapshots from that directory. Idempotent: a session that already tracks file changes is left unchanged. Fails for a session without a local state directory.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    internal async Task EnableFileChangeTrackingAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionHistoryEnableFileChangeTrackingRequest { SessionId = _session.SessionId };
+        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.history.enableFileChangeTracking", [request], cancellationToken);
+    }
+
+    /// <summary>Stops rewind file-change tracking for the session's current registration. The rewind store finalizes the active turn and flushes it to disk. A later enable for the same registration does nothing. A no-op when the session does not track file changes.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    internal async Task DisableFileChangeTrackingAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionHistoryDisableFileChangeTrackingRequest { SessionId = _session.SessionId };
+        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.history.disableFileChangeTracking", [request], cancellationToken);
+    }
+
     /// <summary>Returns the session's chat history in conversation order. Deferred shell output is first written to the given directory or restored inline, and the hydrated history is kept on the session. Runtime-private message fields are removed.</summary>
     /// <param name="outputDir">Session filesystem directory that receives deferred shell output that is too large to return inline.</param>
     /// <param name="pathSeparator">Path separator of the session filesystem.</param>
@@ -102948,6 +102998,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionHistoryCancelBackgroundCompactionRequest))]
 [JsonSerializable(typeof(SessionHistoryCompactRequest))]
 [JsonSerializable(typeof(SessionHistoryCompactRequestWithSession))]
+[JsonSerializable(typeof(SessionHistoryDisableFileChangeTrackingRequest))]
+[JsonSerializable(typeof(SessionHistoryEnableFileChangeTrackingRequest))]
 [JsonSerializable(typeof(SessionHistoryImportConversationRequest))]
 [JsonSerializable(typeof(SessionHistoryListRewindPointsRequest))]
 [JsonSerializable(typeof(SessionHistorySummarizeForHandoffRequest))]

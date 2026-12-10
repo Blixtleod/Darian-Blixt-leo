@@ -165,7 +165,7 @@ import com.microsoft.copilot.rpc.UserPromptTransformedHookInput;
  * <h2>Example Usage</h2>
  *
  * <pre>{@code
- * // Create a session with a permission handler (required)
+ * // Create a session with a permission handler
  * var session = client.createSession(new CreateSessionOptions().setModel("gpt-5")
  * 		.setPermissions(new SessionPermissionOptions().setOnRequest(PermissionHandler.APPROVE_ALL))).get();
  *

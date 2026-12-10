@@ -11227,6 +11227,12 @@ class _GitHubReleaseDownloadAssetRequest:
     one the runtime already holds. Omitted when the caller has no credential, which still
     succeeds against the public release repository at a lower rate limit.
     """
+    connection_account: bool | None = None
+    """True runs the download under this connection's selected account, as
+    `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo and
+    snapshotRequestId. If the account cannot be captured, for example after a rejected login
+    or revocation, the download continues anonymously. Omission preserves ordinary downloads.
+    """
     expected_sha256: str | None = None
     """Expected SHA-256 of the asset: 64 hex digits in either case, or the release asset's
     `digest` value as is (`sha256:` and the hex digits). When given and the downloaded bytes
@@ -11245,9 +11251,10 @@ class _GitHubReleaseDownloadAssetRequest:
         asset_url = from_str(obj.get("assetUrl"))
         request_id = from_int(obj.get("requestId"))
         auth_info = obj.get("authInfo")
+        connection_account = from_union([from_bool, from_none], obj.get("connectionAccount"))
         expected_sha256 = from_union([from_str, from_none], obj.get("expectedSha256"))
         snapshot_request_id = from_union([from_int, from_none], obj.get("snapshotRequestId"))
-        return _GitHubReleaseDownloadAssetRequest(asset_url, request_id, auth_info, expected_sha256, snapshot_request_id)
+        return _GitHubReleaseDownloadAssetRequest(asset_url, request_id, auth_info, connection_account, expected_sha256, snapshot_request_id)
 
     def to_dict(self) -> dict:
         result: dict = {}
@@ -11255,6 +11262,8 @@ class _GitHubReleaseDownloadAssetRequest:
         result["requestId"] = from_int(self.request_id)
         if self.auth_info is not None:
             result["authInfo"] = self.auth_info
+        if self.connection_account is not None:
+            result["connectionAccount"] = from_union([from_bool, from_none], self.connection_account)
         if self.expected_sha256 is not None:
             result["expectedSha256"] = from_union([from_str, from_none], self.expected_sha256)
         if self.snapshot_request_id is not None:
@@ -25392,7 +25401,6 @@ class ProtocolExternalToolNamespace:
             result["description"] = from_union([from_str, from_none], self.description)
         return result
 
-# Experimental: this type is part of an experimental API and may change or be removed.
 @dataclass
 class ProtocolImageGenerationOptions:
     """Opt into native CAPI image generation."""
@@ -25400,9 +25408,8 @@ class ProtocolImageGenerationOptions:
     enabled: bool | None = None
     """Disabled by default for SDK sessions. CAPI model access and permissions still apply."""
 
-    # Experimental: this field is part of an experimental API and may change or be removed.
     save_to_disk: bool | None = None
-    """Experimental. Save each generated or edited image under the session-state
+    """Save each generated or edited image under the session-state
     directory's `images` folder and add a `saved_to: <path>` line per image to
     the tool result the model sees. Defaults to true; set false to opt out.
     Subagents follow their
@@ -25410,12 +25417,9 @@ class ProtocolImageGenerationOptions:
     image, without `saved_to`. Sessions without a local session-state
     directory, such as those using a session filesystem provider, never save.
     Re-supply after a cold resume. Does not enable image generation.
-    This option may change or be removed in a future release.
     """
-    # Experimental: this field is part of an experimental API and may change or be removed.
     watermark: bool | None = None
-    """Experimental. Request a visible "Made with AI" label on generated and edited images.
-    This option may change or be removed in a future release.
+    """Request a visible "Made with AI" label on generated and edited images.
     Overrides the user's imageGenerationWatermark preference for this session;
     otherwise that preference applies, defaulting to false. Re-supply after a
     cold resume. Does not enable image generation or enforce enterprise policy.
@@ -49144,6 +49148,13 @@ class _GitHubReleaseLookupRequest:
     credential, which still succeeds against the public release repository at a lower rate
     limit.
     """
+    connection_account: bool | None = None
+    """True runs the lookup under this connection's selected account, as
+    `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo. If the
+    account cannot be captured, for example after a rejected login or revocation, the lookup
+    uses the standard environment token, else no credential. Omission preserves ordinary
+    lookups.
+    """
     value: str | None = None
     """The tag to look up. Required by the `tag` query and ignored by the others."""
 
@@ -49153,8 +49164,9 @@ class _GitHubReleaseLookupRequest:
         query = _GitHubReleaseQuery(obj.get("query"))
         request_id = from_int(obj.get("requestId"))
         auth_info = obj.get("authInfo")
+        connection_account = from_union([from_bool, from_none], obj.get("connectionAccount"))
         value = from_union([from_str, from_none], obj.get("value"))
-        return _GitHubReleaseLookupRequest(query, request_id, auth_info, value)
+        return _GitHubReleaseLookupRequest(query, request_id, auth_info, connection_account, value)
 
     def to_dict(self) -> dict:
         result: dict = {}
@@ -49162,6 +49174,8 @@ class _GitHubReleaseLookupRequest:
         result["requestId"] = from_int(self.request_id)
         if self.auth_info is not None:
             result["authInfo"] = self.auth_info
+        if self.connection_account is not None:
+            result["connectionAccount"] = from_union([from_bool, from_none], self.connection_account)
         if self.value is not None:
             result["value"] = from_union([from_str, from_none], self.value)
         return result
@@ -76914,6 +76928,9 @@ class _RemoteSessionPageEntry:
     environment_kind: str | None = None
     """Kind of the task's current environment, when Mission Control reports one."""
 
+    has_session: bool | None = None
+    """Whether Mission Control reports at least one underlying session for the task."""
+
     host_session_id: str | None = None
     """Session ID on the host running the task's latest session, when known."""
 
@@ -76923,8 +76940,9 @@ class _RemoteSessionPageEntry:
         metadata = RemoteSessionMetadataValue.from_dict(obj.get("metadata"))
         environment_id = from_union([from_str, from_none], obj.get("environmentId"))
         environment_kind = from_union([from_str, from_none], obj.get("environmentKind"))
+        has_session = from_union([from_bool, from_none], obj.get("hasSession"))
         host_session_id = from_union([from_str, from_none], obj.get("hostSessionId"))
-        return _RemoteSessionPageEntry(metadata, environment_id, environment_kind, host_session_id)
+        return _RemoteSessionPageEntry(metadata, environment_id, environment_kind, has_session, host_session_id)
 
     def to_dict(self) -> dict:
         result: dict = {}
@@ -76933,6 +76951,8 @@ class _RemoteSessionPageEntry:
             result["environmentId"] = from_union([from_str, from_none], self.environment_id)
         if self.environment_kind is not None:
             result["environmentKind"] = from_union([from_str, from_none], self.environment_kind)
+        if self.has_session is not None:
+            result["hasSession"] = from_union([from_bool, from_none], self.has_session)
         if self.host_session_id is not None:
             result["hostSessionId"] = from_union([from_str, from_none], self.host_session_id)
         return result
@@ -108294,7 +108314,7 @@ class _InternalServerGitHubReleaseApi:
         return _GitHubReleaseAbandonRequestResult.from_dict(await self._client.request("gitHubRelease.abandonRequest", params_dict, **_timeout_kwargs(timeout)))
 
     async def _lookup(self, params: _GitHubReleaseLookupRequest, *, timeout: float | None = None) -> _GitHubReleaseLookupResult:
-        "Looks up a published release or release list. A bound host connection uses its original auth source. Other SDK callers keep the existing authInfo path. The runtime resolves credentials for each request and redirect. Public releases also permit anonymous access. The kind field distinguishes a result, a missing tag, no release, a rate limit, and failure. This raw lookup does not return a shared snapshot.\n\nArgs:\n    params: Which release to look up, the credential to look it up under, and the request id that makes the lookup cancellable.\n\nReturns:\n    Outcome of a release lookup. `releaseJson` is present only for `found`, and `message` only for the kinds that carry an explanation.\n\n:meta private:\n\nInternal SDK API; not part of the public surface."
+        "Looks up a published release or release list. A bound host connection uses its original auth source. connectionAccount selects the connection's selected account. Other SDK callers keep the existing authInfo path. The runtime resolves credentials for each request and redirect. Public releases also permit anonymous access. The kind field distinguishes a result, a missing tag, no release, a rate limit, and failure. This raw lookup does not return a shared snapshot.\n\nArgs:\n    params: Which release to look up, the credential to look it up under, and the request id that makes the lookup cancellable.\n\nReturns:\n    Outcome of a release lookup. `releaseJson` is present only for `found`, and `message` only for the kinds that carry an explanation.\n\n:meta private:\n\nInternal SDK API; not part of the public surface."
         params_dict = {k: v for k, v in params.to_dict().items() if v is not None or k in ["requestId","query"]}
         return _GitHubReleaseLookupResult.from_dict(await self._client.request("gitHubRelease.lookup", params_dict, **_timeout_kwargs(timeout)))
 
@@ -108309,7 +108329,7 @@ class _InternalServerGitHubReleaseApi:
         return _GitHubReleaseCancelResult.from_dict(await self._client.request("gitHubRelease.cancel", params_dict, **_timeout_kwargs(timeout)))
 
     async def _download_asset(self, params: _GitHubReleaseDownloadAssetRequest, *, timeout: float | None = None) -> _GitHubReleaseDownloadAssetResult:
-        "Streams a published Copilot release asset to a private file and computes its SHA-256. The URL must name an HTTPS release download in a supported repository. A snapshotRequestId retains that snapshot's original credential source. Otherwise, a bound host uses its original owner, and other SDK callers keep the authInfo path. Each request and redirect resolves credentials again. Revocation fails without an auth fallback. Ordinary credential rejection and transport fallback keep their existing behavior. A digest mismatch removes the file. The result contains file metadata, not archive bytes. The caller must dispose the completed file after use. The download's own requestId controls progress and cancellation. Extensions cannot use this method.\n\nArgs:\n    params: Which release asset to download, the credential to download it under, and the request id that makes the download cancellable.\n\nReturns:\n    Outcome of an asset download. Each field is present only for the kinds its description names.\n\n:meta private:\n\nInternal SDK API; not part of the public surface."
+        "Streams a published Copilot release asset to a private file and computes its SHA-256. The URL must name an HTTPS release download in a supported repository. A snapshotRequestId retains that snapshot's original credential source, and connectionAccount selects the connection's selected account. Otherwise, a bound host uses its original owner, and other SDK callers keep the authInfo path. Each request and redirect resolves credentials again. Revocation after the credential is captured fails without an auth fallback. Ordinary credential rejection and transport fallback keep their existing behavior. A digest mismatch removes the file. The result contains file metadata, not archive bytes. The caller must dispose the completed file after use. The download's own requestId controls progress and cancellation. Extensions cannot use this method.\n\nArgs:\n    params: Which release asset to download, the credential to download it under, and the request id that makes the download cancellable.\n\nReturns:\n    Outcome of an asset download. Each field is present only for the kinds its description names.\n\n:meta private:\n\nInternal SDK API; not part of the public surface."
         params_dict = {k: v for k, v in params.to_dict().items() if v is not None or k in ["requestId","assetUrl"]}
         return _GitHubReleaseDownloadAssetResult.from_dict(await self._client.request("gitHubRelease.downloadAsset", params_dict, **_timeout_kwargs(timeout)))
 
@@ -111851,6 +111871,14 @@ class _InternalHistoryApi:
     async def _was_file_change_tracking_active(self, *, timeout: float | None = None) -> _HistoryWasFileChangeTrackingActiveResult:
         "Reports whether the local session's state directory holds durable evidence that file-change tracking was active in an earlier run. A passive disk read: it does not enable tracking or wait for the session to become idle. Reports false for a session without a local state directory.\n\nReturns:\n    Whether the session's local state directory holds durable evidence of earlier file-change tracking.\n\n:meta private:\n\nInternal SDK API; not part of the public surface."
         return _HistoryWasFileChangeTrackingActiveResult.from_dict(await self._client.request("session.history.wasFileChangeTrackingActive", {"sessionId": self._session_id}, **_timeout_kwargs(timeout)))
+
+    async def _enable_file_change_tracking(self, *, timeout: float | None = None) -> None:
+        "Enables rewind file-change tracking for a session with a local state directory. The rewind store loads earlier snapshots from that directory. Idempotent: a session that already tracks file changes is left unchanged. Fails for a session without a local state directory.\n\n:meta private:\n\nInternal SDK API; not part of the public surface."
+        await self._client.request("session.history.enableFileChangeTracking", {"sessionId": self._session_id}, **_timeout_kwargs(timeout))
+
+    async def _disable_file_change_tracking(self, *, timeout: float | None = None) -> None:
+        "Stops rewind file-change tracking for the session's current registration. The rewind store finalizes the active turn and flushes it to disk. A later enable for the same registration does nothing. A no-op when the session does not track file changes.\n\n:meta private:\n\nInternal SDK API; not part of the public surface."
+        await self._client.request("session.history.disableFileChangeTracking", {"sessionId": self._session_id}, **_timeout_kwargs(timeout))
 
     async def _get_chat_messages(self, params: _HistoryGetChatMessagesRequest, *, timeout: float | None = None) -> _HistoryGetChatMessagesResult:
         "Returns the session's chat history in conversation order. Deferred shell output is first written to the given directory or restored inline, and the hydrated history is kept on the session. Runtime-private message fields are removed.\n\nArgs:\n    params: Where deferred shell output is written while the chat history is hydrated.\n\nReturns:\n    The session's chat history with deferred shell output hydrated.\n\n:meta private:\n\nInternal SDK API; not part of the public surface."

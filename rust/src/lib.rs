@@ -713,6 +713,8 @@ struct StartupOptions {
     /// running multiple isolated SDK instances side-by-side.
     /// In-process hosts also keep their runtime cache in its `cache` subdirectory.
     pub base_directory: Option<PathBuf>,
+    /// The native CLI's cache override for an owned in-process host.
+    pub in_process_cache_directory: Option<String>,
     /// Existing in-process runtime server to attach to without taking ownership.
     ///
     /// The embedding host owns this server and must keep it alive until this client stops.
@@ -762,6 +764,20 @@ struct StartupOptions {
     /// with [`Self::in_process_auth_owner`] or [`Self::github_token`].
     #[doc(hidden)]
     pub in_process_auth_token_env_var: Option<String>,
+    /// The host already read [`Self::in_process_auth_token_env_var`] and found
+    /// no value, so the runtime reads it as empty, not from the host process.
+    #[doc(hidden)]
+    pub in_process_auth_token_env_unset: bool,
+    /// Give [`Self::entra`] to the runtime's own manager at startup, so the
+    /// runtime's process account uses this client's Entra app.
+    ///
+    /// Only used with SDK-owned in-process startup.
+    pub in_process_startup_entra: bool,
+    /// Ignore a `COPILOT_SDK_AUTH_TOKEN` value that the host process inherited.
+    ///
+    /// Only used with SDK-owned in-process startup without an auth owner or
+    /// another token source.
+    pub in_process_ignore_inherited_sdk_token: bool,
     /// Session defaults applied before an SDK-owned in-process host accepts connections.
     pub in_process_host_configuration: Option<serde_json::Value>,
     /// Process facts and memory samples for an original owned in-process host.
@@ -956,6 +972,10 @@ impl std::fmt::Debug for StartupOptions {
             )
             .field("telemetry", &self.telemetry)
             .field("base_directory", &self.base_directory)
+            .field(
+                "in_process_cache_directory",
+                &self.in_process_cache_directory,
+            )
             .field("in_process_server_id", &self.in_process_server_id)
             .field(
                 "in_process_file_logging_path",
@@ -973,6 +993,15 @@ impl std::fmt::Debug for StartupOptions {
             .field(
                 "in_process_auth_token_env_var",
                 &self.in_process_auth_token_env_var,
+            )
+            .field(
+                "in_process_auth_token_env_unset",
+                &self.in_process_auth_token_env_unset,
+            )
+            .field("in_process_startup_entra", &self.in_process_startup_entra)
+            .field(
+                "in_process_ignore_inherited_sdk_token",
+                &self.in_process_ignore_inherited_sdk_token,
             )
             .field(
                 "bundled_cli_extract_directory",
@@ -1272,6 +1301,7 @@ impl Default for StartupOptions {
             telemetry: None,
             disable_client_telemetry: false,
             base_directory: None,
+            in_process_cache_directory: None,
             in_process_server_id: None,
             in_process_file_logging_path: None,
             in_process_eager_power_shell_resolution: None,
@@ -1281,6 +1311,9 @@ impl Default for StartupOptions {
             in_process_auth_owner: None,
             in_process_cli_host: false,
             in_process_auth_token_env_var: None,
+            in_process_auth_token_env_unset: false,
+            in_process_startup_entra: false,
+            in_process_ignore_inherited_sdk_token: false,
             in_process_host_configuration: None,
             in_process_host_telemetry: None,
             bundled_cli_extract_directory: None,
@@ -1367,16 +1400,31 @@ fn inprocess_environment(options: &StartupOptions) -> Result<Vec<(String, String
             )
         })?;
         environment.push(("COPILOT_HOME".to_owned(), value.to_owned()));
-        environment.push((
-            "COPILOT_CACHE_HOME".to_owned(),
-            base_directory.join("cache").to_string_lossy().into_owned(),
-        ));
+    }
+    if let Some(cache_directory) = options.in_process_cache_directory.clone().or_else(|| {
+        options.base_directory.as_ref().map(|dir| {
+            // The base directory was already validated above.
+            dir.join("cache").to_string_lossy().into_owned()
+        })
+    }) {
+        environment.push(("COPILOT_CACHE_HOME".to_owned(), cache_directory));
     }
     if options.mode == ClientMode::Empty {
         environment.push(("COPILOT_DISABLE_KEYTAR".to_owned(), "1".to_owned()));
     }
+    if options.in_process_auth_token_env_unset
+        && let Some(name) = &options.in_process_auth_token_env_var
+    {
+        environment.push((name.clone(), String::new()));
+    }
     if let Some(github_token) = &options.github_token {
         environment.push(("COPILOT_SDK_AUTH_TOKEN".to_owned(), github_token.clone()));
+    } else if options.in_process_ignore_inherited_sdk_token
+        && options.in_process_auth_token_env_var.is_none()
+        && options.in_process_auth_owner.is_none()
+    {
+        // A value the host process inherited is not this client's credential.
+        environment.push(("COPILOT_SDK_AUTH_TOKEN".to_owned(), String::new()));
     }
     if options.disable_client_telemetry {
         environment.push(("COPILOT_TELEMETRY_DISABLED".to_owned(), "true".to_owned()));
@@ -2088,7 +2136,7 @@ impl Client {
                 "a startup token environment variable cannot be combined with another credential",
             ));
         }
-        if options.in_process_host_configuration.is_some()
+        if (requires_host_configuration || options.in_process_cache_directory.is_some())
             && (!matches!(options.transport, Transport::InProcess)
                 || options.in_process_server_id.is_some()
                 || options.in_process_session_binding.is_some())
@@ -2459,7 +2507,7 @@ impl Client {
                             "COPILOT_SDK_AUTH_TOKEN".to_string(),
                         ]);
                     }
-                    args.extend(Self::in_process_cli_auth_args(&options));
+                    args.extend(Self::in_process_auth_args(&options));
                     let use_logged_in_user = options.use_logged_in_user.unwrap_or(
                         options.github_token.is_none()
                             && options.in_process_auth_token_env_var.is_none(),
@@ -3316,23 +3364,29 @@ impl Client {
             .chain((!use_logged_in).then_some("--no-auto-login"))
     }
 
-    /// Returns the startup auth flags for an SDK-owned in-process CLI host.
+    /// Returns the startup auth flags for an SDK-owned in-process runtime.
     ///
-    /// The runtime applies the Entra flags only to a CLI host without a
-    /// process auth owner. The token flag names a variable, not its value.
+    /// With [`StartupOptions::in_process_startup_entra`] or a CLI host, the
+    /// runtime gives the Entra flags to its own manager when it has no process
+    /// auth owner, so this client's connection selects that manager. The token
+    /// flag names a variable, not its value.
     #[cfg(all(feature = "runtime", any(feature = "in-process", test)))]
-    fn in_process_cli_auth_args(options: &StartupOptions) -> Vec<String> {
+    fn in_process_auth_args(options: &StartupOptions) -> Vec<String> {
         let mut args = Vec::new();
         if options.in_process_cli_host {
             args.push("--cli-sdk-server".to_owned());
-            if let Some(entra) = &options.entra {
-                args.push(format!("--entra-client-id={}", entra.client_id));
-                if let Some(name) = &entra.mats_app_name {
-                    args.push(format!("--entra-mats-app-name={name}"));
-                }
-                if let Some(id) = &entra.one_auth_application_id {
-                    args.push(format!("--entra-one-auth-application-id={id}"));
-                }
+        }
+        if let Some(entra) = options
+            .entra
+            .as_ref()
+            .filter(|_| options.in_process_cli_host || options.in_process_startup_entra)
+        {
+            args.push(format!("--entra-client-id={}", entra.client_id));
+            if let Some(name) = &entra.mats_app_name {
+                args.push(format!("--entra-mats-app-name={name}"));
+            }
+            if let Some(id) = &entra.one_auth_application_id {
+                args.push(format!("--entra-one-auth-application-id={id}"));
             }
         }
         if let Some(name) = &options.in_process_auth_token_env_var {

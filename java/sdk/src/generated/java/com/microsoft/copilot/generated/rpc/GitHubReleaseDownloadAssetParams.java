@@ -35,6 +35,8 @@ record GitHubReleaseDownloadAssetParams(
     @JsonProperty("expectedSha256") String expectedSha256,
     /** Snapshot request id from this connection. The download retains that snapshot's original credential source instead of authInfo. Missing, foreign, canceled, or revoked references fail without fallback. Omission preserves ordinary downloads. The download still uses its own requestId for progress and cancellation. */
     @JsonProperty("snapshotRequestId") Long snapshotRequestId,
+    /** True runs the download under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo and snapshotRequestId. If the account cannot be captured, for example after a rejected login or revocation, the download continues anonymously. Omission preserves ordinary downloads. */
+    @JsonProperty("connectionAccount") Boolean connectionAccount,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -65,6 +67,7 @@ record GitHubReleaseDownloadAssetParams(
         private boolean $presence2;
         private String expectedSha256;
         private Long snapshotRequestId;
+        private Boolean connectionAccount;
 
         /**
          * Sets the {@code requestId} property.
@@ -128,6 +131,18 @@ record GitHubReleaseDownloadAssetParams(
         }
 
         /**
+         * Sets the {@code connectionAccount} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder connectionAccount(Boolean value) {
+            this.connectionAccount = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -138,7 +153,7 @@ record GitHubReleaseDownloadAssetParams(
             if (assetUrl == null) throw new IllegalStateException("Missing required property: assetUrl");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence2 && authInfo == null) $explicitNulls.add("authInfo");
-            return new GitHubReleaseDownloadAssetParams(requestId, assetUrl, authInfo, expectedSha256, snapshotRequestId, $explicitNulls);
+            return new GitHubReleaseDownloadAssetParams(requestId, assetUrl, authInfo, expectedSha256, snapshotRequestId, connectionAccount, $explicitNulls);
         }
     }
 
@@ -158,7 +173,7 @@ record GitHubReleaseDownloadAssetParams(
             if (!tree.isObject()) return context.reportInputMismatch(GitHubReleaseDownloadAssetParams.class, "Expected a JSON object");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("authInfo") && tree.get("authInfo").isNull()) $explicitNulls.add("authInfo");
-            return new GitHubReleaseDownloadAssetParams(readProperty(context, tree, "requestId", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "assetUrl", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "authInfo", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "expectedSha256", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "snapshotRequestId", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), $explicitNulls);
+            return new GitHubReleaseDownloadAssetParams(readProperty(context, tree, "requestId", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "assetUrl", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "authInfo", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "expectedSha256", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "snapshotRequestId", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "connectionAccount", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

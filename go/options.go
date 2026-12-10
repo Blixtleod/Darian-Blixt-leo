@@ -371,7 +371,6 @@ type SessionToolOptions struct {
 	// default applies.
 	Search *ToolSearchConfig
 	// ImageGeneration is the non-persisted image generation opt-in.
-	// Experimental: this API may change or be removed in a future release.
 	ImageGeneration *ImageGenerationConfig
 	// ProgrammaticToolCalling is the programmatic tool calling opt-in, which
 	// exposes the `run_program` tool so the model can call tools from a short
@@ -422,8 +421,10 @@ type SessionPermissionOptions struct {
 	// this handler takes precedence.
 	OnRequestWithPrompt PermissionHandlerWithPromptFunc
 	// OnRequest is an optional handler for permission requests from the server.
-	// When nil, permission requests are surfaced as events and left pending for the
-	// consumer to resolve via pending permission RPCs.
+	// When all permission handlers are nil and no other connected client handles
+	// permissions, the runtime denies requests that need approval
+	// (user-not-available). Return &rpc.PermissionDecisionNoResult{} to leave a
+	// request pending for the pending permission RPC.
 	OnRequest PermissionHandlerFunc
 	// Sandbox is applied when the session is constructed, before MCP servers start.
 	// Same shape as the sandboxConfig option of session options update;
