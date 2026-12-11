@@ -9,7 +9,7 @@
 package(default_visibility = ["//visibility:public"])
 
 alias(
-    name = "ahp-types-1.0.0",
-    actual = "@sdk_vendor__ahp-types-1.0.0//:ahp_types",
+    name = "ahp-ws-1.1.0",
+    actual = "@sdk_vendor__ahp-ws-1.1.0//:ahp_ws",
     tags = ["manual"],
 )

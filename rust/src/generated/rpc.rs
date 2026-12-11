@@ -2163,9 +2163,13 @@ impl<'a> ClientRpcAccount<'a> {
             .await
     }
 
-    /// Resolves relay endpoints through the original account owner before any session exists. Requires a usable GitHub credential and preserves the owner's captured environment.
+    /// Resolves relay endpoints through the original account owner, or through the account of an owned session given by sessionId. Requires a usable GitHub credential and preserves the owner's captured environment.
     ///
     /// Wire method: `account.getRelayBootstrapConfig`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Selects the credential an account read uses.
     ///
     /// # Returns
     ///
@@ -2180,8 +2184,9 @@ impl<'a> ClientRpcAccount<'a> {
     /// </div>
     pub(crate) async fn get_relay_bootstrap_config(
         &self,
+        params: AccountCredentialSessionRequest,
     ) -> Result<AccountRelayBootstrapConfig, Error> {
-        let wire_params = serde_json::json!({});
+        let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(
                 rpc_methods::ACCOUNT_GETRELAYBOOTSTRAPCONFIG,
@@ -2190,9 +2195,13 @@ impl<'a> ClientRpcAccount<'a> {
             .await
     }
 
-    /// Returns the active account's GitHub API URL when its current credential is usable, or null when no authenticated credential exists. Resolves credentials through the original account owner.
+    /// Returns the active account's GitHub API URL when its current credential is usable, or null when no authenticated credential exists. Resolves credentials through the original account owner, or through the account of an owned session given by sessionId.
     ///
     /// Wire method: `account.getGitHubApiUrlIfAuthenticated`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Selects the credential an account read uses.
     ///
     /// # Returns
     ///
@@ -2207,8 +2216,9 @@ impl<'a> ClientRpcAccount<'a> {
     /// </div>
     pub(crate) async fn get_git_hub_api_url_if_authenticated(
         &self,
+        params: AccountCredentialSessionRequest,
     ) -> Result<AccountGetGitHubApiUrlIfAuthenticatedResult, Error> {
-        let wire_params = serde_json::json!({});
+        let wire_params = serde_json::to_value(params)?;
         self.client
             .call_typed(
                 rpc_methods::ACCOUNT_GETGITHUBAPIURLIFAUTHENTICATED,
@@ -3494,13 +3504,13 @@ impl<'a> ClientRpcAhpConnections<'a> {
         Ok(())
     }
 
-    /// Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses its existing original auth owner and never accepts a setup bearer.
+    /// Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses the account of the named session that this connection owns, else the connection's original auth owner or server auth context. Never accepts a setup bearer.
     ///
     /// Wire method: `ahp.connections.create`.
     ///
     /// # Parameters
     ///
-    /// * `params` - Creates an inert outgoing connection under the caller's existing runtime auth owner.
+    /// * `params` - Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.
     ///
     /// # Returns
     ///
@@ -3516,6 +3526,37 @@ impl<'a> ClientRpcAhpConnections<'a> {
     pub(crate) async fn create(
         &self,
         params: AhpConnectionCreateRequest,
+    ) -> Result<AhpConnectionStateResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::AHP_CONNECTIONS_CREATE, Some(wire_params))
+            .await
+    }
+
+    /// Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses the account of the named session that this connection owns, else the connection's original auth owner or server auth context. Never accepts a setup bearer.
+    ///
+    /// Wire method: `ahp.connections.create`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.
+    ///
+    /// # Returns
+    ///
+    /// The connection's current protocol snapshot and negotiated client identity.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    ///
+    /// Accepts [`AhpConnectionCreateOptions`], including inputs added after [`AhpConnectionCreateRequest`].
+    pub(crate) async fn create_with_options(
+        &self,
+        params: AhpConnectionCreateOptions,
     ) -> Result<AhpConnectionStateResult, Error> {
         let wire_params = serde_json::to_value(params)?;
         self.client

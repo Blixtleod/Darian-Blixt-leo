@@ -1331,6 +1331,20 @@ export type ProviderConfigType =
 /** @experimental */
 export type AzureMlStatusResult = AzureMlDownloadStatus | null;
 /**
+ * The forge that hosts a target.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "TargetProvider".
+ */
+/** @experimental */
+export type TargetProvider =
+  /** GitHub, including GitHub Enterprise Server and GitHub Enterprise Cloud with data residency. */
+  | "github"
+  /** Azure DevOps. */
+  | "azure_devops"
+  /** Another forge. */
+  | "other";
+/**
  * Root JSON Schema type for a built-in tool input.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -8474,6 +8488,16 @@ export type PrAutoTransportMode =
   /** No wake transport is currently running. */
   | "inactive";
 /**
+ * A kind of host-bound session target a tool can act on.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ProtocolExternalToolBoundTarget".
+ */
+/** @experimental */
+export type ProtocolExternalToolBoundTarget =
+  /** The pull request the session's host binds to the session (`boundTargets.pullRequest`). */
+  "pullRequest";
+/**
  * Controls whether the runtime may defer loading an external tool definition.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -12434,6 +12458,24 @@ export interface AccountAuthInfo {
   login: string;
 }
 /**
+ * Selects the credential an account read uses.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "AccountCredentialSessionRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface AccountCredentialSessionRequest {
+  /**
+   * A session this connection owns. Its account supplies the credential. Omission selects the connection's account.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  sessionId?: string | null;
+}
+/**
  * The authentication identity whose shared wording should be rendered.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -14412,7 +14454,7 @@ export interface AhpConnectionAuthenticateRequest {
   extraResources?: string[];
 }
 /**
- * Creates an inert outgoing connection under the caller's existing runtime auth owner.
+ * Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "AhpConnectionCreateRequest".
@@ -14431,6 +14473,14 @@ export interface AhpConnectionCreateRequest {
    * Optional connection-owned diagnostic log created before authentication.
    */
   logId?: string | null;
+  /**
+   * A session this SDK connection owns. Its account supplies the GitHub credential. Omission selects the original owner or server auth context.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  sessionId?: string | null;
 }
 /**
  * Creates a session at the remote source, not a local SDK attachment.
@@ -16481,6 +16531,78 @@ export interface AzureMlResolveResult {
    * Maximum supported local concurrency.
    */
   maxConcurrent: number;
+}
+/**
+ * The targets the owning host binds to the session, resolved from its own state.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "BoundTargets".
+ */
+/** @experimental */
+export interface BoundTargets {
+  /**
+   * The pull request a tool bound to `pullRequest` acts on. Omit when the session has none.
+   */
+  pullRequest?: PullRequestTarget;
+}
+/**
+ * A pull request, identified independently of the forge that hosts it.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "PullRequestTarget".
+ */
+/** @experimental */
+export interface PullRequestTarget {
+  /**
+   * The repository the pull request belongs to.
+   */
+  repository: RepositoryTarget;
+  /**
+   * Pull request number, from 1 through 2^53 - 1 so every SDK represents it exactly.
+   */
+  number: number;
+  /**
+   * Canonical HTTPS URL of the pull request on `repository.host`, without credentials, query, or fragment; at most 2,048 characters.
+   */
+  url?: string;
+}
+/**
+ * A repository, identified independently of the forge that hosts it.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "RepositoryTarget".
+ */
+/** @experimental */
+export interface RepositoryTarget {
+  /**
+   * The forge that hosts the repository.
+   */
+  provider: TargetProvider;
+  /**
+   * Lowercase hostname of the forge, such as `github.com`, a GitHub Enterprise Server host, or `dev.azure.com`, without scheme, port, or path.
+   */
+  host: string;
+  /**
+   * The repository's name on its forge, such as `owner/repo` on GitHub or `org/project/repo` on Azure DevOps; at most 256 characters without control characters or empty path segments.
+   */
+  fullName: string;
+  /**
+   * Canonical HTTPS URL of the repository on `host`, without credentials, query, or fragment; at most 2,048 characters.
+   */
+  url?: string;
+}
+/**
+ * Replacement for the session's host-bound targets.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "BoundTargetsUpdate".
+ */
+/** @experimental */
+export interface BoundTargetsUpdate {
+  /**
+   * The full set of targets the host binds to the session, replacing any earlier set, or null to clear them.
+   */
+  targets: BoundTargets | null;
 }
 /**
  * The running runtime's complete catalog of well-known built-in model IDs, including supported models and additional IDs with built-in metadata.
@@ -43952,6 +44074,12 @@ export interface PermissionsCapabilities {
    * `hostPolicy.preCheck` capability.
    */
   hostPolicyPreCheck?: boolean;
+  /**
+   * Whether this local session accepts `boundTargets` in
+   * `session.permissions.configure` and honors tool `targetBinding`
+   * declarations.
+   */
+  boundTargets?: boolean;
 }
 /**
  * MCP server whose standing sampling approval should be checked.
@@ -44149,6 +44277,10 @@ export interface PermissionsConfigureParams {
    * Declares a non-prompting host-policy callback that the runtime may call before the Assisted Permissions judge for eligible path, read, and custom-tool requests. Only the owning non-extension connection may set it. False disables the declaration. Hosts must reapply after resume. Remote sessions are not supported.
    */
   hostPolicyPreCheck?: PermissionsConfigureHostPolicyPreCheck;
+  /**
+   * Replaces the session's host-bound targets: what a tool this connection registered with a `targetBinding` acts on when its call names no target. The runtime tells the Assisted Permissions judge which target such a call acts on; the binding authorizes nothing. Only the owning non-extension connection, bound to the current session generation, may set it, and only tools that connection registered use it. Omit to leave unchanged; null is invalid. Session-scoped only; hosts must reapply after resume. Requires `session.permissions.getCapabilities()` to report `boundTargets`. Remote sessions are not supported.
+   */
+  boundTargets?: BoundTargetsUpdate;
 }
 /**
  * If specified, replaces the session's URL-permission policy. The runtime constructs a fresh DefaultUrlManager based on these inputs. Omit to leave the current URL policy unchanged.
@@ -46400,6 +46532,19 @@ export interface ProtocolExternalToolDefinition {
    * tool's `name` remains its unique invocation name either way.
    */
   namespace?: ProtocolExternalToolNamespace;
+  /**
+   * Declares that the host executes this tool on one of the session's
+   * host-bound targets, which the owning connection sets with
+   * `session.permissions.configure({ boundTargets })`, unless the call's
+   * arguments name another target. The runtime then tells the Assisted
+   * Permissions judge which target the call acts on. Declaring it commits
+   * the host to act only on that target when the arguments name no other:
+   * the host must reject any identifier in the arguments, such as a review
+   * thread or comment ID, that belongs to a different target. Honored only
+   * for tools the session's owning non-extension connection registered, and
+   * only when `session.permissions.getCapabilities()` reports `boundTargets`.
+   */
+  targetBinding?: ProtocolExternalToolTargetBinding;
 }
 /**
  * Namespace that groups related caller-implemented tools for model tool discovery.
@@ -46417,6 +46562,42 @@ export interface ProtocolExternalToolNamespace {
    * Optional model-visible explanation of the tools in this namespace.
    */
   description?: string;
+}
+/**
+ * How a caller-implemented tool binds its target to one of the session's host-bound targets.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ProtocolExternalToolTargetBinding".
+ */
+/** @experimental */
+export interface ProtocolExternalToolTargetBinding {
+  /**
+   * The session's host-bound target the tool acts on when its call names none.
+   */
+  target: ProtocolExternalToolBoundTarget;
+  /**
+   * The tool's own input parameters that name a target explicitly. A call
+   * that passes one acts on what it names. Each must be a property of the
+   * tool's input schema. Omit when no argument can name a target.
+   */
+  arguments?: ProtocolExternalToolTargetArguments;
+}
+/**
+ * Names of the tool's input parameters that name a pull request explicitly.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ProtocolExternalToolTargetArguments".
+ */
+/** @experimental */
+export interface ProtocolExternalToolTargetArguments {
+  /**
+   * Parameter holding the repository, in the form the bound target's `repository` uses.
+   */
+  repository?: string;
+  /**
+   * Parameter holding the pull request number.
+   */
+  number?: string;
 }
 /**
  * Opt into native CAPI image generation.
@@ -66782,7 +66963,7 @@ export interface AhpConnectionsCreateResult {
   clientId: string;
 }
 /**
- * Creates an inert outgoing connection under the caller's existing runtime auth owner.
+ * Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
  * via the `definition` "AhpConnectionsCreateRequest".
@@ -66801,6 +66982,14 @@ export interface AhpConnectionsCreateRequest {
    * Optional connection-owned diagnostic log created before authentication.
    */
   logId?: string | null;
+  /**
+   * A session this SDK connection owns. Its account supplies the GitHub credential. Omission selects the original owner or server auth context.
+   *
+   * @internal
+   *
+   * @internal
+   */
+  sessionId?: string | null;
 }
 /**
  * A registered runtime session and its independent attachment lease.
@@ -74156,19 +74345,23 @@ export function createInternalServerRpc(connection: MessageConnection) {
             resolveCurrentState: async (): Promise<SessionAuthState | null> =>
                 connection.sendRequest("account.resolveCurrentState", {}),
             /**
-             * Resolves relay endpoints through the original account owner before any session exists. Requires a usable GitHub credential and preserves the owner's captured environment.
+             * Resolves relay endpoints through the original account owner, or through the account of an owned session given by sessionId. Requires a usable GitHub credential and preserves the owner's captured environment.
+             *
+             * @param params Selects the credential an account read uses.
              *
              * @returns Relay endpoints from the original account owner and its captured credential environment.
              */
-            getRelayBootstrapConfig: async (): Promise<AccountRelayBootstrapConfig> =>
-                connection.sendRequest("account.getRelayBootstrapConfig", {}),
+            getRelayBootstrapConfig: async (params: AccountCredentialSessionRequest): Promise<AccountRelayBootstrapConfig> =>
+                connection.sendRequest("account.getRelayBootstrapConfig", params),
             /**
-             * Returns the active account's GitHub API URL when its current credential is usable, or null when no authenticated credential exists. Resolves credentials through the original account owner.
+             * Returns the active account's GitHub API URL when its current credential is usable, or null when no authenticated credential exists. Resolves credentials through the original account owner, or through the account of an owned session given by sessionId.
+             *
+             * @param params Selects the credential an account read uses.
              *
              * @returns The authenticated account's GitHub API URL, or null when no usable credential exists.
              */
-            getGitHubApiUrlIfAuthenticated: async (): Promise<AccountGetGitHubApiUrlIfAuthenticatedResult> =>
-                connection.sendRequest("account.getGitHubApiUrlIfAuthenticated", {}),
+            getGitHubApiUrlIfAuthenticated: async (params: AccountCredentialSessionRequest): Promise<AccountGetGitHubApiUrlIfAuthenticatedResult> =>
+                connection.sendRequest("account.getGitHubApiUrlIfAuthenticated", params),
             /** @experimental */
             webReauthorize: {
                 /**
@@ -74816,9 +75009,9 @@ export function createInternalServerRpc(connection: MessageConnection) {
                 disposeSession: async (params: AhpConnectionsDisposeSessionRequest): Promise<void> =>
                     connection.sendRequest("ahp.connections.disposeSession", params),
                 /**
-                 * Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses its existing original auth owner and never accepts a setup bearer.
+                 * Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses the account of the named session that this connection owns, else the connection's original auth owner or server auth context. Never accepts a setup bearer.
                  *
-                 * @param params Creates an inert outgoing connection under the caller's existing runtime auth owner.
+                 * @param params Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.
                  *
                  * @returns The connection's current protocol snapshot and negotiated client identity.
                  */

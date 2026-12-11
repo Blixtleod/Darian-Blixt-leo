@@ -7603,6 +7603,17 @@ internal sealed class AccountRelayBootstrapConfig
     public bool TokenUpgradeable { get; set; }
 }
 
+/// <summary>Selects the credential an account read uses.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class AccountCredentialSessionRequest
+{
+    /// <summary>A session this connection owns. Its account supplies the credential. Omission selects the connection's account.</summary>
+    [JsonInclude]
+    [JsonPropertyName("sessionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? SessionId { get; set; }
+}
+
 /// <summary>The wording the runtime uses for an authentication identity.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class AccountDescribeAuthInfoResult
@@ -15391,7 +15402,7 @@ public partial class AhpConnectionTransportMissionControl : AhpConnectionTranspo
     public string? GitHubAccountId { get; set; }
 }
 
-/// <summary>Creates an inert outgoing connection under the caller's existing runtime auth owner.</summary>
+/// <summary>Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 internal sealed class AhpConnectionsCreateRequest
 {
@@ -15405,9 +15416,15 @@ internal sealed class AhpConnectionsCreateRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LogId { get; set; }
 
+    /// <summary>A session this SDK connection owns. Its account supplies the GitHub credential. Omission selects the original owner or server auth context.</summary>
+    [JsonInclude]
+    [JsonPropertyName("sessionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? SessionId { get; set; }
+
     /// <summary>The one transport this connection uses.</summary>
     [JsonPropertyName("transport")]
-    public AhpConnectionTransport Transport { get => field ??= new(); set; }
+    public required AhpConnectionTransport Transport { get; set; }
 }
 
 /// <summary>Host timestamps and title for the attached session.</summary>
@@ -49426,6 +49443,39 @@ public sealed class ProtocolExternalToolNamespace
     public string Name { get; set; } = string.Empty;
 }
 
+/// <summary>Names of the tool's input parameters that name a pull request explicitly.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ProtocolExternalToolTargetArguments
+{
+    /// <summary>Parameter holding the pull request number.</summary>
+    [JsonPropertyName("number")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Number { get; set; }
+
+    /// <summary>Parameter holding the repository, in the form the bound target's `repository` uses.</summary>
+    [JsonPropertyName("repository")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repository { get; set; }
+}
+
+/// <summary>How a caller-implemented tool binds its target to one of the session's host-bound targets.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class ProtocolExternalToolTargetBinding
+{
+    /// <summary>
+    /// The tool's own input parameters that name a target explicitly. A call
+    /// that passes one acts on what it names. Each must be a property of the
+    /// tool's input schema. Omit when no argument can name a target.
+    /// </summary>
+    [JsonPropertyName("arguments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProtocolExternalToolTargetArguments? Arguments { get; set; }
+
+    /// <summary>The session's host-bound target the tool acts on when its call names none.</summary>
+    [JsonPropertyName("target")]
+    public ProtocolExternalToolBoundTarget Target { get; set; }
+}
+
 /// <summary>Serializable definition of a caller-implemented tool whose execution is handled over the SDK connection.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class ProtocolExternalToolDefinition
@@ -49515,6 +49565,22 @@ public sealed class ProtocolExternalToolDefinition
     [JsonPropertyName("skipPermission")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? SkipPermission { get; set; }
+
+    /// <summary>
+    /// Declares that the host executes this tool on one of the session's
+    /// host-bound targets, which the owning connection sets with
+    /// `session.permissions.configure({ boundTargets })`, unless the call's
+    /// arguments name another target. The runtime then tells the Assisted
+    /// Permissions judge which target the call acts on. Declaring it commits
+    /// the host to act only on that target when the arguments name no other:
+    /// the host must reject any identifier in the arguments, such as a review
+    /// thread or comment ID, that belongs to a different target. Honored only
+    /// for tools the session's owning non-extension connection registered, and
+    /// only when `session.permissions.getCapabilities()` reports `boundTargets`.
+    /// </summary>
+    [JsonPropertyName("targetBinding")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProtocolExternalToolTargetBinding? TargetBinding { get; set; }
 
     /// <summary>Optional human-readable display title.</summary>
     [JsonPropertyName("title")]
@@ -51577,6 +51643,66 @@ public sealed class AuthenticatedAuthorityUpdate
     public string Source { get; set; } = string.Empty;
 }
 
+/// <summary>A repository, identified independently of the forge that hosts it.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class RepositoryTarget
+{
+    /// <summary>The repository's name on its forge, such as `owner/repo` on GitHub or `org/project/repo` on Azure DevOps; at most 256 characters without control characters or empty path segments.</summary>
+    [JsonPropertyName("fullName")]
+    public string FullName { get; set; } = string.Empty;
+
+    /// <summary>Lowercase hostname of the forge, such as `github.com`, a GitHub Enterprise Server host, or `dev.azure.com`, without scheme, port, or path.</summary>
+    [JsonPropertyName("host")]
+    public string Host { get; set; } = string.Empty;
+
+    /// <summary>The forge that hosts the repository.</summary>
+    [JsonPropertyName("provider")]
+    public TargetProvider Provider { get; set; }
+
+    /// <summary>Canonical HTTPS URL of the repository on `host`, without credentials, query, or fragment; at most 2,048 characters.</summary>
+    [JsonPropertyName("url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Url { get; set; }
+}
+
+/// <summary>A pull request, identified independently of the forge that hosts it.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class PullRequestTarget
+{
+    /// <summary>Pull request number, from 1 through 2^53 - 1 so every SDK represents it exactly.</summary>
+    [JsonPropertyName("number")]
+    public long Number { get; set; }
+
+    /// <summary>The repository the pull request belongs to.</summary>
+    [JsonPropertyName("repository")]
+    public RepositoryTarget Repository { get => field ??= new(); set; }
+
+    /// <summary>Canonical HTTPS URL of the pull request on `repository.host`, without credentials, query, or fragment; at most 2,048 characters.</summary>
+    [JsonPropertyName("url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Url { get; set; }
+}
+
+/// <summary>The targets the owning host binds to the session, resolved from its own state.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class BoundTargets
+{
+    /// <summary>The pull request a tool bound to `pullRequest` acts on. Omit when the session has none.</summary>
+    [JsonPropertyName("pullRequest")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PullRequestTarget? PullRequest { get; set; }
+}
+
+/// <summary>Replacement for the session's host-bound targets.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed class BoundTargetsUpdate
+{
+    /// <summary>The full set of targets the host binds to the session, replacing any earlier set, or null to clear them.</summary>
+    [JsonPropertyName("targets")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public BoundTargets? Targets { get; set; }
+}
+
 /// <summary>Owner-authenticated declaration for the non-prompting host-policy pre-check. The runtime accepts a decision only for the declared revision, which every SDK represents exactly.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class PermissionsConfigureHostPolicyPreCheck
@@ -51676,6 +51802,11 @@ internal sealed class PermissionsConfigureParams
     [JsonPropertyName("authenticatedAuthority")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AuthenticatedAuthorityUpdate? AuthenticatedAuthority { get; set; }
+
+    /// <summary>Replaces the session's host-bound targets: what a tool this connection registered with a `targetBinding` acts on when its call names no target. The runtime tells the Assisted Permissions judge which target such a call acts on; the binding authorizes nothing. Only the owning non-extension connection, bound to the current session generation, may set it, and only tools that connection registered use it. Omit to leave unchanged; null is invalid. Session-scoped only; hosts must reapply after resume. Requires `session.permissions.getCapabilities()` to report `boundTargets`. Remote sessions are not supported.</summary>
+    [JsonPropertyName("boundTargets")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BoundTargetsUpdate? BoundTargets { get; set; }
 
     /// <summary>Declares whether this connection's registered permission handler applies non-human host policy to the tools and canvases this connection registered, and to extension launches a remembered consent covers. When true, unattended Assisted Autopilot sends permission requests for those tools, `open_canvas` and `invoke_canvas_action` requests whose target canvas this connection registered, and extension launches whose remembered consent the runtime verified but did not apply because the session is unattended, to the handler before runtime Assisted Approval or unattended fallback can settle them. All other requests, including shell commands, file access, URLs, tools or canvases registered by other connections or extensions, and extension launches without a remembered consent, keep runtime settlement. Managed policy and other runtime enforcement still take precedence. Only the session's owning non-extension connection may set this field. The declaration ends when that connection detaches or the session is resumed, so hosts must reapply it after resume. Omit to leave unchanged; false clears it. Without a declaration, registered handlers are not consulted during unattended Assisted Autopilot. Remote sessions are not supported.</summary>
     [JsonPropertyName("hostPolicyPermissionHandler")]
@@ -52529,6 +52660,15 @@ public sealed class PermissionsCapabilities
     /// <summary>Whether LLM-assisted approval is enabled for this session.</summary>
     [JsonPropertyName("assistedApproval")]
     public bool AssistedApproval { get; set; }
+
+    /// <summary>
+    /// Whether this local session accepts `boundTargets` in
+    /// `session.permissions.configure` and honors tool `targetBinding`
+    /// declarations.
+    /// </summary>
+    [JsonPropertyName("boundTargets")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? BoundTargets { get; set; }
 
     /// <summary>
     /// Whether managed policy currently permits unconditional approval.
@@ -80065,6 +80205,66 @@ public readonly struct ProtocolExternalToolExposure : IEquatable<ProtocolExterna
 }
 
 
+/// <summary>A kind of host-bound session target a tool can act on.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct ProtocolExternalToolBoundTarget : IEquatable<ProtocolExternalToolBoundTarget>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="ProtocolExternalToolBoundTarget"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="ProtocolExternalToolBoundTarget"/>.</param>
+    [JsonConstructor]
+    public ProtocolExternalToolBoundTarget(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="ProtocolExternalToolBoundTarget"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>The pull request the session's host binds to the session (`boundTargets.pullRequest`).</summary>
+    public static ProtocolExternalToolBoundTarget PullRequest { get; } = new("pullRequest");
+
+    /// <summary>Returns a value indicating whether two <see cref="ProtocolExternalToolBoundTarget"/> instances are equivalent.</summary>
+    public static bool operator ==(ProtocolExternalToolBoundTarget left, ProtocolExternalToolBoundTarget right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="ProtocolExternalToolBoundTarget"/> instances are not equivalent.</summary>
+    public static bool operator !=(ProtocolExternalToolBoundTarget left, ProtocolExternalToolBoundTarget right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is ProtocolExternalToolBoundTarget other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(ProtocolExternalToolBoundTarget other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{ProtocolExternalToolBoundTarget}"/> for serializing <see cref="ProtocolExternalToolBoundTarget"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<ProtocolExternalToolBoundTarget>
+    {
+        /// <inheritdoc />
+        public override ProtocolExternalToolBoundTarget Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, ProtocolExternalToolBoundTarget value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(ProtocolExternalToolBoundTarget));
+        }
+    }
+}
+
+
 /// <summary>Context tier override for matching subagents.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 [JsonConverter(typeof(Converter))]
@@ -81092,6 +81292,72 @@ public readonly struct PermissionsConfigureAdditionalContentExclusionPolicyScope
         public override void Write(Utf8JsonWriter writer, PermissionsConfigureAdditionalContentExclusionPolicyScope value, JsonSerializerOptions options)
         {
             GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(PermissionsConfigureAdditionalContentExclusionPolicyScope));
+        }
+    }
+}
+
+
+/// <summary>The forge that hosts a target.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct TargetProvider : IEquatable<TargetProvider>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="TargetProvider"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="TargetProvider"/>.</param>
+    [JsonConstructor]
+    public TargetProvider(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="TargetProvider"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>GitHub, including GitHub Enterprise Server and GitHub Enterprise Cloud with data residency.</summary>
+    public static TargetProvider GitHub { get; } = new("github");
+
+    /// <summary>Azure DevOps.</summary>
+    public static TargetProvider AzureDevops { get; } = new("azure_devops");
+
+    /// <summary>Another forge.</summary>
+    public static TargetProvider Other { get; } = new("other");
+
+    /// <summary>Returns a value indicating whether two <see cref="TargetProvider"/> instances are equivalent.</summary>
+    public static bool operator ==(TargetProvider left, TargetProvider right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="TargetProvider"/> instances are not equivalent.</summary>
+    public static bool operator !=(TargetProvider left, TargetProvider right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is TargetProvider other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(TargetProvider other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{TargetProvider}"/> for serializing <see cref="TargetProvider"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<TargetProvider>
+    {
+        /// <inheritdoc />
+        public override TargetProvider Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, TargetProvider value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(TargetProvider));
         }
     }
 }
@@ -85688,20 +85954,24 @@ public sealed class ServerAccountApi
         return await CopilotClient.InvokeRpcAsync<bool>(_rpc, "account.logoutCurrent", [], cancellationToken);
     }
 
-    /// <summary>Resolves relay endpoints through the original account owner before any session exists. Requires a usable GitHub credential and preserves the owner's captured environment.</summary>
+    /// <summary>Resolves relay endpoints through the original account owner, or through the account of an owned session given by sessionId. Requires a usable GitHub credential and preserves the owner's captured environment.</summary>
+    /// <param name="sessionId">A session this connection owns. Its account supplies the credential. Omission selects the connection's account.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Relay endpoints from the original account owner and its captured credential environment.</returns>
-    internal async Task<AccountRelayBootstrapConfig> GetRelayBootstrapConfigAsync(CancellationToken cancellationToken = default)
+    internal async Task<AccountRelayBootstrapConfig> GetRelayBootstrapConfigAsync(string? sessionId = null, CancellationToken cancellationToken = default)
     {
-        return await CopilotClient.InvokeRpcAsync<AccountRelayBootstrapConfig>(_rpc, "account.getRelayBootstrapConfig", [], cancellationToken);
+        var request = new AccountCredentialSessionRequest { SessionId = sessionId };
+        return await CopilotClient.InvokeRpcAsync<AccountRelayBootstrapConfig>(_rpc, "account.getRelayBootstrapConfig", [request], cancellationToken);
     }
 
-    /// <summary>Returns the active account's GitHub API URL when its current credential is usable, or null when no authenticated credential exists. Resolves credentials through the original account owner.</summary>
+    /// <summary>Returns the active account's GitHub API URL when its current credential is usable, or null when no authenticated credential exists. Resolves credentials through the original account owner, or through the account of an owned session given by sessionId.</summary>
+    /// <param name="sessionId">A session this connection owns. Its account supplies the credential. Omission selects the connection's account.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>The authenticated account's GitHub API URL, or null when no usable credential exists.</returns>
-    internal async Task<string?> GetGitHubApiUrlIfAuthenticatedAsync(CancellationToken cancellationToken = default)
+    internal async Task<string?> GetGitHubApiUrlIfAuthenticatedAsync(string? sessionId = null, CancellationToken cancellationToken = default)
     {
-        return await CopilotClient.InvokeRpcAsync<string?>(_rpc, "account.getGitHubApiUrlIfAuthenticated", [], cancellationToken);
+        var request = new AccountCredentialSessionRequest { SessionId = sessionId };
+        return await CopilotClient.InvokeRpcAsync<string?>(_rpc, "account.getGitHubApiUrlIfAuthenticated", [request], cancellationToken);
     }
 
     /// <summary>Renders the sign-in banner and the one-line account description the runtime uses for an authentication identity. The runtime words these in several places for its own callers, so a host that announces a sign-in or an account switch should render them from here rather than composing its own, which would let the two spellings drift apart.</summary>
@@ -87628,7 +87898,7 @@ public sealed class ServerAhpConnectionsApi
         await CopilotClient.InvokeRpcAsync(_rpc, "ahp.connections.disposeSession", [request], cancellationToken);
     }
 
-    /// <summary>Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses its existing original auth owner and never accepts a setup bearer.</summary>
+    /// <summary>Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses the account of the named session that this connection owns, else the connection's original auth owner or server auth context. Never accepts a setup bearer.</summary>
     /// <param name="transport">The one transport this connection uses.</param>
     /// <param name="clientId">Optional stable client identity. Omission uses Mission Control's assigned identity or the engine default.</param>
     /// <param name="logId">Optional connection-owned diagnostic log created before authentication.</param>
@@ -87639,6 +87909,17 @@ public sealed class ServerAhpConnectionsApi
         ArgumentNullException.ThrowIfNull(transport);
 
         var request = new AhpConnectionsCreateRequest { Transport = transport, ClientId = clientId, LogId = logId };
+        return await CopilotClient.InvokeRpcAsync<AhpConnectionsCreateResult>(_rpc, "ahp.connections.create", [request], cancellationToken);
+    }
+
+    /// <summary>Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses the account of the named session that this connection owns, else the connection's original auth owner or server auth context. Never accepts a setup bearer.</summary>
+    /// <param name="request">Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>The connection's current protocol snapshot and negotiated client identity.</returns>
+    internal async Task<AhpConnectionsCreateResult> CreateAsync(AhpConnectionsCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Transport);
         return await CopilotClient.InvokeRpcAsync<AhpConnectionsCreateResult>(_rpc, "ahp.connections.create", [request], cancellationToken);
     }
 
@@ -99228,13 +99509,14 @@ public sealed class PermissionsApi
     /// <param name="authenticatedAuthority">Optional owner-authenticated per-source update to lifecycle-fenced session authority. Active grants from all sources are rendered together, in source order, to the Assisted Permissions judge, which alone interprets their statements and scope. Only the owning non-extension session connection, bound to the current session generation, may replace or revoke authority. Omit to leave unchanged. Hard runtime controls, mandatory policy, and later human restrictions still take precedence. Session-scoped only; hosts must reapply after resume.</param>
     /// <param name="hostPolicyPermissionHandler">Declares whether this connection's registered permission handler applies non-human host policy to the tools and canvases this connection registered, and to extension launches a remembered consent covers. When true, unattended Assisted Autopilot sends permission requests for those tools, `open_canvas` and `invoke_canvas_action` requests whose target canvas this connection registered, and extension launches whose remembered consent the runtime verified but did not apply because the session is unattended, to the handler before runtime Assisted Approval or unattended fallback can settle them. All other requests, including shell commands, file access, URLs, tools or canvases registered by other connections or extensions, and extension launches without a remembered consent, keep runtime settlement. Managed policy and other runtime enforcement still take precedence. Only the session's owning non-extension connection may set this field. The declaration ends when that connection detaches or the session is resumed, so hosts must reapply it after resume. Omit to leave unchanged; false clears it. Without a declaration, registered handlers are not consulted during unattended Assisted Autopilot. Remote sessions are not supported.</param>
     /// <param name="hostPolicyPreCheck">Declares a non-prompting host-policy callback that the runtime may call before the Assisted Permissions judge for eligible path, read, and custom-tool requests. Only the owning non-extension connection may set it. False disables the declaration. Hosts must reapply after resume. Remote sessions are not supported.</param>
+    /// <param name="boundTargets">Replaces the session's host-bound targets: what a tool this connection registered with a `targetBinding` acts on when its call names no target. The runtime tells the Assisted Permissions judge which target such a call acts on; the binding authorizes nothing. Only the owning non-extension connection, bound to the current session generation, may set it, and only tools that connection registered use it. Omit to leave unchanged; null is invalid. Session-scoped only; hosts must reapply after resume. Requires `session.permissions.getCapabilities()` to report `boundTargets`. Remote sessions are not supported.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     /// <returns>Indicates whether the operation succeeded.</returns>
-    public async Task<PermissionsConfigureResult> ConfigureAsync(bool? approveAllToolPermissionRequests = null, bool? approveAllReadPermissionRequests = null, PermissionRulesSet? rules = null, PermissionPathsConfig? paths = null, PermissionUrlsConfig? urls = null, IList<PermissionsConfigureAdditionalContentExclusionPolicy>? additionalContentExclusionPolicies = null, string? assistedApprovalInstructions = null, PermissionsConfigureAssistedApprovalContext? assistedApprovalContext = null, AuthenticatedAuthorityUpdate? authenticatedAuthority = null, bool? hostPolicyPermissionHandler = null, PermissionsConfigureHostPolicyPreCheck? hostPolicyPreCheck = null, CancellationToken cancellationToken = default)
+    public async Task<PermissionsConfigureResult> ConfigureAsync(bool? approveAllToolPermissionRequests = null, bool? approveAllReadPermissionRequests = null, PermissionRulesSet? rules = null, PermissionPathsConfig? paths = null, PermissionUrlsConfig? urls = null, IList<PermissionsConfigureAdditionalContentExclusionPolicy>? additionalContentExclusionPolicies = null, string? assistedApprovalInstructions = null, PermissionsConfigureAssistedApprovalContext? assistedApprovalContext = null, AuthenticatedAuthorityUpdate? authenticatedAuthority = null, bool? hostPolicyPermissionHandler = null, PermissionsConfigureHostPolicyPreCheck? hostPolicyPreCheck = null, BoundTargetsUpdate? boundTargets = null, CancellationToken cancellationToken = default)
     {
         _session.ThrowIfDisposed();
 
-        var request = new PermissionsConfigureParams { SessionId = _session.SessionId, ApproveAllToolPermissionRequests = approveAllToolPermissionRequests, ApproveAllReadPermissionRequests = approveAllReadPermissionRequests, Rules = rules, Paths = paths, Urls = urls, AdditionalContentExclusionPolicies = additionalContentExclusionPolicies, AssistedApprovalInstructions = assistedApprovalInstructions, AssistedApprovalContext = assistedApprovalContext, AuthenticatedAuthority = authenticatedAuthority, HostPolicyPermissionHandler = hostPolicyPermissionHandler, HostPolicyPreCheck = hostPolicyPreCheck };
+        var request = new PermissionsConfigureParams { SessionId = _session.SessionId, ApproveAllToolPermissionRequests = approveAllToolPermissionRequests, ApproveAllReadPermissionRequests = approveAllReadPermissionRequests, Rules = rules, Paths = paths, Urls = urls, AdditionalContentExclusionPolicies = additionalContentExclusionPolicies, AssistedApprovalInstructions = assistedApprovalInstructions, AssistedApprovalContext = assistedApprovalContext, AuthenticatedAuthority = authenticatedAuthority, HostPolicyPermissionHandler = hostPolicyPermissionHandler, HostPolicyPreCheck = hostPolicyPreCheck, BoundTargets = boundTargets };
         return await CopilotClient.InvokeRpcAsync<PermissionsConfigureResult>(_session.Rpc, "session.permissions.configure", [request], cancellationToken);
     }
 
@@ -102286,6 +102568,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(AccountAuthenticateBeginRequest))]
 [JsonSerializable(typeof(AccountAuthenticateFlow))]
 [JsonSerializable(typeof(AccountAuthenticateStep))]
+[JsonSerializable(typeof(AccountCredentialSessionRequest))]
 [JsonSerializable(typeof(AccountDescribeAuthInfoRequest))]
 [JsonSerializable(typeof(AccountDescribeAuthInfoResult))]
 [JsonSerializable(typeof(AccountGetCurrentAuthResult))]
@@ -102448,6 +102731,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(AzureMlResolveRequest))]
 [JsonSerializable(typeof(AzureMlResolveResult))]
 [JsonSerializable(typeof(AzureMlStatusRequest))]
+[JsonSerializable(typeof(BoundTargets))]
+[JsonSerializable(typeof(BoundTargetsUpdate))]
 [JsonSerializable(typeof(BuiltInModelCatalog))]
 [JsonSerializable(typeof(BuiltInModelCatalogEntry))]
 [JsonSerializable(typeof(BuiltinAgentSummary))]
@@ -103568,6 +103853,8 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(ProcessLoginPolicyContext))]
 [JsonSerializable(typeof(ProtocolExternalToolDefinition))]
 [JsonSerializable(typeof(ProtocolExternalToolNamespace))]
+[JsonSerializable(typeof(ProtocolExternalToolTargetArguments))]
+[JsonSerializable(typeof(ProtocolExternalToolTargetBinding))]
 [JsonSerializable(typeof(ProtocolImageGenerationOptions))]
 [JsonSerializable(typeof(ProtocolMarkerSectionOverride))]
 [JsonSerializable(typeof(ProtocolProgrammaticToolCallingOptions))]
@@ -103604,6 +103891,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(ProvidersResolveContextResult))]
 [JsonSerializable(typeof(ProvidersSourceAddModelRequest))]
 [JsonSerializable(typeof(ProvidersSourceAddModelResult))]
+[JsonSerializable(typeof(PullRequestTarget))]
 [JsonSerializable(typeof(PushAttachment))]
 [JsonSerializable(typeof(PushAttachmentFileLineRange))]
 [JsonSerializable(typeof(PushAttachmentGitHubFileDiffSide))]
@@ -103704,6 +103992,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(RepositoryAllowedModelPolicy))]
 [JsonSerializable(typeof(RepositoryDisabledNamesRequest))]
 [JsonSerializable(typeof(RepositoryDisabledNamesResult))]
+[JsonSerializable(typeof(RepositoryTarget))]
 [JsonSerializable(typeof(ResearchListReportsResult))]
 [JsonSerializable(typeof(ResearchStoredReport))]
 [JsonSerializable(typeof(ResponseFormat))]

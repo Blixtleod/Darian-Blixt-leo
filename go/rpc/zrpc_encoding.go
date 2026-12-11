@@ -951,6 +951,7 @@ func (r *AhpConnectionCreateRequest) UnmarshalJSON(data []byte) error {
 	type rawAhpConnectionCreateRequest struct {
 		ClientID  *string         `json:"clientId,omitempty"`
 		LogID     *string         `json:"logId,omitempty"`
+		SessionID *string         `json:"sessionId,omitempty"`
 		Transport json.RawMessage `json:"transport"`
 	}
 	var raw rawAhpConnectionCreateRequest
@@ -959,6 +960,7 @@ func (r *AhpConnectionCreateRequest) UnmarshalJSON(data []byte) error {
 	}
 	r.ClientID = raw.ClientID
 	r.LogID = raw.LogID
+	r.SessionID = raw.SessionID
 	if raw.Transport != nil {
 		value, err := unmarshalAhpConnectionTransport(raw.Transport)
 		if err != nil {

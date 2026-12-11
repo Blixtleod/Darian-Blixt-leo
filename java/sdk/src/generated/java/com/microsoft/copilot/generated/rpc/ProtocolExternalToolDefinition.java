@@ -67,7 +67,18 @@ affect permission checks. */
 provider supports native tool namespaces, deferred tools sharing a namespace
 are presented to the model as one group; elsewhere the tool stays flat. The
 tool's `name` remains its unique invocation name either way. */
-    @JsonProperty("namespace") ProtocolExternalToolNamespace namespace
+    @JsonProperty("namespace") ProtocolExternalToolNamespace namespace,
+    /** Declares that the host executes this tool on one of the session's
+host-bound targets, which the owning connection sets with
+`session.permissions.configure({ boundTargets })`, unless the call's
+arguments name another target. The runtime then tells the Assisted
+Permissions judge which target the call acts on. Declaring it commits
+the host to act only on that target when the arguments name no other:
+the host must reject any identifier in the arguments, such as a review
+thread or comment ID, that belongs to a different target. Honored only
+for tools the session's owning non-extension connection registered, and
+only when `session.permissions.getCapabilities()` reports `boundTargets`. */
+    @JsonProperty("targetBinding") ProtocolExternalToolTargetBinding targetBinding
 ) {
 
     /**
@@ -105,6 +116,7 @@ tool's `name` remains its unique invocation name either way. */
         private Boolean idempotent;
         private Map<String, Object> metadata;
         private ProtocolExternalToolNamespace namespace;
+        private ProtocolExternalToolTargetBinding targetBinding;
 
         /**
          * Sets the {@code name} property.
@@ -275,6 +287,18 @@ tool's `name` remains its unique invocation name either way. */
         }
 
         /**
+         * Sets the {@code targetBinding} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder targetBinding(ProtocolExternalToolTargetBinding value) {
+            this.targetBinding = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -283,7 +307,7 @@ tool's `name` remains its unique invocation name either way. */
         public ProtocolExternalToolDefinition build() {
             if (name == null) throw new IllegalStateException("Missing required property: name");
             if (description == null) throw new IllegalStateException("Missing required property: description");
-            return new ProtocolExternalToolDefinition(name, description, title, parameters, overridesBuiltInTool, onlyOverridesBuiltInTool, skipPermission, hasHandler, defer, exposure, isTerminal, idempotent, metadata, namespace);
+            return new ProtocolExternalToolDefinition(name, description, title, parameters, overridesBuiltInTool, onlyOverridesBuiltInTool, skipPermission, hasHandler, defer, exposure, isTerminal, idempotent, metadata, namespace, targetBinding);
         }
     }
 }

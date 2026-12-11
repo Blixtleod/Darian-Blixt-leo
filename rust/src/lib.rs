@@ -4823,6 +4823,25 @@ impl Client {
         }
     }
 
+    /// A token cancelled once this client's connection to the CLI has closed:
+    /// the reader ended (end of stream, a read or decode error, a duplicate
+    /// cancellable request id), a router rejection write failed, or
+    /// [`stop`](Self::stop) or [`force_stop`](Self::force_stop) closed it.
+    /// It is a child token: cancelling it cancels nothing else.
+    ///
+    /// The token reflects what the transport observes, so "not cancelled" does
+    /// not mean "connected". On `Transport::InProcess` it is not cancelled when
+    /// the runtime drops the connection on its own: the reader stays pending
+    /// and the next request's write failure does not cancel it. It is
+    /// cancelled there by [`stop`](Self::stop), [`force_stop`](Self::force_stop)
+    /// or dropping the client. It also requires the Tokio runtime that created
+    /// the client to stay alive: if that runtime is shut down or dropped while
+    /// the client is still referenced, the reader task is dropped without
+    /// cancelling it, so stop the client before dropping its runtime.
+    pub fn connection_closed(&self) -> tokio_util::sync::CancellationToken {
+        self.inner.rpc.connection_closed_token()
+    }
+
     /// Forcibly stop the CLI process without awaiting asynchronous cleanup.
     ///
     /// Synchronous fallback when [`stop`](Self::stop) is unsuitable — for

@@ -269,6 +269,19 @@ func (AccountAuthenticateStepPlaintextConsentRequired) Kind() AccountAuthenticat
 	return AccountAuthenticateStepKindPlaintextConsentRequired
 }
 
+// Selects the credential an account read uses.
+// Experimental: AccountCredentialSessionRequest is part of an experimental API and may
+// change or be removed.
+// Internal: AccountCredentialSessionRequest is an internal SDK API and is not part of the
+// public surface.
+type AccountCredentialSessionRequest struct {
+	// A session this connection owns. Its account supplies the credential. Omission selects the
+	// connection's account.
+	// Internal: SessionID is part of the SDK's internal API surface and is not intended for
+	// external use.
+	SessionID *string `json:"sessionId,omitempty"`
+}
+
 // The authentication identity whose shared wording should be rendered.
 // Experimental: AccountDescribeAuthInfoRequest is part of an experimental API and may
 // change or be removed.
@@ -1966,7 +1979,8 @@ type AhpConnectionAuthenticateRequest struct {
 	ExtraResources []string `json:"extraResources,omitzero"`
 }
 
-// Creates an inert outgoing connection under the caller's existing runtime auth owner.
+// Creates an inert outgoing connection under the named owned session's account, else the
+// caller's original auth owner or server auth context.
 // Experimental: AhpConnectionCreateRequest is part of an experimental API and may change or
 // be removed.
 type AhpConnectionCreateRequest struct {
@@ -1975,6 +1989,11 @@ type AhpConnectionCreateRequest struct {
 	ClientID *string `json:"clientId,omitempty"`
 	// Optional connection-owned diagnostic log created before authentication.
 	LogID *string `json:"logId,omitempty"`
+	// A session this SDK connection owns. Its account supplies the GitHub credential. Omission
+	// selects the original owner or server auth context.
+	// Internal: SessionID is part of the SDK's internal API surface and is not intended for
+	// external use.
+	SessionID *string `json:"sessionId,omitempty"`
 	// The one transport this connection uses.
 	Transport AhpConnectionTransport `json:"transport"`
 }
@@ -3911,6 +3930,22 @@ type BlockedPermissionAction struct {
 	// Tool call that produced the final blocked permission request. Consumers can join this
 	// identifier to labeled permission and tool events for user-facing details.
 	ToolCallID *string `json:"toolCallId,omitempty"`
+}
+
+// The targets the owning host binds to the session, resolved from its own state.
+// Experimental: BoundTargets is part of an experimental API and may change or be removed.
+type BoundTargets struct {
+	// The pull request a tool bound to `pullRequest` acts on. Omit when the session has none.
+	PullRequest *PullRequestTarget `json:"pullRequest,omitempty"`
+}
+
+// Replacement for the session's host-bound targets.
+// Experimental: BoundTargetsUpdate is part of an experimental API and may change or be
+// removed.
+type BoundTargetsUpdate struct {
+	// The full set of targets the host binds to the session, replacing any earlier set, or null
+	// to clear them.
+	Targets *BoundTargets `json:"targets"`
 }
 
 // A shipped agent, named and described.
@@ -26419,6 +26454,10 @@ type PermissionSandboxPathGrant struct {
 type PermissionsCapabilities struct {
 	// Whether LLM-assisted approval is enabled for this session.
 	AssistedApproval bool `json:"assistedApproval"`
+	// Whether this local session accepts `boundTargets` in
+	// `session.permissions.configure` and honors tool `targetBinding`
+	// declarations.
+	BoundTargets *bool `json:"boundTargets,omitempty"`
 	// Whether managed policy currently permits unconditional approval.
 	// Stays true while managed policy is still resolving.
 	BypassPermissions bool `json:"bypassPermissions"`
@@ -26558,6 +26597,15 @@ type PermissionsConfigureParams struct {
 	// later human restrictions still take precedence. Session-scoped only; hosts must reapply
 	// after resume.
 	AuthenticatedAuthority *AuthenticatedAuthorityUpdate `json:"authenticatedAuthority,omitempty"`
+	// Replaces the session's host-bound targets: what a tool this connection registered with a
+	// `targetBinding` acts on when its call names no target. The runtime tells the Assisted
+	// Permissions judge which target such a call acts on; the binding authorizes nothing. Only
+	// the owning non-extension connection, bound to the current session generation, may set it,
+	// and only tools that connection registered use it. Omit to leave unchanged; null is
+	// invalid. Session-scoped only; hosts must reapply after resume. Requires
+	// `session.permissions.getCapabilities()` to report `boundTargets`. Remote sessions are not
+	// supported.
+	BoundTargets *BoundTargetsUpdate `json:"boundTargets,omitempty"`
 	// Declares whether this connection's registered permission handler applies non-human host
 	// policy to the tools and canvases this connection registered, and to extension launches a
 	// remembered consent covers. When true, unattended Assisted Autopilot sends permission
@@ -28701,6 +28749,17 @@ type ProtocolExternalToolDefinition struct {
 	Parameters map[string]any `json:"parameters,omitzero"`
 	// Whether execution bypasses the normal tool permission prompt.
 	SkipPermission *bool `json:"skipPermission,omitempty"`
+	// Declares that the host executes this tool on one of the session's
+	// host-bound targets, which the owning connection sets with
+	// `session.permissions.configure({ boundTargets })`, unless the call's
+	// arguments name another target. The runtime then tells the Assisted
+	// Permissions judge which target the call acts on. Declaring it commits
+	// the host to act only on that target when the arguments name no other:
+	// the host must reject any identifier in the arguments, such as a review
+	// thread or comment ID, that belongs to a different target. Honored only
+	// for tools the session's owning non-extension connection registered, and
+	// only when `session.permissions.getCapabilities()` reports `boundTargets`.
+	TargetBinding *ProtocolExternalToolTargetBinding `json:"targetBinding,omitempty"`
 	// Optional human-readable display title.
 	Title *string `json:"title,omitempty"`
 }
@@ -28713,6 +28772,28 @@ type ProtocolExternalToolNamespace struct {
 	Description *string `json:"description,omitempty"`
 	// Namespace name: 1-64 ASCII letters, digits, underscores, or hyphens.
 	Name string `json:"name"`
+}
+
+// Names of the tool's input parameters that name a pull request explicitly.
+// Experimental: ProtocolExternalToolTargetArguments is part of an experimental API and may
+// change or be removed.
+type ProtocolExternalToolTargetArguments struct {
+	// Parameter holding the pull request number.
+	Number *string `json:"number,omitempty"`
+	// Parameter holding the repository, in the form the bound target's `repository` uses.
+	Repository *string `json:"repository,omitempty"`
+}
+
+// How a caller-implemented tool binds its target to one of the session's host-bound targets.
+// Experimental: ProtocolExternalToolTargetBinding is part of an experimental API and may
+// change or be removed.
+type ProtocolExternalToolTargetBinding struct {
+	// The tool's own input parameters that name a target explicitly. A call
+	// that passes one acts on what it names. Each must be a property of the
+	// tool's input schema. Omit when no argument can name a target.
+	Arguments *ProtocolExternalToolTargetArguments `json:"arguments,omitempty"`
+	// The session's host-bound target the tool acts on when its call names none.
+	Target ProtocolExternalToolBoundTarget `json:"target"`
 }
 
 // Opt into native CAPI image generation.
@@ -29283,6 +29364,19 @@ type ProviderWithdrawResult struct {
 	// Selection ids that were registered and are now withdrawn. Excludes requested ids that
 	// were not present.
 	Withdrawn []string `json:"withdrawn"`
+}
+
+// A pull request, identified independently of the forge that hosts it.
+// Experimental: PullRequestTarget is part of an experimental API and may change or be
+// removed.
+type PullRequestTarget struct {
+	// Pull request number, from 1 through 2^53 - 1 so every SDK represents it exactly.
+	Number int64 `json:"number"`
+	// The repository the pull request belongs to.
+	Repository RepositoryTarget `json:"repository"`
+	// Canonical HTTPS URL of the pull request on `repository.host`, without credentials, query,
+	// or fragment; at most 2,048 characters.
+	URL *string `json:"url,omitempty"`
 }
 
 // Attachment union accepted by push input, covering files, directories, GitHub objects,
@@ -31355,6 +31449,23 @@ type RepositoryDisabledNamesResult struct {
 	Names []string `json:"names"`
 	// Debug diagnostic for a repository that could not be inspected.
 	Warning *string `json:"warning,omitempty"`
+}
+
+// A repository, identified independently of the forge that hosts it.
+// Experimental: RepositoryTarget is part of an experimental API and may change or be
+// removed.
+type RepositoryTarget struct {
+	// The repository's name on its forge, such as `owner/repo` on GitHub or `org/project/repo`
+	// on Azure DevOps; at most 256 characters without control characters or empty path segments.
+	FullName string `json:"fullName"`
+	// Lowercase hostname of the forge, such as `github.com`, a GitHub Enterprise Server host,
+	// or `dev.azure.com`, without scheme, port, or path.
+	Host string `json:"host"`
+	// The forge that hosts the repository.
+	Provider TargetProvider `json:"provider"`
+	// Canonical HTTPS URL of the repository on `host`, without credentials, query, or fragment;
+	// at most 2,048 characters.
+	URL *string `json:"url,omitempty"`
 }
 
 // Stored Markdown reports, newest first, from the selected session.
@@ -52810,6 +52921,16 @@ const (
 	ProtocolCustomizeModeCustomize ProtocolCustomizeMode = "customize"
 )
 
+// A kind of host-bound session target a tool can act on.
+// Experimental: ProtocolExternalToolBoundTarget is part of an experimental API and may
+// change or be removed.
+type ProtocolExternalToolBoundTarget string
+
+const (
+	// The pull request the session's host binds to the session (`boundTargets.pullRequest`).
+	ProtocolExternalToolBoundTargetPullRequest ProtocolExternalToolBoundTarget = "pullRequest"
+)
+
 // Controls whether the runtime may defer loading an external tool definition.
 // Experimental: ProtocolExternalToolDefer is part of an experimental API and may change or
 // be removed.
@@ -54777,6 +54898,20 @@ const (
 	SubagentSettingsEntryContextTierInherit SubagentSettingsEntryContextTier = "inherit"
 	// Pin the subagent to the long-context tier when supported.
 	SubagentSettingsEntryContextTierLongContext SubagentSettingsEntryContextTier = "long_context"
+)
+
+// The forge that hosts a target.
+// Experimental: TargetProvider is part of an experimental API and may change or be removed.
+type TargetProvider string
+
+const (
+	// Azure DevOps.
+	TargetProviderAzureDevops TargetProvider = "azure_devops"
+	// GitHub, including GitHub Enterprise Server and GitHub Enterprise Cloud with data
+	// residency.
+	TargetProviderGitHub TargetProvider = "github"
+	// Another forge.
+	TargetProviderOther TargetProvider = "other"
 )
 
 // Category of structured task blocker
@@ -61466,16 +61601,23 @@ func (a *InternalServerAccountAPI) GetGistSupport(ctx context.Context, params *A
 
 // GetGitHubApiUrlIfAuthenticated returns the active account's GitHub API URL when its
 // current credential is usable, or null when no authenticated credential exists. Resolves
-// credentials through the original account owner.
+// credentials through the original account owner, or through the account of an owned
+// session given by sessionId.
 //
 // RPC method: account.getGitHubApiUrlIfAuthenticated.
 //
+// Parameters: Selects the credential an account read uses.
+//
 // Returns: The authenticated account's GitHub API URL, or null when no usable credential
 // exists.
+// Pass nil for params to use the default request options.
 // Internal: GetGitHubApiUrlIfAuthenticated is part of the SDK's internal
 // handshake/plumbing; external callers should not use it.
-func (a *InternalServerAccountAPI) GetGitHubApiUrlIfAuthenticated(ctx context.Context) (AccountGetGitHubAPIURLIfAuthenticatedResult, error) {
-	raw, err := a.client.Request(ctx, "account.getGitHubApiUrlIfAuthenticated", nil)
+func (a *InternalServerAccountAPI) GetGitHubApiUrlIfAuthenticated(ctx context.Context, params *AccountCredentialSessionRequest) (AccountGetGitHubAPIURLIfAuthenticatedResult, error) {
+	if params == nil {
+		params = &AccountCredentialSessionRequest{}
+	}
+	raw, err := a.client.Request(ctx, "account.getGitHubApiUrlIfAuthenticated", params)
 	if err != nil {
 		return nil, err
 	}
@@ -61515,18 +61657,24 @@ func (a *InternalServerAccountAPI) GetHostUrl(ctx context.Context, params *Accou
 	return &result, nil
 }
 
-// GetRelayBootstrapConfig resolves relay endpoints through the original account owner
-// before any session exists. Requires a usable GitHub credential and preserves the owner's
-// captured environment.
+// GetRelayBootstrapConfig resolves relay endpoints through the original account owner, or
+// through the account of an owned session given by sessionId. Requires a usable GitHub
+// credential and preserves the owner's captured environment.
 //
 // RPC method: account.getRelayBootstrapConfig.
 //
+// Parameters: Selects the credential an account read uses.
+//
 // Returns: Relay endpoints from the original account owner and its captured credential
 // environment.
+// Pass nil for params to use the default request options.
 // Internal: GetRelayBootstrapConfig is part of the SDK's internal handshake/plumbing;
 // external callers should not use it.
-func (a *InternalServerAccountAPI) GetRelayBootstrapConfig(ctx context.Context) (*AccountRelayBootstrapConfig, error) {
-	raw, err := a.client.Request(ctx, "account.getRelayBootstrapConfig", nil)
+func (a *InternalServerAccountAPI) GetRelayBootstrapConfig(ctx context.Context, params *AccountCredentialSessionRequest) (*AccountRelayBootstrapConfig, error) {
+	if params == nil {
+		params = &AccountCredentialSessionRequest{}
+	}
+	raw, err := a.client.Request(ctx, "account.getRelayBootstrapConfig", params)
 	if err != nil {
 		return nil, err
 	}
@@ -62253,13 +62401,14 @@ func (a *InternalServerAhpConnectionsAPI) Connect(ctx context.Context, params *A
 	return &result, nil
 }
 
-// Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses its
-// existing original auth owner and never accepts a setup bearer.
+// Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses the
+// account of the named session that this connection owns, else the connection's original
+// auth owner or server auth context. Never accepts a setup bearer.
 //
 // RPC method: ahp.connections.create.
 //
-// Parameters: Creates an inert outgoing connection under the caller's existing runtime auth
-// owner.
+// Parameters: Creates an inert outgoing connection under the named owned session's account,
+// else the caller's original auth owner or server auth context.
 //
 // Returns: The connection's current protocol snapshot and negotiated client identity.
 // Internal: Create is part of the SDK's internal handshake/plumbing; external callers
@@ -74384,6 +74533,9 @@ func (a *PermissionsAPI) Configure(ctx context.Context, params *PermissionsConfi
 		}
 		if params.AuthenticatedAuthority != nil {
 			req["authenticatedAuthority"] = withEmptyRequiredListsAuthenticatedAuthorityUpdate(*params.AuthenticatedAuthority)
+		}
+		if params.BoundTargets != nil {
+			req["boundTargets"] = *params.BoundTargets
 		}
 		if params.HostPolicyPermissionHandler != nil {
 			req["hostPolicyPermissionHandler"] = *params.HostPolicyPermissionHandler

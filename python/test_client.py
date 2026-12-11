@@ -40,6 +40,10 @@ from copilot import (
     define_tool,
 )
 from copilot._generated.rpc import FusionTier as FusionTierEnum
+from copilot._generated.rpc import (
+    ProtocolExternalToolBoundTarget,
+    ProtocolExternalToolTargetArguments,
+)
 from copilot._jsonrpc import JsonRpcClient, JsonRpcError
 from copilot.client import (
     CloudSessionOptions,
@@ -76,7 +80,7 @@ from copilot.session_events import (
 )
 from copilot.session_events import AutoTier as AutoTierEnum
 from copilot.session_fs_provider import SessionFsProvider, create_session_fs_adapter
-from copilot.tools import Tool, ToolBinaryResult, ToolResult
+from copilot.tools import Tool, ToolBinaryResult, ToolResult, ToolTargetBinding
 from e2e.testharness import CLI_PATH
 from e2e.testharness.provider_options import byok_inference
 
@@ -4195,6 +4199,12 @@ class TestCreateSessionConfig:
                 metadata=metadata,
                 is_terminal=True,
                 idempotent=True,
+                target_binding=ToolTargetBinding(
+                    target=ProtocolExternalToolBoundTarget.PULL_REQUEST,
+                    arguments=ProtocolExternalToolTargetArguments(
+                        repository="repo_full_name", number="pr_number"
+                    ),
+                ),
             )
             plain_tool = Tool(name="plain_tool", description="a tool")
 
@@ -4218,6 +4228,13 @@ class TestCreateSessionConfig:
                 # Omitted when left at its default.
                 assert key not in create_tools[1]
                 assert captured["session.resume"]["tools"]["definitions"][0][key] is True
+            binding = {
+                "target": "pullRequest",
+                "arguments": {"repository": "repo_full_name", "number": "pr_number"},
+            }
+            assert create_tools[0]["targetBinding"] == binding
+            assert "targetBinding" not in create_tools[1]
+            assert captured["session.resume"]["tools"]["definitions"][0]["targetBinding"] == binding
         finally:
             await client.force_stop()
 

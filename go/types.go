@@ -2713,10 +2713,26 @@ type Tool struct {
 	//
 	// Experimental: this field may change or be removed.
 	Namespace *ToolNamespace `json:"namespace,omitempty"`
+	// TargetBinding declares that the tool acts on a target the host binds to
+	// the session, such as its pull request, unless the call's arguments name
+	// another one through the input parameters it lists. The session owner
+	// binds the target with the permissions.configure boundTargets option.
+	// Declaring it commits the handler to act only on that target when the
+	// arguments name no other, and to reject any identifier in the arguments,
+	// such as a review thread ID, that belongs to a different target.
+	//
+	// Experimental: this field may change or be removed.
+	TargetBinding *ToolTargetBinding `json:"targetBinding,omitempty"`
 	// Handler is optional. When nil, the SDK exposes the tool declaration but does
 	// not automatically invoke it.
 	Handler ToolHandler `json:"-"`
 }
+
+// ToolTargetBinding declares the host-bound target a tool acts on when its
+// call names none, and which input parameters name another target.
+//
+// Experimental: this type may change or be removed.
+type ToolTargetBinding = rpc.ProtocolExternalToolTargetBinding
 
 // ToolNamespace groups related tools for model tool discovery.
 //

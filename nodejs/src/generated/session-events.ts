@@ -1485,7 +1485,7 @@ export type AssistedApprovalAssessment =
     }
   | {
       /**
-       * Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, or `content-excluded`; consumers must tolerate future strings.
+       * Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, `content-excluded`, or `unrepresentable-path`; consumers must tolerate future strings.
        */
       reason: string;
       /**

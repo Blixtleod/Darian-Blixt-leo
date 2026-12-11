@@ -48,7 +48,9 @@ public record SessionPermissionsConfigureParams(
     /** Declares whether this connection's registered permission handler applies non-human host policy to the tools and canvases this connection registered, and to extension launches a remembered consent covers. When true, unattended Assisted Autopilot sends permission requests for those tools, `open_canvas` and `invoke_canvas_action` requests whose target canvas this connection registered, and extension launches whose remembered consent the runtime verified but did not apply because the session is unattended, to the handler before runtime Assisted Approval or unattended fallback can settle them. All other requests, including shell commands, file access, URLs, tools or canvases registered by other connections or extensions, and extension launches without a remembered consent, keep runtime settlement. Managed policy and other runtime enforcement still take precedence. Only the session's owning non-extension connection may set this field. The declaration ends when that connection detaches or the session is resumed, so hosts must reapply it after resume. Omit to leave unchanged; false clears it. Without a declaration, registered handlers are not consulted during unattended Assisted Autopilot. Remote sessions are not supported. */
     @JsonProperty("hostPolicyPermissionHandler") Boolean hostPolicyPermissionHandler,
     /** Declares a non-prompting host-policy callback that the runtime may call before the Assisted Permissions judge for eligible path, read, and custom-tool requests. Only the owning non-extension connection may set it. False disables the declaration. Hosts must reapply after resume. Remote sessions are not supported. */
-    @JsonProperty("hostPolicyPreCheck") PermissionsConfigureHostPolicyPreCheck hostPolicyPreCheck
+    @JsonProperty("hostPolicyPreCheck") PermissionsConfigureHostPolicyPreCheck hostPolicyPreCheck,
+    /** Replaces the session's host-bound targets: what a tool this connection registered with a `targetBinding` acts on when its call names no target. The runtime tells the Assisted Permissions judge which target such a call acts on; the binding authorizes nothing. Only the owning non-extension connection, bound to the current session generation, may set it, and only tools that connection registered use it. Omit to leave unchanged; null is invalid. Session-scoped only; hosts must reapply after resume. Requires `session.permissions.getCapabilities()` to report `boundTargets`. Remote sessions are not supported. */
+    @JsonProperty("boundTargets") BoundTargetsUpdate boundTargets
 ) {
 
     /**
@@ -84,6 +86,7 @@ public record SessionPermissionsConfigureParams(
         private AuthenticatedAuthorityUpdate authenticatedAuthority;
         private Boolean hostPolicyPermissionHandler;
         private PermissionsConfigureHostPolicyPreCheck hostPolicyPreCheck;
+        private BoundTargetsUpdate boundTargets;
 
         /**
          * Sets the {@code sessionId} property.
@@ -230,13 +233,25 @@ public record SessionPermissionsConfigureParams(
         }
 
         /**
+         * Sets the {@code boundTargets} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder boundTargets(BoundTargetsUpdate value) {
+            this.boundTargets = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
          * @since 2.0.0
          */
         public SessionPermissionsConfigureParams build() {
-            return new SessionPermissionsConfigureParams(sessionId, approveAllToolPermissionRequests, approveAllReadPermissionRequests, rules, paths, urls, additionalContentExclusionPolicies, assistedApprovalInstructions, assistedApprovalContext, authenticatedAuthority, hostPolicyPermissionHandler, hostPolicyPreCheck);
+            return new SessionPermissionsConfigureParams(sessionId, approveAllToolPermissionRequests, approveAllReadPermissionRequests, rules, paths, urls, additionalContentExclusionPolicies, assistedApprovalInstructions, assistedApprovalContext, authenticatedAuthority, hostPolicyPermissionHandler, hostPolicyPreCheck, boundTargets);
         }
     }
 }

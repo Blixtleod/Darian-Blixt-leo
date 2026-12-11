@@ -2870,8 +2870,15 @@ impl Client {
 
     /// Resume an existing session on the CLI.
     ///
-    /// Sends `session.resume` and `session.skills.reload`, registers the
-    /// session on the router, and spawns the event loop.
+    /// Registers the session on the router, starts its event loop, and sends
+    /// `session.resume`.
+    ///
+    /// Resume does not force the runtime to rescan skill definitions or
+    /// request a new `session.skills_loaded` snapshot. To receive a catalog
+    /// for a local session, subscribe before calling
+    /// `session.rpc().skills().ensure_loaded().await`. To refresh a resident
+    /// session after filesystem changes, call
+    /// `session.rpc().skills().reload().await` explicitly.
     ///
     /// All callbacks (event handler, hooks, transform) are configured
     /// via [`ResumeSessionOptions`] using its `with_*` builder methods.
@@ -3349,16 +3356,6 @@ impl Client {
         Ok(session)
     }
 
-    /// Resume an existing session on the CLI.
-    ///
-    /// Sends `session.resume` and `session.skills.reload`, registers the
-    /// session on the router, and spawns the event loop.
-    ///
-    /// All callbacks (event handler, hooks, transform) are configured
-    /// via [`ResumeSessionOptions`] using its `with_*` builder methods.
-    ///
-    /// See [`Self::create_session`] for the defaults applied when callback
-    /// fields are unset.
     async fn start_prepared_resume(
         &self,
         mut config: ResumeSessionOptions,
@@ -3613,29 +3610,6 @@ impl Client {
             registration.cleanup(event_loop).await;
             return Err(error);
         }
-        // Reload skills after resume (best-effort).
-        let skills_reload_start = Instant::now();
-        if let Err(e) = self
-            .call(
-                "session.skills.reload",
-                Some(serde_json::json!({ "sessionId": session_id })),
-            )
-            .await
-        {
-            warn!(
-                elapsed_ms = skills_reload_start.elapsed().as_millis(),
-                session_id = %session_id,
-                error = %e,
-                "Client::resume_session skills reload request failed"
-            );
-        } else {
-            tracing::debug!(
-                elapsed_ms = skills_reload_start.elapsed().as_millis(),
-                session_id = %session_id,
-                "Client::resume_session skills reload request completed successfully"
-            );
-        }
-
         *capabilities.write() = SessionCapabilityState {
             snapshot: resume_result.capabilities.unwrap_or_default(),
             auto_mode_recovery,

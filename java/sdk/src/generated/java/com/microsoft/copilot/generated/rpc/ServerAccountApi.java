@@ -154,25 +154,25 @@ public final class ServerAccountApi {
     }
 
     /**
-     * Resolves relay endpoints through the original account owner before any session exists. Requires a usable GitHub credential and preserves the owner's captured environment.
+     * Resolves relay endpoints through the original account owner, or through the account of an owned session given by sessionId. Requires a usable GitHub credential and preserves the owner's captured environment.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
-    CompletableFuture<AccountRelayBootstrapConfig> getRelayBootstrapConfig() {
-        return caller.invoke("account.getRelayBootstrapConfig", java.util.Map.of(), AccountRelayBootstrapConfig.class);
+    CompletableFuture<AccountRelayBootstrapConfig> getRelayBootstrapConfig(AccountGetRelayBootstrapConfigParams params) {
+        return caller.invoke("account.getRelayBootstrapConfig", params, AccountRelayBootstrapConfig.class);
     }
 
     /**
-     * Returns the active account's GitHub API URL when its current credential is usable, or null when no authenticated credential exists. Resolves credentials through the original account owner.
+     * Returns the active account's GitHub API URL when its current credential is usable, or null when no authenticated credential exists. Resolves credentials through the original account owner, or through the account of an owned session given by sessionId.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
-    CompletableFuture<String> getGitHubApiUrlIfAuthenticated() {
-        return caller.invoke("account.getGitHubApiUrlIfAuthenticated", java.util.Map.of(), String.class);
+    CompletableFuture<String> getGitHubApiUrlIfAuthenticated(AccountGetGitHubApiUrlIfAuthenticatedParams params) {
+        return caller.invoke("account.getGitHubApiUrlIfAuthenticated", params, String.class);
     }
 
     /**

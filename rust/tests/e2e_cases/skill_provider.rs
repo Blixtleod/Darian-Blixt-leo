@@ -182,6 +182,28 @@ async fn should_rebind_skill_provider_on_resume() {
                     .await
                     .expect("resume session");
 
+                let resume_calls = replacement.calls();
+                assert!(
+                    resume_calls.is_empty(),
+                    "resume called the replacement skill provider: {resume_calls:?}"
+                );
+                session
+                    .rpc()
+                    .skills()
+                    .ensure_loaded()
+                    .await
+                    .expect("load the resumed skill catalog");
+                assert!(replacement.calls().iter().any(|call| call == "list"));
+                assert!(replacement.reads().is_empty());
+                let skills = session.rpc().skills().list().await.expect("list skills");
+                assert!(
+                    skills
+                        .skills
+                        .iter()
+                        .any(|skill| skill.name == "rebind-check" && skill.source == SkillSource::Sdk),
+                    "replacement provider skill missing from the catalog"
+                );
+
                 let message = session
                     .send_and_wait(
                         "Use the skill tool to load the rebind-check skill, then reply with its verification word.",

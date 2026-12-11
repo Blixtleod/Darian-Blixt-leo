@@ -951,6 +951,7 @@ fn external_tool_definitions_preserve_public_struct_literals() {
         overrides_built_in_tool: None,
         parameters: None,
         skip_permission: None,
+        target_binding: None,
         title: None,
     };
     let defaults = ProtocolExternalToolDefinition {

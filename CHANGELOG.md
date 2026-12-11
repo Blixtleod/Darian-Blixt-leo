@@ -7,6 +7,12 @@ See [GitHub Releases](https://github.com/github/copilot-sdk/releases) for the fu
 
 ## [Unreleased]
 
+### Change: sandboxed shells always isolate `GH_CONFIG_DIR`
+
+Sandboxed shells now redirect `GH_CONFIG_DIR` to an isolated empty directory on all platforms when `sandbox.auth.gh` is off, and add narrow `deniedPaths` carve-outs whenever an overlapping filesystem grant (such as `readonlyPaths`, `readwritePaths`, or the working-directory grant) covers an existing host `gh` config directory or `config.yml`/`hosts.yml` file.
+
+**Breaking behavior change:** Hosts and users that previously relied on `GH_CONFIG_DIR` pointing at a sandbox-readable directory (under temp or a `readonlyPaths`/`readwritePaths` grant) while `sandbox.auth.gh` was off will see sandboxed `gh` lose host authentication and config. Enable `sandbox.auth.gh: true` in the sandbox configuration to opt in to sandboxed GitHub CLI authentication. On Windows hosts that cannot enforce `deniedPaths`, launching from `%USERPROFILE%` with an existing `%APPDATA%\GitHub CLI` directory now fails closed with `"This Windows host cannot enforce sandbox denied paths"` whether `sandbox.auth.gh` is on or off; launch from a project directory instead, or update Windows to a version that supports `filesystemDeniedPaths`.
+
 ### Feature: programmatic tool calling opt-in
 
 Session tool options accept `programmaticToolCalling` (`ProgrammaticToolCallingConfig`) with an `enabled` flag that exposes the `run_program` tool, so the model can call tools from a short program. SDK sessions don't get it unless they opt in, and the opt-in must be re-supplied after a cold resume. `session.rpc.options.update` accepts the same setting under `tools`. In Python the new `SessionUpdateToolOptions` field is appended, so existing positional constructor arguments do not shift.

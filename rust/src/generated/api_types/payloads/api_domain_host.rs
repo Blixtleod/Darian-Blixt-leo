@@ -261,6 +261,22 @@ crate::record_serde::wire_record!(AccountAuthenticateStepFailed {
     reason: "reason"
 });
 
+/// Selects the credential an account read uses.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AccountCredentialSessionRequest {
+    /// A session this connection owns. Its account supplies the credential. Omission selects the connection's account.
+    #[doc(hidden)]
+    pub(crate) session_id: Option<SessionId>,
+}
+crate::record_serde::wire_record!(AccountCredentialSessionRequest { session_id: "sessionId" if is_none });
+
 /// The authentication identity whose shared wording should be rendered.
 ///
 /// <div class="warning">

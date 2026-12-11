@@ -17,7 +17,7 @@ cargo_toml_env_vars(
 )
 
 rust_library(
-    name = "ahp_types",
+    name = "ahp",
     srcs = glob(
         include = ["**/*.rs"],
         allow_empty = True,
@@ -36,9 +36,6 @@ rust_library(
     ),
     crate_root = "src/lib.rs",
     edition = "2021",
-    proc_macro_deps = [
-        "@sdk_vendor__serde_repr-0.1.21//:serde_repr",
-    ],
     rustc_env_files = [
         ":cargo_toml_env_vars",
     ],
@@ -47,7 +44,7 @@ rust_library(
     ],
     tags = [
         "cargo-bazel",
-        "crate-name=ahp-types",
+        "crate-name=ahp",
         "manual",
         "noclippy",
         "norustfmt",
@@ -61,9 +58,14 @@ rust_library(
         "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    version = "1.0.0",
+    version = "1.1.0",
     deps = [
+        "@sdk_vendor__ahp-types-1.1.0//:ahp_types",
+        "@sdk_vendor__jiff-0.2.46//:jiff",
         "@sdk_vendor__serde-1.0.230//:serde",
         "@sdk_vendor__serde_json-1.0.157//:serde_json",
+        "@sdk_vendor__thiserror-2.0.21//:thiserror",
+        "@sdk_vendor__tokio-1.54.1//:tokio",
+        "@sdk_vendor__tracing-0.1.44//:tracing",
     ],
 )

@@ -272,6 +272,76 @@ pub struct GhCliAuthInfo {
 }
 crate::record_serde::wire_record!(GhCliAuthInfo { copilot_user: "copilotUser" if is_none, host: "host", login: "login", token: "token", r#type: "type" });
 
+/// A repository, identified independently of the forge that hosts it.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct RepositoryTarget {
+    /// The repository's name on its forge, such as `owner/repo` on GitHub or `org/project/repo` on Azure DevOps; at most 256 characters without control characters or empty path segments.
+    pub full_name: String,
+    /// Lowercase hostname of the forge, such as `github.com`, a GitHub Enterprise Server host, or `dev.azure.com`, without scheme, port, or path.
+    pub host: String,
+    /// The forge that hosts the repository.
+    pub provider: TargetProvider,
+    /// Canonical HTTPS URL of the repository on `host`, without credentials, query, or fragment; at most 2,048 characters.
+    pub url: Option<String>,
+}
+crate::record_serde::wire_record!(RepositoryTarget { full_name: "fullName", host: "host", provider: "provider", url: "url" if is_none });
+
+/// A pull request, identified independently of the forge that hosts it.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct PullRequestTarget {
+    /// Pull request number, from 1 through 2^53 - 1 so every SDK represents it exactly.
+    pub number: i64,
+    /// The repository the pull request belongs to.
+    pub repository: RepositoryTarget,
+    /// Canonical HTTPS URL of the pull request on `repository.host`, without credentials, query, or fragment; at most 2,048 characters.
+    pub url: Option<String>,
+}
+crate::record_serde::wire_record!(PullRequestTarget { number: "number", repository: "repository", url: "url" if is_none });
+
+/// The targets the owning host binds to the session, resolved from its own state.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct BoundTargets {
+    /// The pull request a tool bound to `pullRequest` acts on. Omit when the session has none.
+    pub pull_request: Option<PullRequestTarget>,
+}
+crate::record_serde::wire_record!(BoundTargets { pull_request: "pullRequest" if is_none });
+
+/// Replacement for the session's host-bound targets.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct BoundTargetsUpdate {
+    /// The full set of targets the host binds to the session, replacing any earlier set, or null to clear them.
+    pub targets: Option<BoundTargets>,
+}
+crate::record_serde::wire_record!(BoundTargetsUpdate { targets: "targets" });
+
 /// Custom grammar input format accepted by a built-in tool.
 ///
 /// <div class="warning">
@@ -2119,6 +2189,10 @@ crate::record_serde::wire_record!(PermissionsAllowAllBaseline {
 pub struct PermissionsCapabilities {
     /// Whether LLM-assisted approval is enabled for this session.
     pub assisted_approval: bool,
+    /// Whether this local session accepts `boundTargets` in
+    /// `session.permissions.configure` and honors tool `targetBinding`
+    /// declarations.
+    pub bound_targets: Option<bool>,
     /// Whether managed policy currently permits unconditional approval.
     /// Stays true while managed policy is still resolving.
     pub bypass_permissions: bool,
@@ -2126,7 +2200,7 @@ pub struct PermissionsCapabilities {
     /// `hostPolicy.preCheck` capability.
     pub host_policy_pre_check: Option<bool>,
 }
-crate::record_serde::wire_record!(PermissionsCapabilities { assisted_approval: "assistedApproval", bypass_permissions: "bypassPermissions", host_policy_pre_check: "hostPolicyPreCheck" if is_none });
+crate::record_serde::wire_record!(PermissionsCapabilities { assisted_approval: "assistedApproval", bound_targets: "boundTargets" if is_none, bypass_permissions: "bypassPermissions", host_policy_pre_check: "hostPolicyPreCheck" if is_none });
 
 /// MCP server whose standing sampling approval should be checked.
 ///
@@ -2335,6 +2409,8 @@ pub struct PermissionsConfigureParams {
     pub assisted_approval_instructions: Option<String>,
     /// Optional owner-authenticated per-source update to lifecycle-fenced session authority. Active grants from all sources are rendered together, in source order, to the Assisted Permissions judge, which alone interprets their statements and scope. Only the owning non-extension session connection, bound to the current session generation, may replace or revoke authority. Omit to leave unchanged. Hard runtime controls, mandatory policy, and later human restrictions still take precedence. Session-scoped only; hosts must reapply after resume.
     pub authenticated_authority: Option<AuthenticatedAuthorityUpdate>,
+    /// Replaces the session's host-bound targets: what a tool this connection registered with a `targetBinding` acts on when its call names no target. The runtime tells the Assisted Permissions judge which target such a call acts on; the binding authorizes nothing. Only the owning non-extension connection, bound to the current session generation, may set it, and only tools that connection registered use it. Omit to leave unchanged; null is invalid. Session-scoped only; hosts must reapply after resume. Requires `session.permissions.getCapabilities()` to report `boundTargets`. Remote sessions are not supported.
+    pub bound_targets: Option<BoundTargetsUpdate>,
     /// Declares whether this connection's registered permission handler applies non-human host policy to the tools and canvases this connection registered, and to extension launches a remembered consent covers. When true, unattended Assisted Autopilot sends permission requests for those tools, `open_canvas` and `invoke_canvas_action` requests whose target canvas this connection registered, and extension launches whose remembered consent the runtime verified but did not apply because the session is unattended, to the handler before runtime Assisted Approval or unattended fallback can settle them. All other requests, including shell commands, file access, URLs, tools or canvases registered by other connections or extensions, and extension launches without a remembered consent, keep runtime settlement. Managed policy and other runtime enforcement still take precedence. Only the session's owning non-extension connection may set this field. The declaration ends when that connection detaches or the session is resumed, so hosts must reapply it after resume. Omit to leave unchanged; false clears it. Without a declaration, registered handlers are not consulted during unattended Assisted Autopilot. Remote sessions are not supported.
     pub host_policy_permission_handler: Option<bool>,
     /// Declares a non-prompting host-policy callback that the runtime may call before the Assisted Permissions judge for eligible path, read, and custom-tool requests. Only the owning non-extension connection may set it. False disables the declaration. Hosts must reapply after resume. Remote sessions are not supported.
@@ -2346,7 +2422,7 @@ pub struct PermissionsConfigureParams {
     /// If specified, replaces the session's URL-permission policy. The runtime constructs a fresh DefaultUrlManager based on these inputs. Omit to leave the current URL policy unchanged.
     pub urls: Option<PermissionUrlsConfig>,
 }
-crate::record_serde::wire_record!(PermissionsConfigureParams { additional_content_exclusion_policies: "additionalContentExclusionPolicies" if is_none, approve_all_read_permission_requests: "approveAllReadPermissionRequests" if is_none, approve_all_tool_permission_requests: "approveAllToolPermissionRequests" if is_none, assisted_approval_context: "assistedApprovalContext" if is_none, assisted_approval_instructions: "assistedApprovalInstructions" if is_none, authenticated_authority: "authenticatedAuthority" if is_none, host_policy_permission_handler: "hostPolicyPermissionHandler" if is_none, host_policy_pre_check: "hostPolicyPreCheck" if is_none, paths: "paths" if is_none, rules: "rules" if is_none, urls: "urls" if is_none });
+crate::record_serde::wire_record!(PermissionsConfigureParams { additional_content_exclusion_policies: "additionalContentExclusionPolicies" if is_none, approve_all_read_permission_requests: "approveAllReadPermissionRequests" if is_none, approve_all_tool_permission_requests: "approveAllToolPermissionRequests" if is_none, assisted_approval_context: "assistedApprovalContext" if is_none, assisted_approval_instructions: "assistedApprovalInstructions" if is_none, authenticated_authority: "authenticatedAuthority" if is_none, bound_targets: "boundTargets" if is_none, host_policy_permission_handler: "hostPolicyPermissionHandler" if is_none, host_policy_pre_check: "hostPolicyPreCheck" if is_none, paths: "paths" if is_none, rules: "rules" if is_none, urls: "urls" if is_none });
 
 /// Indicates whether the operation succeeded.
 ///
@@ -3029,6 +3105,42 @@ pub struct ProtocolExternalToolNamespace {
 }
 crate::record_serde::wire_record!(ProtocolExternalToolNamespace { description: "description" if is_none, name: "name" });
 
+/// Names of the tool's input parameters that name a pull request explicitly.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ProtocolExternalToolTargetArguments {
+    /// Parameter holding the pull request number.
+    pub number: Option<String>,
+    /// Parameter holding the repository, in the form the bound target's `repository` uses.
+    pub repository: Option<String>,
+}
+crate::record_serde::wire_record!(ProtocolExternalToolTargetArguments { number: "number" if is_none, repository: "repository" if is_none });
+
+/// How a caller-implemented tool binds its target to one of the session's host-bound targets.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ProtocolExternalToolTargetBinding {
+    /// The tool's own input parameters that name a target explicitly. A call
+    /// that passes one acts on what it names. Each must be a property of the
+    /// tool's input schema. Omit when no argument can name a target.
+    pub arguments: Option<ProtocolExternalToolTargetArguments>,
+    /// The session's host-bound target the tool acts on when its call names none.
+    pub target: ProtocolExternalToolBoundTarget,
+}
+crate::record_serde::wire_record!(ProtocolExternalToolTargetBinding { arguments: "arguments" if is_none, target: "target" });
+
 /// Serializable definition of a caller-implemented tool whose execution is handled over the SDK connection.
 ///
 /// <div class="warning">
@@ -3073,10 +3185,21 @@ pub struct ProtocolExternalToolDefinition {
     pub parameters: Option<HashMap<String, serde_json::Value>>,
     /// Whether execution bypasses the normal tool permission prompt.
     pub skip_permission: Option<bool>,
+    /// Declares that the host executes this tool on one of the session's
+    /// host-bound targets, which the owning connection sets with
+    /// `session.permissions.configure({ boundTargets })`, unless the call's
+    /// arguments name another target. The runtime then tells the Assisted
+    /// Permissions judge which target the call acts on. Declaring it commits
+    /// the host to act only on that target when the arguments name no other:
+    /// the host must reject any identifier in the arguments, such as a review
+    /// thread or comment ID, that belongs to a different target. Honored only
+    /// for tools the session's owning non-extension connection registered, and
+    /// only when `session.permissions.getCapabilities()` reports `boundTargets`.
+    pub target_binding: Option<ProtocolExternalToolTargetBinding>,
     /// Optional human-readable display title.
     pub title: Option<String>,
 }
-crate::record_serde::wire_record!(ProtocolExternalToolDefinition { defer: "defer" if is_none, description: "description", exposure: "exposure" if is_none, idempotent: "idempotent" if is_none, is_terminal: "isTerminal" if is_none, metadata: "metadata" if is_none, name: "name", namespace: "namespace" if is_none, only_overrides_built_in_tool: "onlyOverridesBuiltInTool" if is_none, overrides_built_in_tool: "overridesBuiltInTool" if is_none, parameters: "parameters" if is_none, skip_permission: "skipPermission" if is_none, title: "title" if is_none });
+crate::record_serde::wire_record!(ProtocolExternalToolDefinition { defer: "defer" if is_none, description: "description", exposure: "exposure" if is_none, idempotent: "idempotent" if is_none, is_terminal: "isTerminal" if is_none, metadata: "metadata" if is_none, name: "name", namespace: "namespace" if is_none, only_overrides_built_in_tool: "onlyOverridesBuiltInTool" if is_none, overrides_built_in_tool: "overridesBuiltInTool" if is_none, parameters: "parameters" if is_none, skip_permission: "skipPermission" if is_none, target_binding: "targetBinding" if is_none, title: "title" if is_none });
 
 /// Reattach to an existing MC session without creating a new one.
 ///
@@ -19456,6 +19579,10 @@ crate::record_serde::wire_record!(SessionPermissionsGetCapabilitiesParams {
 pub struct SessionPermissionsGetCapabilitiesResult {
     /// Whether LLM-assisted approval is enabled for this session.
     pub assisted_approval: bool,
+    /// Whether this local session accepts `boundTargets` in
+    /// `session.permissions.configure` and honors tool `targetBinding`
+    /// declarations.
+    pub bound_targets: Option<bool>,
     /// Whether managed policy currently permits unconditional approval.
     /// Stays true while managed policy is still resolving.
     pub bypass_permissions: bool,
@@ -19463,7 +19590,7 @@ pub struct SessionPermissionsGetCapabilitiesResult {
     /// `hostPolicy.preCheck` capability.
     pub host_policy_pre_check: Option<bool>,
 }
-crate::record_serde::wire_record!(SessionPermissionsGetCapabilitiesResult { assisted_approval: "assistedApproval", bypass_permissions: "bypassPermissions", host_policy_pre_check: "hostPolicyPreCheck" if is_none });
+crate::record_serde::wire_record!(SessionPermissionsGetCapabilitiesResult { assisted_approval: "assistedApproval", bound_targets: "boundTargets" if is_none, bypass_permissions: "bypassPermissions", host_policy_pre_check: "hostPolicyPreCheck" if is_none });
 
 /// Indicates whether the operation succeeded.
 ///
@@ -22839,6 +22966,47 @@ pub enum AuthInfo {
     ApiKey(ApiKeyAuthInfo),
 }
 
+/// The forge that hosts a target.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum TargetProvider {
+    /// GitHub, including GitHub Enterprise Server and GitHub Enterprise Cloud with data residency.
+    #[serde(rename = "github")]
+    GitHub,
+    /// Azure DevOps.
+    #[serde(rename = "azure_devops")]
+    AzureDevops,
+    /// Another forge.
+    #[serde(rename = "other")]
+    Other,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for TargetProvider {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "TargetProvider",
+            &["github", "azure_devops", "other", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::GitHub,
+            1 => Self::AzureDevops,
+            2 => Self::Other,
+            _ => Self::Unknown,
+        })
+    }
+}
+
 /// Custom input-format kind.
 ///
 /// <div class="warning">
@@ -24477,6 +24645,39 @@ impl<'de> Deserialize<'de> for PermissionsSetApproveAllSource {
             2 => Self::AutopilotConfirmation,
             3 => Self::UserSetting,
             4 => Self::Rpc,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// A kind of host-bound session target a tool can act on.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum ProtocolExternalToolBoundTarget {
+    /// The pull request the session's host binds to the session (`boundTargets.pullRequest`).
+    #[serde(rename = "pullRequest")]
+    PullRequest,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for ProtocolExternalToolBoundTarget {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "ProtocolExternalToolBoundTarget",
+            &["pullRequest", "Unknown"],
+            Some(1),
+        )?;
+        Ok(match index {
+            0 => Self::PullRequest,
             _ => Self::Unknown,
         })
     }

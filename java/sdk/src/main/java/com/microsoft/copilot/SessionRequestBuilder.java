@@ -165,7 +165,8 @@ final class SessionRequestBuilder {
                 .onlyOverridesBuiltInTool(tool.onlyOverridesBuiltInTool()).skipPermission(tool.skipPermission())
                 .hasHandler(tool.handler() != null).defer(toProtocolDefer(tool.defer())).isTerminal(tool.isTerminal())
                 .metadata(tool.metadata()).namespace(toProtocolNamespace(tool.namespace(), substituteRequiredNulls))
-                .idempotent(tool.idempotent()).exposure(toProtocolExposure(tool.exposure())).build();
+                .idempotent(tool.idempotent()).exposure(toProtocolExposure(tool.exposure()))
+                .targetBinding(tool.targetBinding()).build();
     }
 
     private static ProtocolExternalToolNamespace toProtocolNamespace(ToolNamespace namespace) {

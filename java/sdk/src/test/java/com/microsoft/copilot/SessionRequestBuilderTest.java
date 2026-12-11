@@ -40,7 +40,10 @@ import com.microsoft.copilot.generated.rpc.DiagnosticsConfiguration;
 import com.microsoft.copilot.generated.rpc.McpDiagnosticSourceConfiguration;
 import com.microsoft.copilot.generated.rpc.PermissionMode;
 import com.microsoft.copilot.generated.rpc.ProtocolExternalToolDefinition;
+import com.microsoft.copilot.generated.rpc.ProtocolExternalToolBoundTarget;
 import com.microsoft.copilot.generated.rpc.ProtocolExternalToolExposure;
+import com.microsoft.copilot.generated.rpc.ProtocolExternalToolTargetArguments;
+import com.microsoft.copilot.generated.rpc.ProtocolExternalToolTargetBinding;
 import com.microsoft.copilot.generated.rpc.SessionPermissionsSetModeResult;
 import com.microsoft.copilot.generated.rpc.SessionOpenOptions;
 import com.microsoft.copilot.generated.rpc.SandboxConfig;
@@ -100,6 +103,23 @@ public class SessionRequestBuilderTest {
         var definition = SessionRequestBuilder.toProtocolExternalTools(List.of(tool)).get(0);
 
         assertEquals(ProtocolExternalToolExposure.EXPLICIT, definition.exposure());
+    }
+
+    @Test
+    void toolDefinitionConversionPreservesTargetBinding() {
+        var binding = ProtocolExternalToolTargetBinding.builder().target(ProtocolExternalToolBoundTarget.PULLREQUEST)
+                .arguments(ProtocolExternalToolTargetArguments.builder().repository("repo_full_name")
+                        .number("pr_number").build())
+                .build();
+        var tool = ToolDefinition.create("reply", "Description", Map.of(), null).targetBinding(binding)
+                .idempotent(true);
+
+        var definition = SessionRequestBuilder.toProtocolExternalTools(List.of(tool)).get(0);
+
+        assertEquals(binding, definition.targetBinding());
+        assertNull(SessionRequestBuilder
+                .toProtocolExternalTools(List.of(ToolDefinition.create("plain", "Description", Map.of(), null))).get(0)
+                .targetBinding());
     }
 
     @Test

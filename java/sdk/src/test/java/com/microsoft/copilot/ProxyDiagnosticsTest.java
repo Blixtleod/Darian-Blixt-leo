@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedConstruction;
@@ -32,10 +33,66 @@ import org.opentest4j.TestAbortedException;
 
 class ProxyDiagnosticsTest {
     @Test
+    void interruptedStopDrainsUnreadStderr(@TempDir Path directory) throws Exception {
+        var diagnostic = "owned proxy diagnostic\n".getBytes(StandardCharsets.UTF_8);
+        var stderr = new java.io.BufferedInputStream(new java.io.ByteArrayInputStream(diagnostic));
+        var reaped = new java.util.concurrent.CountDownLatch(1);
+        var alive = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var launcher = mock(Process.class);
+        var handle = mock(ProcessHandle.class);
+        when(launcher.toHandle()).thenReturn(handle);
+        when(launcher.isAlive()).thenAnswer(ignored -> alive.get());
+        when(launcher.descendants()).thenAnswer(ignored -> java.util.stream.Stream.empty());
+        when(launcher.getInputStream()).thenReturn(
+                new java.io.ByteArrayInputStream("Listening: http://127.0.0.1:1\n".getBytes(StandardCharsets.UTF_8)));
+        when(launcher.getErrorStream()).thenAnswer(ignored -> {
+            reaped.await();
+            return stderr;
+        });
+        when(handle.destroyForcibly()).thenAnswer(ignored -> {
+            alive.set(false);
+            return true;
+        });
+        when(launcher.destroyForcibly()).thenAnswer(ignored -> {
+            alive.set(false);
+            // Unix Process.destroyForcibly closes the pipes before a late reader can drain.
+            stderr.close();
+            return launcher;
+        });
+        when(launcher.waitFor()).thenAnswer(ignored -> {
+            assertFalse(alive.get(), "Launcher must be terminated before reaping");
+            reaped.countDown();
+            return 0;
+        });
+        var journal = directory.resolve("stderr.log");
+        var capture = new ProxyDiagnostics.Capture(null, journal, new FileOutputStream(journal.toFile()));
+        var diagnostics = mock(ProxyDiagnostics.class);
+        when(diagnostics.open(any(CapiProxy.class))).thenReturn(capture);
+        try (var builders = mockConstruction(ProcessBuilder.class, (builder, context) -> {
+            when(builder.start()).thenReturn(launcher);
+            when(builder.environment()).thenReturn(new HashMap<>());
+        }); var proxy = new CapiProxy(diagnostics)) {
+            try {
+                proxy.start();
+                Thread.currentThread().interrupt();
+                var failure = assertThrows(InterruptedException.class, () -> proxy.stop(true));
+                assertArrayEquals(diagnostic, Files.readAllBytes(journal));
+                assertEquals(0, failure.getSuppressed().length);
+                assertFalse(proxy.isAlive());
+                assertFalse(Thread.currentThread().isInterrupted());
+            } finally {
+                reaped.countDown();
+                Thread.interrupted();
+            }
+        }
+    }
+
+    @Test
     void startupFailureReapsDescendantsBeforeTheirParents() throws Exception {
         var child = mock(ProcessHandle.class);
         var parent = mock(ProcessHandle.class);
         var launcher = mock(Process.class);
+        var launcherHandle = mock(ProcessHandle.class);
         var childAlive = new java.util.concurrent.atomic.AtomicBoolean(true);
         var parentAlive = new java.util.concurrent.atomic.AtomicBoolean(true);
         var launcherAlive = new java.util.concurrent.atomic.AtomicBoolean(true);
@@ -44,6 +101,7 @@ class ProxyDiagnosticsTest {
         when(child.isAlive()).thenAnswer(ignored -> childAlive.get());
         when(parent.isAlive()).thenAnswer(ignored -> parentAlive.get());
         when(launcher.isAlive()).thenAnswer(ignored -> launcherAlive.get());
+        when(launcher.toHandle()).thenReturn(launcherHandle);
         when(child.destroyForcibly()).thenAnswer(ignored -> {
             assertTrue(parentAlive.get(), "Parent exited before it could reap its child");
             childAlive.set(false);
@@ -60,10 +118,10 @@ class ProxyDiagnosticsTest {
             return true;
         });
         when(parent.onExit()).thenReturn(java.util.concurrent.CompletableFuture.completedFuture(parent));
-        when(launcher.destroyForcibly()).thenAnswer(ignored -> {
+        when(launcherHandle.destroyForcibly()).thenAnswer(ignored -> {
             assertFalse(parentAlive.get(), "Launcher killed before descendant retirement");
             launcherAlive.set(false);
-            return launcher;
+            return true;
         });
         when(launcher.descendants()).thenAnswer(ignored -> java.util.stream.Stream.of(parent, child));
         when(launcher.getInputStream())
@@ -78,13 +136,13 @@ class ProxyDiagnosticsTest {
             assertTrue(failure.getMessage().contains("Unexpected proxy output"), failure.getMessage());
             assertFalse(proxy.isAlive());
         }
-        var order = inOrder(child, parent, launcher);
+        var order = inOrder(child, parent, launcherHandle, launcher);
         order.verify(child).destroyForcibly();
         order.verify(child).onExit();
         order.verify(parent).destroyForcibly();
         order.verify(parent).onExit();
-        order.verify(launcher).destroyForcibly();
-        verify(launcher).waitFor();
+        order.verify(launcherHandle).destroyForcibly();
+        order.verify(launcher).waitFor();
     }
 
     @ParameterizedTest

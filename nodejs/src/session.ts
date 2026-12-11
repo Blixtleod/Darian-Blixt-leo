@@ -201,6 +201,7 @@ function toToolDefinition(tool: Tool): ProtocolExternalToolDefinition {
         isTerminal: tool.isTerminal,
         idempotent: tool.idempotent,
         namespace: tool.namespace,
+        targetBinding: tool.targetBinding,
     };
 }
 

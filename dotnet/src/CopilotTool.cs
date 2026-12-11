@@ -38,6 +38,9 @@ public static class CopilotTool
     /// <summary>The key used in <see cref="AITool.AdditionalProperties"/> to carry the tool's <see cref="ToolNamespace"/>.</summary>
     internal const string NamespaceKey = "namespace";
 
+    /// <summary>The key used in <see cref="AITool.AdditionalProperties"/> to carry the tool's <see cref="Rpc.ProtocolExternalToolTargetBinding"/>.</summary>
+    internal const string TargetBindingKey = "target_binding";
+
     /// <summary>
     /// Defines a tool for use in a <see cref="CopilotSession"/>.
     /// </summary>
@@ -114,7 +117,7 @@ public static class CopilotTool
 
         static void ApplyToolOptions(AIFunctionFactoryOptions factoryOptions, CopilotToolOptions? toolOptions)
         {
-            if (toolOptions is not null && (toolOptions.OverridesBuiltInTool || toolOptions.OnlyOverridesBuiltInTool || toolOptions.SkipPermission || toolOptions.IsTerminal || toolOptions.Idempotent || toolOptions.Defer is not null || toolOptions.Exposure is not null || toolOptions.Metadata is not null || toolOptions.Namespace is not null))
+            if (toolOptions is not null && (toolOptions.OverridesBuiltInTool || toolOptions.OnlyOverridesBuiltInTool || toolOptions.SkipPermission || toolOptions.IsTerminal || toolOptions.Idempotent || toolOptions.Defer is not null || toolOptions.Exposure is not null || toolOptions.Metadata is not null || toolOptions.Namespace is not null || toolOptions.TargetBinding is not null))
             {
                 Dictionary<string, object?> additionalProperties = new(StringComparer.Ordinal);
                 if (factoryOptions.AdditionalProperties is not null)
@@ -168,6 +171,11 @@ public static class CopilotTool
                 if (toolOptions.Namespace is { } toolNamespace)
                 {
                     additionalProperties[NamespaceKey] = toolNamespace;
+                }
+
+                if (toolOptions.TargetBinding is { } targetBinding)
+                {
+                    additionalProperties[TargetBindingKey] = targetBinding;
                 }
 
                 factoryOptions.AdditionalProperties = additionalProperties;
@@ -260,6 +268,19 @@ public sealed class CopilotToolOptions
     /// </remarks>
     [Experimental(Diagnostics.Experimental)]
     public ToolNamespace? Namespace { get; set; }
+
+    /// <summary>
+    /// Gets or sets the host-bound target this tool acts on when its call names none.
+    /// </summary>
+    /// <remarks>
+    /// The tool acts on the target the session's owner binds with the <c>boundTargets</c> option of the session's
+    /// permissions configuration, such as its pull request, unless the call's arguments name another one through the
+    /// input parameters the binding lists. The handler must then act only on that target when the arguments name
+    /// no other, rejecting any identifier in the arguments, such as a review thread ID, that belongs to a different
+    /// target. The resulting <see cref="AIFunction"/> carries the value in its <see cref="AITool.AdditionalProperties"/>.
+    /// </remarks>
+    [Experimental(Diagnostics.Experimental)]
+    public Rpc.ProtocolExternalToolTargetBinding? TargetBinding { get; set; }
 }
 
 /// <summary>

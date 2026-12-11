@@ -49,6 +49,7 @@ import type {
     ProviderConfigType,
     ProtocolExternalToolExposure,
     ProtocolExternalToolNamespace,
+    ProtocolExternalToolTargetBinding,
     CurrentToolMetadata,
     NetworkAuthenticateBasicRequest,
     NetworkAuthenticateBasicResult,
@@ -1013,6 +1014,20 @@ export interface Tool<TArgs = unknown> {
      * @experimental
      */
     namespace?: ToolNamespace;
+    /**
+     * Declares that the host runs this tool on one of the session's host-bound
+     * targets, which the session's owning connection sets with
+     * `session.rpc.permissions.configure({ boundTargets })`, unless the call's
+     * arguments name another target. The runtime then tells the Assisted
+     * Permissions judge which target the call acts on. Declaring it commits the
+     * handler to act only on that target when the arguments name no other, and
+     * to reject any identifier in the arguments, such as a review thread ID,
+     * that belongs to a different target. Send it only when
+     * `session.rpc.permissions.getCapabilities()` reports `boundTargets`.
+     *
+     * @experimental
+     */
+    targetBinding?: ToolTargetBinding;
 }
 
 /**
@@ -1025,6 +1040,12 @@ export interface Tool<TArgs = unknown> {
  */
 export type ToolNamespace = ProtocolExternalToolNamespace;
 export type ToolExposure = ProtocolExternalToolExposure;
+/**
+ * How a {@link Tool} binds its target to one of the session's host-bound targets.
+ *
+ * @experimental
+ */
+export type ToolTargetBinding = ProtocolExternalToolTargetBinding;
 
 /**
  * Helper to define a tool with Zod schema and get type inference for the handler.
@@ -1046,6 +1067,7 @@ export function defineTool<T = unknown>(
         isTerminal?: boolean;
         idempotent?: boolean;
         namespace?: ToolNamespace;
+        targetBinding?: ToolTargetBinding;
     }
 ): Tool<T> {
     return { name, ...config };

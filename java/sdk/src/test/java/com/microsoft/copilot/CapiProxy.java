@@ -532,7 +532,8 @@ public class CapiProxy implements AutoCloseable {
                     }
                 }
                 if (process.isAlive()) {
-                    process.destroyForcibly();
+                    // Use the handle: Process.destroyForcibly closes unread pipes on Unix.
+                    process.toHandle().destroyForcibly();
                 }
                 while (true) {
                     try {

@@ -189,9 +189,6 @@ async fn resume_rejects_superseded_retained_original() {
     assert_eq!(request["method"], "session.resume");
     peer.respond(&request, json!({"sessionId": "retained"}))
         .await;
-    let reload = peer.request().await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    peer.respond(&reload, json!({})).await;
     let current = timeout(TIMEOUT, resuming).await.unwrap().unwrap().unwrap();
     let original_retired = original.cancellation_token();
     timeout(TIMEOUT, original_retired.cancelled())
@@ -287,9 +284,6 @@ async fn resume_factory_registered_before_start_retains_original_and_preserves_s
     assert_eq!(resume["params"]["sessionLifecycleMode"], "interactive");
     assert_eq!(resume["params"]["suppressResumeEvent"], true);
     peer.respond(&resume, json!({"sessionId": "durable"})).await;
-    let reload = peer.request().await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    peer.respond(&reload, json!({})).await;
     let response = peer.request().await;
     assert_eq!(
         response["result"],
@@ -366,9 +360,6 @@ async fn cancelled_resume_releases_late_original_once() {
     assert_eq!(request["method"], "session.resume");
     peer.respond(&request, json!({"sessionId": "durable"}))
         .await;
-    let reload = peer.request().await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    peer.respond(&reload, json!({})).await;
     let (original, cancellation) = receive(&mut ready).await;
     peer.release(&host.host_id, "late-resume").await;
     assert!(peer.request().await.get("error").is_some());
@@ -550,11 +541,6 @@ async fn factories_preserve_applied_builtin_skill_allowlists() {
                         "{mode:?}, resume={resume}, selected={selected:?}, outcome={outcome}: {request}"
                     );
                     peer.respond(&request, json!({"sessionId": id})).await;
-                    if resume {
-                        let reload = peer.request().await;
-                        assert_eq!(reload["method"], "session.skills.reload");
-                        peer.respond(&reload, json!({})).await;
-                    }
                     if outcome != "omit" || mode == crate::ClientMode::Empty {
                         let patch = peer.request().await;
                         assert_eq!(patch["method"], "session.options.update");

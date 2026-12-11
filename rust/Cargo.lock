@@ -54,8 +54,8 @@ dependencies = [
 
 [[package]]
 name = "ahp"
-version = "1.0.0"
-source = "git+https://github.com/microsoft/agent-host-protocol?tag=rust%2Fv1.0.0#5f16d81bb7045b66d7bc768d244feab75002d943"
+version = "1.1.0"
+source = "git+https://github.com/microsoft/agent-host-protocol?tag=rust%2Fv1.1.0#a501ea480fde1adc2675243039cb6195085f4b96"
 dependencies = [
  "ahp-types",
  "jiff",
@@ -68,8 +68,8 @@ dependencies = [
 
 [[package]]
 name = "ahp-types"
-version = "1.0.0"
-source = "git+https://github.com/microsoft/agent-host-protocol?tag=rust%2Fv1.0.0#5f16d81bb7045b66d7bc768d244feab75002d943"
+version = "1.1.0"
+source = "git+https://github.com/microsoft/agent-host-protocol?tag=rust%2Fv1.1.0#a501ea480fde1adc2675243039cb6195085f4b96"
 dependencies = [
  "serde",
  "serde_json",
@@ -78,8 +78,8 @@ dependencies = [
 
 [[package]]
 name = "ahp-ws"
-version = "1.0.0"
-source = "git+https://github.com/microsoft/agent-host-protocol?tag=rust%2Fv1.0.0#5f16d81bb7045b66d7bc768d244feab75002d943"
+version = "1.1.0"
+source = "git+https://github.com/microsoft/agent-host-protocol?tag=rust%2Fv1.1.0#a501ea480fde1adc2675243039cb6195085f4b96"
 dependencies = [
  "ahp",
  "futures-util",

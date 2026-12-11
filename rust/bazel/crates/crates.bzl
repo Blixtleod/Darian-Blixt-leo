@@ -385,9 +385,9 @@ _NORMAL_ALIASES = {
 _NORMAL_DEV_DEPENDENCIES = {
     "src/sdk/rust": {
         _COMMON_CONDITION: {
-            "ahp": Label("@sdk_vendor//ahp-1.0.0"),
-            "ahp-types": Label("@sdk_vendor//ahp-types-1.0.0"),
-            "ahp-ws": Label("@sdk_vendor//ahp-ws-1.0.0"),
+            "ahp": Label("@sdk_vendor//ahp-1.1.0"),
+            "ahp-types": Label("@sdk_vendor//ahp-types-1.1.0"),
+            "ahp-ws": Label("@sdk_vendor//ahp-ws-1.1.0"),
             "hpke": Label("@sdk_vendor//hpke-0.15.2"),
             "rand_chacha": Label("@sdk_vendor//rand_chacha-0.10.0"),
             "rusqlite": Label("@sdk_vendor//rusqlite-0.43.0"),
@@ -629,31 +629,31 @@ def crate_repositories():
 
     maybe(
         git_repository,
-        name = "sdk_vendor__ahp-1.0.0",
-        commit = "5f16d81bb7045b66d7bc768d244feab75002d943",
+        name = "sdk_vendor__ahp-1.1.0",
+        commit = "a501ea480fde1adc2675243039cb6195085f4b96",
         init_submodules = True,
         remote = "https://github.com/microsoft/agent-host-protocol",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.ahp-1.0.0.bazel"),
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.ahp-1.1.0.bazel"),
         strip_prefix = "clients/rust/crates/ahp",
     )
 
     maybe(
         git_repository,
-        name = "sdk_vendor__ahp-types-1.0.0",
-        commit = "5f16d81bb7045b66d7bc768d244feab75002d943",
+        name = "sdk_vendor__ahp-types-1.1.0",
+        commit = "a501ea480fde1adc2675243039cb6195085f4b96",
         init_submodules = True,
         remote = "https://github.com/microsoft/agent-host-protocol",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.ahp-types-1.0.0.bazel"),
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.ahp-types-1.1.0.bazel"),
         strip_prefix = "clients/rust/crates/ahp-types",
     )
 
     maybe(
         git_repository,
-        name = "sdk_vendor__ahp-ws-1.0.0",
-        commit = "5f16d81bb7045b66d7bc768d244feab75002d943",
+        name = "sdk_vendor__ahp-ws-1.1.0",
+        commit = "a501ea480fde1adc2675243039cb6195085f4b96",
         init_submodules = True,
         remote = "https://github.com/microsoft/agent-host-protocol",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.ahp-ws-1.0.0.bazel"),
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.ahp-ws-1.1.0.bazel"),
         strip_prefix = "clients/rust/crates/ahp-ws",
     )
 
@@ -3454,9 +3454,9 @@ def crate_repositories():
         struct(repo = "sdk_vendor__uuid-1.29.3", is_dev_dep = False),
         struct(repo = "sdk_vendor__windows-sys-0.61.2", is_dev_dep = False),
         struct(repo = "sdk_vendor__zip-9.9.0", is_dev_dep = False),
-        struct(repo = "sdk_vendor__ahp-1.0.0", is_dev_dep = True),
-        struct(repo = "sdk_vendor__ahp-types-1.0.0", is_dev_dep = True),
-        struct(repo = "sdk_vendor__ahp-ws-1.0.0", is_dev_dep = True),
+        struct(repo = "sdk_vendor__ahp-1.1.0", is_dev_dep = True),
+        struct(repo = "sdk_vendor__ahp-types-1.1.0", is_dev_dep = True),
+        struct(repo = "sdk_vendor__ahp-ws-1.1.0", is_dev_dep = True),
         struct(repo = "sdk_vendor__hpke-0.15.2", is_dev_dep = True),
         struct(repo = "sdk_vendor__openssl-0.10.82", is_dev_dep = True),
         struct(repo = "sdk_vendor__rand_chacha-0.10.0", is_dev_dep = True),

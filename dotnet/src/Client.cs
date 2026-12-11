@@ -4460,7 +4460,8 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
         bool? IsTerminal = null,
         ProtocolExternalToolNamespace? Namespace = null,
         bool? Idempotent = null,
-        bool? OnlyOverridesBuiltInTool = null)
+        bool? OnlyOverridesBuiltInTool = null,
+        ProtocolExternalToolTargetBinding? TargetBinding = null)
     {
         public static ToolDefinition FromAIFunction(AIFunctionDeclaration function)
         {
@@ -4475,6 +4476,9 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             var toolNamespace = function.AdditionalProperties.TryGetValue(CopilotTool.NamespaceKey, out var namespaceVal) && namespaceVal is ToolNamespace ns
                 ? new ProtocolExternalToolNamespace { Name = ns.Name, Description = ns.Description }
                 : null;
+            var targetBinding = function.AdditionalProperties.TryGetValue(CopilotTool.TargetBindingKey, out var bindingVal)
+                ? bindingVal as ProtocolExternalToolTargetBinding
+                : null;
             return new ToolDefinition(function.Name, function.Description, ToolSchemaDefaults.WithoutRoundedDefaults(function.JsonSchema),
                 overrides ? true : null,
                 skipPerm ? true : null,
@@ -4485,7 +4489,8 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                 isTerminal ? true : null,
                 toolNamespace,
                 idempotent ? true : null,
-                onlyOverrides ? true : null);
+                onlyOverrides ? true : null,
+                targetBinding);
         }
     }
 

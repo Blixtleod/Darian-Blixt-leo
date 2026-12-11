@@ -245,6 +245,7 @@ def _tool_to_wire_definition(tool: Tool) -> ProtocolExternalToolDefinition:
         is_terminal=True if tool.is_terminal else None,
         namespace=tool.namespace,
         idempotent=True if tool.idempotent else None,
+        target_binding=tool.target_binding,
     )
 
 

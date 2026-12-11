@@ -15,8 +15,8 @@ the runtime commit, not a separate `microsoft/copilot-sdk` commit. Run SDK comma
 from `src/sdk` unless a command names another working directory.
 
 Both runtime and SDK pin SDK protocol version 4. The standard AHP client is
-pinned to `@microsoft/agent-host-protocol@0.9.0`. The host serves AHP 1.0
-and retains AHP 0.9 compatibility; the CLI client still negotiates AHP 0.9.
+pinned to `@microsoft/agent-host-protocol@0.9.0`. The host serves AHP 1.1
+and retains AHP 1.0 and 0.9 compatibility; the CLI client still negotiates AHP 0.9.
 The host prototype `d62d982`
 and SDK sample prototype `8fd2498` were inspected as references, not cherry-picked
 as production implementations. Their application-side TCP relay is not the

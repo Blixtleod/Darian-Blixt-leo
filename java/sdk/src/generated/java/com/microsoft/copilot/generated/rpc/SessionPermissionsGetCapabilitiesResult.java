@@ -31,7 +31,11 @@ Stays true while managed policy is still resolving. */
     @JsonProperty("bypassPermissions") Boolean bypassPermissions,
     /** Whether this local session supports the owner-authenticated
 `hostPolicy.preCheck` capability. */
-    @JsonProperty("hostPolicyPreCheck") Boolean hostPolicyPreCheck
+    @JsonProperty("hostPolicyPreCheck") Boolean hostPolicyPreCheck,
+    /** Whether this local session accepts `boundTargets` in
+`session.permissions.configure` and honors tool `targetBinding`
+declarations. */
+    @JsonProperty("boundTargets") Boolean boundTargets
 ) {
 
     /**
@@ -58,6 +62,7 @@ Stays true while managed policy is still resolving. */
         private Boolean assistedApproval;
         private Boolean bypassPermissions;
         private Boolean hostPolicyPreCheck;
+        private Boolean boundTargets;
 
         /**
          * Sets the {@code assistedApproval} property.
@@ -96,6 +101,18 @@ Stays true while managed policy is still resolving. */
         }
 
         /**
+         * Sets the {@code boundTargets} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder boundTargets(Boolean value) {
+            this.boundTargets = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -104,7 +121,7 @@ Stays true while managed policy is still resolving. */
         public SessionPermissionsGetCapabilitiesResult build() {
             if (assistedApproval == null) throw new IllegalStateException("Missing required property: assistedApproval");
             if (bypassPermissions == null) throw new IllegalStateException("Missing required property: bypassPermissions");
-            return new SessionPermissionsGetCapabilitiesResult(assistedApproval, bypassPermissions, hostPolicyPreCheck);
+            return new SessionPermissionsGetCapabilitiesResult(assistedApproval, bypassPermissions, hostPolicyPreCheck, boundTargets);
         }
     }
 }

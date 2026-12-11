@@ -14219,7 +14219,7 @@ public sealed partial class AssistedApprovalAssessmentExcluded : AssistedApprova
     [JsonIgnore]
     public override string Status => "excluded";
 
-    /// <summary>Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, or `content-excluded`; consumers must tolerate future strings.</summary>
+    /// <summary>Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, `content-excluded`, or `unrepresentable-path`; consumers must tolerate future strings.</summary>
     [JsonPropertyName("reason")]
     public required string Reason { get; set; }
 }

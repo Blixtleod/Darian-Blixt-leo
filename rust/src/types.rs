@@ -525,6 +525,17 @@ pub struct Tool {
     /// way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<ToolNamespace>,
+    /// **Experimental.** Declares that the host runs this tool on one of the
+    /// session's host-bound targets, which the session's owning connection
+    /// sets with `session.permissions.configure({ boundTargets })`, unless the
+    /// call's arguments name another target. The runtime then tells the
+    /// Assisted Permissions judge which target the call acts on. Declaring it
+    /// commits the handler to act only on that target when the arguments name
+    /// no other, and to reject any identifier in the arguments, such as a
+    /// review thread ID, that belongs to a different target. Send it only when
+    /// `session.permissions.getCapabilities()` reports `boundTargets`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_binding: Option<ToolTargetBinding>,
     /// Optional runtime implementation. When `Some`, the SDK dispatches
     /// matching `external_tool.requested` broadcasts to this handler.
     /// When `None`, the tool is declaration-only.
@@ -576,6 +587,77 @@ impl ToolNamespace {
     #[must_use]
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+}
+
+/// **Experimental.** How a [`Tool`] binds its target to one of the session's
+/// host-bound targets. See [`Tool::target_binding`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ToolTargetBinding {
+    /// The host-bound target the tool acts on when its call names none.
+    pub target: ToolBoundTarget,
+    /// The tool's own input parameters that name a target explicitly. Each
+    /// must be a property of the tool's input schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<ToolTargetArguments>,
+}
+
+impl ToolTargetBinding {
+    /// Bind the tool to the session's pull request.
+    pub fn pull_request() -> Self {
+        Self {
+            target: ToolBoundTarget::PullRequest,
+            arguments: None,
+        }
+    }
+
+    /// Name the tool's parameters that name a pull request explicitly.
+    #[must_use]
+    pub fn with_arguments(mut self, arguments: ToolTargetArguments) -> Self {
+        self.arguments = Some(arguments);
+        self
+    }
+}
+
+/// **Experimental.** A kind of host-bound session target. See
+/// [`ToolTargetBinding`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum ToolBoundTarget {
+    /// The pull request the session's host binds to the session.
+    PullRequest,
+}
+
+/// **Experimental.** Names of a [`Tool`]'s input parameters that name a pull
+/// request explicitly. See [`ToolTargetBinding::with_arguments`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ToolTargetArguments {
+    /// Parameter holding the repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// Parameter holding the pull request number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+}
+
+impl ToolTargetArguments {
+    /// Name the parameter holding the repository.
+    #[must_use]
+    pub fn with_repository(mut self, parameter: impl Into<String>) -> Self {
+        self.repository = Some(parameter.into());
+        self
+    }
+
+    /// Name the parameter holding the pull request number.
+    #[must_use]
+    pub fn with_number(mut self, parameter: impl Into<String>) -> Self {
+        self.number = Some(parameter.into());
         self
     }
 }
@@ -740,6 +822,14 @@ impl Tool {
         self
     }
 
+    /// **Experimental.** Declare which host-bound session target this tool
+    /// acts on when its call names none. See [`Tool::target_binding`].
+    #[must_use]
+    pub fn with_target_binding(mut self, binding: ToolTargetBinding) -> Self {
+        self.target_binding = Some(binding);
+        self
+    }
+
     /// Attach a runtime implementation. The SDK will dispatch matching
     /// `external_tool.requested` broadcasts to `handler` for this tool's
     /// name. Without a handler the tool is declaration-only.
@@ -802,6 +892,7 @@ impl std::fmt::Debug for Tool {
             .field("exposure", &self.exposure)
             .field("metadata", &self.metadata)
             .field("namespace", &self.namespace)
+            .field("target_binding", &self.target_binding)
             .field(
                 "handler",
                 &self.handler.as_ref().map(|_| "<set>").unwrap_or("None"),

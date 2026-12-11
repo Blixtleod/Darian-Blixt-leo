@@ -4390,7 +4390,7 @@ func (AssistedApprovalAssessmentCompleted) Status() AssistedApprovalAssessmentSt
 
 // A deterministic runtime or policy gate prevented automatic approval without consulting the judge.
 type AssistedApprovalAssessmentExcluded struct {
-	// Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, or `content-excluded`; consumers must tolerate future strings.
+	// Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, `content-excluded`, or `unrepresentable-path`; consumers must tolerate future strings.
 	Reason string `json:"reason"`
 }
 

@@ -626,6 +626,7 @@ export type {
     ToolHandler,
     ToolInvocation,
     ToolNamespace,
+    ToolTargetBinding,
     CurrentToolMetadata,
     ToolTelemetry,
     ToolResultObject,

@@ -876,7 +876,11 @@ func TestSession_SetToolsSendsPayloadAndInstallsHandlers(t *testing.T) {
 			Defer:                ToolDeferNever,
 			Metadata:             map[string]any{"x-test": "metadata"},
 			Namespace:            &ToolNamespace{Name: "fruit", Description: "Fruit lookups"},
-			Handler:              handler,
+			TargetBinding: &ToolTargetBinding{
+				Target:    rpc.ProtocolExternalToolBoundTargetPullRequest,
+				Arguments: &rpc.ProtocolExternalToolTargetArguments{Number: ptr("pr_number")},
+			},
+			Handler: handler,
 		},
 		{
 			Name:        "declaration_only",
@@ -925,6 +929,13 @@ func TestSession_SetToolsSendsPayloadAndInstallsHandlers(t *testing.T) {
 	if !ok || namespace["name"] != "fruit" || namespace["description"] != "Fruit lookups" {
 		t.Fatalf("namespace = %#v, want fruit namespace with description", first["namespace"])
 	}
+	binding, ok := first["targetBinding"].(map[string]any)
+	if !ok || binding["target"] != "pullRequest" {
+		t.Fatalf("targetBinding = %#v, want pullRequest binding", first["targetBinding"])
+	}
+	if arguments, ok := binding["arguments"].(map[string]any); !ok || arguments["number"] != "pr_number" || len(arguments) != 1 {
+		t.Fatalf("targetBinding.arguments = %#v, want only number", binding["arguments"])
+	}
 	second, ok := wireTools[1].(map[string]any)
 	if !ok {
 		t.Fatalf("second tool = %#v, want object", wireTools[1])
@@ -932,7 +943,7 @@ func TestSession_SetToolsSendsPayloadAndInstallsHandlers(t *testing.T) {
 	if second["hasHandler"] != false {
 		t.Fatalf("hasHandler = %#v, want false", second["hasHandler"])
 	}
-	for _, key := range []string{"namespace", "isTerminal", "idempotent"} {
+	for _, key := range []string{"namespace", "isTerminal", "idempotent", "targetBinding"} {
 		if _, ok := second[key]; ok {
 			t.Fatalf("%s = %#v, want omitted", key, second[key])
 		}

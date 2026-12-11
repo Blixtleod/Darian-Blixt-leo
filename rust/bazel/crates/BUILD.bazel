@@ -32,38 +32,38 @@ filegroup(
 
 # Workspace Member Dependencies
 alias(
-    name = "ahp-1.0.0",
-    actual = "@sdk_vendor__ahp-1.0.0//:ahp",
+    name = "ahp-1.1.0",
+    actual = "@sdk_vendor__ahp-1.1.0//:ahp",
     tags = ["manual"],
 )
 
 alias(
     name = "ahp",
-    actual = "@sdk_vendor__ahp-1.0.0//:ahp",
+    actual = "@sdk_vendor__ahp-1.1.0//:ahp",
     tags = ["manual"],
 )
 
 alias(
-    name = "ahp-types-1.0.0",
-    actual = "@sdk_vendor__ahp-types-1.0.0//:ahp_types",
+    name = "ahp-types-1.1.0",
+    actual = "@sdk_vendor__ahp-types-1.1.0//:ahp_types",
     tags = ["manual"],
 )
 
 alias(
     name = "ahp-types",
-    actual = "@sdk_vendor__ahp-types-1.0.0//:ahp_types",
+    actual = "@sdk_vendor__ahp-types-1.1.0//:ahp_types",
     tags = ["manual"],
 )
 
 alias(
-    name = "ahp-ws-1.0.0",
-    actual = "@sdk_vendor__ahp-ws-1.0.0//:ahp_ws",
+    name = "ahp-ws-1.1.0",
+    actual = "@sdk_vendor__ahp-ws-1.1.0//:ahp_ws",
     tags = ["manual"],
 )
 
 alias(
     name = "ahp-ws",
-    actual = "@sdk_vendor__ahp-ws-1.0.0//:ahp_ws",
+    actual = "@sdk_vendor__ahp-ws-1.1.0//:ahp_ws",
     tags = ["manual"],
 )
 

@@ -1358,9 +1358,6 @@ async fn session_open_registers_mcp_auth_interest_only_with_handler() {
                 )
                 .await;
             }
-            if resumes {
-                respond_to_reload(&mut server_read, &mut server_write).await;
-            }
             let _session = timeout(TIMEOUT, handle).await.unwrap().unwrap();
             if !with_auth {
                 let no_extra_request =
@@ -1464,21 +1461,6 @@ async fn server_respond_create(
     .await;
 }
 
-async fn respond_to_reload(
-    reader: &mut (impl tokio::io::AsyncRead + Unpin),
-    writer: &mut (impl AsyncWrite + Unpin),
-) {
-    let reload = read_framed(reader).await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    let id = reload["id"].as_u64().unwrap();
-    write_framed(
-        writer,
-        &serde_json::to_vec(&serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }))
-            .unwrap(),
-    )
-    .await;
-}
-
 #[tokio::test]
 async fn create_session_forwards_refresh_custom_instructions_only_when_set() {
     for refresh in [Some(true), Some(false), None] {
@@ -1559,9 +1541,6 @@ async fn create_and_resume_forward_permission_mode_and_surface_the_result() {
                     "result": body,
                 });
                 write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
-                if resume {
-                    respond_to_reload(&mut server_read, &mut server_write).await;
-                }
             });
 
             let (session, ()) = timeout(TIMEOUT, Box::pin(async { tokio::join!(open, server) }))
@@ -1614,9 +1593,6 @@ async fn resume_reports_created_from_events_and_create_reports_none() {
                 "result": body,
             });
             write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
-            if resume {
-                respond_to_reload(&mut server_read, &mut server_write).await;
-            }
         });
 
         let (session, ()) = timeout(TIMEOUT, Box::pin(async { tokio::join!(open, server) }))
@@ -1674,7 +1650,6 @@ async fn cold_resume_session_omits_unset_diagnostics() {
     );
 
     server_respond_create(&mut server_write, &request, "diagnostics-default").await;
-    respond_to_reload(&mut server_read, &mut server_write).await;
     timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
 }
 
@@ -1790,12 +1765,6 @@ async fn create_and_resume_send_github_telemetry_forwarding_when_callback_regist
         "id": id,
         "result": { "sessionId": session_id },
     });
-    write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
-
-    let reload = read_framed(&mut server_read).await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    let id = reload["id"].as_u64().unwrap();
-    let response = serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} });
     write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
 
     timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
@@ -3223,7 +3192,6 @@ async fn shell_authentication_wire_flag_follows_handler() {
         "resumed-shell-authentication",
     )
     .await;
-    respond_to_reload(&mut server_read, &mut server_write).await;
     let _session = timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
 }
 
@@ -3401,17 +3369,14 @@ async fn shell_authentication_prompt_closes_when_resume_retires_its_session() {
     });
     // The retired session's reply can land anywhere in the resume handshake.
     let mut prompt_result = None;
-    let mut reloaded = false;
-    while prompt_result.is_none() || !reloaded {
+    let mut responded_to_resume = false;
+    while prompt_result.is_none() || !responded_to_resume {
         let message = timeout(TIMEOUT, server.read_response()).await.unwrap();
         match message["method"].as_str() {
             Some("session.resume") => {
                 let created = serde_json::json!({ "sessionId": session_id, "workspacePath": "/tmp/workspace" });
                 server.respond(&message, created).await;
-            }
-            Some("session.skills.reload") => {
-                server.respond(&message, serde_json::json!({})).await;
-                reloaded = true;
+                responded_to_resume = true;
             }
             Some(other) => panic!("unexpected request {other}"),
             None => {
@@ -4074,11 +4039,6 @@ async fn request_permission_after_session_start_in_app_span(resume: bool) {
         "workspacePath": "/tmp/workspace",
     });
     server.respond(&request, result).await;
-    if resume {
-        let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-        assert_eq!(reload["method"], "session.skills.reload");
-        server.respond(&reload, serde_json::json!({})).await;
-    }
     let _session = timeout(TIMEOUT, start_handle).await.unwrap().unwrap();
 
     server
@@ -8571,26 +8531,12 @@ async fn rejoined_request_reaches_its_handler(before_disconnect_returns: bool) {
     server
         .respond(&request, serde_json::json!({ "sessionId": "rejoined" }))
         .await;
-    // The held request is answered as soon as the session registers, which
-    // can be before or after the resume's own follow-up reload.
-    let mut answered = false;
-    for _ in 0..2 {
-        let request = timeout(TIMEOUT, server.read_request())
-            .await
-            .expect("the request that arrived before resume was never answered");
-        match request["method"].as_str() {
-            Some("session.skills.reload") => {
-                server.respond(&request, serde_json::json!({})).await;
-            }
-            Some("session.permissions.handlePendingPermissionRequest") => {
-                assert_eq!(request["params"]["requestId"], "after-rejoin");
-                server.respond(&request, serde_json::json!({})).await;
-                answered = true;
-            }
-            other => panic!("unexpected request {other:?}"),
-        }
-    }
-    assert!(answered);
+    let answer = timeout(TIMEOUT, server.read_request())
+        .await
+        .expect("the request that arrived before resume was never answered");
+    assert_eq!(answer["method"], PERMISSION_CONFIRMATION_METHOD);
+    assert_eq!(answer["params"]["requestId"], "after-rejoin");
+    server.respond(&answer, serde_json::json!({})).await;
     let _session = timeout(TIMEOUT, resume).await.unwrap().unwrap();
     assert_eq!(handled.try_recv().as_deref(), Ok("after-rejoin"));
 }
@@ -8787,22 +8733,12 @@ async fn deleting_a_disconnected_session_discards_its_held_requests() {
                     serde_json::json!({ "sessionId": server.session_id }),
                 )
                 .await;
-            let mut answered = false;
-            for _ in 0..2 {
-                let request = timeout(TIMEOUT, server.read_request()).await.expect(
-                    "the old deletion reply discarded a replacement conversation's request",
-                );
-                match request["method"].as_str() {
-                    Some("session.skills.reload") => {}
-                    Some(PERMISSION_CONFIRMATION_METHOD) => {
-                        assert_eq!(request["params"]["requestId"], "after-new-disconnect");
-                        answered = true;
-                    }
-                    other => panic!("unexpected request {other:?}"),
-                }
-                server.respond(&request, serde_json::json!({})).await;
-            }
-            assert!(answered);
+            let answer = timeout(TIMEOUT, server.read_request())
+                .await
+                .expect("the old deletion reply discarded a replacement conversation's request");
+            assert_eq!(answer["method"], PERMISSION_CONFIRMATION_METHOD);
+            assert_eq!(answer["params"]["requestId"], "after-new-disconnect");
+            server.respond(&answer, serde_json::json!({})).await;
             let _session = timeout(TIMEOUT, resume).await.unwrap().unwrap();
         }
         client.force_stop();
@@ -8885,9 +8821,6 @@ async fn resume_during_a_disconnect_keeps_its_registration() {
     server
         .respond(&request, serde_json::json!({ "sessionId": "shared" }))
         .await;
-    let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-    assert_eq!(reload["method"], "session.skills.reload");
-    server.respond(&reload, serde_json::json!({})).await;
     let _session = timeout(TIMEOUT, resume)
         .await
         .unwrap()
@@ -9354,12 +9287,6 @@ async fn resume_session_sends_canvas_fields_and_captures_open_canvases() {
             }
         },
     });
-    write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
-
-    let reload = read_framed(&mut server_read).await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    let id = reload["id"].as_u64().unwrap();
-    let response = serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} });
     write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
 
     let session = timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
@@ -10878,11 +10805,7 @@ async fn check_startup_callback_ownership(
         assert!(
             matches!(
                 request["method"].as_str(),
-                Some(
-                    "session.eventLog.registerInterest"
-                        | "session.skills.reload"
-                        | "session.options.update"
-                )
+                Some("session.eventLog.registerInterest" | "session.options.update")
             ),
             "unexpected startup RPC: {request}"
         );
@@ -10926,12 +10849,6 @@ async fn check_startup_callback_ownership(
             }
         }
         StartupOutcome::Success => {
-            if phase == "session.skills.reload" {
-                server
-                    .respond_error(&request, -32003, "skills reload failed")
-                    .await;
-                request = timeout(TIMEOUT, server.read_request()).await.unwrap();
-            }
             assert_eq!(request["method"], "session.options.update");
             server
                 .respond(&request, serde_json::json!({ "success": true }))
@@ -11057,19 +10974,6 @@ async fn startup_callbacks_owned_through_mode_patch() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn startup_callbacks_owned_through_skills_reload() {
-    for outcome in [StartupOutcome::Cancellation, StartupOutcome::Success] {
-        Box::pin(check_startup_callback_ownership(
-            StartupRoute::Resume,
-            "session.skills.reload",
-            outcome,
-            true,
-        ))
-        .await;
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn startup_callbacks_survive_successful_setup() {
     for route in [
         StartupRoute::Local,
@@ -11121,11 +11025,6 @@ async fn mode_patch_cleanup_retires_github_token_provider() {
                     serde_json::json!({ "sessionId": server.session_id }),
                 )
                 .await;
-            if resume {
-                let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-                assert_eq!(reload["method"], "session.skills.reload");
-                server.respond(&reload, serde_json::json!({})).await;
-            }
             let patch = timeout(TIMEOUT, server.read_request()).await.unwrap();
             assert_eq!(patch["method"], "session.options.update");
             request_test_token(&mut server, 920, &registration_id, "github.com").await;
@@ -11496,6 +11395,48 @@ async fn on_get_trace_context_called_on_session_create_and_send() {
 }
 
 #[tokio::test]
+async fn resume_completes_without_reloading_skills() {
+    let (client, read, write) = make_client();
+    let mut server = FakeServer {
+        read,
+        write,
+        session_id: "resume-without-reload".into(),
+    };
+    let session_id = SessionId::new(&server.session_id);
+    let mut resume = Box::pin(
+        client.resume_session(
+            copilot_sdk::ResumeSessionOptions::new(session_id.clone())
+                .with_skills(|skills| skills.with_enabled(true)),
+        ),
+    );
+
+    let request = timeout(TIMEOUT, async {
+        tokio::select! {
+            request = server.read_request() => request,
+            _ = &mut resume => panic!("resume finished before the server responded"),
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(request["method"], "session.resume");
+    assert_eq!(request["params"]["skills"]["enabled"], true);
+    server
+        .respond(&request, serde_json::json!({ "sessionId": session_id }))
+        .await;
+
+    let session = timeout(TIMEOUT, async {
+        tokio::select! {
+            biased;
+            request = server.read_request() => panic!("unexpected resume follow-up: {request}"),
+            result = &mut resume => result.unwrap(),
+        }
+    })
+    .await
+    .expect("resume must complete with only the session.resume response");
+    assert_eq!(session.id(), &session_id);
+}
+
+#[tokio::test]
 async fn on_get_trace_context_called_on_session_resume() {
     use copilot_sdk::types::ResumeSessionOptions;
     let (client, mut server, calls) = trace_client("00-resume-trace-01", None, "trace-resume");
@@ -11508,7 +11449,6 @@ async fn on_get_trace_context_called_on_session_resume() {
         }
     });
 
-    // resume sends `session.resume` then `session.skills.reload`.
     let req = server.read_request().await;
     assert_eq!(req["method"], "session.resume");
     assert_eq!(req["params"]["traceparent"], "00-resume-trace-01");
@@ -11522,10 +11462,6 @@ async fn on_get_trace_context_called_on_session_resume() {
             serde_json::json!({"sessionId": "trace-resume", "workspacePath": "/tmp/ws"}),
         )
         .await;
-    let reload_req = server.read_request().await;
-    assert_eq!(reload_req["method"], "session.skills.reload");
-    server.respond(&reload_req, serde_json::json!({})).await;
-
     timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), 1);
 }

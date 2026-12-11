@@ -343,6 +343,7 @@ from .tools import (
     ToolNamespace,
     ToolResult,
     ToolResultType,
+    ToolTargetBinding,
     convert_mcp_call_tool_result,
     define_tool,
 )
@@ -649,6 +650,7 @@ __all__ = [
     "ToolResult",
     "ToolResultType",
     "ToolSearchConfig",
+    "ToolTargetBinding",
     "ImageGenerationConfig",
     "ProgrammaticToolCallingConfig",
     "ToolSet",

@@ -3,7 +3,7 @@
 `tests/runtime_host_e2e.rs` exercises the real Rust SDK, a separate
 `copilot-runtime` process, its provider library, and its in-process AHP
 WebSocket listener. The AHP client is the standard upstream Rust
-`ahp`/`ahp-ws` client, pinned to `rust/v1.0.0`.
+`ahp`/`ahp-ws` client, pinned to `rust/v1.1.0`.
 
 These tests reuse `tests/e2e/support.rs` and the existing Node CapiProxy, including
 its normal inference matcher. Every inference uses model `claude-sonnet-5`,
