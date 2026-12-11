@@ -1,0 +1,39 @@
+name: Feature Request
+description: Suggest a new feature or enhancement for the GitHub Copilot SDK.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a feature! Please describe the use case and what you would like the SDK to support.
+  - type: dropdown
+    id: sdk
+    attributes:
+      label: Target SDK(s)
+      description: Which Copilot SDK(s) does this request apply to?
+      options:
+        - All SDKs
+        - Node.js / TypeScript
+        - Python
+        - Go
+        - .NET
+        - Java
+        - Rust
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to accomplish, and why is it difficult or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution or API
+      description: Describe the behavior or API you'd like to see (a short code snippet or rough sketch is very helpful).
+  - type: textarea
+    id: additional_context
+    attributes:
+      label: Additional context
+      description: Any workarounds, alternatives considered, or related links.

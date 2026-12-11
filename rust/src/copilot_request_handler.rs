@@ -1,7 +1,7 @@
 //! Connection-level interception of the model-layer HTTP and WebSocket traffic
 //! the runtime issues — for both CAPI and BYOK sessions.
 //!
-//! When [`ClientOptions::request_handler`](crate::ClientOptions::request_handler)
+//! When [`ClientModelOptions::request_handler`](crate::ClientModelOptions::request_handler)
 //! is set, the SDK registers itself as the runtime's request handler on
 //! [`Client::start`](crate::Client::start). From then on, whenever the runtime
 //! would issue a model-layer request (inference, `/models`, `/policy`, …) it
@@ -14,6 +14,10 @@
 //! [`send_request`](CopilotRequestHandler::send_request) to mutate / replace HTTP
 //! requests, or [`open_websocket`](CopilotRequestHandler::open_websocket) to
 //! mutate the handshake or return a custom [`CopilotWebSocketHandler`].
+//! Default pass-through uses platform-verified Rustls on macOS for TLS 1.3,
+//! and native-tls on other platforms, for HTTPS and secure WebSockets.
+//! macOS's native-tls adapter uses TLS-1.2-only Secure Transport; the native
+//! transport and OS-crypto migration boundaries are documented in `network_tls`.
 //!
 //! # Cancellation
 //!
@@ -21,33 +25,47 @@
 //! in-flight request (for example because the agent turn was aborted). Forward
 //! it to the upstream call so it is torn down too, and stop writing the response.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
-use std::sync::{Arc, LazyLock, OnceLock, Weak};
+#[cfg(feature = "network-forwarding")]
+use std::sync::LazyLock;
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use base64::Engine;
 use bytes::Bytes;
-use futures_util::{SinkExt, Stream, StreamExt};
+use futures_util::{FutureExt, Stream};
+#[cfg(feature = "network-forwarding")]
+use futures_util::{SinkExt, StreamExt};
 use http::HeaderMap;
 use http::header::{HeaderName, HeaderValue};
 use parking_lot::Mutex;
+#[cfg(feature = "network-forwarding")]
 use tokio::net::TcpStream;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
+#[cfg(feature = "network-forwarding")]
 use tokio_tungstenite::tungstenite::Message;
+#[cfg(feature = "network-forwarding")]
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+#[cfg(feature = "network-forwarding")]
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream, connect_async_tls_with_config,
+};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
+use self::http_response_reader::HttpResponseReader;
 use crate::generated::api_types::{
     LlmInferenceHttpRequestChunkRequest, LlmInferenceHttpRequestStartRequest,
     LlmInferenceHttpRequestStartTransport, LlmInferenceHttpResponseChunkError,
     LlmInferenceHttpResponseChunkRequest, LlmInferenceHttpResponseStartRequest,
 };
 use crate::{
-    Client, ClientInner, JsonRpcRequest, JsonRpcResponse, RequestId, SessionId, error_codes,
+    Client, JsonRpcRequest, JsonRpcResponse, RequestId, SessionId, WeakClientInner, error_codes,
 };
+
+mod http_response_reader;
 
 const METHOD_HTTP_REQUEST_START: &str = "llmInference.httpRequestStart";
 const METHOD_HTTP_REQUEST_CHUNK: &str = "llmInference.httpRequestChunk";
@@ -142,10 +160,21 @@ pub struct CopilotRequestContext {
     pub session_id: Option<String>,
     /// Stable per-agent-instance id for the agent trajectory that issued this request.
     pub agent_id: Option<String>,
+    /// Runtime-provided logical invocation identity, unchanged across physical retries.
+    pub agent_invocation_id: Option<String>,
     /// Id of the parent agent when this request was issued by a subagent.
     pub parent_agent_id: Option<String>,
     /// Runtime classification for the interaction that produced this request.
     pub interaction_type: Option<String>,
+    /// W3C Trace Context `traceparent` from the CLI's span for the model call
+    /// that issued this request: the turn's `chat` span, or for tool-issued
+    /// calls such as image generation, the call's own span under the owning
+    /// tool's span. Set while OpenTelemetry tracing is active; never set for
+    /// WebSocket requests.
+    pub traceparent: Option<String>,
+    /// W3C Trace Context `tracestate` from the same span as
+    /// [`traceparent`](Self::traceparent).
+    pub tracestate: Option<String>,
     /// Transport the runtime would otherwise use.
     pub transport: CopilotRequestTransport,
     /// Absolute request URL.
@@ -157,6 +186,14 @@ pub struct CopilotRequestContext {
 }
 
 /// Streaming response body: a sequence of byte chunks or a terminal error.
+///
+/// HTTP bytes are forwarded in order, but chunk boundaries are not preserved.
+/// The SDK reads ahead while awaiting runtime acknowledgements, using at most
+/// 64 KiB of raw-byte forwarding buffers plus one current source chunk. This
+/// excludes storage inside the source stream and RPC serialization. A source
+/// chunk (including its shared backing allocation) is not size-limited by this API.
+/// Bytes available after an acknowledgement are flushed without waiting for
+/// more input. WebSocket message boundaries are preserved separately.
 pub type CopilotHttpResponseBody =
     Pin<Box<dyn Stream<Item = Result<Bytes, CopilotRequestError>> + Send>>;
 
@@ -256,18 +293,23 @@ impl CopilotWebSocketResponse {
         self.exchange.end_response().await
     }
 
+    #[cfg(feature = "network-forwarding")]
     async fn fail(
         &self,
         message: impl Into<String>,
         code: Option<String>,
     ) -> Result<(), CopilotRequestError> {
-        self.exchange.error_response(message, code).await
+        let result = self.exchange.error_response(message, code).await;
+        // The runtime treats a terminal error as closed and will not cancel
+        // the request pump. Stop it locally after committing the error.
+        self.exchange.push_cancel();
+        result
     }
 }
 
-/// A per-connection WebSocket handler. The default implementation
-/// ([`CopilotWebSocketForwarder`]) bridges to the real upstream;
-/// override [`CopilotRequestHandler::open_websocket`] to supply a custom one.
+/// A per-connection WebSocket handler. With `network-forwarding`, the default
+/// `CopilotWebSocketForwarder` connects to the upstream. Without that feature,
+/// callers supply a handler through [`CopilotRequestHandler::open_websocket`].
 #[async_trait]
 pub trait CopilotWebSocketHandler: Send + Sync {
     /// Forward one runtime→upstream message.
@@ -276,20 +318,32 @@ pub trait CopilotWebSocketHandler: Send + Sync {
         message: CopilotWebSocketMessage,
     ) -> Result<(), CopilotRequestError>;
 
+    /// Forward a message with its own invocation identity, which may differ
+    /// from the identity that opened a reused connection. The default delegates
+    /// to the existing message hook so existing implementations remain valid.
+    async fn send_request_message_with_context(
+        &self,
+        message: CopilotWebSocketMessage,
+        _ctx: &CopilotRequestContext,
+    ) -> Result<(), CopilotRequestError> {
+        self.send_request_message(message).await
+    }
+
     /// Tear down the upstream connection.
     async fn close(&self) -> Result<(), CopilotRequestError>;
 }
 
 /// The connection-level Copilot request seam.
 ///
-/// One implementor services both transports. Defaults forward transparently to
-/// the real upstream, so overriding nothing yields a pass-through; override a
-/// method to mutate or replace traffic.
+/// One implementor services both transports. With `network-forwarding`,
+/// defaults pass traffic to the upstream. Without it, callers implement both
+/// methods to handle traffic.
 #[async_trait]
 pub trait CopilotRequestHandler: Send + Sync + 'static {
     /// Service one intercepted HTTP request. Default: forward to the real
     /// upstream via [`forward_http`]. Override to mutate the request before
     /// forwarding, mutate the response after, or replace the call entirely.
+    #[cfg(feature = "network-forwarding")]
     async fn send_request(
         &self,
         request: CopilotHttpRequest,
@@ -297,6 +351,15 @@ pub trait CopilotRequestHandler: Send + Sync + 'static {
     ) -> Result<CopilotHttpResponse, CopilotRequestError> {
         forward_http(request).await
     }
+
+    /// Service one intercepted HTTP request with an explicit implementation
+    /// when the CLI owns upstream networking in its runtime.
+    #[cfg(not(feature = "network-forwarding"))]
+    async fn send_request(
+        &self,
+        request: CopilotHttpRequest,
+        ctx: &CopilotRequestContext,
+    ) -> Result<CopilotHttpResponse, CopilotRequestError>;
 
     /// Open a per-connection WebSocket handler. Default: a
     /// [`CopilotWebSocketForwarder`] wired to the real upstream.
@@ -309,6 +372,7 @@ pub trait CopilotRequestHandler: Send + Sync + 'static {
     /// must store this `CopilotWebSocketResponse` in the returned handler struct
     /// and call [`CopilotWebSocketResponse::send_message`] on it to push
     /// upstream messages back to the runtime.
+    #[cfg(feature = "network-forwarding")]
     async fn open_websocket(
         &self,
         ctx: &CopilotRequestContext,
@@ -319,6 +383,15 @@ pub trait CopilotRequestHandler: Send + Sync + 'static {
             .await?;
         Ok(Box::new(handler))
     }
+
+    /// Provide an explicit WebSocket handler when default upstream forwarding
+    /// belongs to the runtime instead of this SDK client.
+    #[cfg(not(feature = "network-forwarding"))]
+    async fn open_websocket(
+        &self,
+        ctx: &CopilotRequestContext,
+        response: CopilotWebSocketResponse,
+    ) -> Result<Box<dyn CopilotWebSocketHandler>, CopilotRequestError>;
 }
 
 /// Forward through a shared handler, so an `Arc<H>` can be registered while the
@@ -342,6 +415,7 @@ impl<H: CopilotRequestHandler> CopilotRequestHandler for Arc<H> {
     }
 }
 /// fresh upstream connection.
+#[cfg(feature = "network-forwarding")]
 const FORBIDDEN_HEADERS: &[&str] = &[
     "host",
     "connection",
@@ -354,12 +428,14 @@ const FORBIDDEN_HEADERS: &[&str] = &[
     "trailer",
 ];
 
+#[cfg(feature = "network-forwarding")]
 fn is_forbidden_header(name: &HeaderName) -> bool {
     let name = name.as_str();
     FORBIDDEN_HEADERS.contains(&name) || name.starts_with("sec-websocket")
 }
 
 /// Drop headers that belong to the inbound connection rather than the request.
+#[cfg(feature = "network-forwarding")]
 fn strip_forbidden_headers(headers: &mut HeaderMap) {
     let forbidden: Vec<HeaderName> = headers
         .keys()
@@ -371,17 +447,29 @@ fn strip_forbidden_headers(headers: &mut HeaderMap) {
     }
 }
 
-static SHARED_HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
+#[cfg(feature = "network-forwarding")]
+static SHARED_HTTP_CLIENT: LazyLock<
+    Result<reqwest::Client, Box<dyn std::error::Error + Send + Sync>>,
+> = LazyLock::new(|| {
+    let builder = reqwest::Client::builder();
+    #[cfg(target_os = "macos")]
+    let builder = {
+        let mut tls = crate::network_tls::client_config()?;
+        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        builder.tls_backend_preconfigured(tls)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.tls_backend_native();
+    Ok(builder
         .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .expect("default reqwest client must build")
+        .build()?)
 });
 
 /// Forward an HTTP request to its real upstream and stream the response back.
 ///
 /// This is the default behaviour of [`CopilotRequestHandler::send_request`];
 /// consumers that mutate a request can call it to forward the mutated request.
+#[cfg(feature = "network-forwarding")]
 pub async fn forward_http(
     request: CopilotHttpRequest,
 ) -> Result<CopilotHttpResponse, CopilotRequestError> {
@@ -392,6 +480,10 @@ pub async fn forward_http(
     strip_forbidden_headers(&mut headers);
 
     let mut builder = SHARED_HTTP_CLIENT
+        .as_ref()
+        .map_err(|error| {
+            CopilotRequestError::Upstream(format!("HTTP TLS configuration failed: {error}"))
+        })?
         .request(method, &request.url)
         .headers(headers);
     if !request.body.is_empty() {
@@ -420,6 +512,7 @@ pub async fn forward_http(
     })
 }
 
+#[cfg(feature = "network-forwarding")]
 type UpstreamWrite =
     futures_util::stream::SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
 
@@ -427,18 +520,39 @@ type UpstreamWrite =
 pub type WebSocketTransform =
     Arc<dyn Fn(CopilotWebSocketMessage) -> Option<CopilotWebSocketMessage> + Send + Sync>;
 
+/// Transform applied to a runtime request message with its per-message context;
+/// return `None` to drop it.
+pub type WebSocketContextTransform = Arc<
+    dyn Fn(CopilotWebSocketMessage, &CopilotRequestContext) -> Option<CopilotWebSocketMessage>
+        + Send
+        + Sync,
+>;
+
 /// Builder for a [`CopilotWebSocketForwarder`].
+#[cfg(feature = "network-forwarding")]
 pub struct CopilotWebSocketForwarderBuilder {
     url: String,
     headers: HeaderMap,
     on_send_request_message: Option<WebSocketTransform>,
+    on_send_request_message_with_context: Option<WebSocketContextTransform>,
     on_send_response_message: Option<WebSocketTransform>,
 }
 
+#[cfg(feature = "network-forwarding")]
 impl CopilotWebSocketForwarderBuilder {
     /// Hook runtime→upstream messages (mutate or drop before forwarding).
     pub fn on_send_request_message(mut self, transform: WebSocketTransform) -> Self {
         self.on_send_request_message = Some(transform);
+        self
+    }
+
+    /// Hook runtime→upstream messages with their per-message invocation context.
+    /// When present, this runs before the existing request-message transform.
+    pub fn on_send_request_message_with_context(
+        mut self,
+        transform: WebSocketContextTransform,
+    ) -> Self {
+        self.on_send_request_message_with_context = Some(transform);
         self
     }
 
@@ -465,30 +579,61 @@ impl CopilotWebSocketForwarderBuilder {
             request.headers_mut().append(name.clone(), value.clone());
         }
 
-        let (stream, _) = connect_async(request)
+        // Explicit selection survives consumers enabling another TLS backend.
+        let connector = if request.uri().scheme_str() == Some("wss") {
+            #[cfg(target_os = "macos")]
+            {
+                let config = tokio::task::spawn_blocking(crate::network_tls::client_config)
+                    .await
+                    .map_err(|e| {
+                        CopilotRequestError::Upstream(format!(
+                            "websocket TLS setup task failed: {e}"
+                        ))
+                    })?
+                    .map_err(|e| {
+                        CopilotRequestError::Upstream(format!(
+                            "websocket TLS configuration failed: {e}"
+                        ))
+                    })?;
+                Connector::Rustls(Arc::new(config))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let connector = tokio::task::spawn_blocking(native_tls::TlsConnector::new)
+                    .await
+                    .map_err(|e| {
+                        CopilotRequestError::Upstream(format!(
+                            "websocket TLS setup task failed: {e}"
+                        ))
+                    })?
+                    .map_err(|e| {
+                        CopilotRequestError::Upstream(format!(
+                            "websocket TLS configuration failed: {e}"
+                        ))
+                    })?;
+                Connector::NativeTls(connector)
+            }
+        } else {
+            Connector::Plain
+        };
+        let (stream, _) = connect_async_tls_with_config(request, None, false, Some(connector))
             .await
             .map_err(|e| CopilotRequestError::Upstream(format!("websocket connect failed: {e}")))?;
         let (write, mut read) = stream.split();
 
         let cancel = CancellationToken::new();
         let loop_cancel = cancel.clone();
-        let on_response = self.on_send_response_message.clone();
+        let on_response = self.on_send_response_message;
         tokio::spawn(async move {
             loop {
-                tokio::select! {
+                let message = tokio::select! {
                     _ = loop_cancel.cancelled() => break,
                     msg = read.next() => match msg {
                         Some(Ok(Message::Text(text))) => {
-                            let message = CopilotWebSocketMessage::from_text(text);
-                            if let Some(out) = apply_transform(&on_response, message) {
-                                let _ = response.send_message(out).await;
-                            }
+                            CopilotWebSocketMessage { data: bytes::Bytes::from(text).into(), binary: false }
                         }
                         Some(Ok(Message::Binary(data))) => {
-                            let message = CopilotWebSocketMessage { data, binary: true };
-                            if let Some(out) = apply_transform(&on_response, message) {
-                                let _ = response.send_message(out).await;
-                            }
+                            CopilotWebSocketMessage { data: data.into(), binary: true }
                         }
                         Some(Ok(Message::Close(_))) | None => break,
                         Some(Ok(_)) => continue,
@@ -497,6 +642,19 @@ impl CopilotWebSocketForwarderBuilder {
                             return;
                         }
                     }
+                };
+                // Fail the response as on an upstream error: a panic would end
+                // this task silently and leave the runtime waiting.
+                let Ok(message) = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                    apply_transform(&on_response, message)
+                })) else {
+                    let _ = response
+                        .fail("on_send_response_message hook panicked", None)
+                        .await;
+                    return;
+                };
+                if let Some(out) = message {
+                    let _ = response.send_message(out).await;
                 }
             }
             let _ = response.close().await;
@@ -505,6 +663,7 @@ impl CopilotWebSocketForwarderBuilder {
         Ok(CopilotWebSocketForwarder {
             write: AsyncMutex::new(Some(write)),
             on_send_request_message: self.on_send_request_message,
+            on_send_request_message_with_context: self.on_send_request_message_with_context,
             cancel,
         })
     }
@@ -513,12 +672,15 @@ impl CopilotWebSocketForwarderBuilder {
 /// The default WebSocket handler: forwards each runtime message to the real
 /// upstream and each upstream message back to the runtime. Mutate by supplying
 /// transforms on the [builder](CopilotWebSocketForwarder::builder).
+#[cfg(feature = "network-forwarding")]
 pub struct CopilotWebSocketForwarder {
     write: AsyncMutex<Option<UpstreamWrite>>,
     on_send_request_message: Option<WebSocketTransform>,
+    on_send_request_message_with_context: Option<WebSocketContextTransform>,
     cancel: CancellationToken,
 }
 
+#[cfg(feature = "network-forwarding")]
 impl CopilotWebSocketForwarder {
     /// Start building a forwarding handler for `url` with the given upstream
     /// handshake headers.
@@ -527,13 +689,30 @@ impl CopilotWebSocketForwarder {
             url,
             headers,
             on_send_request_message: None,
+            on_send_request_message_with_context: None,
             on_send_response_message: None,
         }
     }
 }
 
 #[async_trait]
+#[cfg(feature = "network-forwarding")]
 impl CopilotWebSocketHandler for CopilotWebSocketForwarder {
+    async fn send_request_message_with_context(
+        &self,
+        message: CopilotWebSocketMessage,
+        ctx: &CopilotRequestContext,
+    ) -> Result<(), CopilotRequestError> {
+        let message = match &self.on_send_request_message_with_context {
+            Some(transform) => transform(message, ctx),
+            None => Some(message),
+        };
+        if let Some(message) = message {
+            self.send_request_message(message).await?;
+        }
+        Ok(())
+    }
+
     async fn send_request_message(
         &self,
         message: CopilotWebSocketMessage,
@@ -542,13 +721,13 @@ impl CopilotWebSocketHandler for CopilotWebSocketForwarder {
             return Ok(());
         };
         let ws_message = if message.binary {
-            Message::Binary(message.data)
+            Message::Binary(message.data.into())
         } else {
             let text = match String::from_utf8(message.data) {
                 Ok(text) => text,
                 Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
             };
-            Message::Text(text)
+            Message::Text(text.into())
         };
         let mut guard = self.write.lock().await;
         if let Some(write) = guard.as_mut() {
@@ -571,6 +750,7 @@ impl CopilotWebSocketHandler for CopilotWebSocketForwarder {
     }
 }
 
+#[cfg(feature = "network-forwarding")]
 fn apply_transform(
     transform: &Option<WebSocketTransform>,
     message: CopilotWebSocketMessage,
@@ -601,28 +781,36 @@ struct ResponseState {
 struct RequestMeta {
     session_id: Option<String>,
     agent_id: Option<String>,
+    agent_invocation_id: Option<String>,
     parent_agent_id: Option<String>,
     interaction_type: Option<String>,
+    traceparent: Option<String>,
+    tracestate: Option<String>,
     method: String,
     url: String,
     headers: HeaderMap,
     transport: CopilotRequestTransport,
 }
 
+struct RequestBodyFrame {
+    data: Vec<u8>,
+    agent_invocation_id: Option<String>,
+}
+
 struct CopilotRequestExchange {
     request_id: String,
     meta: OnceLock<RequestMeta>,
     cancel: CancellationToken,
-    client: Weak<ClientInner>,
+    client: WeakClientInner,
     /// Sender feeding the request body stream. Dropped (set to `None`) on `end`
     /// or `cancel` to close the stream.
-    body_tx: Mutex<Option<mpsc::UnboundedSender<Vec<u8>>>>,
-    body_rx: AsyncMutex<mpsc::UnboundedReceiver<Vec<u8>>>,
+    body_tx: Mutex<Option<mpsc::UnboundedSender<RequestBodyFrame>>>,
+    body_rx: AsyncMutex<mpsc::UnboundedReceiver<RequestBodyFrame>>,
     state: Mutex<ResponseState>,
 }
 
 impl CopilotRequestExchange {
-    fn new(request_id: String, client: Weak<ClientInner>) -> Self {
+    fn new(request_id: String, client: WeakClientInner) -> Self {
         let (body_tx, body_rx) = mpsc::unbounded_channel();
         Self {
             request_id,
@@ -640,8 +828,11 @@ impl CopilotRequestExchange {
         let _ = self.meta.set(RequestMeta {
             session_id: params.session_id.map(SessionId::into_inner),
             agent_id: params.agent_id,
+            agent_invocation_id: params.agent_invocation_id,
             parent_agent_id: params.parent_agent_id,
             interaction_type: params.interaction_type,
+            traceparent: params.traceparent,
+            tracestate: params.tracestate,
             method: params.method,
             url: params.url,
             headers: headers_from_wire(&params.headers),
@@ -662,8 +853,11 @@ impl CopilotRequestExchange {
             request_id: self.request_id.clone(),
             session_id: meta.session_id.clone(),
             agent_id: meta.agent_id.clone(),
+            agent_invocation_id: meta.agent_invocation_id.clone(),
             parent_agent_id: meta.parent_agent_id.clone(),
             interaction_type: meta.interaction_type.clone(),
+            traceparent: meta.traceparent.clone(),
+            tracestate: meta.tracestate.clone(),
             transport: meta.transport,
             url: meta.url.clone(),
             headers: meta.headers.clone(),
@@ -684,9 +878,12 @@ impl CopilotRequestExchange {
 
     // --- Request body feed (driven by the dispatcher as frames arrive) ---
 
-    fn push_chunk(&self, data: Vec<u8>) {
+    fn push_chunk(&self, data: Vec<u8>, agent_invocation_id: Option<String>) {
         if let Some(tx) = self.body_tx.lock().as_ref() {
-            let _ = tx.send(data);
+            let _ = tx.send(RequestBodyFrame {
+                data,
+                agent_invocation_id,
+            });
         }
     }
 
@@ -699,7 +896,7 @@ impl CopilotRequestExchange {
         *self.body_tx.lock() = None;
     }
 
-    async fn recv_body(&self) -> Option<Vec<u8>> {
+    async fn recv_body(&self) -> Option<RequestBodyFrame> {
         self.body_rx.lock().await.recv().await
     }
 
@@ -707,7 +904,13 @@ impl CopilotRequestExchange {
         let mut buf = Vec::new();
         let mut rx = self.body_rx.lock().await;
         while let Some(frame) = rx.recv().await {
-            buf.extend_from_slice(&frame);
+            // The first frame becomes the buffer, so a body sent as one chunk (the runtime sends
+            // every HTTP request body so) reaches the handler without a copy.
+            if buf.is_empty() {
+                buf = frame.data;
+            } else {
+                buf.extend_from_slice(&frame.data);
+            }
         }
         buf
     }
@@ -890,22 +1093,32 @@ async fn drive_exchange(
             exchange.ensure_ws_started().await?;
             let response = CopilotWebSocketResponse::new(exchange.clone());
             let ws = handler.open_websocket(&ctx, response).await?;
-            let result = pump_websocket_requests(ws.as_ref(), exchange, &ctx.cancel).await;
-            let _ = ws.close().await;
-            match result {
+            // A panicking handler is still closed, as it is after an error.
+            let result =
+                AssertUnwindSafe(pump_websocket_requests(ws.as_ref(), exchange, &ctx.cancel))
+                    .catch_unwind()
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(CopilotRequestError::message(
+                            "CopilotWebSocketHandler panicked",
+                        ))
+                    });
+            // Socket cleanup can let the reader commit EOF, so finalize the
+            // pump's result first to preserve a handler failure.
+            let result = match result {
                 Ok(()) => exchange.end_response().await,
-                Err(err) if ctx.cancel.is_cancelled() => {
+                Err(_) if ctx.cancel.is_cancelled() => {
                     exchange
                         .error_response(
                             "Request cancelled by runtime",
                             Some("cancelled".to_string()),
                         )
-                        .await?;
-                    let _ = err;
-                    Ok(())
+                        .await
                 }
-                Err(err) => Err(err),
-            }
+                Err(err) => exchange.error_response(err.to_string(), None).await,
+            };
+            let _ = ws.close().await;
+            result
         }
     }
 }
@@ -916,32 +1129,57 @@ async fn stream_http_response(
     exchange: &CopilotRequestExchange,
     cancel: &CancellationToken,
 ) -> Result<(), CopilotRequestError> {
-    exchange
-        .start_response(response.status, response.status_text, response.headers)
-        .await?;
-
-    let mut body = response.body;
-    loop {
-        tokio::select! {
-            _ = cancel.cancelled() => {
-                return exchange
-                    .error_response("Request cancelled by runtime", Some("cancelled".to_string()))
-                    .await;
-            }
-            next = body.next() => match next {
-                Some(Ok(chunk)) => {
-                    for piece in chunk.chunks(32 * 1024) {
-                        exchange.write_binary(piece).await?;
-                    }
-                }
-                Some(Err(e)) => {
-                    return exchange.error_response(e.to_string(), None).await;
-                }
-                None => break,
-            }
+    tokio::select! {
+        biased;
+        // The RPC enqueues its complete frame before its first suspension.
+        // Poll it first even if already cancelled: the writer actor then commits
+        // the head before the terminal error, without waiting for the head ACK.
+        result = exchange.start_response(response.status, response.status_text, response.headers) => {
+            result?;
+        }
+        _ = cancel.cancelled() => {
+            drop(response.body);
+            return exchange
+                .error_response("Request cancelled by runtime", Some("cancelled".to_string()))
+                .await;
         }
     }
-    exchange.end_response().await
+
+    let forward = async {
+        let mut reader = HttpResponseReader::new(response.body);
+        let mut chunk = Vec::new();
+        loop {
+            match reader.next_chunk(&mut chunk).await {
+                Ok(true) => {}
+                Ok(false) => return exchange.end_response().await,
+                Err(error) => return exchange.error_response(error.to_string(), None).await,
+            }
+
+            // Keep the same acknowledged write alive while polling the upstream.
+            // Prefer its completion so a ready source cannot delay the next write.
+            let write = exchange.write_binary(&chunk);
+            tokio::pin!(write);
+            loop {
+                tokio::select! {
+                    biased;
+                    result = &mut write => {
+                        result?;
+                        break;
+                    }
+                    () = reader.read_more(), if reader.can_read() => {}
+                }
+            }
+        }
+    };
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => {
+            exchange
+                .error_response("Request cancelled by runtime", Some("cancelled".to_string()))
+                .await
+        }
+        result = forward => result,
+    }
 }
 
 /// Forward runtime→upstream WebSocket messages until the runtime closes its side
@@ -957,9 +1195,14 @@ async fn pump_websocket_requests(
                 return Err(CopilotRequestError::message("Request cancelled by runtime"));
             }
             frame = exchange.recv_body() => match frame {
-                Some(data) => {
+                Some(frame) => {
+                    let mut ctx = exchange.context();
+                    ctx.agent_invocation_id = frame.agent_invocation_id;
                     handler
-                        .send_request_message(CopilotWebSocketMessage { data, binary: false })
+                        .send_request_message_with_context(
+                            CopilotWebSocketMessage { data: frame.data, binary: false },
+                            &ctx,
+                        )
                         .await?;
                 }
                 None => return Ok(()),
@@ -1015,36 +1258,73 @@ async fn fail_via_response(exchange: &CopilotRequestExchange, status: u16, messa
     let _ = exchange.error_response(message, None).await;
 }
 
+/// How many finished request IDs a dispatcher remembers. A frame the runtime
+/// sent before it saw a request finish arrives within about one round trip, so
+/// a small window covers it while a long-lived client stays at a fixed size.
+const MAX_FINISHED_REQUEST_IDS: usize = 256;
+
+/// The most recently finished request IDs. Once it holds
+/// [`MAX_FINISHED_REQUEST_IDS`], remembering another forgets the oldest.
+#[derive(Default)]
+struct FinishedRequestIds {
+    order: VecDeque<String>,
+    ids: HashSet<String>,
+}
+
+impl FinishedRequestIds {
+    fn add(&mut self, request_id: &str) {
+        if !self.ids.insert(request_id.to_string()) {
+            return;
+        }
+        self.order.push_back(request_id.to_string());
+        if self.order.len() > MAX_FINISHED_REQUEST_IDS
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.ids.remove(&oldest);
+        }
+    }
+
+    fn contains(&self, request_id: &str) -> bool {
+        self.ids.contains(request_id)
+    }
+}
+
 /// Routes inbound `llmInference.*` requests to the registered handler,
 /// reassembling each request's streaming body and acking every frame.
 pub(crate) struct CopilotRequestDispatcher {
     handler: Arc<dyn CopilotRequestHandler>,
-    client: OnceLock<Weak<ClientInner>>,
+    client: OnceLock<WeakClientInner>,
     pending: Mutex<HashMap<String, Arc<CopilotRequestExchange>>>,
+    /// Locked only while `pending` is held, so a frame cannot recreate an entry
+    /// for a request that is being removed.
+    finished: Mutex<FinishedRequestIds>,
 }
 
 impl CopilotRequestDispatcher {
+    #[cfg(any(feature = "runtime", test))]
     pub(crate) fn new(handler: Arc<dyn CopilotRequestHandler>) -> Self {
         Self {
             handler,
             client: OnceLock::new(),
             pending: Mutex::new(HashMap::new()),
+            finished: Mutex::new(FinishedRequestIds::default()),
         }
     }
 
-    pub(crate) fn set_client(&self, client: Weak<ClientInner>) {
+    #[cfg(any(feature = "runtime", test))]
+    pub(crate) fn set_client(&self, client: WeakClientInner) {
         let _ = self.client.set(client);
     }
 
     fn client(&self) -> Option<Client> {
         self.client
             .get()
-            .and_then(Weak::upgrade)
+            .and_then(WeakClientInner::upgrade)
             .map(Client::from_inner)
     }
 
-    fn client_weak(&self) -> Weak<ClientInner> {
-        self.client.get().cloned().unwrap_or_else(Weak::new)
+    fn client_weak(&self) -> WeakClientInner {
+        self.client.get().cloned().unwrap_or_default()
     }
 
     pub(crate) async fn dispatch(self: &Arc<Self>, request: JsonRpcRequest) {
@@ -1059,24 +1339,36 @@ impl CopilotRequestDispatcher {
         }
     }
 
-    fn get_or_create_exchange(&self, request_id: String) -> Arc<CopilotRequestExchange> {
+    /// Returns `None` when the request already finished. A frame can still
+    /// arrive then, because the runtime may send one before it sees the finish:
+    /// it cancels a response it rejects, such as one over its size limit, while
+    /// the handler's end is in flight. An exchange created for that frame would
+    /// never be removed.
+    fn get_or_create_exchange(&self, request_id: &str) -> Option<Arc<CopilotRequestExchange>> {
         // The runtime dispatches httpRequestStart and httpRequestChunk frames
         // independently. get-or-create keeps the adapter correct regardless of
         // arrival order: a body chunk (including the terminal end frame) that
         // races ahead of its start frame is buffered into the same exchange
         // rather than dropped, which would otherwise hang the body drain.
-        self.pending
-            .lock()
-            .entry(request_id.clone())
-            .or_insert_with(|| {
-                Arc::new(CopilotRequestExchange::new(request_id, self.client_weak()))
-            })
-            .clone()
+        let mut pending = self.pending.lock();
+        if let Some(exchange) = pending.get(request_id) {
+            return Some(exchange.clone());
+        }
+        if self.finished.lock().contains(request_id) {
+            return None;
+        }
+        let exchange = Arc::new(CopilotRequestExchange::new(
+            request_id.to_owned(),
+            self.client_weak(),
+        ));
+        pending.insert(request_id.to_owned(), exchange.clone());
+        Some(exchange)
     }
 
     async fn handle_start(self: &Arc<Self>, request: JsonRpcRequest) {
         let id = request.id;
-        let Some(params) = parse_params::<LlmInferenceHttpRequestStartRequest>(&request) else {
+        let Some(params) = parse_params::<LlmInferenceHttpRequestStartRequest>(request.params)
+        else {
             self.send_error(id, "invalid llmInference.httpRequestStart params")
                 .await;
             return;
@@ -1084,17 +1376,35 @@ impl CopilotRequestDispatcher {
 
         // Adopt any exchange a racing chunk already created — with its buffered
         // body — rather than dropping those frames.
-        let request_id = params.request_id.clone().into_inner();
-        let exchange = self.get_or_create_exchange(request_id.clone());
+        let request_id = params.request_id.as_ref();
+        let Some(exchange) = self.get_or_create_exchange(request_id) else {
+            self.send_error(
+                id,
+                &format!(
+                    "llmInference.httpRequestStart for request {request_id:?}, which already finished"
+                ),
+            )
+            .await;
+            return;
+        };
         exchange.set_context(params);
 
         let handler = self.handler.clone();
         let dispatcher = Arc::clone(self);
-        let exchange_for_task = exchange.clone();
+        let exchange_for_task = exchange;
         tokio::spawn(async move {
-            let result = drive_exchange(&exchange_for_task, &handler).await;
+            // Tokio isolates a panic to this task; catch it so the runtime
+            // still gets an answer for this request.
+            let result = AssertUnwindSafe(drive_exchange(&exchange_for_task, &handler))
+                .catch_unwind()
+                .await
+                .unwrap_or_else(|_| {
+                    Err(CopilotRequestError::message(
+                        "CopilotRequestHandler panicked",
+                    ))
+                });
             finalize_exchange(&exchange_for_task, result).await;
-            dispatcher.remove_pending(&request_id);
+            dispatcher.remove_pending(&exchange_for_task.request_id);
         });
 
         self.ack(id).await;
@@ -1102,7 +1412,8 @@ impl CopilotRequestDispatcher {
 
     async fn handle_chunk(&self, request: JsonRpcRequest) {
         let id = request.id;
-        let Some(params) = parse_params::<LlmInferenceHttpRequestChunkRequest>(&request) else {
+        let Some(params) = parse_params::<LlmInferenceHttpRequestChunkRequest>(request.params)
+        else {
             self.send_error(id, "invalid llmInference.httpRequestChunk params")
                 .await;
             return;
@@ -1110,14 +1421,18 @@ impl CopilotRequestDispatcher {
 
         // May arrive before the matching start frame; get-or-create so the body
         // is buffered, never lost.
-        let exchange = self.get_or_create_exchange(params.request_id.to_string());
-        apply_chunk(&exchange, &params);
+        // A frame for a finished request has nothing left to deliver to.
+        if let Some(exchange) = self.get_or_create_exchange(&params.request_id) {
+            apply_chunk(&exchange, params);
+        }
 
         self.ack(id).await;
     }
 
     fn remove_pending(&self, request_id: &str) {
-        self.pending.lock().remove(request_id);
+        let mut pending = self.pending.lock();
+        pending.remove(request_id);
+        self.finished.lock().add(request_id);
     }
 
     async fn ack(&self, id: u64) {
@@ -1144,7 +1459,7 @@ impl CopilotRequestDispatcher {
                 id,
                 result: None,
                 error: Some(crate::JsonRpcError {
-                    code: error_codes::INTERNAL_ERROR,
+                    code: error_codes::INTERNAL_ERROR.into(),
                     message: message.to_string(),
                     data: None,
                 }),
@@ -1155,7 +1470,7 @@ impl CopilotRequestDispatcher {
 
 /// Apply one body chunk to a pending request: route data into the body stream,
 /// or terminate it on `end` / `cancel`.
-fn apply_chunk(exchange: &CopilotRequestExchange, params: &LlmInferenceHttpRequestChunkRequest) {
+fn apply_chunk(exchange: &CopilotRequestExchange, params: LlmInferenceHttpRequestChunkRequest) {
     if params.cancel == Some(true) {
         exchange.push_cancel();
         return;
@@ -1171,9 +1486,9 @@ fn apply_chunk(exchange: &CopilotRequestExchange, params: &LlmInferenceHttpReque
                 }
             }
         } else {
-            params.data.clone().into_bytes()
+            params.data.into_bytes()
         };
-        exchange.push_chunk(decoded);
+        exchange.push_chunk(decoded, params.agent_invocation_id);
     }
 
     if params.end == Some(true) {
@@ -1181,11 +1496,10 @@ fn apply_chunk(exchange: &CopilotRequestExchange, params: &LlmInferenceHttpReque
     }
 }
 
-fn parse_params<T: serde::de::DeserializeOwned>(request: &JsonRpcRequest) -> Option<T> {
-    request
-        .params
-        .as_ref()
-        .and_then(|p| serde_json::from_value(p.clone()).ok())
+/// Deserialize a request's params by value, so their strings (the request body among them) move
+/// into `T`: deserializing from a borrow deep-clones the whole `Value` first.
+fn parse_params<T: serde::de::DeserializeOwned>(params: Option<serde_json::Value>) -> Option<T> {
+    params.and_then(|p| serde_json::from_value(p).ok())
 }
 
 /// Convert a wire header map into an [`http::HeaderMap`], skipping any entry the
@@ -1197,7 +1511,7 @@ fn headers_from_wire(wire: &HashMap<String, Vec<String>>) -> HeaderMap {
             continue;
         };
         for value in values {
-            let Ok(header_value) = HeaderValue::from_str(value) else {
+            let Ok(header_value) = HeaderValue::from_bytes(value.as_bytes()) else {
                 continue;
             };
             headers.append(header_name.clone(), header_value);
@@ -1220,3 +1534,9 @@ fn headers_to_wire(headers: &HeaderMap) -> HashMap<String, Vec<String>> {
     }
     wire
 }
+
+#[cfg(all(test, feature = "network-forwarding"))]
+mod tests;
+
+#[cfg(all(test, not(feature = "network-forwarding")))]
+mod local_runtime_tests;

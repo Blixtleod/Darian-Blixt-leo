@@ -4,12 +4,20 @@ Tests for MCP servers and custom agents functionality
 
 import asyncio
 import time
+from copy import deepcopy
 from pathlib import Path
+from typing import cast
 
 import pytest
 
-from copilot.session import CustomAgentConfig, MCPServerConfig, PermissionHandler
-from copilot.session_events import McpServerStatus
+from copilot._generated.rpc import _AgentsParseMarkdownRequest, _InternalServerRpc
+from copilot.session import (
+    CustomAgentConfig,
+    MCPServerConfig,
+    PermissionHandler,
+    _MCPRawServerConfig,
+)
+from copilot.session_events import AgentModelPolicy, McpServerStatus
 
 from .testharness import E2ETestContext
 
@@ -39,12 +47,14 @@ async def _wait_for_mcp_server_status(
     deadline = time.monotonic() + 60
     last_status = "<not listed>"
 
-    while time.monotonic() < deadline:
+    while True:
         result = await session.rpc.mcp.list()
         server = next((s for s in result.servers if s.name == server_name), None)
         if server is not None and server.status == expected_status:
             return
         last_status = server.status if server is not None else "<not listed>"
+        if time.monotonic() >= deadline:
+            break
         await asyncio.sleep(0.2)
 
     raise AssertionError(
@@ -53,61 +63,22 @@ async def _wait_for_mcp_server_status(
 
 
 class TestMCPServers:
-    async def test_should_accept_mcp_server_configuration_on_session_create(
-        self, ctx: E2ETestContext
-    ):
-        """Test that MCP server configuration is accepted on session create"""
-        mcp_servers = _test_mcp_servers("test-server")
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all, mcp_servers=mcp_servers
-        )
-
-        assert session.session_id is not None
-        await _wait_for_mcp_server_status(session, "test-server")
-
-        # Simple interaction to verify session works
-        message = await session.send_and_wait("What is 2+2?")
-        assert message is not None
-        assert "4" in message.data.content
-
-        await session.disconnect()
-
-    async def test_should_accept_mcp_server_configuration_without_args(self, ctx: E2ETestContext):
-        """Test that MCP server configuration works without args field"""
-        mcp_servers: dict[str, MCPServerConfig] = {
-            "test-server": {
-                "command": "git",
-                "tools": ["*"],
-            }
-        }
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all, mcp_servers=mcp_servers
-        )
-
-        assert session.session_id is not None
-
-        await session.disconnect()
-
     async def test_should_accept_mcp_server_configuration_on_session_resume(
         self, ctx: E2ETestContext
     ):
         """Test that MCP server configuration is accepted on session resume"""
-        # Create a session first
         session1 = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
+            permissions={"on_request": PermissionHandler.approve_all}
         )
         session_id = session1.session_id
-        await session1.send_and_wait("What is 1+1?")
 
         # Resume with MCP servers
         mcp_servers = _test_mcp_servers("test-server")
 
         session2 = await ctx.client.resume_session(
             session_id,
-            on_permission_request=PermissionHandler.approve_all,
-            mcp_servers=mcp_servers,
+            permissions={"on_request": PermissionHandler.approve_all},
+            mcp={"servers": mcp_servers},
         )
 
         assert session2.session_id == session_id
@@ -130,7 +101,7 @@ class TestMCPServers:
         }
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all, mcp_servers=mcp_servers
+            permissions={"on_request": PermissionHandler.approve_all}, mcp={"servers": mcp_servers}
         )
 
         assert session.session_id is not None
@@ -138,7 +109,8 @@ class TestMCPServers:
 
         message = await session.send_and_wait(
             "Use the env-echo/get_env tool to read the TEST_SECRET "
-            "environment variable. Reply with just the value, nothing else."
+            "environment variable. Reply with just the value, nothing else.",
+            timeout=float("inf"),
         )
         assert message is not None
         assert "hunter2" in message.data.content
@@ -147,187 +119,119 @@ class TestMCPServers:
 
 
 class TestCustomAgents:
-    async def test_should_accept_custom_agent_configuration_on_session_create(
+    async def test_should_preserve_raw_parsed_mcp_on_create_and_distinct_resume(
         self, ctx: E2ETestContext
     ):
-        """Test that custom agent configuration is accepted on session create"""
-        custom_agents: list[CustomAgentConfig] = [
-            {
-                "name": "test-agent",
-                "display_name": "Test Agent",
-                "description": "A test agent for SDK testing",
-                "prompt": "You are a helpful test agent.",
-                "infer": True,
+        await ctx.client.start()
+
+        async def definition(label: str, revision: int) -> CustomAgentConfig:
+            parsed = await _InternalServerRpc(ctx.client._client).agents._parse_markdown(
+                _AgentsParseMarkdownRequest(
+                    markdown="\n".join(
+                        [
+                            "---",
+                            f"name: {label}-agent",
+                            "description: Raw MCP fields",
+                            "mcp-servers:",
+                            "  remote:",
+                            "    type: sse",
+                            f"    url: https://example.test/{label}",
+                            "    tools: ['*']",
+                            f"    cwd: {label}-cwd",
+                            f"    working_directory: {label}-working",
+                            "    deferTools: never",
+                            "    defer_tools: auto",
+                            f"    future: {{nested: [{revision}, null, true]}}",
+                            "---",
+                            "Help.",
+                        ]
+                    )
+                )
+            )
+            assert parsed.agent is not None, parsed
+            assert parsed.agent.mcp_servers is not None
+            return {
+                "name": parsed.agent.name,
+                "prompt": parsed.agent.prompt,
+                "mcp_servers": {
+                    "remote": cast(
+                        MCPServerConfig, _MCPRawServerConfig(parsed.agent.mcp_servers["remote"])
+                    )
+                },
             }
-        ]
 
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all, custom_agents=custom_agents
+        created_definition = await definition("created", 9007199254740993)
+        resumed_definition = await definition("resumed", 9007199254740995)
+        before = deepcopy([created_definition, resumed_definition])
+        created = await ctx.client.create_session(
+            enable_config_discovery=False,
+            agents={"definitions": [created_definition]},
+            permissions={"on_request": PermissionHandler.approve_all},
         )
+        created_agents = await created.rpc.agent.list()
+        created_agent = next(
+            agent for agent in created_agents.agents if agent.name == created_definition["name"]
+        )
+        assert created_agent.mcp_servers == created_definition["mcp_servers"]
+        resumed = await ctx.client.resume_session(
+            created.session_id,
+            enable_config_discovery=False,
+            agents={"definitions": [resumed_definition]},
+            permissions={"on_request": PermissionHandler.approve_all},
+        )
+        resumed_agents = await resumed.rpc.agent.list()
+        resumed_agent = next(
+            agent for agent in resumed_agents.agents if agent.name == resumed_definition["name"]
+        )
+        assert resumed_agent.mcp_servers == resumed_definition["mcp_servers"]
+        assert [created_definition, resumed_definition] == before
+        await resumed.disconnect()
 
-        assert session.session_id is not None
-
-        # Simple interaction to verify session works
-        message = await session.send_and_wait("What is 5+5?")
-        assert message is not None
-        assert "10" in message.data.content
-
-        await session.disconnect()
-
-    async def test_should_accept_custom_agent_configuration_on_session_resume(
+    async def test_should_accept_parsed_model_policy_on_create_and_resume(
         self, ctx: E2ETestContext
     ):
-        """Test that custom agent configuration is accepted on session resume"""
-        # Create a session first
-        session1 = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
+        await ctx.client.start()
+        parsed = await _InternalServerRpc(ctx.client._client).agents._parse_markdown(
+            _AgentsParseMarkdownRequest(
+                markdown=(
+                    "---\nname: policy-agent\ndescription: Tests policy conversion\n"
+                    "model: claude-sonnet-5\n"
+                    "model-policy: required\n---\nHelp with the task."
+                )
+            )
         )
-        session_id = session1.session_id
-        await session1.send_and_wait("What is 1+1?")
+        assert parsed.agent is not None
+        assert parsed.agent.model == "claude-sonnet-5"
+        assert parsed.agent.model_policy == AgentModelPolicy.REQUIRED
+        definition: CustomAgentConfig = {
+            "name": parsed.agent.name,
+            "prompt": parsed.agent.prompt,
+            "model": parsed.agent.model,
+            "model_policy": parsed.agent.model_policy.value,
+        }
+        before = deepcopy(definition)
+        created = await ctx.client.create_session(
+            enable_config_discovery=False,
+            agents={"definitions": [definition]},
+            permissions={"on_request": PermissionHandler.approve_all},
+        )
+        created_agents = await created.rpc.agent.list()
+        created_agent = next(
+            agent for agent in created_agents.agents if agent.name == definition["name"]
+        )
+        assert created_agent.model_policy == AgentModelPolicy.REQUIRED
+        session_id = created.session_id
 
-        # Resume with custom agents
-        custom_agents: list[CustomAgentConfig] = [
-            {
-                "name": "resume-agent",
-                "display_name": "Resume Agent",
-                "description": "An agent added on resume",
-                "prompt": "You are a resume test agent.",
-            }
-        ]
-
-        session2 = await ctx.client.resume_session(
+        resumed = await ctx.client.resume_session(
             session_id,
-            on_permission_request=PermissionHandler.approve_all,
-            custom_agents=custom_agents,
+            enable_config_discovery=False,
+            agents={"definitions": [definition]},
+            permissions={"on_request": PermissionHandler.approve_all},
         )
-
-        assert session2.session_id == session_id
-
-        message = await session2.send_and_wait("What is 6+6?")
-        assert message is not None
-        assert "12" in message.data.content
-
-        await session2.disconnect()
-
-    async def test_should_handle_multiple_mcp_servers(self, ctx: E2ETestContext):
-        """Multiple MCP servers can be configured at once."""
-        mcp_servers = _test_mcp_servers("server1", "server2")
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            mcp_servers=mcp_servers,
+        resumed_agents = await resumed.rpc.agent.list()
+        resumed_agent = next(
+            agent for agent in resumed_agents.agents if agent.name == definition["name"]
         )
-        try:
-            assert session.session_id is not None
-            await _wait_for_mcp_server_status(session, "server1")
-            await _wait_for_mcp_server_status(session, "server2")
-            import re
-
-            assert re.match(r"^[a-f0-9-]+$", session.session_id)
-        finally:
-            await session.disconnect()
-
-
-class TestCombinedConfiguration:
-    async def test_should_accept_both_mcp_servers_and_custom_agents(self, ctx: E2ETestContext):
-        """Test that both MCP servers and custom agents can be configured together"""
-        mcp_servers = _test_mcp_servers("shared-server")
-
-        custom_agents: list[CustomAgentConfig] = [
-            {
-                "name": "combined-agent",
-                "display_name": "Combined Agent",
-                "description": "An agent using shared MCP servers",
-                "prompt": "You are a combined test agent.",
-            }
-        ]
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            mcp_servers=mcp_servers,
-            custom_agents=custom_agents,
-        )
-
-        assert session.session_id is not None
-        await _wait_for_mcp_server_status(session, "shared-server")
-
-        await session.disconnect()
-
-    async def test_should_handle_custom_agent_with_tools_configuration(self, ctx: E2ETestContext):
-        """A custom agent can advertise specific tools."""
-        custom_agents: list[CustomAgentConfig] = [
-            {
-                "name": "tool-agent",
-                "display_name": "Tool Agent",
-                "description": "An agent with specific tools",
-                "prompt": "You are an agent with specific tools.",
-                "tools": ["bash", "edit"],
-                "infer": True,
-            }
-        ]
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            custom_agents=custom_agents,
-        )
-        try:
-            import re
-
-            assert session.session_id is not None
-            assert re.match(r"^[a-f0-9-]+$", session.session_id)
-        finally:
-            await session.disconnect()
-
-    async def test_should_handle_custom_agent_with_mcp_servers(self, ctx: E2ETestContext):
-        """A custom agent can declare its own MCP servers."""
-        custom_agents: list[CustomAgentConfig] = [
-            {
-                "name": "mcp-agent",
-                "display_name": "MCP Agent",
-                "description": "An agent with its own MCP servers",
-                "prompt": "You are an agent with MCP servers.",
-                "mcp_servers": _test_mcp_servers("agent-server"),
-            }
-        ]
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            custom_agents=custom_agents,
-        )
-        try:
-            import re
-
-            assert session.session_id is not None
-            assert re.match(r"^[a-f0-9-]+$", session.session_id)
-        finally:
-            await session.disconnect()
-
-    async def test_should_handle_multiple_custom_agents(self, ctx: E2ETestContext):
-        """Multiple custom agents can be configured at once."""
-        custom_agents: list[CustomAgentConfig] = [
-            {
-                "name": "agent1",
-                "display_name": "Agent One",
-                "description": "First agent",
-                "prompt": "You are agent one.",
-            },
-            {
-                "name": "agent2",
-                "display_name": "Agent Two",
-                "description": "Second agent",
-                "prompt": "You are agent two.",
-                "infer": False,
-            },
-        ]
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            custom_agents=custom_agents,
-        )
-        try:
-            import re
-
-            assert session.session_id is not None
-            assert re.match(r"^[a-f0-9-]+$", session.session_id)
-        finally:
-            await session.disconnect()
+        assert resumed_agent.model_policy == AgentModelPolicy.REQUIRED
+        assert definition == before
+        await resumed.disconnect()

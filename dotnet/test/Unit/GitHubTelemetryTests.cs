@@ -2,36 +2,112 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
-#if NET8_0_OR_GREATER
+#if NET
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Xunit;
 
-using GitHub.Copilot.Rpc;
+using Microsoft.Copilot.Rpc;
 
-namespace GitHub.Copilot.Test.Unit;
+namespace Microsoft.Copilot.Test.Unit;
 
-#pragma warning disable GHCP001 // GitHub telemetry forwarding is experimental.
+#pragma warning disable MCPSDK001 // GitHub telemetry forwarding is experimental.
 
 public sealed class GitHubTelemetryTests
 {
+    [Fact]
+    public async Task Connect_Forwards_Entra_Configuration()
+    {
+        await using var server = await FakeTelemetryServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            Entra = new EntraAuthOptions { ClientId = "host-entra-client", MatsAppName = "TestHost", OneAuthApplicationId = "host-native-descriptor" },
+        });
+        await client.StartAsync();
+
+        var parameters = server.LastConnectParams
+            ?? throw new InvalidOperationException("connect was not captured.");
+        Assert.Equal("host-entra-client", parameters.GetProperty("entra").GetProperty("clientId").GetString());
+        Assert.Equal("TestHost", parameters.GetProperty("entra").GetProperty("matsAppName").GetString());
+        Assert.Equal("host-native-descriptor", parameters.GetProperty("entra").GetProperty("oneAuthApplicationId").GetString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    public async Task BuiltinPluginDirectories_Default_Or_Empty_Does_Not_Call_Rpc(bool useEmpty)
+    {
+        await using var server = await FakeTelemetryServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            Plugins = new ClientPluginOptions { BuiltinDirectories = useEmpty ? [] : null }
+        });
+
+        await client.StartAsync();
+
+        Assert.Equal(0, server.BuiltinPluginSetCount);
+    }
+
+    [Fact]
+    public async Task BuiltinPluginDirectories_Are_Set_Once_Before_Start_Completes()
+    {
+        var paths = new[]
+        {
+            Path.GetFullPath(Path.Join("plugins", "core")),
+            Path.GetFullPath(Path.Join("plugins", "github")),
+        };
+        await using var server = await FakeTelemetryServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            Plugins = new ClientPluginOptions { BuiltinDirectories = paths }
+        });
+
+        await client.StartAsync();
+
+        Assert.Equal(1, server.BuiltinPluginSetCount);
+        var payload = server.LastBuiltinPluginParams
+            ?? throw new InvalidOperationException("plugins.builtin.set was not captured.");
+        Assert.Collection(
+            payload.GetProperty("paths").EnumerateArray(),
+            value => Assert.Equal(paths[0], value.GetString()),
+            value => Assert.Equal(paths[1], value.GetString()));
+    }
+
+    [Fact]
+    public void BuiltinPluginDirectories_Reject_Relative_Paths()
+    {
+        var exception = Assert.Throws<ArgumentException>(() => new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Plugins = new ClientPluginOptions { BuiltinDirectories = ["plugins/core"] }
+        }));
+
+        Assert.Contains("absolute paths", exception.Message);
+    }
+
     [Fact]
     public async Task CreateSession_Opts_Into_Forwarding_When_Handler_Provided()
     {
         await using var server = await FakeTelemetryServer.StartAsync();
         await using var client = new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForUri(server.Url),
-            OnGitHubTelemetry = _ => Task.CompletedTask,
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            GitHub = new ClientGitHubOptions { OnTelemetry = _ => Task.CompletedTask }
         });
         await client.StartAsync();
 
-        await client.CreateSessionAsync(new SessionConfig { OnPermissionRequest = PermissionHandler.ApproveAll });
+        await client.CreateSessionAsync(new CreateSessionOptions { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
         var createParams = server.LastCreateParams ?? throw new InvalidOperationException("session.create was not captured.");
-        Assert.True(createParams.TryGetProperty("enableGitHubTelemetryForwarding", out var flag));
+        Assert.True(createParams.GetProperty("github").TryGetProperty("telemetryForwarding", out var flag));
         Assert.True(flag.GetBoolean());
     }
 
@@ -41,15 +117,16 @@ public sealed class GitHubTelemetryTests
         await using var server = await FakeTelemetryServer.StartAsync();
         await using var client = new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForUri(server.Url),
-            OnGitHubTelemetry = _ => Task.CompletedTask,
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            GitHub = new ClientGitHubOptions { OnTelemetry = _ => Task.CompletedTask }
         });
         await client.StartAsync();
 
-        await client.ResumeSessionAsync("session-1", new ResumeSessionConfig { OnPermissionRequest = PermissionHandler.ApproveAll });
+        await client.ResumeSessionAsync("session-1", new ResumeSessionOptions { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
         var resumeParams = server.LastResumeParams ?? throw new InvalidOperationException("session.resume was not captured.");
-        Assert.True(resumeParams.TryGetProperty("enableGitHubTelemetryForwarding", out var flag));
+        Assert.True(resumeParams.GetProperty("github").TryGetProperty("telemetryForwarding", out var flag));
         Assert.True(flag.GetBoolean());
     }
 
@@ -59,8 +136,9 @@ public sealed class GitHubTelemetryTests
         await using var server = await FakeTelemetryServer.StartAsync();
         await using var client = new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForUri(server.Url),
-            OnGitHubTelemetry = _ => Task.CompletedTask,
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            GitHub = new ClientGitHubOptions { OnTelemetry = _ => Task.CompletedTask }
         });
         await client.StartAsync();
 
@@ -75,7 +153,8 @@ public sealed class GitHubTelemetryTests
         await using var server = await FakeTelemetryServer.StartAsync();
         await using var client = new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForUri(server.Url),
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
         });
         await client.StartAsync();
 
@@ -84,6 +163,80 @@ public sealed class GitHubTelemetryTests
         Assert.True(
             !present || flag.ValueKind == JsonValueKind.Null,
             "connect request should omit enableGitHubTelemetryForwarding (or send null) when no handler is registered");
+        Assert.Equal(
+            ["agent", "client", "shell"],
+            connectParams.GetProperty("supportedTaskKinds").EnumerateArray().Select(kind => kind.GetString()));
+        Assert.False(connectParams.TryGetProperty("clientInfo", out _));
+    }
+
+    [Fact]
+    public async Task Connect_Forwards_Declared_ClientInfo()
+    {
+        await using var server = await FakeTelemetryServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            ClientInfo = new CopilotClientInfo
+            {
+                ApplicationName = "acme-developer-portal",
+                ApplicationVersion = "2.4.0",
+                IntegrationName = "copilot-assistant",
+                IntegrationVersion = "1.5.0",
+            }
+        });
+        await client.StartAsync();
+
+        var connectParams = server.LastConnectParams ?? throw new InvalidOperationException("connect was not captured.");
+        Assert.True(connectParams.TryGetProperty("clientInfo", out var clientInfo));
+        Assert.Equal("acme-developer-portal", clientInfo.GetProperty("editorName").GetString());
+        Assert.Equal("2.4.0", clientInfo.GetProperty("editorVersion").GetString());
+        Assert.Equal("copilot-assistant", clientInfo.GetProperty("extensionName").GetString());
+        Assert.Equal("1.5.0", clientInfo.GetProperty("extensionVersion").GetString());
+    }
+
+    [Fact]
+    public async Task Connect_Omits_Empty_ClientInfo_Fields()
+    {
+        await using var server = await FakeTelemetryServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            ClientInfo = new CopilotClientInfo { ApplicationName = "example-app", ApplicationVersion = "" }
+        });
+        await client.StartAsync();
+
+        var connectParams = server.LastConnectParams ?? throw new InvalidOperationException("connect was not captured.");
+        Assert.True(connectParams.TryGetProperty("clientInfo", out var clientInfo));
+        Assert.Equal("example-app", clientInfo.GetProperty("editorName").GetString());
+        Assert.False(clientInfo.TryGetProperty("editorVersion", out _));
+        Assert.False(clientInfo.TryGetProperty("extensionName", out _));
+        Assert.False(clientInfo.TryGetProperty("extensionVersion", out _));
+    }
+
+    [Fact]
+    public async Task Connect_Omits_All_Empty_ClientInfo()
+    {
+        await using var server = await FakeTelemetryServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            ClientInfo = new CopilotClientInfo
+            {
+                ApplicationName = "",
+                ApplicationVersion = "",
+                IntegrationName = "",
+                IntegrationVersion = "",
+            }
+        });
+        await client.StartAsync();
+
+        var connectParams = server.LastConnectParams ?? throw new InvalidOperationException("connect was not captured.");
+        Assert.False(
+            connectParams.TryGetProperty("clientInfo", out _),
+            "connect request should omit an all-empty clientInfo");
     }
 
     [Fact]
@@ -92,14 +245,15 @@ public sealed class GitHubTelemetryTests
         await using var server = await FakeTelemetryServer.StartAsync();
         await using var client = new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForUri(server.Url),
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
         });
         await client.StartAsync();
 
-        await client.CreateSessionAsync(new SessionConfig { OnPermissionRequest = PermissionHandler.ApproveAll });
+        await client.CreateSessionAsync(new CreateSessionOptions { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
         var createParams = server.LastCreateParams ?? throw new InvalidOperationException("session.create was not captured.");
-        var optedIn = createParams.TryGetProperty("enableGitHubTelemetryForwarding", out var flag)
+        var optedIn = createParams.GetProperty("github").TryGetProperty("telemetryForwarding", out var flag)
             && flag.ValueKind == JsonValueKind.True;
         Assert.False(optedIn);
     }
@@ -112,12 +266,16 @@ public sealed class GitHubTelemetryTests
         await using var server = await FakeTelemetryServer.StartAsync();
         await using var client = new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForUri(server.Url),
-            OnGitHubTelemetry = notification =>
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            GitHub = new ClientGitHubOptions
+            {
+                OnTelemetry = notification =>
             {
                 received.TrySetResult(notification);
                 return Task.CompletedTask;
-            },
+            }
+            }
         });
         await client.StartAsync();
 
@@ -134,7 +292,7 @@ public sealed class GitHubTelemetryTests
             },
         });
 
-        var notification = await received.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var notification = await received.Task;
         Assert.Equal("session-1", notification.SessionId);
         Assert.False(notification.Restricted);
         Assert.Equal("tool_call_executed", notification.Event.Kind);
@@ -151,12 +309,16 @@ public sealed class GitHubTelemetryTests
         await using var server = await FakeTelemetryServer.StartAsync();
         await using var client = new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForUri(server.Url),
-            OnGitHubTelemetry = notification =>
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+            GitHub = new ClientGitHubOptions
+            {
+                OnTelemetry = notification =>
             {
                 received.TrySetResult(notification);
                 return Task.CompletedTask;
-            },
+            }
+            }
         });
         await client.StartAsync();
 
@@ -181,7 +343,7 @@ public sealed class GitHubTelemetryTests
             },
         });
 
-        var notification = await received.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var notification = await received.Task;
         Assert.True(notification.Restricted);
 
         var clientInfo = notification.Event.Client;
@@ -199,19 +361,16 @@ public sealed class GitHubTelemetryTests
         await using var server = await FakeTelemetryServer.StartAsync();
         await using var client = new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForUri(server.Url),
             Mode = CopilotClientMode.Empty,
-            BaseDirectory = Path.GetTempPath(),
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
         });
         await client.StartAsync();
 
-        await client.CreateSessionAsync(new SessionConfig
-        {
-            AvailableTools = new ToolSet().AddBuiltIn(BuiltInTools.Isolated).ToList(),
-        });
+        await client.CreateSessionAsync(new CreateSessionOptions
+        { Tools = new SessionToolOptions { AvailableTools = new ToolSet().AddBuiltIn(BuiltInTools.Isolated).ToList() } });
 
         var createParams = server.LastCreateParams ?? throw new InvalidOperationException("session.create was not captured.");
-        Assert.True(createParams.TryGetProperty("isExperimentalMode", out var flag));
+        Assert.True(createParams.GetProperty("experiments").TryGetProperty("enableExperimentalMode", out var flag));
         Assert.False(flag.GetBoolean());
     }
 
@@ -221,19 +380,16 @@ public sealed class GitHubTelemetryTests
         await using var server = await FakeTelemetryServer.StartAsync();
         await using var client = new CopilotClient(new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForUri(server.Url),
             Mode = CopilotClientMode.Empty,
-            BaseDirectory = Path.GetTempPath(),
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
         });
         await client.StartAsync();
 
-        await client.ResumeSessionAsync("session-1", new ResumeSessionConfig
-        {
-            AvailableTools = new ToolSet().AddBuiltIn(BuiltInTools.Isolated).ToList(),
-        });
+        await client.ResumeSessionAsync("session-1", new ResumeSessionOptions
+        { Tools = new SessionToolOptions { AvailableTools = new ToolSet().AddBuiltIn(BuiltInTools.Isolated).ToList() } });
 
         var resumeParams = server.LastResumeParams ?? throw new InvalidOperationException("session.resume was not captured.");
-        Assert.True(resumeParams.TryGetProperty("isExperimentalMode", out var flag));
+        Assert.True(resumeParams.GetProperty("experiments").TryGetProperty("enableExperimentalMode", out var flag));
         Assert.False(flag.GetBoolean());
     }
 
@@ -251,20 +407,18 @@ public sealed class GitHubTelemetryTests
             _serverTask = RunAsync();
         }
 
-        public string Url
-        {
-            get
-            {
-                var endpoint = (IPEndPoint)_listener.LocalEndpoint;
-                return $"http://127.0.0.1:{endpoint.Port}";
-            }
-        }
+        public string Host => ((IPEndPoint)_listener.LocalEndpoint).Address.ToString();
+        public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
         public JsonElement? LastCreateParams { get; private set; }
 
         public JsonElement? LastResumeParams { get; private set; }
 
         public JsonElement? LastConnectParams { get; private set; }
+
+        public JsonElement? LastBuiltinPluginParams { get; private set; }
+
+        public int BuiltinPluginSetCount { get; private set; }
 
         public static Task<FakeTelemetryServer> StartAsync()
         {
@@ -274,6 +428,9 @@ public sealed class GitHubTelemetryTests
         }
 
         public async Task SendGitHubTelemetryEventAsync(Dictionary<string, object?> notificationParams)
+            => await SendNotificationAsync("gitHubTelemetry.event", notificationParams);
+
+        public async Task SendNotificationAsync(string method, Dictionary<string, object?> notificationParams)
         {
             var stream = await _connected.Task.WaitAsync(_cts.Token);
 
@@ -283,7 +440,7 @@ public sealed class GitHubTelemetryTests
             await WriteMessageAsync(stream, new Dictionary<string, object?>
             {
                 ["jsonrpc"] = "2.0",
-                ["method"] = "gitHubTelemetry.event",
+                ["method"] = method,
                 ["params"] = notificationParams,
             }, _cts.Token);
         }
@@ -347,12 +504,14 @@ public sealed class GitHubTelemetryTests
             object? result = method switch
             {
                 "connect" => CaptureConnect(request),
+                "plugins.builtin.set" => CaptureBuiltinPluginDirectories(request),
                 "session.create" => CaptureCreate(request),
                 "session.resume" => CaptureResume(request),
                 "session.send" => new Dictionary<string, object?> { ["messageId"] = "message-1" },
-                "session.destroy" => new Dictionary<string, object?>(),
+                "session.detach" => new Dictionary<string, object?> { ["success"] = true },
                 "session.options.update" => new Dictionary<string, object?> { ["success"] = true },
                 "runtime.shutdown" => new Dictionary<string, object?>(),
+                "ping" => new Dictionary<string, object?> { ["message"] = "callback", ["timestamp"] = "2026-01-01T00:00:00Z" },
                 _ => throw new InvalidOperationException($"Unexpected RPC method '{method}'."),
             };
 
@@ -370,9 +529,16 @@ public sealed class GitHubTelemetryTests
             return new Dictionary<string, object?>
             {
                 ["ok"] = true,
-                ["protocolVersion"] = 3,
+                ["protocolVersion"] = 4,
                 ["version"] = "test",
             };
+        }
+
+        private Dictionary<string, object?> CaptureBuiltinPluginDirectories(JsonElement request)
+        {
+            BuiltinPluginSetCount++;
+            LastBuiltinPluginParams = request.TryGetProperty("params", out var p) ? p.Clone() : null;
+            return new Dictionary<string, object?>();
         }
 
         private Dictionary<string, object?> CaptureCreate(JsonElement request)
@@ -523,5 +689,5 @@ public sealed class GitHubTelemetryTests
     }
 }
 
-#pragma warning restore GHCP001
+#pragma warning restore MCPSDK001
 #endif

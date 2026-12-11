@@ -10,8 +10,11 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 
-use crate::generated::api_types::CanvasAction;
+use crate::Client;
+use crate::generated::api_types::{CanvasAction, CanvasHostContext};
+use crate::types::SessionId;
 
 /// JSON Schema object used for canvas inputs and canvas-scoped tools.
 ///
@@ -126,22 +129,215 @@ impl CanvasError {
 /// </div>
 pub type CanvasResult<T> = Result<T, CanvasError>;
 
+/// Narrow, cloneable live session handle passed to [`CanvasHandler`] callbacks.
+///
+/// Available even during rehydration before
+/// [`Client::resume_session`](crate::Client::resume_session) returns the owned
+/// [`Session`](crate::session::Session) value. Prefer using this handle over
+/// storing a `Session` in external state filled after `resume_session` returns.
+///
+/// This type is intentionally minimal — it provides the session identity
+/// ([`id`](Self::id)), typed session RPCs ([`rpc`](Self::rpc)), live event
+/// subscriptions ([`subscribe`](Self::subscribe)), and shutdown notification
+/// ([`cancellation_token`](Self::cancellation_token)) rather than mirroring the
+/// full [`Session`](crate::session::Session) API. Rust hosts that need the full
+/// `Session` surface should use the `Session` returned by `create_session` /
+/// `resume_session`.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Clone)]
+pub struct CanvasSession {
+    id: SessionId,
+    client: Client,
+    shutdown: CancellationToken,
+    event_tx: crate::event_queue::WeakEventSender,
+}
+
+impl std::fmt::Debug for CanvasSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CanvasSession")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl crate::session::SessionRpcTarget for CanvasSession {
+    fn id(&self) -> &SessionId {
+        &self.id
+    }
+
+    fn client(&self) -> &Client {
+        &self.client
+    }
+}
+
+impl CanvasSession {
+    pub(crate) fn new(
+        id: SessionId,
+        client: Client,
+        shutdown: CancellationToken,
+        event_tx: crate::event_queue::WeakEventSender,
+    ) -> Self {
+        Self {
+            id,
+            client,
+            shutdown,
+            event_tx,
+        }
+    }
+
+    /// Session ID assigned by the CLI.
+    pub fn id(&self) -> &SessionId {
+        &self.id
+    }
+
+    /// Underlying [`Client`] handle for issuing client or session RPCs.
+    pub fn client(&self) -> &Client {
+        &self.client
+    }
+
+    /// Typed session-scoped JSON-RPC namespace (`session.*`).
+    pub fn rpc(&self) -> crate::generated::rpc::SessionRpc<'_> {
+        crate::generated::rpc::SessionRpc { session: self }
+    }
+
+    /// Child [`CancellationToken`] that fires when this session shuts down.
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.shutdown.child_token()
+    }
+
+    /// Subscribe to live events emitted for this session.
+    ///
+    /// Subscribes to an unbounded live event queue without claiming the
+    /// session owner's one-shot resume bootstrap queue.
+    pub fn subscribe(&self) -> crate::subscription::EventSubscription {
+        let connection_closed = self.client.inner.rpc.connection_closed_token();
+        if self.shutdown.is_cancelled() || connection_closed.is_cancelled() {
+            return crate::subscription::EventSubscription::closed();
+        }
+        let Some(event_tx) = self.event_tx.upgrade() else {
+            return crate::subscription::EventSubscription::closed();
+        };
+        crate::subscription::EventSubscription::new(event_tx.subscribe()).with_force_stop(
+            self.client.inner.force_stop_requested.clone(),
+            &self.client.inner.session_subscriptions,
+        )
+    }
+}
+
+/// Context passed to [`CanvasHandler::on_open`].
+///
+/// Provides [`session`](Self::session) as the guaranteed live session handle
+/// during rehydration and live calls, and hoists
+/// [`working_directory`](Self::working_directory) to the top level.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Clone, Debug)]
+pub struct CanvasOpenContext {
+    /// Target session identifier.
+    pub session_id: SessionId,
+    /// Owning provider identifier.
+    pub extension_id: String,
+    /// Provider-local canvas identifier.
+    pub canvas_id: String,
+    /// Stable caller-supplied canvas instance identifier.
+    pub instance_id: String,
+    /// Canvas open input.
+    pub input: Option<Value>,
+    /// Host context supplied by the runtime.
+    pub host: Option<CanvasHostContext>,
+    /// Session working directory supplied by the runtime.
+    pub working_directory: Option<String>,
+    /// Guaranteed live session handle for this canvas callback.
+    pub session: CanvasSession,
+}
+
+/// Context passed to [`CanvasHandler::on_close`].
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Clone, Debug)]
+pub struct CanvasCloseContext {
+    /// Target session identifier.
+    pub session_id: SessionId,
+    /// Owning provider identifier.
+    pub extension_id: String,
+    /// Provider-local canvas identifier.
+    pub canvas_id: String,
+    /// Canvas instance identifier.
+    pub instance_id: String,
+    /// Host context supplied by the runtime.
+    pub host: Option<CanvasHostContext>,
+    /// Session working directory supplied by the runtime.
+    pub working_directory: Option<String>,
+    /// Guaranteed live session handle for this canvas callback.
+    pub session: CanvasSession,
+}
+
+/// Context passed to [`CanvasHandler::on_action`].
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Clone, Debug)]
+pub struct CanvasActionContext {
+    /// Target session identifier.
+    pub session_id: SessionId,
+    /// Owning provider identifier.
+    pub extension_id: String,
+    /// Provider-local canvas identifier.
+    pub canvas_id: String,
+    /// Canvas instance identifier.
+    pub instance_id: String,
+    /// Action name to invoke.
+    pub action_name: String,
+    /// Action input.
+    pub input: Option<Value>,
+    /// Host context supplied by the runtime.
+    pub host: Option<CanvasHostContext>,
+    /// Session working directory supplied by the runtime.
+    pub working_directory: Option<String>,
+    /// Guaranteed live session handle for this canvas callback.
+    pub session: CanvasSession,
+}
+
 /// Provider-side canvas lifecycle handler.
 ///
 /// <div class="warning">
 ///
-/// **Experimental.** This trait is part of an experimental wire-protocol surface
+/// **Experimental.** This type is part of an experimental wire-protocol surface
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
 ///
 /// A session installs a single [`CanvasHandler`] (via
-/// [`SessionConfig::with_canvas_handler`](crate::types::SessionConfig::with_canvas_handler)).
+/// [`SessionCanvasOptions::with_handler`](crate::types::SessionCanvasOptions::with_handler)).
 /// The handler receives every inbound `canvas.open` / `canvas.close` /
 /// `canvas.action.invoke` JSON-RPC request the runtime issues for this
 /// session and decides — typically by inspecting
-/// [`CanvasProviderOpenRequest::canvas_id`](crate::rpc::CanvasProviderOpenRequest::canvas_id)
-/// — which application-side canvas should handle the call.
+/// [`CanvasOpenContext::canvas_id`] — which application-side canvas should
+/// handle the call.
+///
+/// Prefer [`CanvasOpenContext::session`] over storing an owned `Session` in
+/// external state filled after `resume_session` returns, because rehydration
+/// can invoke `on_open` while `resume_session` is still in flight.
 ///
 /// The SDK does not maintain a per-canvas registry; multiplexing across
 /// declared canvases is the implementor's responsibility.
@@ -150,151 +346,25 @@ pub trait CanvasHandler: Send + Sync {
     /// Open a new canvas instance.
     async fn on_open(
         &self,
-        ctx: crate::generated::api_types::CanvasProviderOpenRequest,
+        ctx: CanvasOpenContext,
     ) -> CanvasResult<crate::generated::api_types::CanvasProviderOpenResult>;
 
     /// Handle a non-lifecycle action declared by the canvas.
-    async fn on_action(
-        &self,
-        _ctx: crate::generated::api_types::CanvasProviderInvokeActionRequest,
-    ) -> CanvasResult<Value> {
+    ///
+    /// The returned value is sent to the model as the `invoke_canvas_action`
+    /// tool result. To return text and images, as tool handlers do, serialize a
+    /// [`ToolResultExpanded`](crate::types::ToolResultExpanded) (with
+    /// `binary_results_for_llm`) into the returned value; any other value is
+    /// rendered to the model as JSON text.
+    async fn on_action(&self, _ctx: CanvasActionContext) -> CanvasResult<Value> {
         Err(CanvasError::no_handler())
     }
 
     /// Canvas was closed by the user or agent.
-    async fn on_close(
-        &self,
-        _ctx: crate::generated::api_types::CanvasProviderCloseRequest,
-    ) -> CanvasResult<()> {
+    async fn on_close(&self, _ctx: CanvasCloseContext) -> CanvasResult<()> {
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-    use crate::generated::api_types::{
-        CanvasProviderInvokeActionRequest, CanvasProviderOpenRequest, CanvasProviderOpenResult,
-    };
-    use crate::types::SessionId;
-
-    struct EchoHandler;
-
-    #[async_trait]
-    impl CanvasHandler for EchoHandler {
-        async fn on_open(
-            &self,
-            ctx: CanvasProviderOpenRequest,
-        ) -> CanvasResult<CanvasProviderOpenResult> {
-            Ok(CanvasProviderOpenResult {
-                url: Some(format!("https://example.test/{}", ctx.canvas_id)),
-                title: Some("Echo".to_string()),
-                status: Some("ready".to_string()),
-            })
-        }
-
-        async fn on_action(&self, ctx: CanvasProviderInvokeActionRequest) -> CanvasResult<Value> {
-            Ok(json!({ "echoed": ctx.action_name, "input": ctx.input }))
-        }
-    }
-
-    #[test]
-    fn declaration_serializes_camel_case_and_skips_none() {
-        let decl = CanvasDeclaration {
-            id: "counter".to_string(),
-            display_name: "Counter".to_string(),
-            description: "Count things".to_string(),
-            input_schema: None,
-            actions: Some(vec![CanvasAction {
-                name: "increment".to_string(),
-                description: Some("bump".to_string()),
-                input_schema: None,
-            }]),
-        };
-
-        let value = serde_json::to_value(&decl).unwrap();
-
-        assert_eq!(value["id"], "counter");
-        assert_eq!(value["displayName"], "Counter");
-        assert_eq!(value["description"], "Count things");
-        assert_eq!(value["actions"][0]["name"], "increment");
-    }
-
-    #[tokio::test]
-    async fn handler_on_open_returns_response() {
-        let handler = EchoHandler;
-        let response = handler
-            .on_open(CanvasProviderOpenRequest {
-                session_id: SessionId::from("s1"),
-                extension_id: "project:echo".to_string(),
-                canvas_id: "echo".to_string(),
-                instance_id: "echo-1".to_string(),
-                input: Some(json!({ "x": 1 })),
-                host: None,
-                session: None,
-            })
-            .await
-            .unwrap();
-
-        assert_eq!(response.url.as_deref(), Some("https://example.test/echo"));
-        assert_eq!(response.title.as_deref(), Some("Echo"));
-        assert_eq!(response.status.as_deref(), Some("ready"));
-    }
-
-    #[tokio::test]
-    async fn handler_on_action_returns_value() {
-        let handler = EchoHandler;
-        let result = handler
-            .on_action(CanvasProviderInvokeActionRequest {
-                session_id: SessionId::from("s1"),
-                extension_id: "project:echo".to_string(),
-                canvas_id: "echo".to_string(),
-                instance_id: "inst-1".to_string(),
-                action_name: "shout".to_string(),
-                input: Some(json!("hi")),
-                host: None,
-                session: None,
-            })
-            .await
-            .unwrap();
-
-        assert_eq!(result["echoed"], "shout");
-        assert_eq!(result["input"], "hi");
-    }
-
-    #[tokio::test]
-    async fn default_on_action_returns_no_handler_error() {
-        struct OpenOnly;
-        #[async_trait]
-        impl CanvasHandler for OpenOnly {
-            async fn on_open(
-                &self,
-                _ctx: CanvasProviderOpenRequest,
-            ) -> CanvasResult<CanvasProviderOpenResult> {
-                Ok(CanvasProviderOpenResult {
-                    url: None,
-                    title: None,
-                    status: None,
-                })
-            }
-        }
-
-        let err = OpenOnly
-            .on_action(CanvasProviderInvokeActionRequest {
-                session_id: SessionId::from("s1"),
-                extension_id: "project:open-only".to_string(),
-                canvas_id: "x".to_string(),
-                instance_id: "x-1".to_string(),
-                action_name: "anything".to_string(),
-                input: Some(Value::Null),
-                host: None,
-                session: None,
-            })
-            .await
-            .unwrap_err();
-
-        assert_eq!(err.code, "canvas_action_no_handler");
-    }
-}
+mod tests;

@@ -1,3 +1,5 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+
 //! Tests for the build-time and runtime CLI provisioning path.
 //!
 //! Covers the `COPILOT_CLI_PATH` env override, the build-time-extracted
@@ -8,11 +10,25 @@
 
 use std::path::PathBuf;
 
-use github_copilot_sdk::{
-    CliProgram, Client, ClientOptions, ErrorKind, HAS_BUNDLED_CLI, install_bundled_cli,
+#[cfg(feature = "runtime")]
+use copilot_sdk::{CliProgram, ErrorKind, SpawnedProcessOptions};
+use copilot_sdk::{
+    Client, ClientOptions, HAS_BUNDLED_CLI, RuntimeConnection, install_bundled_cli,
+    install_bundled_runtime,
 };
+#[cfg(all(feature = "bundled-cli", has_bundled_cli))]
+use copilot_sdk::{CreateSessionOptions, OwnedRuntimeOptions};
+#[cfg(any(
+    all(not(feature = "bundled-cli"), has_extracted_cli),
+    all(feature = "bundled-cli", has_bundled_cli)
+))]
 use serial_test::serial;
 
+#[cfg(feature = "runtime")]
+#[allow(dead_code)]
+mod fake_runtime;
+
+#[cfg(all(not(feature = "bundled-cli"), has_extracted_cli))]
 fn unset_env(key: &str) {
     // SAFETY: these tests are serialized with #[serial(copilot_cli_path)]
     // so no other test in this binary mutates COPILOT_CLI_PATH while
@@ -25,113 +41,207 @@ fn unset_env(key: &str) {
     unsafe { std::env::remove_var(key) };
 }
 
+#[cfg(all(not(feature = "bundled-cli"), has_extracted_cli))]
 fn set_env(key: &str, value: &str) {
     // SAFETY: see `unset_env`.
     unsafe { std::env::set_var(key, value) };
 }
 
-/// COPILOT_CLI_PATH wins when it points at a real file, regardless of
-/// build mode.
+/// Owned runtimes honor the effective CLI selection; external servers ignore it.
+#[cfg(feature = "runtime")]
 #[tokio::test(flavor = "current_thread")]
-#[serial(copilot_cli_path)]
-async fn env_override_resolves_to_pointed_file() {
-    let tmp = tempfile::NamedTempFile::new().expect("create tempfile");
-    // resolve.rs only checks `is_file()` for COPILOT_CLI_PATH, so a plain
-    // tempfile is sufficient — we don't need it to be executable. The
-    // downstream `Client::start` call will fail to exec an empty file,
-    // which we tolerate below; we just need to observe that the resolver
-    // returned the env-override path rather than `BinaryNotFound`.
-    let path = tmp.path().to_path_buf();
-
-    set_env(
-        "COPILOT_CLI_PATH",
-        path.to_str().expect("utf-8 tempfile path"),
-    );
-    let opts = ClientOptions::default().with_program(CliProgram::Resolve);
-
-    // `Client::start` reads the env var via resolve.rs. We don't want to
-    // actually launch a subprocess against our empty temp file, so go
-    // through the public API just far enough to observe the resolution.
-    // The easiest observable behavior is that `Client::start` doesn't
-    // return `Error::BinaryNotFound` — it'll fail later trying to exec
-    // the empty file, which we tolerate.
-    let result = Client::start(opts).await;
-    unset_env("COPILOT_CLI_PATH");
-
-    match result {
-        Ok(_) => {}
-        Err(e) => {
-            let msg = format!("{e}");
+async fn cli_selection_respects_transport_and_environment() {
+    const CHILD_TRANSPORT: &str = "COPILOT_RESOLUTION_TEST_TRANSPORT";
+    if let Ok(transport) = std::env::var(CHILD_TRANSPORT) {
+        let cli_path = std::env::var("COPILOT_CLI_PATH").expect("explicit path");
+        let fallback =
+            std::env::var("COPILOT_CLI_EXTRACT_DIR").expect("owned extraction directory");
+        let mut options = ClientOptions::new(copilot_sdk::ClientMode::CodingAgent);
+        if transport != "external" {
+            options = options.with_github(|group| group.with_use_logged_in_user(false));
+        }
+        let mut process = SpawnedProcessOptions::new()
+            .with_program(CliProgram::Resolve)
+            .with_owned(|owned| {
+                owned
+                    .with_bundled_cli_extract_directory(&fallback)
+                    .with_base_directory(PathBuf::from(&fallback).join("home"))
+            });
+        if transport == "external" {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .expect("owned external server");
+            let port = listener.local_addr().expect("server address").port();
+            let server = async {
+                let (mut stream, _) = listener.accept().await.expect("external connection");
+                let connect = fake_runtime::read_frame(&mut stream).await;
+                assert_eq!(connect["method"], "connect");
+                fake_runtime::write_frame(
+                    &mut stream,
+                    serde_json::json!({
+                        "jsonrpc": "2.0", "id": connect["id"],
+                        "result": { "ok": true, "protocolVersion": 4, "version": "test" }
+                    }),
+                )
+                .await;
+                stream
+            };
+            let start = async {
+                Client::start(options.with_runtime(RuntimeConnection::Tcp(
+                    copilot_sdk::TcpRuntimeOptions {
+                        host: "127.0.0.1".to_string(),
+                        port,
+                        connection_token: None,
+                    },
+                )))
+                .await
+                .expect("external transport ignores local CLI selection")
+            };
+            let (client, _server) =
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    tokio::join!(Box::pin(start), server)
+                })
+                .await
+                .expect("external handshake must complete");
+            client.stop().await.expect("stop external client");
+            return;
+        }
+        let mut selected_path = cli_path.clone();
+        let relative_child = transport == "child-relative";
+        let valid_child = transport == "child-valid" || relative_child;
+        if transport == "child-override" || valid_child {
+            selected_path = PathBuf::from(&fallback)
+                .join("child-copilot")
+                .to_string_lossy()
+                .into_owned();
+            if valid_child {
+                std::fs::create_dir_all(&fallback).expect("owned CLI directory");
+                std::fs::write(&selected_path, b"not an executable")
+                    .expect("selected but unlaunchable CLI");
+            }
+            if relative_child {
+                process = process
+                    .with_working_directory(transport.as_str())
+                    .with_env([("COPILOT_CLI_PATH", "./child-copilot")]);
+            } else {
+                process = process.with_env([("COPILOT_CLI_PATH", &selected_path)]);
+            }
+        } else if transport == "child-remove" {
+            process = process.with_env_remove(["COPILOT_CLI_PATH"]);
+        }
+        let removed = !process.env_remove.is_empty();
+        let runtime = match transport.as_str() {
+            "stdio" | "child-override" | "child-valid" | "child-relative" | "child-remove" => {
+                RuntimeConnection::SpawnedStdio(process)
+            }
+            "tcp" => RuntimeConnection::SpawnedTcp(copilot_sdk::SpawnedTcpRuntimeOptions {
+                process,
+                port: 0,
+                connection_token: None,
+            }),
+            #[cfg(feature = "in-process")]
+            "inprocess" => RuntimeConnection::for_in_process(
+                copilot_sdk::InProcessRuntimeOptions::new().with_owned(|_| process.owned),
+            ),
+            other => panic!("unexpected transport: {other}"),
+        };
+        let result = Client::start(options.with_runtime(runtime)).await;
+        if removed {
+            result
+                .expect("removed host override permits bundled discovery")
+                .stop()
+                .await
+                .expect("stop bundled runtime");
+            return;
+        }
+        let error = match result {
+            Ok(client) => {
+                client.stop().await.expect("stop substituted runtime");
+                panic!("an invalid explicit path started a different runtime");
+            }
+            Err(error) => error,
+        };
+        if valid_child {
+            assert!(matches!(error.kind(), ErrorKind::Io), "{error}");
+        } else {
             assert!(
-                !msg.contains("not found"),
-                "expected COPILOT_CLI_PATH to win; got {msg}"
+                matches!(error.kind(), ErrorKind::BinaryNotFound { .. }),
+                "{error}"
             );
         }
+        let message = error.to_string();
+        if !valid_child {
+            assert!(message.contains("COPILOT_CLI_PATH"), "{message}");
+        }
+        assert!(message.contains(&selected_path), "{message}");
+        return;
     }
 
-    // Drop tmp explicitly so the file outlives the assertions above.
-    drop(tmp);
-    let _ = path;
-}
-
-/// A stale (non-existent) COPILOT_CLI_PATH falls through to the next
-/// resolution source (embed or dev) rather than failing outright.
-#[tokio::test(flavor = "current_thread")]
-#[serial(copilot_cli_path)]
-async fn stale_env_override_falls_through() {
-    set_env("COPILOT_CLI_PATH", "/definitely/does/not/exist/copilot");
-    let opts = ClientOptions::default().with_program(CliProgram::Resolve);
-    let result = Client::start(opts).await;
-    unset_env("COPILOT_CLI_PATH");
-
-    // In a normally-configured build (either `bundled-cli` on or off)
-    // the resolver should find a binary via the next source. Failing
-    // here would mean fallthrough is broken.
-    if let Err(e) = &result {
+    let temp = tempfile::tempdir().expect("owned process environment");
+    let transports = [
+        "stdio",
+        "tcp",
+        "external",
+        "child-override",
+        "child-valid",
+        "child-relative",
+        #[cfg(all(feature = "bundled-cli", has_bundled_cli))]
+        "child-remove",
+        #[cfg(feature = "in-process")]
+        "inprocess",
+    ];
+    for transport in transports {
+        let mut command =
+            tokio::process::Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args([
+                "--exact",
+                "cli_selection_respects_transport_and_environment",
+                "--nocapture",
+            ])
+            .env(CHILD_TRANSPORT, transport)
+            .env("COPILOT_CLI_PATH", temp.path().join("missing-copilot"))
+            .env("COPILOT_CLI_EXTRACT_DIR", temp.path().join(transport))
+            .kill_on_drop(true);
+        if transport == "child-relative" {
+            command.current_dir(temp.path());
+        }
+        let output = tokio::time::timeout(std::time::Duration::from_secs(60), command.output())
+            .await
+            .expect("resolver child must exit")
+            .expect("run resolver child");
         assert!(
-            !matches!(e.kind(), ErrorKind::BinaryNotFound { .. }),
-            "stale COPILOT_CLI_PATH should fall through; got BinaryNotFound: {e}"
+            output.status.success(),
+            "{transport}: stdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
         );
     }
 }
 
-/// With `bundled-cli` off, `build.rs` extracts the binary into the
-/// per-user cache and the runtime resolver recomputes its location from
-/// `COPILOT_SDK_CLI_VERSION` + the OS-derived binary name. This test
+/// With `bundled-cli` off, `build.rs` extracts the runtime wrapper into the
+/// protected cache and the runtime resolver recomputes its location from
+/// `COPILOT_SDK_CLI_CACHE_ID` + the OS-derived binary name. This test
 /// mirrors that convention and asserts the file is on disk where the
 /// resolver expects to find it.
 #[cfg(all(not(feature = "bundled-cli"), has_extracted_cli))]
 #[test]
+#[serial(copilot_cli_path)]
 fn extracted_binary_present_at_conventional_path() {
-    let version = env!("COPILOT_SDK_CLI_VERSION");
+    let cache_identity = env!("COPILOT_SDK_CLI_CACHE_ID");
     let binary = if cfg!(windows) {
-        "copilot.exe"
+        "copilot-runtime.exe"
     } else {
-        "copilot"
+        "copilot-runtime"
     };
-    let sanitized = sanitize_version_for_test(version);
-    let path = dirs::cache_dir()
-        .expect("platform cache dir")
-        .join("github-copilot-sdk")
-        .join("cli")
-        .join(sanitized)
+    let path = copilot_sdk::extracted_runtime_install_dir(cache_identity)
+        .expect("protected extraction directory")
         .join(binary);
     assert!(
         path.is_file(),
         "expected build.rs to extract the CLI to {} (`bundled-cli` off)",
         path.display()
     );
-}
-
-#[cfg(all(not(feature = "bundled-cli"), has_extracted_cli))]
-fn sanitize_version_for_test(version: &str) -> String {
-    version
-        .chars()
-        .map(|c| match c {
-            'a'..='z' | 'A'..='Z' | '0'..='9' | '.' | '-' | '_' => c,
-            _ => '_',
-        })
-        .collect()
 }
 
 /// With `bundled-cli` off, the resolver locates the build-time-extracted
@@ -145,7 +255,11 @@ async fn unbundled_resolver_finds_extracted_binary() {
     unset_env("COPILOT_CLI_PATH");
     unset_env("COPILOT_CLI_EXTRACT_DIR");
 
-    let opts = ClientOptions::default().with_program(CliProgram::Resolve);
+    let opts = ClientOptions::new(copilot_sdk::ClientMode::CodingAgent).with_runtime(
+        RuntimeConnection::for_spawned_stdio(
+            SpawnedProcessOptions::new().with_program(CliProgram::Resolve),
+        ),
+    );
     let result = Client::start(opts).await;
     if let Err(e) = result {
         assert!(
@@ -158,21 +272,19 @@ async fn unbundled_resolver_finds_extracted_binary() {
 /// With `bundled-cli` off, `COPILOT_CLI_EXTRACT_DIR` set at runtime
 /// redirects the resolver to look directly under the named directory
 /// (no per-version subdir, matching the build-time write semantics).
-/// We place a fake `copilot[.exe]` there and assert the resolver picks
-/// it up — failing here means the build-time / runtime convention has
-/// drifted.
 #[cfg(all(not(feature = "bundled-cli"), has_extracted_cli))]
 #[tokio::test(flavor = "current_thread")]
 #[serial(copilot_cli_path)]
 async fn extract_dir_runtime_override_is_honored() {
     let tmp = tempfile::tempdir().expect("create tempdir");
     let binary = if cfg!(windows) {
-        "copilot.exe"
+        "copilot-runtime.exe"
     } else {
-        "copilot"
+        "copilot-runtime"
     };
     let fake = tmp.path().join(binary);
-    std::fs::write(&fake, b"").expect("write fake binary");
+    std::fs::write(&fake, b"runtime").expect("write fake binary");
+    std::fs::write(tmp.path().join("runtime.node"), b"runtime").expect("write runtime.node");
 
     unset_env("COPILOT_CLI_PATH");
     set_env(
@@ -180,7 +292,11 @@ async fn extract_dir_runtime_override_is_honored() {
         tmp.path().to_str().expect("utf-8 tempdir path"),
     );
 
-    let opts = ClientOptions::default().with_program(CliProgram::Resolve);
+    let opts = ClientOptions::new(copilot_sdk::ClientMode::CodingAgent).with_runtime(
+        RuntimeConnection::for_spawned_stdio(
+            SpawnedProcessOptions::new().with_program(CliProgram::Resolve),
+        ),
+    );
     let result = Client::start(opts).await;
 
     unset_env("COPILOT_CLI_EXTRACT_DIR");
@@ -198,41 +314,48 @@ async fn extract_dir_runtime_override_is_honored() {
 
 /// Build-time version pins, when present, must match the selected bundling
 /// implementation's checksum format.
-/// When absent, build.rs falls through to `../nodejs/package-lock.json` —
+/// When absent, build.rs falls through to `../nodejs/package.json` and
+/// the release's `SHA256SUMS.txt` —
 /// both are accepted, this test only checks the pin file's format if it's
 /// there.
 #[test]
 fn pin_file_when_present_is_well_formed() {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let (filename, value_prefix) = if cfg!(feature = "bundled-in-process") {
-        ("cli-version-in-process.txt", Some("sha512-"))
-    } else {
-        ("cli-version.txt", None)
-    };
-    let pin = PathBuf::from(manifest_dir).join(filename);
-    if !pin.is_file() {
-        // Contributor build path — no assertion needed.
-        return;
-    }
-    let contents = std::fs::read_to_string(&pin).expect("read CLI version snapshot");
-    let mut saw_version = false;
-    let mut package_count = 0;
-    for raw in contents.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
+    for filename in ["cli-version.txt", "cli-version-in-process.txt"] {
+        let pin = PathBuf::from(manifest_dir).join(filename);
+        if !pin.is_file() {
+            // Contributor build path — no assertion needed.
             continue;
         }
-        let (key, value) = line
-            .split_once('=')
-            .unwrap_or_else(|| panic!("malformed line: {raw:?}"));
-        assert!(!value.trim().is_empty(), "empty value for key {key:?}");
-        if key.trim() == "version" {
-            saw_version = true;
-        } else {
-            if let Some(prefix) = value_prefix {
+        let contents = std::fs::read_to_string(&pin).expect("read CLI version snapshot");
+        let version = contents
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .find_map(|(key, value)| (key.trim() == "version").then_some(value.trim()))
+            .unwrap_or_else(|| panic!("{filename} missing `version=` line"));
+        let mut package_count = 0;
+        for raw in contents.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (key, value) = line
+                .split_once('=')
+                .unwrap_or_else(|| panic!("malformed line: {raw:?}"));
+            assert!(!value.trim().is_empty(), "empty value for key {key:?}");
+            if key.trim() == "version" {
+                continue;
+            } else if key.trim() == "release-url" {
                 assert!(
-                    value.trim().starts_with(prefix),
-                    "invalid npm integrity for key {key:?}"
+                    value.trim()
+                        == format!(
+                            "https://github.com/github/copilot-cli/releases/download/v{version}"
+                        )
+                        || value.trim()
+                            == format!(
+                                "https://github.com/microsoft/copilot-sdk/releases/download/runtime-{version}"
+                            ),
+                    "unexpected release URL in {filename}"
                 );
             } else {
                 assert_eq!(
@@ -244,12 +367,14 @@ fn pin_file_when_present_is_well_formed() {
                     value.trim().bytes().all(|byte| byte.is_ascii_hexdigit()),
                     "invalid SHA-256 hash for key {key:?}"
                 );
+                package_count += 1;
             }
-            package_count += 1;
         }
+        assert_eq!(
+            package_count, 8,
+            "{filename} has incomplete platform hashes"
+        );
     }
-    assert!(saw_version, "{filename} missing `version=` line");
-    assert_eq!(package_count, 6);
 }
 
 /// With `bundled-cli` on AND a supported target, `install_bundled_cli`
@@ -265,56 +390,52 @@ fn install_bundled_cli_returns_extracted_path() {
         "install_bundled_cli returned a path that is not a file: {}",
         first.display()
     );
+    assert_eq!(
+        first.file_name().and_then(|name| name.to_str()),
+        Some(if cfg!(windows) {
+            "copilot.exe"
+        } else {
+            "copilot"
+        })
+    );
 
     let second = install_bundled_cli().expect("second call should also succeed");
     assert_eq!(
         first, second,
         "install_bundled_cli must be idempotent across calls"
     );
-
-    #[cfg(feature = "bundled-in-process")]
-    {
-        let runtime_name = if cfg!(windows) {
-            "copilot_runtime.dll"
-        } else if cfg!(target_os = "macos") {
-            "libcopilot_runtime.dylib"
-        } else {
-            "libcopilot_runtime.so"
-        };
-        let runtime = first
-            .parent()
-            .expect("install directory")
-            .join(runtime_name);
-        assert!(
-            runtime.is_file(),
-            "bundled runtime library was not installed: {}",
-            runtime.display()
-        );
-    }
 }
 
-/// `install_bundled_cli` returns the same path the runtime resolver
-/// hands to `Client::start` for `CliProgram::Resolve` with no
-/// `COPILOT_CLI_PATH` override. Observed indirectly: the binary the
-/// public API points at must exist, and `Client::start` must not
-/// report `BinaryNotFound` under the same env conditions.
 #[cfg(all(feature = "bundled-cli", has_bundled_cli))]
-#[tokio::test(flavor = "current_thread")]
-#[serial(copilot_cli_path)]
-async fn install_bundled_cli_matches_resolver() {
-    unset_env("COPILOT_CLI_PATH");
-    unset_env("COPILOT_CLI_EXTRACT_DIR");
+#[test]
+fn bundled_cli_is_distinct_from_runtime_and_supports_version_probe() {
+    let cli = install_bundled_cli().expect("bundled CLI should install");
+    let runtime = install_bundled_runtime().expect("bundled runtime should install");
 
-    let direct = install_bundled_cli().expect("bundled CLI should install");
-    assert!(direct.is_file());
+    assert_ne!(cli, runtime);
+    assert_ne!(
+        std::fs::metadata(&cli).expect("CLI metadata").len(),
+        std::fs::metadata(&runtime)
+            .expect("runtime wrapper metadata")
+            .len(),
+        "the full CLI must not alias the runtime wrapper bytes"
+    );
 
-    let opts = ClientOptions::default().with_program(CliProgram::Resolve);
-    if let Err(e) = Client::start(opts).await {
-        assert!(
-            !matches!(e.kind(), ErrorKind::BinaryNotFound { .. }),
-            "resolver returned BinaryNotFound while install_bundled_cli succeeded: {e}"
-        );
-    }
+    let output = std::process::Command::new(&cli)
+        .args(["--no-auto-update", "--version"])
+        .output()
+        .expect("run bundled CLI version probe");
+    assert!(
+        output.status.success(),
+        "bundled CLI version probe failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains(env!("COPILOT_SDK_CLI_VERSION")),
+        "bundled CLI version output did not contain {}: {}",
+        env!("COPILOT_SDK_CLI_VERSION"),
+        String::from_utf8_lossy(&output.stdout)
+    );
 }
 
 /// With `bundled-cli` off (or the target unsupported), the public API
@@ -327,5 +448,121 @@ fn install_bundled_cli_is_none_without_embed() {
     assert!(
         install_bundled_cli().is_none(),
         "install_bundled_cli must not fall back to the dev-cache path"
+    );
+}
+
+#[cfg(all(feature = "bundled-cli", has_bundled_cli))]
+#[test]
+fn install_bundled_runtime_returns_wrapper_bundle() {
+    let first = install_bundled_runtime().expect("bundled runtime should install");
+    assert_eq!(
+        first.file_name().and_then(|name| name.to_str()),
+        Some(if cfg!(windows) {
+            "copilot-runtime.exe"
+        } else {
+            "copilot-runtime"
+        })
+    );
+    let runtime_node = first
+        .parent()
+        .expect("install directory")
+        .join("runtime.node");
+    assert!(
+        runtime_node.is_file(),
+        "runtime.node was not installed: {}",
+        runtime_node.display()
+    );
+    #[cfg(feature = "in-process")]
+    {
+        let runtime_library = first
+            .parent()
+            .expect("install directory")
+            .join(if cfg!(windows) {
+                "copilot_runtime.dll"
+            } else if cfg!(target_os = "macos") {
+                "libcopilot_runtime.dylib"
+            } else {
+                "libcopilot_runtime.so"
+            });
+        assert!(
+            runtime_library.is_file(),
+            "bundled runtime library was not installed: {}",
+            runtime_library.display()
+        );
+    }
+    let second = install_bundled_runtime().expect("second call should also succeed");
+    assert_eq!(first, second);
+}
+
+#[cfg(all(feature = "bundled-cli", has_bundled_cli))]
+#[tokio::test(flavor = "current_thread")]
+#[serial(copilot_cli_path)]
+async fn bundled_runtime_clean_extract_starts_without_cli_host() {
+    let temp = tempfile::tempdir().expect("create tempdir");
+    let extract_dir = temp.path().join("runtime");
+    let empty_path = temp.path().join("empty-path");
+    let working_dir = temp.path().join("work");
+    std::fs::create_dir(&empty_path).expect("create empty PATH directory");
+    std::fs::create_dir(&working_dir).expect("create working directory");
+    assert!(!extract_dir.exists());
+
+    let options = ClientOptions::new(copilot_sdk::ClientMode::CodingAgent)
+        .with_runtime(RuntimeConnection::for_spawned_stdio(
+            SpawnedProcessOptions::new()
+                .with_working_directory(&working_dir)
+                .with_env(std::env::vars_os().chain([("PATH".into(), empty_path.into_os_string())]))
+                .with_env_remove([
+                    "COPILOT_RUNTIME_HOST_COMMAND",
+                    "COPILOT_CLI_PATH",
+                    "COPILOT_RUNTIME_PROVIDER_LIB",
+                ])
+                .with_owned(|_| {
+                    OwnedRuntimeOptions::new().with_bundled_cli_extract_directory(&extract_dir)
+                }),
+        ))
+        .with_github(|group| group.with_use_logged_in_user(false));
+    let client = Client::start(options)
+        .await
+        .expect("start bundled runtime from clean extraction");
+    let response = client
+        .ping(Some("hostless runtime"))
+        .await
+        .expect("ping bundled runtime");
+    assert_eq!(response.message, "pong: hostless runtime");
+
+    let session = client
+        .create_session(CreateSessionOptions::default())
+        .await
+        .expect("create session");
+    session.disconnect().await.expect("disconnect session");
+    client.stop().await.expect("stop bundled runtime");
+
+    assert!(extract_dir.join("runtime.node").is_file());
+    assert!(
+        extract_dir
+            .join(if cfg!(windows) {
+                "copilot-runtime.exe"
+            } else {
+                "copilot-runtime"
+            })
+            .is_file()
+    );
+    assert!(
+        !extract_dir
+            .join(if cfg!(windows) {
+                "copilot.exe"
+            } else {
+                "copilot"
+            })
+            .exists()
+    );
+}
+
+#[cfg(not(all(feature = "bundled-cli", has_bundled_cli)))]
+#[test]
+fn install_bundled_runtime_is_none_without_embed() {
+    assert!(
+        install_bundled_runtime().is_none(),
+        "install_bundled_runtime must not fall back to the dev-cache path"
     );
 }

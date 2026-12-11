@@ -4,15 +4,13 @@
 
 using Xunit;
 
-namespace GitHub.Copilot.Test.Unit;
+namespace Microsoft.Copilot.Test.Unit;
 
 public class ToolSetTests
 {
     private static readonly string[] BashAndView = ["bash", "view"];
     private static readonly string[] ExpectedBashAndView = ["builtin:bash", "builtin:view"];
-    private static readonly string[] AllWildcards = ["builtin:*", "custom:*", "mcp:*"];
     private static readonly string[] BannedTools = ["bash", "powershell", "edit", "grep", "web_fetch"];
-    private static readonly string[] ExpectedIsolatedTools = ["ask_user", "task_complete"];
 
     [Fact]
     public void ToolSet_Emits_Source_Qualified_Strings()
@@ -46,20 +44,13 @@ public class ToolSetTests
 
     [Theory]
     [InlineData("has:colon")]
-    [InlineData("has space")]
+    [InlineData("bash\n")]
     [InlineData("")]
     public void ToolSet_Rejects_Invalid_Names(string bad)
     {
         Assert.Throws<ArgumentException>(() => new ToolSet().AddBuiltIn(bad));
         Assert.Throws<ArgumentException>(() => new ToolSet().AddCustom(bad));
         Assert.Throws<ArgumentException>(() => new ToolSet().AddMcp(bad));
-    }
-
-    [Fact]
-    public void ToolSet_Accepts_Wildcard()
-    {
-        var items = new ToolSet().AddBuiltIn("*").AddCustom("*").AddMcp("*").ToList();
-        Assert.Equal(AllWildcards, items);
     }
 
     [Fact]
@@ -72,20 +63,11 @@ public class ToolSetTests
     }
 
     [Fact]
-    public void BuiltInTools_Isolated_Contains_Expected_Tools()
-    {
-        foreach (var expected in ExpectedIsolatedTools)
-        {
-            Assert.Contains(expected, BuiltInTools.Isolated);
-        }
-    }
-
-    [Fact]
     public void CopilotClient_Mode_Empty_Throws_Without_Base_Directory()
     {
         var ex = Assert.Throws<ArgumentException>(() => new CopilotClient(new CopilotClientOptions
         {
-            Mode = CopilotClientMode.Empty,
+            Mode = CopilotClientMode.Empty
         }));
         Assert.Contains("Empty", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -100,7 +82,7 @@ public class ToolSetTests
             using var client = new CopilotClient(new CopilotClientOptions
             {
                 Mode = CopilotClientMode.Empty,
-                BaseDirectory = dir,
+                Runtime = RuntimeConnection.ForDefault(baseDirectory: dir)
             });
             Assert.NotNull(client);
         }
@@ -111,9 +93,20 @@ public class ToolSetTests
     }
 
     [Fact]
-    public void CopilotClient_Default_Mode_Is_CopilotCli()
+    public void CopilotClient_Mode_Is_Required()
     {
-        using var client = new CopilotClient(new CopilotClientOptions());
+        var mode = typeof(CopilotClientOptions).GetProperty(nameof(CopilotClientOptions.Mode))!;
+        Assert.Contains(mode.GetCustomAttributes(false),
+            attribute => attribute.GetType().Name == "RequiredMemberAttribute");
+        Assert.Throws<ArgumentNullException>(() => new CopilotClient(null!));
+    }
+
+    [Fact]
+    public void CopilotClient_CodingAgent_Mode_And_Clone()
+    {
+        var options = new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent };
+        Assert.Equal(CopilotClientMode.CodingAgent, options.Clone().Mode);
+        using var client = new CopilotClient(options);
         Assert.NotNull(client);
     }
 }

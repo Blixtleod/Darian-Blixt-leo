@@ -15,6 +15,11 @@
 #![allow(rustdoc::bare_urls)]
 
 pub mod api_types;
+#[cfg(feature = "local-runtime")]
+pub(crate) mod cli_api_types;
+#[cfg(feature = "local-runtime")]
+pub(crate) mod cli_rpc;
+pub mod lifecycle_diagnostics;
 pub mod rpc;
 pub mod session_events;
 
@@ -22,4 +27,5 @@ pub mod session_events;
 // hand-written types. API types are kept namespaced under `api_types::`
 // because some names (Tool, ModelCapabilities, etc.) overlap with the
 // hand-written SDK API types in `types.rs`.
+#[allow(unused_imports)]
 pub use session_events::*;

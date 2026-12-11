@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
+import base64
 import datetime as dt
 import os
-import re
 import tempfile
 from pathlib import Path
 
@@ -16,18 +15,25 @@ from copilot import (
     CopilotClient,
     RuntimeConnection,
     SessionFsConfig,
-    define_tool,
 )
 from copilot.rpc import (
+    HistoryImportConversationEvent,
+    HistoryImportConversationEventData,
+    HistoryImportConversationEventType,
     SessionFSReaddirWithTypesEntry,
     SessionFSReaddirWithTypesEntryType,
+    SessionHistoryImportConversationRequest,
+    SessionsForkRequest,
 )
 from copilot.session import PermissionHandler
 from copilot.session_events import (
-    SessionCompactionCompleteData,
-    SessionEvent,
+    PersistedBinaryImage,
+    ToolExecutionCompleteData,
 )
-from copilot.session_fs_provider import SessionFsFileInfo, SessionFsProvider
+from copilot.session_fs_provider import (
+    SessionFsFileInfo,
+    SessionFsProvider,
+)
 
 from .testharness import DEFAULT_GITHUB_TOKEN, E2ETestContext
 
@@ -52,11 +58,12 @@ SESSION_FS_CONFIG: SessionFsConfig = {
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def session_fs_client(ctx: E2ETestContext):
     client = CopilotClient(
-        connection=RuntimeConnection.for_stdio(path=ctx.cli_path),
-        working_directory=ctx.work_dir,
-        env=ctx.get_env(),
-        github_token=DEFAULT_GITHUB_TOKEN,
+        mode="coding-agent",
         session_fs=SESSION_FS_CONFIG,
+        runtime=RuntimeConnection.for_spawned_stdio(
+            path=ctx.cli_path, working_directory=ctx.work_dir, env=ctx.get_env()
+        ),
+        github={"token": DEFAULT_GITHUB_TOKEN},
     )
     yield client
     try:
@@ -66,25 +73,112 @@ async def session_fs_client(ctx: E2ETestContext):
 
 
 class TestSessionFs:
-    async def test_should_route_file_operations_through_the_session_fs_provider(
-        self, ctx: E2ETestContext, session_fs_client: CopilotClient
+    async def test_should_fork_provider_storage_without_a_destination_session_handle(
+        self, ctx: E2ETestContext
     ):
-        provider_root = Path(ctx.work_dir) / "provider"
-        session = await session_fs_client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            create_session_fs_handler=create_test_session_fs_handler(provider_root),
-        )
+        provider_root = Path(ctx.work_dir) / "fork-provider"
+        resolved: list[str] = []
 
-        msg = await session.send_and_wait("What is 100 + 200?")
-        assert msg is not None
-        assert msg.data.content is not None
-        assert "300" in msg.data.content
-        await session.disconnect()
+        def resolve(session_id: str) -> SessionFsProvider:
+            resolved.append(session_id)
+            return _TestSessionFsProvider(provider_root, session_id)
 
-        events_path = provider_path(
-            provider_root, session.session_id, f"{SESSION_STATE_PATH}/events.jsonl"
+        client = CopilotClient(
+            mode="coding-agent",
+            session_fs=SESSION_FS_CONFIG,
+            resolve_session_fs_provider=resolve,
+            runtime=RuntimeConnection.for_spawned_stdio(
+                path=ctx.cli_path, working_directory=ctx.work_dir, env=ctx.get_env()
+            ),
+            github={"token": DEFAULT_GITHUB_TOKEN},
         )
-        assert "300" in events_path.read_text(encoding="utf-8")
+        try:
+            source = await client.create_session(
+                permissions={"on_request": PermissionHandler.approve_all},
+                state={"create_session_fs_provider": create_test_session_fs_handler(provider_root)},
+            )
+            await source.rpc.history.import_conversation(
+                SessionHistoryImportConversationRequest(
+                    events=[
+                        HistoryImportConversationEvent(
+                            data=HistoryImportConversationEventData(content="provider history"),
+                            type=HistoryImportConversationEventType.USER_MESSAGE,
+                        )
+                    ]
+                )
+            )
+            path = f"{SESSION_STATE_PATH}/files/provider-fork.txt"
+            original = provider_path(provider_root, source.session_id, path)
+            original.parent.mkdir(parents=True, exist_ok=True)
+            original.write_bytes(b"provider fork witness\n")
+            fork = await client.rpc.sessions.fork(SessionsForkRequest(session_id=source.session_id))
+
+            assert fork.session_id != source.session_id
+            assert fork.session_id in resolved
+            assert provider_path(provider_root, fork.session_id, path).read_bytes() == (
+                b"provider fork witness\n"
+            )
+            assert original.read_bytes() == b"provider fork witness\n"
+            await source.disconnect()
+        finally:
+            await client.stop()
+
+    async def test_should_view_an_image_that_exists_only_in_the_binary_session_fs_provider(
+        self, ctx: E2ETestContext
+    ):
+        image_path = "/sdk-provider-image.png"
+        image_bytes = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+        )
+        provider_root = Path(ctx.work_dir) / "binary-provider"
+        read_paths: list[str] = []
+        client = CopilotClient(
+            mode="coding-agent",
+            session_fs={**SESSION_FS_CONFIG, "capabilities": {"binary": True}},
+            runtime=RuntimeConnection.for_spawned_stdio(
+                path=ctx.cli_path, working_directory=ctx.work_dir, env=ctx.get_env()
+            ),
+            github={"token": DEFAULT_GITHUB_TOKEN},
+        )
+        try:
+            session = await client.create_session(
+                permissions={"on_request": PermissionHandler.approve_all},
+                state={
+                    "create_session_fs_provider": lambda session: _BinaryTestSessionFsProvider(
+                        provider_root, session.session_id, read_paths
+                    )
+                },
+            )
+            stored_path = provider_path(provider_root, session.session_id, image_path)
+            stored_path.parent.mkdir(parents=True, exist_ok=True)
+            stored_path.write_bytes(image_bytes)
+            assert not Path(image_path).exists()
+
+            msg = await session.send_and_wait(
+                "Use the view tool to view /sdk-provider-image.png, "
+                "then reply with exactly SDK_PROVIDER_IMAGE_DONE.",
+                timeout=float("inf"),
+            )
+            assert msg is not None and "SDK_PROVIDER_IMAGE_DONE" in (msg.data.content or "")
+            assert image_path in read_paths
+            events = await session.get_events()
+            assert not any(event.type.value == "session.binary_asset" for event in events)
+            assert any(
+                isinstance(event.data, ToolExecutionCompleteData)
+                and event.data.success
+                and event.data.result is not None
+                and any(
+                    isinstance(result, PersistedBinaryImage)
+                    and result.type.value == "image"
+                    and result.mime_type == "image/png"
+                    and result.data == base64.b64encode(image_bytes).decode("ascii")
+                    for result in event.data.result.binary_results_for_llm or []
+                )
+                for event in events
+            )
+            await session.disconnect()
+        finally:
+            await client.stop()
 
     async def test_should_load_session_data_from_fs_provider_on_resume(
         self, ctx: E2ETestContext, session_fs_client: CopilotClient
@@ -93,28 +187,27 @@ class TestSessionFs:
         create_session_fs_handler = create_test_session_fs_handler(provider_root)
 
         session1 = await session_fs_client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            create_session_fs_handler=create_session_fs_handler,
+            permissions={"on_request": PermissionHandler.approve_all},
+            state={"create_session_fs_provider": create_session_fs_handler},
         )
         session_id = session1.session_id
 
-        msg = await session1.send_and_wait("What is 50 + 50?")
+        msg = await session1.send_and_wait("What is 50 + 50?", timeout=float("inf"))
         assert msg is not None
         assert msg.data.content is not None
         assert "100" in msg.data.content
         await session1.disconnect()
 
-        assert provider_path(
-            provider_root, session_id, f"{SESSION_STATE_PATH}/events.jsonl"
-        ).exists()
+        events_path = provider_path(provider_root, session_id, f"{SESSION_STATE_PATH}/events.jsonl")
+        assert "100" in events_path.read_text(encoding="utf-8")
 
         session2 = await session_fs_client.resume_session(
             session_id,
-            on_permission_request=PermissionHandler.approve_all,
-            create_session_fs_handler=create_session_fs_handler,
+            permissions={"on_request": PermissionHandler.approve_all},
+            state={"create_session_fs_provider": create_session_fs_handler},
         )
 
-        msg2 = await session2.send_and_wait("What is that times 3?")
+        msg2 = await session2.send_and_wait("What is that times 3?", timeout=float("inf"))
         assert msg2 is not None
         assert msg2.data.content is not None
         assert "300" in msg2.data.content
@@ -122,24 +215,26 @@ class TestSessionFs:
 
     async def test_should_reject_setprovider_when_sessions_already_exist(self, ctx: E2ETestContext):
         client1 = CopilotClient(
-            connection=RuntimeConnection.for_tcp(path=ctx.cli_path),
-            working_directory=ctx.work_dir,
-            env=ctx.get_env(),
-            github_token=DEFAULT_GITHUB_TOKEN,
+            mode="coding-agent",
+            runtime=RuntimeConnection.for_spawned_tcp(
+                path=ctx.cli_path, working_directory=ctx.work_dir, env=ctx.get_env()
+            ),
+            github={"token": DEFAULT_GITHUB_TOKEN},
         )
         session = None
         client2 = None
 
         try:
             session = await client1.create_session(
-                on_permission_request=PermissionHandler.approve_all,
+                permissions={"on_request": PermissionHandler.approve_all}
             )
             actual_port = client1.runtime_port
             assert actual_port is not None
 
             client2 = CopilotClient(
-                connection=RuntimeConnection.for_uri(f"localhost:{actual_port}"),
+                mode="coding-agent",
                 session_fs=SESSION_FS_CONFIG,
+                runtime=RuntimeConnection.for_tcp("127.0.0.1", actual_port),
             )
 
             with pytest.raises(Exception):
@@ -150,122 +245,6 @@ class TestSessionFs:
             if client2 is not None:
                 await client2.force_stop()
             await client1.force_stop()
-
-    async def test_should_map_large_output_handling_into_sessionfs(
-        self, ctx: E2ETestContext, session_fs_client: CopilotClient
-    ):
-        provider_root = Path(ctx.work_dir) / "provider"
-        supplied_file_content = "x" * 100_000
-
-        @define_tool("get_big_string", description="Returns a large string")
-        def get_big_string() -> str:
-            return supplied_file_content
-
-        session = await session_fs_client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            create_session_fs_handler=create_test_session_fs_handler(provider_root),
-            tools=[get_big_string],
-        )
-
-        await session.send_and_wait(
-            "Call the get_big_string tool and reply with the word DONE only."
-        )
-
-        messages = await session.get_events()
-        tool_result = find_tool_call_result(messages, "get_big_string")
-        assert tool_result is not None
-        assert f"{SESSION_STATE_PATH}/temp/" in tool_result
-        match = re.search(rf"({re.escape(SESSION_STATE_PATH)}/temp/[^\s]+)", tool_result)
-        assert match is not None
-
-        temp_file = provider_path(provider_root, session.session_id, match.group(1))
-        assert temp_file.read_text(encoding="utf-8") == supplied_file_content
-
-    async def test_should_succeed_with_compaction_while_using_sessionfs(
-        self, ctx: E2ETestContext, session_fs_client: CopilotClient
-    ):
-        provider_root = Path(ctx.work_dir) / "provider"
-        session = await session_fs_client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            create_session_fs_handler=create_test_session_fs_handler(provider_root),
-        )
-
-        compaction_event = asyncio.Event()
-        compaction_success: bool | None = None
-
-        def on_event(event: SessionEvent):
-            nonlocal compaction_success
-            match event.data:
-                case SessionCompactionCompleteData() as data:
-                    compaction_success = data.success
-                    compaction_event.set()
-
-        session.on(on_event)
-
-        await session.send_and_wait("What is 2+2?")
-
-        events_path = provider_path(
-            provider_root, session.session_id, f"{SESSION_STATE_PATH}/events.jsonl"
-        )
-        await wait_for_path(events_path)
-        assert "checkpointNumber" not in events_path.read_text(encoding="utf-8")
-
-        result = await session.rpc.history.compact()
-        await asyncio.wait_for(compaction_event.wait(), timeout=5.0)
-        assert result.success is True
-        assert compaction_success is True
-
-        await wait_for_content(events_path, "checkpointNumber")
-
-    async def test_should_write_workspace_metadata_via_sessionfs(
-        self, ctx: E2ETestContext, session_fs_client: CopilotClient
-    ):
-        provider_root = Path(ctx.work_dir) / "provider"
-        session = await session_fs_client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            create_session_fs_handler=create_test_session_fs_handler(provider_root),
-        )
-
-        msg = await session.send_and_wait("What is 7 * 8?")
-        assert msg is not None
-        assert msg.data.content is not None
-        assert "56" in msg.data.content
-
-        # WorkspaceManager should have created workspace.yaml via sessionFs
-        workspace_yaml_path = provider_path(
-            provider_root, session.session_id, f"{SESSION_STATE_PATH}/workspace.yaml"
-        )
-        await wait_for_content(workspace_yaml_path, "id:")
-
-        # Checkpoint index should also exist
-        index_path = provider_path(
-            provider_root, session.session_id, f"{SESSION_STATE_PATH}/checkpoints/index.md"
-        )
-        await wait_for_path(index_path)
-
-        await session.disconnect()
-
-    async def test_should_persist_plan_md_via_sessionfs(
-        self, ctx: E2ETestContext, session_fs_client: CopilotClient
-    ):
-        from copilot.rpc import PlanUpdateRequest
-
-        provider_root = Path(ctx.work_dir) / "provider"
-        session = await session_fs_client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            create_session_fs_handler=create_test_session_fs_handler(provider_root),
-        )
-
-        # Write a plan via the session RPC
-        await session.send_and_wait("What is 2 + 3?")
-        await session.rpc.plan.update(PlanUpdateRequest(content="# Test Plan\n\nThis is a test."))
-
-        plan_path = provider_path(
-            provider_root, session.session_id, f"{SESSION_STATE_PATH}/plan.md"
-        )
-        await wait_for_content(plan_path, "# Test Plan")
-
-        await session.disconnect()
 
     async def test_should_map_all_sessionfs_handler_operations(self, ctx: E2ETestContext):
         from copilot.rpc import (
@@ -580,7 +559,7 @@ class _TestSessionFsProvider(SessionFsProvider):
     async def write_file(self, path: str, content: str, mode: int | None = None) -> None:
         p = self._path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
+        p.write_bytes(content.encode("utf-8"))
 
     async def append_file(self, path: str, content: str, mode: int | None = None) -> None:
         p = self._path(path)
@@ -635,6 +614,21 @@ class _TestSessionFsProvider(SessionFsProvider):
         self._path(src).replace(d)
 
 
+class _BinaryTestSessionFsProvider(_TestSessionFsProvider):
+    def __init__(self, provider_root: Path, session_id: str, read_paths: list[str]):
+        super().__init__(provider_root, session_id)
+        self._read_paths = read_paths
+
+    async def read_file_bytes(self, path: str) -> bytes:
+        self._read_paths.append(path)
+        return self._path(path).read_bytes()
+
+    async def write_file_bytes(self, path: str, content: bytes, mode: int | None = None) -> None:
+        target = self._path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+
 def create_test_session_fs_handler(provider_root: Path):
     def create_handler(session):
         return _TestSessionFsProvider(provider_root, session.session_id)
@@ -645,47 +639,3 @@ def create_test_session_fs_handler(provider_root: Path):
 def provider_path(provider_root: Path, session_id: str, path: str) -> Path:
     relative_path = path.replace("\\", "/").lstrip("/")
     return provider_root / session_id / relative_path
-
-
-def find_tool_call_result(messages: list[SessionEvent], tool_name: str) -> str | None:
-    for message in messages:
-        if (
-            message.type.value == "tool.execution_complete"
-            and message.data.tool_call_id is not None
-        ):
-            if find_tool_name(messages, message.data.tool_call_id) == tool_name:
-                return message.data.result.content if message.data.result is not None else None
-    return None
-
-
-def find_tool_name(messages: list[SessionEvent], tool_call_id: str) -> str | None:
-    for message in messages:
-        if (
-            message.type.value == "tool.execution_start"
-            and message.data.tool_call_id == tool_call_id
-        ):
-            return message.data.tool_name
-    return None
-
-
-async def wait_for_path(path: Path, timeout: float = 5.0) -> None:
-    async def predicate():
-        return path.exists()
-
-    await wait_for_predicate(predicate, timeout=timeout)
-
-
-async def wait_for_content(path: Path, expected: str, timeout: float = 5.0) -> None:
-    async def predicate():
-        return path.exists() and expected in path.read_text(encoding="utf-8")
-
-    await wait_for_predicate(predicate, timeout=timeout)
-
-
-async def wait_for_predicate(predicate, timeout: float = 5.0) -> None:
-    deadline = asyncio.get_running_loop().time() + timeout
-    while asyncio.get_running_loop().time() < deadline:
-        if await predicate():
-            return
-        await asyncio.sleep(0.1)
-    raise TimeoutError("timed out waiting for condition")

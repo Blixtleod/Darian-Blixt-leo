@@ -1,0 +1,14 @@
+{
+    "extends": "./tsconfig.test.json",
+    "compilerOptions": {
+        "lib": ["ES2024"]
+    },
+    "files": [
+        "test/e2e/extensions/lazy_activation.e2e.test.ts",
+        "test/e2e/managed_indexed_search_collection.e2e.test.ts"
+    ],
+    "include": [
+        "test/e2e/customizations_reload.e2e.test.ts",
+        "test/fixtureObservations.test.ts"
+    ]
+}

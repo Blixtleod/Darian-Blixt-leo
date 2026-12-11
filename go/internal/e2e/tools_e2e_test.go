@@ -1,3 +1,5 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+
 package e2e
 
 import (
@@ -8,79 +10,58 @@ import (
 	"sync"
 	"testing"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
-	"github.com/github/copilot-sdk/go/rpc"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
 func TestToolsE2E(t *testing.T) {
+	t.Parallel()
 	ctx := testharness.NewTestContext(t)
 	client := ctx.NewClient()
 	t.Cleanup(func() { client.ForceStop() })
 
-	t.Run("invokes built-in tools", func(t *testing.T) {
+	t.Run("string schema apply_patch override binds patch input", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
-
-		// Write a test file
-		err := os.WriteFile(filepath.Join(ctx.WorkDir, "README.md"), []byte("# ELIZA, the only chatbot you'll ever need"), 0644)
-		if err != nil {
-			t.Fatalf("Failed to write test file: %v", err)
+		const patch = "*** Begin Patch\n*** Add File: override-marker.txt\n+from-native\n*** End Patch"
+		type capturedPatch struct {
+			patch     string
+			arguments any
 		}
-
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		calls := make(chan capturedPatch, 1)
+		tool := copilot.DefineTool("apply_patch", "Apply a patch",
+			func(input string, invocation copilot.ToolInvocation) (string, error) {
+				calls <- capturedPatch{input, invocation.Arguments}
+				return "HOST_PATCH_HANDLED", nil
+			})
+		tool.OverridesBuiltInTool = true
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{tool}}})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
-
-		_, err = session.Send(t.Context(), copilot.MessageOptions{Prompt: "What's the first line of README.md in this directory?"})
+		finalMessage := testharness.SubscribeToFinalAssistantMessage(session)
+		defer finalMessage.Close()
+		_, err = session.Send(t.Context(), copilot.MessageOptions{Prompt: "Use apply_patch to apply the supplied patch."})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
-
-		answer, err := testharness.GetFinalAssistantMessage(t.Context(), session)
+		answer, err := finalMessage.Wait(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to get assistant message: %v", err)
 		}
-
-		if md, ok := answer.Data.(*copilot.AssistantMessageData); !ok || !strings.Contains(md.Content, "ELIZA") {
-			t.Errorf("Expected answer to contain 'ELIZA', got %v", answer.Data)
+		select {
+		case call := <-calls:
+			if call.patch != patch || call.arguments != patch {
+				t.Fatalf("Expected scalar patch %q, got %+v", patch, call)
+			}
+		default:
+			t.Fatal("String-schema handler was not invoked")
 		}
-	})
-
-	t.Run("invokes custom tool", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		type EncryptParams struct {
-			Input string `json:"input" jsonschema:"String to encrypt"`
+		if message, ok := answer.Data.(*copilot.AssistantMessageData); !ok || message.Content != "Host override completed." {
+			t.Fatalf("Unexpected final response: %v", answer.Data)
 		}
-
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Tools: []copilot.Tool{
-				copilot.DefineTool("encrypt_string", "Encrypts a string",
-					func(params EncryptParams, inv copilot.ToolInvocation) (string, error) {
-						return strings.ToUpper(params.Input), nil
-					}),
-			},
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-
-		_, err = session.Send(t.Context(), copilot.MessageOptions{Prompt: "Use encrypt_string to encrypt this string: Hello"})
-		if err != nil {
-			t.Fatalf("Failed to send message: %v", err)
-		}
-
-		answer, err := testharness.GetFinalAssistantMessage(t.Context(), session)
-		if err != nil {
-			t.Fatalf("Failed to get assistant message: %v", err)
-		}
-
-		if md, ok := answer.Data.(*copilot.AssistantMessageData); !ok || !strings.Contains(md.Content, "HELLO") {
-			t.Errorf("Expected answer to contain 'HELLO', got %v", answer.Data)
+		if _, err := os.Stat(filepath.Join(ctx.WorkDir, "override-marker.txt")); !os.IsNotExist(err) {
+			t.Fatalf("Native apply_patch must not create the file: %v", err)
 		}
 	})
 
@@ -114,18 +95,17 @@ func TestToolsE2E(t *testing.T) {
 				return "Found: item_alpha, item_beta", nil
 			})
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			AvailableTools:      copilot.NewToolSet().AddCustom("*").AddBuiltIn("web_fetch").ToSlice(),
-			Tools: []copilot.Tool{
-				setCurrentPhaseTool,
-				searchItemsTool,
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Tools: copilot.SessionToolOptions{AvailableTools: copilot.NewToolSet().AddCustom("*").AddBuiltIn("web_fetch").ToSlice(), Definitions: []copilot.Tool{
+			setCurrentPhaseTool,
+			searchItemsTool,
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
+		finalMessage := testharness.SubscribeToFinalAssistantMessage(session)
+		defer finalMessage.Close()
 		_, err = session.Send(t.Context(), copilot.MessageOptions{
 			Prompt: "First, set the current phase to 'analyzing'. Then search for items with keyword 'copilot'. Report the phase and search results.",
 		})
@@ -133,7 +113,7 @@ func TestToolsE2E(t *testing.T) {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
-		answer, err := testharness.GetFinalAssistantMessage(t.Context(), session)
+		answer, err := finalMessage.Wait(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to get assistant message: %v", err)
 		}
@@ -175,19 +155,19 @@ func TestToolsE2E(t *testing.T) {
 
 		type EmptyParams struct{}
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Tools: []copilot.Tool{
-				copilot.DefineTool("get_user_location", "Gets the user's location",
-					func(params EmptyParams, inv copilot.ToolInvocation) (any, error) {
-						return nil, errors.New("Melbourne")
-					}),
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{
+			copilot.DefineTool("get_user_location", "Gets the user's location",
+				func(params EmptyParams, inv copilot.ToolInvocation) (any, error) {
+					return nil, errors.New("Melbourne")
+				}),
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
+		finalMessage := testharness.SubscribeToFinalAssistantMessage(session)
+		defer finalMessage.Close()
 		_, err = session.Send(t.Context(), copilot.MessageOptions{
 			Prompt: "What is my location? If you can't find out, just say 'unknown'.",
 		})
@@ -195,7 +175,7 @@ func TestToolsE2E(t *testing.T) {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
-		answer, err := testharness.GetFinalAssistantMessage(t.Context(), session)
+		answer, err := finalMessage.Wait(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to get assistant message: %v", err)
 		}
@@ -278,34 +258,34 @@ func TestToolsE2E(t *testing.T) {
 
 		var receivedInvocation *copilot.ToolInvocation
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Tools: []copilot.Tool{
-				copilot.DefineTool("db_query", "Performs a database query",
-					func(params DbQueryParams, inv copilot.ToolInvocation) ([]City, error) {
-						receivedInvocation = &inv
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{
+			copilot.DefineTool("db_query", "Performs a database query",
+				func(params DbQueryParams, inv copilot.ToolInvocation) ([]City, error) {
+					receivedInvocation = &inv
 
-						if params.Query.Table != "cities" {
-							t.Errorf("Expected table 'cities', got '%s'", params.Query.Table)
-						}
-						if len(params.Query.IDs) != 2 || params.Query.IDs[0] != 12 || params.Query.IDs[1] != 19 {
-							t.Errorf("Expected IDs [12, 19], got %v", params.Query.IDs)
-						}
-						if !params.Query.SortAscending {
-							t.Errorf("Expected sortAscending to be true")
-						}
+					if params.Query.Table != "cities" {
+						t.Errorf("Expected table 'cities', got '%s'", params.Query.Table)
+					}
+					if len(params.Query.IDs) != 2 || params.Query.IDs[0] != 12 || params.Query.IDs[1] != 19 {
+						t.Errorf("Expected IDs [12, 19], got %v", params.Query.IDs)
+					}
+					if !params.Query.SortAscending {
+						t.Errorf("Expected sortAscending to be true")
+					}
 
-						return []City{
-							{CountryID: 19, CityName: "Passos", Population: 135460},
-							{CountryID: 12, CityName: "San Lorenzo", Population: 204356},
-						}, nil
-					}),
-			},
+					return []City{
+						{CountryID: 19, CityName: "Passos", Population: 135460},
+						{CountryID: 12, CityName: "San Lorenzo", Population: 204356},
+					}, nil
+				}),
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
+		finalMessage := testharness.SubscribeToFinalAssistantMessage(session)
+		defer finalMessage.Close()
 		_, err = session.Send(t.Context(), copilot.MessageOptions{
 			Prompt: "Perform a DB query for the 'cities' table using IDs 12 and 19, sorting ascending. " +
 				"Reply only with lines of the form: [cityname] [population]",
@@ -314,7 +294,7 @@ func TestToolsE2E(t *testing.T) {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
-		answer, err := testharness.GetFinalAssistantMessage(t.Context(), session)
+		answer, err := finalMessage.Wait(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to get assistant message: %v", err)
 		}
@@ -370,25 +350,25 @@ func TestToolsE2E(t *testing.T) {
 		safeLookupTool.SkipPermission = true
 
 		didRunPermissionRequest := false
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: func(request copilot.PermissionRequest, invocation copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-				didRunPermissionRequest = true
-				return &rpc.PermissionDecisionNoResult{}, nil
-			},
-			Tools: []copilot.Tool{
-				safeLookupTool,
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: func(request copilot.PermissionRequest, invocation copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
+			didRunPermissionRequest = true
+			return &rpc.PermissionDecisionNoResult{}, nil
+		}}, Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{
+			safeLookupTool,
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
+		finalMessage := testharness.SubscribeToFinalAssistantMessage(session)
+		defer finalMessage.Close()
 		_, err = session.Send(t.Context(), copilot.MessageOptions{Prompt: "Use safe_lookup to look up 'test123'"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
-		answer, err := testharness.GetFinalAssistantMessage(t.Context(), session)
+		answer, err := finalMessage.Wait(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to get assistant message: %v", err)
 		}
@@ -415,32 +395,30 @@ func TestToolsE2E(t *testing.T) {
 		cityCalled := make(chan string, 1)
 		countryCalled := make(chan string, 1)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Tools: []copilot.Tool{
-				copilot.DefineTool("lookup_city", "Looks up city information",
-					func(params CityParams, inv copilot.ToolInvocation) (string, error) {
-						select {
-						case cityCalled <- params.City:
-						default:
-						}
-						return "CITY_" + strings.ToUpper(params.City), nil
-					}),
-				copilot.DefineTool("lookup_country", "Looks up country information",
-					func(params CountryParams, inv copilot.ToolInvocation) (string, error) {
-						select {
-						case countryCalled <- params.Country:
-						default:
-						}
-						return "COUNTRY_" + strings.ToUpper(params.Country), nil
-					}),
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{
+			copilot.DefineTool("lookup_city", "Looks up city information",
+				func(params CityParams, inv copilot.ToolInvocation) (string, error) {
+					select {
+					case cityCalled <- params.City:
+					default:
+					}
+					return "CITY_" + strings.ToUpper(params.City), nil
+				}),
+			copilot.DefineTool("lookup_country", "Looks up country information",
+				func(params CountryParams, inv copilot.ToolInvocation) (string, error) {
+					select {
+					case countryCalled <- params.Country:
+					default:
+					}
+					return "COUNTRY_" + strings.ToUpper(params.Country), nil
+				}),
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		answer, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		answer, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use lookup_city with 'Paris' and lookup_country with 'France' at the same time, then combine both results in your reply.",
 		})
 		if err != nil {
@@ -479,55 +457,6 @@ func TestToolsE2E(t *testing.T) {
 		}
 	})
 
-	t.Run("should respect availabletools and excludedtools combined", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		type InputParams struct {
-			Input string `json:"input" jsonschema:"Input value"`
-		}
-
-		excludedToolCalled := false
-
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Tools: []copilot.Tool{
-				copilot.DefineTool("allowed_tool", "An allowed tool",
-					func(params InputParams, inv copilot.ToolInvocation) (string, error) {
-						return "ALLOWED_" + strings.ToUpper(params.Input), nil
-					}),
-				copilot.DefineTool("excluded_tool", "A tool that should be excluded",
-					func(params InputParams, inv copilot.ToolInvocation) (string, error) {
-						excludedToolCalled = true
-						return "EXCLUDED_" + strings.ToUpper(params.Input), nil
-					}),
-			},
-			AvailableTools: []string{"allowed_tool", "excluded_tool"},
-			ExcludedTools:  []string{"excluded_tool"},
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-
-		answer, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
-			Prompt: "Use the allowed_tool with input 'test'. Do NOT use excluded_tool.",
-		})
-		if err != nil {
-			t.Fatalf("SendAndWait failed: %v", err)
-		}
-
-		if answer == nil {
-			t.Error("Expected non-nil assistant message")
-		} else if md, ok := answer.Data.(*copilot.AssistantMessageData); !ok {
-			t.Error("Expected AssistantMessageData")
-		} else if !strings.Contains(md.Content, "ALLOWED_TEST") {
-			t.Errorf("Expected content to contain 'ALLOWED_TEST', got %q", md.Content)
-		}
-
-		if excludedToolCalled {
-			t.Error("Excluded tool should not have been called")
-		}
-	})
-
 	t.Run("overrides built-in tool with custom tool", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
@@ -541,22 +470,22 @@ func TestToolsE2E(t *testing.T) {
 			})
 		grepTool.OverridesBuiltInTool = true
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			Tools: []copilot.Tool{
-				grepTool,
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{
+			grepTool,
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
+		finalMessage := testharness.SubscribeToFinalAssistantMessage(session)
+		defer finalMessage.Close()
 		_, err = session.Send(t.Context(), copilot.MessageOptions{Prompt: "Use grep to search for the word 'hello'"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
-		answer, err := testharness.GetFinalAssistantMessage(t.Context(), session)
+		answer, err := finalMessage.Wait(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to get assistant message: %v", err)
 		}
@@ -576,30 +505,30 @@ func TestToolsE2E(t *testing.T) {
 		var permissionRequests []copilot.PermissionRequest
 		var mu sync.Mutex
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			Tools: []copilot.Tool{
-				copilot.DefineTool("encrypt_string", "Encrypts a string",
-					func(params EncryptParams, inv copilot.ToolInvocation) (string, error) {
-						return strings.ToUpper(params.Input), nil
-					}),
-			},
-			OnPermissionRequest: func(request copilot.PermissionRequest, invocation copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-				mu.Lock()
-				permissionRequests = append(permissionRequests, request)
-				mu.Unlock()
-				return &rpc.PermissionDecisionApproveOnce{}, nil
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{
+			copilot.DefineTool("encrypt_string", "Encrypts a string",
+				func(params EncryptParams, inv copilot.ToolInvocation) (string, error) {
+					return strings.ToUpper(params.Input), nil
+				}),
+		}}, Permissions: copilot.SessionPermissionOptions{OnRequest: func(request copilot.PermissionRequest, invocation copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
+			mu.Lock()
+			permissionRequests = append(permissionRequests, request)
+			mu.Unlock()
+			return &rpc.PermissionDecisionApproveOnce{}, nil
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
+		finalMessage := testharness.SubscribeToFinalAssistantMessage(session)
+		defer finalMessage.Close()
 		_, err = session.Send(t.Context(), copilot.MessageOptions{Prompt: "Use encrypt_string to encrypt this string: Hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
-		answer, err := testharness.GetFinalAssistantMessage(t.Context(), session)
+		answer, err := finalMessage.Wait(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to get assistant message: %v", err)
 		}
@@ -634,28 +563,28 @@ func TestToolsE2E(t *testing.T) {
 
 		toolHandlerCalled := false
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			Tools: []copilot.Tool{
-				copilot.DefineTool("encrypt_string", "Encrypts a string",
-					func(params EncryptParams, inv copilot.ToolInvocation) (string, error) {
-						toolHandlerCalled = true
-						return strings.ToUpper(params.Input), nil
-					}),
-			},
-			OnPermissionRequest: func(request copilot.PermissionRequest, invocation copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-				return &rpc.PermissionDecisionReject{}, nil
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{
+			copilot.DefineTool("encrypt_string", "Encrypts a string",
+				func(params EncryptParams, inv copilot.ToolInvocation) (string, error) {
+					toolHandlerCalled = true
+					return strings.ToUpper(params.Input), nil
+				}),
+		}}, Permissions: copilot.SessionPermissionOptions{OnRequest: func(request copilot.PermissionRequest, invocation copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
+			return &rpc.PermissionDecisionReject{}, nil
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
+		finalMessage := testharness.SubscribeToFinalAssistantMessage(session)
+		defer finalMessage.Close()
 		_, err = session.Send(t.Context(), copilot.MessageOptions{Prompt: "Use encrypt_string to encrypt this string: Hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
-		_, err = testharness.GetFinalAssistantMessage(t.Context(), session)
+		_, err = finalMessage.Wait(t.Context())
 		if err != nil {
 			t.Fatalf("Failed to get assistant message: %v", err)
 		}

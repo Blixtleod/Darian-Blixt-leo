@@ -3,13 +3,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 using Microsoft.Extensions.Logging;
+using System.Buffers;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Channels;
 
-namespace GitHub.Copilot;
+namespace Microsoft.Copilot;
 
 /// <summary>
 /// Hosts the Copilot runtime in-process by loading the Rust cdylib (<c>runtime.node</c>)
@@ -17,11 +18,9 @@ namespace GitHub.Copilot;
 /// and communicating over stdio/TCP.
 /// </summary>
 /// <remarks>
-/// The Rust <c>host_start</c> export spawns the residual TypeScript worker itself —
-/// typically the packaged single-file CLI (<c>copilot --embedded-host</c>, which embeds
-/// its own Node) or, for dev, <c>node dist-cli/index.js --embedded-host</c> — so the .NET
-/// host never launches Node directly. JSON-RPC frames are pumped across the ABI: writes go
-/// to <c>connection_write</c>; inbound frames arrive on a native callback that feeds
+/// The Rust <c>host_start</c> export constructs the server synchronously in this
+/// process. JSON-RPC frames are pumped across the ABI: writes go to
+/// <c>connection_write</c>; inbound frames arrive on a native callback that feeds
 /// <see cref="ReceiveStream"/>.
 /// <para>
 /// The native interop layer has two implementations selected by target framework. On
@@ -37,14 +36,28 @@ namespace GitHub.Copilot;
 /// </remarks>
 internal sealed partial class FfiRuntimeHost : IDisposable
 {
+    private enum NativeCleanupResult
+    {
+        Complete,
+        Retry,
+        Failed,
+    }
+
     /// <summary>Logical name the native interop layer binds the cdylib to.</summary>
     private const string LibraryName = "copilot_runtime";
+    private const int CleanupRetryDelayMilliseconds = 100;
+    private static readonly object QuarantineLock = new();
+    private static readonly HashSet<FfiRuntimeHost> QuarantinedHosts = [];
 
     private readonly ILogger _logger;
-    private readonly string _cliEntrypoint;
+    private readonly string? _cliEntrypoint;
     private readonly string _libraryPath;
     private readonly IReadOnlyDictionary<string, string>? _environment;
     private readonly IReadOnlyList<string> _args;
+    private readonly Func<uint, bool> _connectionClose;
+    private readonly Func<uint, bool> _hostShutdown;
+    private readonly Action _releaseNativeCallback;
+    private readonly object _lifecycleLock = new();
 
     private readonly CallbackReceiveStream _receiveStream = new();
     private CallbackSendStream? _sendStream;
@@ -52,14 +65,37 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     private uint _serverId;
     private uint _connectionId;
     private bool _disposed;
+    private bool _cleanupRetryScheduled;
 
-    private FfiRuntimeHost(string libraryPath, string cliEntrypoint, IReadOnlyDictionary<string, string>? environment, IReadOnlyList<string> args, ILogger logger)
+    // Strong handle to this host, passed to native code as the outbound callback's
+    // user_data and freed only once native code can no longer call back. Native code
+    // is not a GC root, so this handle is what keeps the host (and every task awaiting
+    // its inbound frames) alive while the caller holds no other reference to it.
+    private GCHandle _selfHandle;
+
+    private FfiRuntimeHost(string libraryPath, string? cliEntrypoint, IReadOnlyDictionary<string, string>? environment, IReadOnlyList<string> args, ILogger logger)
+        : this(libraryPath, cliEntrypoint, environment, args, logger, null, null, null)
+    {
+    }
+
+    private FfiRuntimeHost(
+        string libraryPath,
+        string? cliEntrypoint,
+        IReadOnlyDictionary<string, string>? environment,
+        IReadOnlyList<string> args,
+        ILogger logger,
+        Func<uint, bool>? connectionClose,
+        Func<uint, bool>? hostShutdown,
+        Action? releaseNativeCallback)
     {
         _libraryPath = libraryPath;
         _cliEntrypoint = cliEntrypoint;
         _environment = environment;
         _args = args;
         _logger = logger;
+        _connectionClose = connectionClose ?? NativeConnectionClose;
+        _hostShutdown = hostShutdown ?? NativeHostShutdown;
+        _releaseNativeCallback = releaseNativeCallback ?? DisposeNativeCallback;
     }
 
     /// <summary>The stream JSON-RPC reads server→client frames from.</summary>
@@ -70,35 +106,22 @@ internal sealed partial class FfiRuntimeHost : IDisposable
         ?? throw new InvalidOperationException("FfiRuntimeHost has not been started.");
 
     /// <summary>
-    /// Loads the cdylib next to the given CLI entrypoint and prepares the FFI host.
-    /// The entrypoint is either the packaged single-file CLI binary (e.g.
-    /// <c>runtimes/&lt;rid&gt;/native/copilot</c>) or, for dev, a <c>.js</c> file (e.g.
-    /// <c>dist-cli/index.js</c>) launched via <c>node</c>. The cdylib is resolved
-    /// relative to the entrypoint directory, preferring the flat, natural
-    /// shared-library name the .NET build emits (e.g. <c>libcopilot_runtime.so</c>)
-    /// and falling back to the dev tarball layout
-    /// <c>prebuilds/&lt;prebuildsFolder&gt;/runtime.node</c>, where
-    /// <paramref name="prebuildsFolder"/> is the napi-rs
-    /// <c>&lt;node-platform&gt;-&lt;arch&gt;</c> folder name (e.g. <c>win32-x64</c>).
+    /// Loads the runtime cdylib and prepares the FFI host.
     /// </summary>
-    public static FfiRuntimeHost Create(string cliEntrypoint, string prebuildsFolder, IReadOnlyDictionary<string, string>? environment, IReadOnlyList<string> args, ILogger logger)
+    public static FfiRuntimeHost Create(string libraryPath, string? cliEntrypoint, IReadOnlyDictionary<string, string>? environment, IReadOnlyList<string> args, ILogger logger)
     {
-        var fullEntrypoint = Path.GetFullPath(cliEntrypoint);
-        var distDir = Path.GetDirectoryName(fullEntrypoint)
-            ?? throw new InvalidOperationException($"Could not determine directory for '{cliEntrypoint}'.");
-
-        // Bundled .NET layout: flat, natural shared-library name next to the CLI.
-        var flatLibraryPath = Path.Combine(distDir, GetRuntimeLibraryFileName());
-        // Dev/tarball layout: dist-cli/prebuilds/<node-platform>-<arch>/runtime.node.
-        var prebuildsLibraryPath = Path.Combine(distDir, "prebuilds", prebuildsFolder, "runtime.node");
-
-        var libraryPath = File.Exists(flatLibraryPath) ? flatLibraryPath
-            : File.Exists(prebuildsLibraryPath) ? prebuildsLibraryPath
-            : throw new InvalidOperationException(
-                $"FFI runtime library not found. Looked for '{flatLibraryPath}' and '{prebuildsLibraryPath}'.");
-
-        PrepareNativeLibrary(libraryPath);
-        return new FfiRuntimeHost(libraryPath, fullEntrypoint, environment, args, logger);
+        var fullLibraryPath = Path.GetFullPath(libraryPath);
+        if (!File.Exists(fullLibraryPath))
+        {
+            throw new InvalidOperationException($"FFI runtime library not found at '{fullLibraryPath}'.");
+        }
+        PrepareNativeLibrary(fullLibraryPath);
+        return new FfiRuntimeHost(
+            fullLibraryPath,
+            cliEntrypoint is null ? null : Path.GetFullPath(cliEntrypoint),
+            environment,
+            args,
+            logger);
     }
 
     /// <summary>
@@ -106,7 +129,7 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     /// emitted by the .NET build (the .node file renamed to what the Rust cdylib
     /// would be called on this OS).
     /// </summary>
-    private static string GetRuntimeLibraryFileName()
+    internal static string GetRuntimeLibraryFileName()
     {
         if (OperatingSystem.IsWindows()) return "copilot_runtime.dll";
         if (OperatingSystem.IsMacOS()) return "libcopilot_runtime.dylib";
@@ -114,36 +137,52 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     }
 
     /// <summary>
-    /// Starts the in-process runtime: spawns the CLI worker via the Rust host,
-    /// waits for readiness, and opens the FFI JSON-RPC connection.
+    /// Starts the in-process Rust runtime and opens the FFI JSON-RPC connection.
     /// </summary>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        // host_start blocks until the worker connects back and signals readiness
-        // (up to ~30s), and connection_open must run outside any async runtime, so
-        // perform the blocking FFI handshake on a background thread.
+        // Keep synchronous native startup off the caller's async context.
         await Task.Run(() =>
         {
             var argvJson = BuildArgvJson(_cliEntrypoint, _args);
             var envJson = BuildEnvJson(_environment);
 
-            _serverId = NativeHostStart(argvJson, envJson);
-            if (_serverId == 0)
+            var serverId = NativeHostStart(argvJson, envJson);
+            if (serverId == 0)
             {
                 throw new InvalidOperationException(
-                    $"copilot_runtime_host_start failed (library '{_libraryPath}', entrypoint '{_cliEntrypoint}').");
+                    $"copilot_runtime_host_start failed (library '{_libraryPath}').");
             }
 
-            _connectionId = NativeOpenConnection(_serverId);
-            if (_connectionId == 0)
+            var connectionId = NativeOpenConnection(serverId);
+            if (connectionId == 0)
             {
-                DisposeNativeCallback();
-                NativeHostShutdown(_serverId);
-                _serverId = 0;
+                _releaseNativeCallback();
+                NativeHostShutdown(serverId);
                 throw new InvalidOperationException("copilot_runtime_connection_open failed.");
             }
 
-            _sendStream = new CallbackSendStream(SendFrame);
+            lock (_lifecycleLock)
+            {
+                _serverId = serverId;
+                _connectionId = connectionId;
+                if (_disposed)
+                {
+                    if (TryFinalizeNativeCleanup() == NativeCleanupResult.Retry)
+                    {
+                        ScheduleNativeCleanupRetry();
+                    }
+                    throw new InvalidOperationException(
+                        "FfiRuntimeHost was disposed during startup.");
+                }
+                if (!NativeConnectionAdmitOwnedHost(connectionId))
+                {
+                    Dispose();
+                    throw new InvalidOperationException(
+                        "Failed to admit the SDK-owned runtime controller.");
+                }
+                _sendStream = new CallbackSendStream(SendFrame);
+            }
         }, cancellationToken).ConfigureAwait(false);
 
         if (_logger.IsEnabled(LogLevel.Debug))
@@ -154,24 +193,22 @@ internal sealed partial class FfiRuntimeHost : IDisposable
         }
     }
 
-    private static byte[] BuildArgvJson(string cliEntrypoint, IReadOnlyList<string> args)
+    private static byte[] BuildArgvJson(string? cliEntrypoint, IReadOnlyList<string> args)
     {
-        // A .js entrypoint (dev / dist-cli) is launched via node; the packaged
-        // single-file CLI binary embeds its own Node and is invoked directly.
-        var isJsFile = cliEntrypoint.EndsWith(".js", StringComparison.OrdinalIgnoreCase);
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartArray();
-            if (isJsFile)
+            if (cliEntrypoint is not null)
             {
-                writer.WriteStringValue("node");
+                if (cliEntrypoint.EndsWith(".js", StringComparison.OrdinalIgnoreCase))
+                {
+                    writer.WriteStringValue("node");
+                }
+                writer.WriteStringValue(cliEntrypoint);
+                writer.WriteStringValue("--embedded-host");
+                writer.WriteStringValue("--no-auto-update");
             }
-            writer.WriteStringValue(cliEntrypoint);
-            writer.WriteStringValue("--embedded-host");
-            // Pin the worker to the bundled pkg matching the loaded cdylib, instead of
-            // drifting to a newer version under the user's ~/.copilot/pkg (ABI skew).
-            writer.WriteStringValue("--no-auto-update");
             foreach (var arg in args)
             {
                 writer.WriteStringValue(arg);
@@ -183,7 +220,7 @@ internal sealed partial class FfiRuntimeHost : IDisposable
 
     private static byte[]? BuildEnvJson(IReadOnlyDictionary<string, string>? environment)
     {
-        if (environment is null || environment.Count == 0)
+        if (environment is null)
         {
             return null;
         }
@@ -209,57 +246,168 @@ internal sealed partial class FfiRuntimeHost : IDisposable
 
     private bool SendFrame(ReadOnlySpan<byte> frame)
     {
-        if (_disposed || _connectionId == 0)
+        if (Volatile.Read(ref _disposed))
         {
             return false;
         }
-        return NativeConnectionWrite(_connectionId, frame);
+        lock (_lifecycleLock)
+        {
+            if (_disposed || _connectionId == 0)
+            {
+                return false;
+            }
+            return NativeConnectionWrite(_connectionId, frame);
+        }
+    }
+
+    internal void ConfigureUiThread(bool enabled)
+    {
+        if (Volatile.Read(ref _disposed) ||
+            !NativeConnectionSetUiThreadHandler(Volatile.Read(ref _connectionId), enabled))
+        {
+            throw new InvalidOperationException("Failed to configure the in-process UI dispatcher.");
+        }
+    }
+
+    internal void RunUiAction(uint actionId)
+    {
+        // Keep this synchronous, without a lifecycle lock across native UI.
+        if (Volatile.Read(ref _disposed) ||
+            !NativeConnectionRunUiAction(Volatile.Read(ref _connectionId), actionId))
+        {
+            throw new InvalidOperationException(
+                "Native UI action is retired, already executed, or not on the process main thread.");
+        }
     }
 
     private void FeedInbound(IntPtr bytesPtr, UIntPtr bytesLen)
     {
-        var length = checked((int)bytesLen.ToUInt64());
-        var buffer = new byte[length];
-        Marshal.Copy(bytesPtr, buffer, 0, length);
-        _receiveStream.Feed(buffer);
+        if (_receiveStream.IsCompleted)
+        {
+            return;
+        }
+
+        // Both native callback entry points run this; a managed exception must not unwind into native code.
+        try
+        {
+            var length = checked((int)bytesLen.ToUInt64());
+            var buffer = ArrayPool<byte>.Shared.Rent(length);
+            Marshal.Copy(bytesPtr, buffer, 0, length);
+            // A callback racing shutdown or failure can still be rejected; its rental is left to the GC.
+            _ = _receiveStream.TryFeed(new ArraySegment<byte>(buffer, 0, length));
+        }
+        catch (Exception ex)
+        {
+            // Fail only the stream. Closing the connection from inside its own callback cannot
+            // establish quiescence, so native cleanup remains with the owner's Dispose.
+            _receiveStream.Fail(ex);
+        }
+    }
+
+    private void DisposeNativeCallback()
+    {
+        if (_selfHandle.IsAllocated)
+        {
+            _selfHandle.Free();
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_lifecycleLock)
         {
-            return;
-        }
-        _disposed = true;
-
-        try
-        {
-            if (_connectionId != 0)
+            if (_disposed)
             {
-                NativeConnectionClose(_connectionId);
-                _connectionId = 0;
+                return;
             }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "FfiRuntimeHost: connection_close failed");
-        }
-
-        try
-        {
-            if (_serverId != 0)
-            {
-                NativeHostShutdown(_serverId);
-                _serverId = 0;
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "FfiRuntimeHost: host_shutdown failed");
+            _disposed = true;
         }
 
         _receiveStream.Complete();
-        DisposeNativeCallback();
+
+        lock (_lifecycleLock)
+        {
+            if (TryFinalizeNativeCleanup() == NativeCleanupResult.Retry)
+            {
+                ScheduleNativeCleanupRetry();
+            }
+        }
+    }
+
+    private NativeCleanupResult TryFinalizeNativeCleanup()
+    {
+        if (_connectionId != 0)
+        {
+            bool closed;
+            try
+            {
+                closed = _connectionClose(_connectionId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "FfiRuntimeHost: connection_close failed");
+                lock (QuarantineLock)
+                {
+                    QuarantinedHosts.Add(this);
+                }
+                return NativeCleanupResult.Failed;
+            }
+            if (!closed)
+            {
+                return NativeCleanupResult.Retry;
+            }
+
+            _connectionId = 0;
+            _releaseNativeCallback();
+        }
+
+        if (_serverId != 0)
+        {
+            try
+            {
+                if (!_hostShutdown(_serverId) && _logger.IsEnabled(LogLevel.Debug))
+                {
+                    _logger.LogDebug(
+                        "FfiRuntimeHost: host_shutdown did not recognize server {ServerId}",
+                        _serverId);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "FfiRuntimeHost: host_shutdown failed");
+            }
+
+            _serverId = 0;
+        }
+
+        return NativeCleanupResult.Complete;
+    }
+
+    private void ScheduleNativeCleanupRetry()
+    {
+        if (_cleanupRetryScheduled)
+        {
+            return;
+        }
+        _cleanupRetryScheduled = true;
+        _ = RetryNativeCleanupAsync();
+    }
+
+    private async Task RetryNativeCleanupAsync()
+    {
+        while (true)
+        {
+            await Task.Delay(CleanupRetryDelayMilliseconds).ConfigureAwait(false);
+            lock (_lifecycleLock)
+            {
+                var result = TryFinalizeNativeCleanup();
+                if (result != NativeCleanupResult.Retry)
+                {
+                    _cleanupRetryScheduled = false;
+                    return;
+                }
+            }
+        }
     }
 
     /// <summary>Length as the native pointer-sized unsigned integer the ABI expects.</summary>
@@ -271,10 +419,6 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     private static readonly object ResolverLock = new();
     private static bool s_resolverRegistered;
     private static string? s_resolvedLibraryPath;
-
-    // A normal (non-pinned) handle to this instance, passed to the native side as
-    // the callback's user_data so the static outbound callback can route back here.
-    private GCHandle _selfHandle;
 
     /// <summary>
     /// Registers (once) a process-wide <see cref="NativeLibrary.SetDllImportResolver"/>
@@ -333,14 +477,21 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     private static bool NativeConnectionWrite(uint connectionId, ReadOnlySpan<byte> frame) => ConnectionWrite(connectionId, frame, Len(frame.Length));
 
     private static bool NativeConnectionClose(uint connectionId) => ConnectionClose(connectionId);
-
-    private void DisposeNativeCallback()
+    private static bool NativeConnectionAdmitOwnedHost(uint connectionId)
     {
-        if (_selfHandle.IsAllocated)
+        try
         {
-            _selfHandle.Free();
+            return OwnedHostConnectionAdmit(connectionId);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // Older compatible runtimes support ordinary sessions without controller admission.
+            return true;
         }
     }
+
+    private static bool NativeConnectionSetUiThreadHandler(uint connectionId, bool enabled) => ConnectionSetUiThreadHandler(connectionId, enabled);
+    private static bool NativeConnectionRunUiAction(uint connectionId, uint actionId) => ConnectionRunUiAction(connectionId, actionId);
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void OnOutboundStatic(IntPtr userData, IntPtr bytesPtr, nuint bytesLen)
@@ -385,12 +536,30 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     [return: MarshalAs(UnmanagedType.U1)]
     private static partial bool ConnectionClose(uint connectionId);
+
+    [LibraryImport(LibraryName, EntryPoint = "copilot_runtime_owned_host_connection_admit")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool OwnedHostConnectionAdmit(uint connectionId);
+
+    [LibraryImport(LibraryName, EntryPoint = "copilot_runtime_connection_set_ui_thread_handler")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool ConnectionSetUiThreadHandler(uint connectionId, [MarshalAs(UnmanagedType.U1)] bool enabled);
+
+    [LibraryImport(LibraryName, EntryPoint = "copilot_runtime_connection_run_ui_action")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool ConnectionRunUiAction(uint connectionId, uint actionId);
 #else
     // ---- Legacy interop: delegate-based P/Invoke for netstandard2.0 ----
     // netstandard2.0 has neither LibraryImport, NativeLibrary, nor UnmanagedCallersOnly,
     // so the cdylib is loaded through a hand-rolled dlopen/LoadLibrary shim and each
-    // export is bound to a [UnmanagedFunctionPointer] delegate. The outbound callback is
-    // an instance delegate kept alive in a field for the connection's lifetime.
+    // export is bound to a [UnmanagedFunctionPointer] delegate. As on the modern path, the
+    // outbound callback is static and reaches this instance through the _selfHandle
+    // user_data. A marshaled delegate's native thunk only weakly references the delegate,
+    // so an instance delegate stored on an unreachable host would be collected while
+    // native code can still call it.
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate uint HostStartDelegate(
@@ -419,6 +588,18 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     private delegate bool ConnectionCloseDelegate(uint connectionId);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private delegate bool OwnedHostConnectionAdmitDelegate(uint connectionId);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private delegate bool ConnectionSetUiThreadHandlerDelegate(uint connectionId, [MarshalAs(UnmanagedType.U1)] bool enabled);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private delegate bool ConnectionRunUiActionDelegate(uint connectionId, uint actionId);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void OutboundCallbackDelegate(IntPtr userData, IntPtr bytesPtr, UIntPtr bytesLen);
 
     private static readonly object NativeLock = new();
@@ -429,10 +610,12 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     private static ConnectionOpenDelegate? s_connectionOpen;
     private static ConnectionWriteDelegate? s_connectionWrite;
     private static ConnectionCloseDelegate? s_connectionClose;
+    private static OwnedHostConnectionAdmitDelegate? s_ownedHostConnectionAdmit;
+    private static ConnectionSetUiThreadHandlerDelegate? s_connectionSetUiThreadHandler;
+    private static ConnectionRunUiActionDelegate? s_connectionRunUiAction;
 
-    // Held for the connection's lifetime so the marshaled function pointer handed to the
-    // native side is not collected while Rust may still invoke it.
-    private OutboundCallbackDelegate? _outboundDelegate;
+    // Static so the marshaled function pointer handed to native code is never collected.
+    private static readonly OutboundCallbackDelegate s_onOutbound = OnOutboundStatic;
 
     private static void PrepareNativeLibrary(string libraryPath)
     {
@@ -460,6 +643,12 @@ internal sealed partial class FfiRuntimeHost : IDisposable
             s_connectionOpen = Bind<ConnectionOpenDelegate>(handle, "copilot_runtime_connection_open");
             s_connectionWrite = Bind<ConnectionWriteDelegate>(handle, "copilot_runtime_connection_write");
             s_connectionClose = Bind<ConnectionCloseDelegate>(handle, "copilot_runtime_connection_close");
+            var admissionSymbol = NativeLoader.GetSymbol(handle, "copilot_runtime_owned_host_connection_admit");
+            s_ownedHostConnectionAdmit = admissionSymbol == IntPtr.Zero
+                ? null
+                : Marshal.GetDelegateForFunctionPointer<OwnedHostConnectionAdmitDelegate>(admissionSymbol);
+            s_connectionSetUiThreadHandler = Bind<ConnectionSetUiThreadHandlerDelegate>(handle, "copilot_runtime_connection_set_ui_thread_handler");
+            s_connectionRunUiAction = Bind<ConnectionRunUiActionDelegate>(handle, "copilot_runtime_connection_run_ui_action");
             s_loaded = true;
             s_loadedPath = libraryPath;
         }
@@ -480,11 +669,11 @@ internal sealed partial class FfiRuntimeHost : IDisposable
 
     private uint NativeOpenConnection(uint serverId)
     {
-        _outboundDelegate = OnOutbound;
+        _selfHandle = GCHandle.Alloc(this);
         return s_connectionOpen!(
             serverId,
-            _outboundDelegate,
-            IntPtr.Zero,
+            s_onOutbound,
+            GCHandle.ToIntPtr(_selfHandle),
             null, UIntPtr.Zero,
             null, UIntPtr.Zero,
             null, UIntPtr.Zero);
@@ -501,16 +690,21 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     }
 
     private static bool NativeConnectionClose(uint connectionId) => s_connectionClose!(connectionId);
+    private static bool NativeConnectionAdmitOwnedHost(uint connectionId) =>
+        s_ownedHostConnectionAdmit?.Invoke(connectionId) ?? true;
+    private static bool NativeConnectionSetUiThreadHandler(uint connectionId, bool enabled) => s_connectionSetUiThreadHandler!(connectionId, enabled);
+    private static bool NativeConnectionRunUiAction(uint connectionId, uint actionId) => s_connectionRunUiAction!(connectionId, actionId);
 
-    private void DisposeNativeCallback() => _outboundDelegate = null;
-
-    private void OnOutbound(IntPtr userData, IntPtr bytesPtr, UIntPtr bytesLen)
+    private static void OnOutboundStatic(IntPtr userData, IntPtr bytesPtr, UIntPtr bytesLen)
     {
-        if (bytesPtr == IntPtr.Zero || bytesLen == UIntPtr.Zero)
+        if (userData == IntPtr.Zero || bytesPtr == IntPtr.Zero || bytesLen == UIntPtr.Zero)
         {
             return;
         }
-        FeedInbound(bytesPtr, bytesLen);
+        if (GCHandle.FromIntPtr(userData).Target is FfiRuntimeHost self)
+        {
+            self.FeedInbound(bytesPtr, bytesLen);
+        }
     }
 
     /// <summary>
@@ -579,44 +773,70 @@ internal sealed partial class FfiRuntimeHost : IDisposable
     /// </summary>
     private sealed class CallbackReceiveStream : Stream
     {
-        private readonly Channel<byte[]> _channel = Channel.CreateUnbounded<byte[]>(
-            new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
-        private ReadOnlyMemory<byte> _leftover;
-
-        public void Feed(byte[] data) => _channel.Writer.TryWrite(data);
-
-        public void Complete() => _channel.Writer.TryComplete();
-
-#if !NETSTANDARD2_0
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        private sealed class ReceiveBuffers
         {
-            return await ReadCoreAsync(buffer, cancellationToken).ConfigureAwait(false);
+            public readonly Channel<ArraySegment<byte>> Chunks = Channel.CreateUnbounded<ArraySegment<byte>>(
+                new UnboundedChannelOptions { SingleReader = true });
+            public ArraySegment<byte> Leftover;
         }
+
+        private volatile ReceiveBuffers? _buffers = new();
+
+        public volatile bool IsCompleted;
+
+        public bool TryFeed(ArraySegment<byte> data) => _buffers?.Chunks.Writer.TryWrite(data) == true;
+
+        // Chunks already queued stay with the reader; the read after them faults with the cause.
+        public void Fail(Exception cause)
+        {
+            IsCompleted = true;
+            _buffers?.Chunks.Writer.TryComplete(
+                new IOException("The in-process runtime connection failed to receive a frame.", cause));
+        }
+
+        // A retired host may stay alive. Detach the backlog and wake any read still using it.
+        public void Complete()
+        {
+            IsCompleted = true;
+            Interlocked.Exchange(ref _buffers, null)?.Chunks.Writer.TryComplete();
+        }
+
+#if NET
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ReadCoreAsync(buffer, cancellationToken);
 #endif
 
         private async ValueTask<int> ReadCoreAsync(Memory<byte> buffer, CancellationToken cancellationToken)
         {
-            if (_leftover.IsEmpty)
+            var buffers = _buffers;
+            if (buffers is null || buffers.Leftover.Count == 0)
             {
-                while (true)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (buffers is null)
                 {
-                    if (!await _channel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+                    return 0;
+                }
+                while (!buffers.Chunks.Reader.TryRead(out buffers.Leftover))
+                {
+                    if (!await buffers.Chunks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
                     {
-                        return 0; // EOF: channel completed.
+                        return 0;
                     }
-                    if (_channel.Reader.TryRead(out var chunk))
-                    {
-                        _leftover = chunk;
-                        break;
-                    }
-                    // Data was signalled but lost a race for it; wait again rather
-                    // than reporting a spurious EOF.
                 }
             }
 
-            var n = Math.Min(buffer.Length, _leftover.Length);
-            _leftover.Span.Slice(0, n).CopyTo(buffer.Span);
-            _leftover = _leftover.Slice(n);
+            var chunk = buffers.Leftover;
+            int n = Math.Min(buffer.Length, chunk.Count);
+            chunk.AsSpan(0, n).CopyTo(buffer.Span);
+            if (n == chunk.Count)
+            {
+                buffers.Leftover = default;
+                ArrayPool<byte>.Shared.Return(chunk.Array!, clearArray: true);
+            }
+            else
+            {
+                buffers.Leftover = new ArraySegment<byte>(chunk.Array!, chunk.Offset + n, chunk.Count - n);
+            }
             return n;
         }
 
@@ -653,7 +873,7 @@ internal sealed partial class FfiRuntimeHost : IDisposable
 
         public override void Write(byte[] buffer, int offset, int count) => WriteFrame(buffer.AsSpan(offset, count));
 
-#if !NETSTANDARD2_0
+#if NET
         public override void Write(ReadOnlySpan<byte> buffer) => WriteFrame(buffer);
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)

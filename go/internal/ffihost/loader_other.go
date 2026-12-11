@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//go:build copilot_inprocess && (darwin || linux)
+//go:build !copilot_no_inprocess && (darwin || linux) && (amd64 || arm64)
 
 package ffihost
 
@@ -12,4 +12,8 @@ import "github.com/ebitengine/purego"
 // private to this handle.
 func openLibrary(path string) (uintptr, error) {
 	return purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_LOCAL)
+}
+
+func lookupSymbol(handle uintptr, name string) (uintptr, error) {
+	return purego.Dlsym(handle, name)
 }

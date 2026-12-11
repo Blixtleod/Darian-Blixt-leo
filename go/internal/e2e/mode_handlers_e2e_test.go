@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"sync"
 	"testing"
-	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
 )
 
 const (
@@ -18,21 +17,62 @@ const (
 )
 
 func TestModeHandlersE2E(t *testing.T) {
+	t.Parallel()
 	ctx := testharness.NewTestContext(t)
 
-	client := ctx.NewClient(func(opts *copilot.ClientOptions) {
-		opts.Env = append(opts.Env, "COPILOT_DEBUG_GITHUB_API_URL="+ctx.ProxyURL)
-	})
+	client := ctx.NewClient()
 	t.Cleanup(func() { client.ForceStop() })
 
 	if err := ctx.SetCopilotUserByToken(modeHandlerToken, map[string]interface{}{
 		"login":                 "mode-handler-user",
 		"copilot_plan":          "individual_pro",
-		"endpoints":             map[string]interface{}{"api": ctx.ProxyURL, "telemetry": "https://localhost:1/telemetry"},
+		"endpoints":             map[string]interface{}{"api": ctx.ProxyURL, "telemetry": "https://sdk-hydro-collector.example.com"},
 		"analytics_tracking_id": "mode-handler-tracking-id",
 	}); err != nil {
 		t.Fatalf("Failed to set copilot user for mode handler test: %v", err)
 	}
+
+	t.Run("should opt in to recovery on create and resume", func(t *testing.T) {
+		ctx.ConfigureForTest(t)
+		options := &copilot.CreateSessionOptions{
+			Interaction: copilot.SessionInteractionOptions{OnAutoModeSwitchRequest: func(copilot.AutoModeSwitchRequest, copilot.AutoModeSwitchInvocation) (copilot.AutoModeSwitchResponse, error) {
+				return copilot.AutoModeSwitchResponseNo, nil
+			}},
+		}
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Interaction: copilot.SessionInteractionOptions{AutoModeRecovery: true, OnAutoModeSwitchRequest: options.Interaction.OnAutoModeSwitchRequest}, Events: copilot.SessionEventOptions{OnEvent: options.Events.OnEvent},
+			Experiments: copilot.SessionExperimentOptions{Flags: map[string]bool{"AUTO_MODE_RECOVERY": true}},
+			GitHub:      copilot.SessionGitHubOptions{Token: modeHandlerToken},
+			Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if caps := session.Capabilities(); caps.UI == nil || !caps.UI.AutoModeRecovery {
+			t.Fatalf("recovery enrollment was not acknowledged: %#v", caps)
+		}
+		legacy, err := client.ResumeSession(t.Context(), session.SessionID, &copilot.ResumeSessionOptions{GitHub: copilot.SessionGitHubOptions{Token: modeHandlerToken}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if caps := legacy.Capabilities(); caps.UI != nil && caps.UI.AutoModeRecovery {
+			t.Fatalf("legacy resume enrolled in recovery: %#v", caps)
+		}
+		resumed, err := client.ResumeSession(t.Context(), legacy.SessionID, &copilot.ResumeSessionOptions{Interaction: copilot.SessionInteractionOptions{AutoModeRecovery: true, OnAutoModeSwitchRequest: options.Interaction.OnAutoModeSwitchRequest}, Events: copilot.SessionEventOptions{OnEvent: options.Events.OnEvent},
+			Experiments: copilot.SessionExperimentOptions{Flags: map[string]bool{"AUTO_MODE_RECOVERY": true}},
+			GitHub:      copilot.SessionGitHubOptions{Token: modeHandlerToken},
+			Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resumed.Disconnect()
+		if caps := resumed.Capabilities(); caps.UI == nil || !caps.UI.AutoModeRecovery {
+			t.Fatalf("recovery resume was not acknowledged: %#v", caps)
+		}
+		if resumed.SessionID != session.SessionID {
+			t.Fatalf("resume changed identity: %q != %q", resumed.SessionID, session.SessionID)
+		}
+	})
 
 	t.Run("should invoke exit plan mode handler when model uses tool", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
@@ -40,24 +80,21 @@ func TestModeHandlersE2E(t *testing.T) {
 		var mu sync.Mutex
 		var exitPlanModeRequests []copilot.ExitPlanModeRequest
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			GitHubToken:         modeHandlerToken,
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			OnExitPlanModeRequest: func(request copilot.ExitPlanModeRequest, invocation copilot.ExitPlanModeInvocation) (copilot.ExitPlanModeResult, error) {
-				mu.Lock()
-				exitPlanModeRequests = append(exitPlanModeRequests, request)
-				mu.Unlock()
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{GitHub: copilot.SessionGitHubOptions{Token: modeHandlerToken}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Interaction: copilot.SessionInteractionOptions{OnExitPlanModeRequest: func(request copilot.ExitPlanModeRequest, invocation copilot.ExitPlanModeInvocation) (copilot.ExitPlanModeResult, error) {
+			mu.Lock()
+			exitPlanModeRequests = append(exitPlanModeRequests, request)
+			mu.Unlock()
 
-				if invocation.SessionID == "" {
-					t.Error("Expected non-empty session ID in invocation")
-				}
+			if invocation.SessionID == "" {
+				t.Error("Expected non-empty session ID in invocation")
+			}
 
-				return copilot.ExitPlanModeResult{
-					Approved:       true,
-					SelectedAction: "interactive",
-					Feedback:       "Approved by the Go E2E test",
-				}, nil
-			},
+			return copilot.ExitPlanModeResult{
+				Approved:       true,
+				SelectedAction: "interactive",
+				Feedback:       "Approved by the Go E2E test",
+			}, nil
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -83,7 +120,7 @@ func TestModeHandlersE2E(t *testing.T) {
 			"exit_plan_mode.completed event",
 		)
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt:    planPrompt,
 			AgentMode: copilot.AgentModePlan,
 		})
@@ -129,20 +166,17 @@ func TestModeHandlersE2E(t *testing.T) {
 		var mu sync.Mutex
 		var autoModeSwitchRequests []copilot.AutoModeSwitchRequest
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			GitHubToken:         modeHandlerToken,
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			OnAutoModeSwitchRequest: func(request copilot.AutoModeSwitchRequest, invocation copilot.AutoModeSwitchInvocation) (copilot.AutoModeSwitchResponse, error) {
-				mu.Lock()
-				autoModeSwitchRequests = append(autoModeSwitchRequests, request)
-				mu.Unlock()
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{GitHub: copilot.SessionGitHubOptions{Token: modeHandlerToken}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, Interaction: copilot.SessionInteractionOptions{OnAutoModeSwitchRequest: func(request copilot.AutoModeSwitchRequest, invocation copilot.AutoModeSwitchInvocation) (copilot.AutoModeSwitchResponse, error) {
+			mu.Lock()
+			autoModeSwitchRequests = append(autoModeSwitchRequests, request)
+			mu.Unlock()
 
-				if invocation.SessionID == "" {
-					t.Error("Expected non-empty session ID in invocation")
-				}
+			if invocation.SessionID == "" {
+				t.Error("Expected non-empty session ID in invocation")
+			}
 
-				return copilot.AutoModeSwitchResponseYes, nil
-			},
+			return copilot.AutoModeSwitchResponseYes, nil
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -262,8 +296,6 @@ func waitForMatchingEventAllowingRateLimit(session *copilot.Session, eventType c
 			return event, nil
 		case err := <-errCh:
 			return nil, err
-		case <-time.After(30 * time.Second):
-			return nil, fmt.Errorf("timed out waiting for %s", description)
 		}
 	}
 }

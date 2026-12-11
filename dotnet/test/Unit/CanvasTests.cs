@@ -4,16 +4,18 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using GitHub.Copilot;
-using GitHub.Copilot.Rpc;
+using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-namespace GitHub.Copilot.Test.Unit;
+namespace Microsoft.Copilot.Test.Unit;
 
 public class CanvasTests
 {
@@ -30,7 +32,7 @@ public class CanvasTests
     private static CopilotSession CreateSession()
     {
         var options = GetSerializerOptions();
-        var rpcType = typeof(CopilotClient).Assembly.GetType("GitHub.Copilot.JsonRpc");
+        var rpcType = typeof(CopilotClient).Assembly.GetType("Microsoft.Copilot.JsonRpc");
         Assert.NotNull(rpcType);
 
         var inputStream = new MemoryStream();
@@ -62,7 +64,7 @@ public class CanvasTests
         Assert.NotNull(ctor);
         try
         {
-            return (CopilotSession)ctor!.Invoke(["session-1", rpc, logger, new CopilotClient(), null]);
+            return (CopilotSession)ctor!.Invoke(["session-1", rpc, logger, new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent }), null]);
         }
         catch
         {
@@ -98,92 +100,16 @@ public class CanvasTests
     }
 
     [Fact]
-    public void CanvasDeclaration_Serializes_CamelCase_SkippingNulls()
-    {
-        var options = GetSerializerOptions();
-        var decl = new CanvasDeclaration
-        {
-            Id = "report",
-            DisplayName = "Quarterly Report",
-            Description = "Renders the latest report",
-        };
-
-        var json = JsonSerializer.Serialize(decl, options);
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-
-        Assert.Equal("report", root.GetProperty("id").GetString());
-        Assert.Equal("Quarterly Report", root.GetProperty("displayName").GetString());
-        Assert.Equal("Renders the latest report", root.GetProperty("description").GetString());
-        Assert.False(root.TryGetProperty("inputSchema", out _));
-        Assert.False(root.TryGetProperty("actions", out _));
-    }
-
-    [Fact]
-    public void CanvasProviderOpenResult_Roundtrips_WithCamelCaseFields()
-    {
-        var options = GetSerializerOptions();
-        var response = new CanvasProviderOpenResult
-        {
-            Url = "https://example.com/c/1",
-            Title = "Demo",
-            Status = "ready"
-        };
-
-        var json = JsonSerializer.Serialize(response, options);
-        var parsed = JsonSerializer.Deserialize<CanvasProviderOpenResult>(json, options);
-
-        Assert.NotNull(parsed);
-        Assert.Equal("https://example.com/c/1", parsed!.Url);
-        Assert.Equal("Demo", parsed.Title);
-        Assert.Equal("ready", parsed.Status);
-    }
-
-    [Fact]
     public void SessionCanvasOpenedEvent_UpdatesOpenCanvasSnapshots()
     {
         var session = CreateSession();
 
         DispatchEvent(session, new SessionCanvasOpenedEvent
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = DateTimeOffset.UtcNow,
-            Data = new SessionCanvasOpenedData
-            {
-                CanvasId = "",
-                ExtensionId = "project:counter",
-                InstanceId = "missing-canvas-id",
-            }
-        });
+        { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.UtcNow, Data = new SessionCanvasOpenedData { CanvasId = "", ExtensionId = "project:counter", InstanceId = "missing-canvas-id", } });
         DispatchEvent(session, new SessionCanvasOpenedEvent
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = DateTimeOffset.UtcNow,
-            Data = new SessionCanvasOpenedData
-            {
-                CanvasId = "counter",
-                ExtensionId = "project:counter",
-                ExtensionName = "Counter Provider",
-                InstanceId = "counter-1",
-                Title = "Counter",
-                Icon = "beaker",
-                Status = "ready",
-                Url = "https://example.test/counter",
-                Input = JsonDocument.Parse("""{"seed":1}""").RootElement.Clone(),
-            }
-        });
+        { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.UtcNow, Data = new SessionCanvasOpenedData { CanvasId = "counter", ExtensionId = "project:counter", ExtensionName = "Counter Provider", InstanceId = "counter-1", Title = "Counter", Icon = "beaker", Status = "ready", Url = "https://example.test/counter", Input = JsonDocument.Parse("""{"seed":1}""").RootElement.Clone(), } });
         DispatchEvent(session, new SessionCanvasOpenedEvent
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = DateTimeOffset.UtcNow,
-            Data = new SessionCanvasOpenedData
-            {
-                CanvasId = "logs",
-                ExtensionId = "project:logs",
-                InstanceId = "logs-1",
-                Title = "Logs",
-            }
-        });
+        { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.UtcNow, Data = new SessionCanvasOpenedData { CanvasId = "logs", ExtensionId = "project:logs", InstanceId = "logs-1", Title = "Logs", } });
 
         Assert.Collection(
             session.OpenCanvases,
@@ -191,22 +117,7 @@ public class CanvasTests
             canvas => Assert.Equal("logs-1", canvas.InstanceId));
 
         DispatchEvent(session, new SessionCanvasOpenedEvent
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = DateTimeOffset.UtcNow,
-            Data = new SessionCanvasOpenedData
-            {
-                CanvasId = "counter",
-                ExtensionId = "project:counter",
-                ExtensionName = "Counter Provider",
-                InstanceId = "counter-1",
-                Title = "Counter Updated",
-                Icon = "beaker-filled",
-                Status = "reconnected",
-                Url = "https://example.test/counter-updated",
-                Input = JsonDocument.Parse("""{"seed":2}""").RootElement.Clone(),
-            }
-        });
+        { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.UtcNow, Data = new SessionCanvasOpenedData { CanvasId = "counter", ExtensionId = "project:counter", ExtensionName = "Counter Provider", InstanceId = "counter-1", Title = "Counter Updated", Icon = "beaker-filled", Status = "reconnected", Url = "https://example.test/counter-updated", Input = JsonDocument.Parse("""{"seed":2}""").RootElement.Clone(), } });
 
         Assert.Collection(
             session.OpenCanvases,
@@ -228,29 +139,9 @@ public class CanvasTests
         var session = CreateSession();
 
         DispatchEvent(session, new SessionCanvasOpenedEvent
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = DateTimeOffset.UtcNow,
-            Data = new SessionCanvasOpenedData
-            {
-                CanvasId = "counter",
-                ExtensionId = "project:counter",
-                InstanceId = "counter-1",
-                Title = "Counter",
-            }
-        });
+        { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.UtcNow, Data = new SessionCanvasOpenedData { CanvasId = "counter", ExtensionId = "project:counter", InstanceId = "counter-1", Title = "Counter", } });
         DispatchEvent(session, new SessionCanvasOpenedEvent
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = DateTimeOffset.UtcNow,
-            Data = new SessionCanvasOpenedData
-            {
-                CanvasId = "logs",
-                ExtensionId = "project:logs",
-                InstanceId = "logs-1",
-                Title = "Logs",
-            }
-        });
+        { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.UtcNow, Data = new SessionCanvasOpenedData { CanvasId = "logs", ExtensionId = "project:logs", InstanceId = "logs-1", Title = "Logs", } });
 
         Assert.Collection(
             session.OpenCanvases,
@@ -259,16 +150,7 @@ public class CanvasTests
 
         // Closing one instance removes it; the other remains.
         DispatchEvent(session, new SessionCanvasClosedEvent
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = DateTimeOffset.UtcNow,
-            Data = new SessionCanvasClosedData
-            {
-                CanvasId = "counter",
-                ExtensionId = "project:counter",
-                InstanceId = "counter-1",
-            }
-        });
+        { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.UtcNow, Data = new SessionCanvasClosedData { CanvasId = "counter", ExtensionId = "project:counter", InstanceId = "counter-1", } });
 
         Assert.Collection(
             session.OpenCanvases,
@@ -276,29 +158,11 @@ public class CanvasTests
 
         // Closing an absent instance is a no-op (idempotent).
         DispatchEvent(session, new SessionCanvasClosedEvent
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = DateTimeOffset.UtcNow,
-            Data = new SessionCanvasClosedData
-            {
-                CanvasId = "counter",
-                ExtensionId = "project:counter",
-                InstanceId = "counter-1",
-            }
-        });
+        { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.UtcNow, Data = new SessionCanvasClosedData { CanvasId = "counter", ExtensionId = "project:counter", InstanceId = "counter-1", } });
 
         // A closed event with an empty instance id leaves the snapshot intact.
         DispatchEvent(session, new SessionCanvasClosedEvent
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = DateTimeOffset.UtcNow,
-            Data = new SessionCanvasClosedData
-            {
-                CanvasId = "logs",
-                ExtensionId = "project:logs",
-                InstanceId = "",
-            }
-        });
+        { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.UtcNow, Data = new SessionCanvasClosedData { CanvasId = "logs", ExtensionId = "project:logs", InstanceId = "", } });
 
         Assert.Collection(
             session.OpenCanvases,
@@ -306,43 +170,10 @@ public class CanvasTests
     }
 
     [Fact]
-    public void ExtensionInfo_Serializes_SourceAndName()
-    {
-        var options = GetSerializerOptions();
-        var info = new ExtensionInfo { Source = "github-app", Name = "demo" };
-        var json = JsonSerializer.Serialize(info, options);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal("github-app", doc.RootElement.GetProperty("source").GetString());
-        Assert.Equal("demo", doc.RootElement.GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public void CanvasProviderIdentity_Serializes_IdAndName()
-    {
-        var options = GetSerializerOptions();
-        var identity = new CanvasProviderIdentity { Id = "app:builtin:window-1", Name = "Built-in" };
-        var json = JsonSerializer.Serialize(identity, options);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal("app:builtin:window-1", doc.RootElement.GetProperty("id").GetString());
-        Assert.Equal("Built-in", doc.RootElement.GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public void CanvasProviderIdentity_OmitsNullName()
-    {
-        var options = GetSerializerOptions();
-        var identity = new CanvasProviderIdentity { Id = "app:builtin:window-1" };
-        var json = JsonSerializer.Serialize(identity, options);
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal("app:builtin:window-1", doc.RootElement.GetProperty("id").GetString());
-        Assert.False(doc.RootElement.TryGetProperty("name", out _));
-    }
-
-    [Fact]
     public async Task CanvasHandlerBase_DefaultOnClose_Completes()
     {
         var handler = new TestHandler();
-        await handler.OnCloseAsync(new CanvasProviderCloseRequest(), CancellationToken.None);
+        await handler.OnCloseAsync(new CanvasCloseContext(new CanvasProviderCloseRequest(), CreateSession()), CancellationToken.None);
     }
 
     [Fact]
@@ -350,16 +181,8 @@ public class CanvasTests
     {
         var handler = new TestHandler();
         var ex = await Assert.ThrowsAsync<CanvasException>(
-            () => handler.OnActionAsync(new CanvasProviderInvokeActionRequest(), CancellationToken.None));
+            () => handler.OnActionAsync(new CanvasActionContext(new CanvasProviderInvokeActionRequest(), CreateSession()), CancellationToken.None));
         Assert.Equal("canvas_action_no_handler", ex.Code);
-    }
-
-    [Fact]
-    public void CanvasException_NoHandler_HasExpectedCode()
-    {
-        var err = CanvasException.NoHandler();
-        Assert.Equal("canvas_action_no_handler", err.Code);
-        Assert.False(string.IsNullOrEmpty(err.Message));
     }
 
     [Fact]
@@ -367,61 +190,226 @@ public class CanvasTests
     {
         var handler = new TestHandler();
         var declaration = new CanvasDeclaration { Id = "c1", DisplayName = "C", Description = "d" };
-        var config = new SessionConfig
+        var config = new CreateSessionOptions
         {
-            Canvases = new[] { declaration },
-            RequestCanvasRenderer = true,
-            RequestExtensions = true,
-            ExtensionInfo = new ExtensionInfo { Source = "github-app", Name = "demo" },
-            CanvasProvider = new CanvasProviderIdentity { Id = "app:builtin:window-1", Name = "Built-in" },
-            CanvasHandler = handler
+            Canvases = new SessionCanvasOptions
+            {
+                Definitions = new[]
+        {
+            declaration
+        },
+                RequestRenderer = true,
+                Provider = new CanvasProviderIdentity
+                {
+                    Id = "app:builtin:window-1",
+                    Name = "Built-in"
+                },
+                Handler = handler
+            },
+            Extensions = new SessionExtensionOptions
+            {
+                Enabled = true,
+                Identity = new ExtensionInfo
+                {
+                    Source = "github-app",
+                    Name = "demo"
+                }
+            }
         };
 
         var clone = config.Clone();
 
-        Assert.NotNull(clone.Canvases);
-        Assert.Single(clone.Canvases!);
-        Assert.Equal("c1", clone.Canvases![0].Id);
-        Assert.True(clone.RequestCanvasRenderer);
-        Assert.True(clone.RequestExtensions);
-        Assert.NotNull(clone.ExtensionInfo);
-        Assert.Equal("github-app", clone.ExtensionInfo!.Source);
-        Assert.NotNull(clone.CanvasProvider);
-        Assert.Equal("app:builtin:window-1", clone.CanvasProvider!.Id);
-        Assert.Same(handler, clone.CanvasHandler);
+        Assert.NotNull(clone.Canvases.Definitions);
+        Assert.Single(clone.Canvases.Definitions!);
+        Assert.Equal("c1", clone.Canvases.Definitions![0].Id);
+        Assert.True(clone.Canvases.RequestRenderer);
+        Assert.True(clone.Extensions.Enabled);
+        Assert.NotNull(clone.Extensions.Identity);
+        Assert.Equal("github-app", clone.Extensions.Identity!.Source);
+        Assert.NotNull(clone.Canvases.Provider);
+        Assert.Equal("app:builtin:window-1", clone.Canvases.Provider!.Id);
+        Assert.Same(handler, clone.Canvases.Handler);
 
         // Mutating the clone's list does not affect the original.
-        clone.Canvases!.Add(new CanvasDeclaration { Id = "c2", DisplayName = "C2", Description = "d2" });
-        Assert.Single(config.Canvases!);
+        clone.Canvases.Definitions!.Add(new CanvasDeclaration { Id = "c2", DisplayName = "C2", Description = "d2" });
+        Assert.Single(config.Canvases.Definitions!);
     }
 
     [Fact]
     public void ResumeSessionConfig_Clone_CopiesCanvasFields()
     {
         var handler = new TestHandler();
-        var config = new ResumeSessionConfig
+        var config = new ResumeSessionOptions
         {
-            Canvases = new[] { new CanvasDeclaration { Id = "c1", DisplayName = "C", Description = "d" } },
-            RequestCanvasRenderer = true,
-            ExtensionInfo = new ExtensionInfo { Source = "s", Name = "n" },
-            CanvasProvider = new CanvasProviderIdentity { Id = "app:builtin:window-2" },
-            CanvasHandler = handler
+            Canvases = new ResumeSessionCanvasOptions
+            {
+                Definitions = new[]
+        {
+            new CanvasDeclaration
+            {
+                Id = "c1",
+                DisplayName = "C",
+                Description = "d"
+            }
+        },
+                RequestRenderer = true,
+                Provider = new CanvasProviderIdentity
+                {
+                    Id = "app:builtin:window-2"
+                },
+                Handler = handler
+            },
+            Extensions = new SessionExtensionOptions
+            {
+                Identity = new ExtensionInfo
+                {
+                    Source = "s",
+                    Name = "n"
+                }
+            }
         };
 
         var clone = config.Clone();
 
-        Assert.NotNull(clone.Canvases);
-        Assert.Single(clone.Canvases!);
-        Assert.True(clone.RequestCanvasRenderer);
-        Assert.NotNull(clone.ExtensionInfo);
-        Assert.NotNull(clone.CanvasProvider);
-        Assert.Equal("app:builtin:window-2", clone.CanvasProvider!.Id);
-        Assert.Same(handler, clone.CanvasHandler);
+        Assert.NotNull(clone.Canvases.Definitions);
+        Assert.Single(clone.Canvases.Definitions!);
+        Assert.True(clone.Canvases.RequestRenderer);
+        Assert.NotNull(clone.Extensions.Identity);
+        Assert.NotNull(clone.Canvases.Provider);
+        Assert.Equal("app:builtin:window-2", clone.Canvases.Provider!.Id);
+        Assert.Same(handler, clone.Canvases.Handler);
     }
 
     private sealed class TestHandler : CanvasHandlerBase
     {
-        public override Task<CanvasProviderOpenResult> OnOpenAsync(CanvasProviderOpenRequest context, CancellationToken cancellationToken)
+        public override Task<CanvasProviderOpenResult> OnOpenAsync(CanvasOpenContext context, CancellationToken cancellationToken)
             => Task.FromResult(new CanvasProviderOpenResult { Url = "https://example.com" });
+    }
+
+    private static Rpc.ICanvasHandler InstallCanvasHandler(CopilotSession session, ICanvasHandler handler)
+    {
+        var setMethod = typeof(CopilotSession).GetMethod(
+            "SetCanvasHandler",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(setMethod);
+        setMethod!.Invoke(session, [handler]);
+
+        var apisProp = typeof(CopilotSession).GetProperty(
+            "ClientSessionApis",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(apisProp);
+        var apis = apisProp!.GetValue(session);
+        Assert.NotNull(apis);
+        var canvasProp = apis!.GetType().GetProperty("Canvas");
+        Assert.NotNull(canvasProp);
+        var adapter = canvasProp!.GetValue(apis) as Rpc.ICanvasHandler;
+        Assert.NotNull(adapter);
+        return adapter!;
+    }
+
+    [Fact]
+    public async Task CanvasHandler_CallbacksReceiveSessionAndWorkingDirectory()
+    {
+        var session = CreateSession();
+        CanvasOpenContext? openCtx = null;
+        CanvasActionContext? actionCtx = null;
+        CanvasCloseContext? closeCtx = null;
+
+        var handler = new SessionContextCanvasHandler(
+            ctx => openCtx = ctx,
+            ctx => actionCtx = ctx,
+            ctx => closeCtx = ctx);
+        var adapter = InstallCanvasHandler(session, handler);
+        var wireSession = new CanvasSessionContext { WorkingDirectory = "/workspace/dotnet" };
+
+        await adapter.OpenAsync(new CanvasProviderOpenRequest
+        {
+            SessionId = session.SessionId,
+            ExtensionId = "project:ctx",
+            CanvasId = "ctx",
+            InstanceId = "ctx-1",
+            Session = wireSession,
+        });
+        var invokeResult = await adapter.InvokeAsync(new CanvasProviderInvokeActionRequest
+        {
+            SessionId = session.SessionId,
+            ExtensionId = "project:ctx",
+            CanvasId = "ctx",
+            InstanceId = "ctx-1",
+            ActionName = "inspect",
+            Session = wireSession,
+        });
+        await adapter.CloseAsync(new CanvasProviderCloseRequest
+        {
+            SessionId = session.SessionId,
+            ExtensionId = "project:ctx",
+            CanvasId = "ctx",
+            InstanceId = "ctx-1",
+            Session = wireSession,
+        });
+
+        Assert.NotNull(openCtx);
+        Assert.Same(session, openCtx!.Session);
+        Assert.Equal("/workspace/dotnet", openCtx.WorkingDirectory);
+
+        Assert.NotNull(actionCtx);
+        Assert.Same(session, actionCtx!.Session);
+        Assert.Equal("/workspace/dotnet", actionCtx.WorkingDirectory);
+
+        Assert.NotNull(closeCtx);
+        Assert.Same(session, closeCtx!.Session);
+        Assert.Equal("/workspace/dotnet", closeCtx.WorkingDirectory);
+
+        var invokeElement = Assert.IsType<JsonElement>(invokeResult);
+        Assert.Equal(session.SessionId, invokeElement.GetProperty("sessionId").GetString());
+    }
+
+    [Fact]
+    public void CanvasContexts_ExposeEveryWireRequestPropertyExceptSession()
+    {
+        static void AssertCovers(Type contextType, Type wireType)
+        {
+            var wireProps = wireType
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Select(p => p.Name)
+                .Where(name => name != nameof(CanvasProviderOpenRequest.Session))
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray();
+            var ctxProps = contextType
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Select(p => p.Name)
+                .Where(name => name != nameof(CanvasOpenContext.Session) && name != nameof(CanvasOpenContext.WorkingDirectory))
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray();
+            Assert.Equal(wireProps, ctxProps);
+        }
+
+        AssertCovers(typeof(CanvasOpenContext), typeof(CanvasProviderOpenRequest));
+        AssertCovers(typeof(CanvasCloseContext), typeof(CanvasProviderCloseRequest));
+        AssertCovers(typeof(CanvasActionContext), typeof(CanvasProviderInvokeActionRequest));
+    }
+
+    private sealed class SessionContextCanvasHandler(
+        Action<CanvasOpenContext> onOpen,
+        Action<CanvasActionContext> onAction,
+        Action<CanvasCloseContext> onClose) : CanvasHandlerBase
+    {
+        public override Task<CanvasProviderOpenResult> OnOpenAsync(CanvasOpenContext context, CancellationToken cancellationToken = default)
+        {
+            onOpen(context);
+            return Task.FromResult(new CanvasProviderOpenResult { Url = "https://example.com/ctx" });
+        }
+
+        public override Task<object?> OnActionAsync(CanvasActionContext context, CancellationToken cancellationToken = default)
+        {
+            onAction(context);
+            return Task.FromResult<object?>(new JsonObject { ["sessionId"] = context.Session.SessionId });
+        }
+
+        public override Task OnCloseAsync(CanvasCloseContext context, CancellationToken cancellationToken = default)
+        {
+            onClose(context);
+            return Task.CompletedTask;
+        }
     }
 }

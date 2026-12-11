@@ -1,0 +1,331 @@
+exports_files(
+    ["test/harness/sdk-diagnostics.mjs"],
+    visibility = ["//src/runtime-bin:__pkg__"],
+)
+
+SHARED_CODEGEN_INPUTS = [
+    "scripts/codegen/legacy-parameters.ts",
+    "scripts/codegen/pnpm-lock.yaml",
+    "scripts/codegen/pnpm-workspace.yaml",
+    "scripts/codegen/package.json",
+    "scripts/codegen/extensible-enums.ts",
+    "scripts/codegen/protocol-type-roots.ts",
+    "scripts/codegen/secret-fields.ts",
+    "scripts/codegen/session-management.ts",
+    "scripts/codegen/legacy-events.ts",
+    "scripts/codegen/utils.ts",
+    "scripts/runtime-layout.mjs",
+]
+
+HAND_WRITTEN_DOTNET_INPUTS = glob(
+    ["dotnet/src/**/*.cs"],
+    exclude = [
+        "dotnet/src/Generated/**",
+        "dotnet/src/bin/**",
+        "dotnet/src/obj/**",
+    ],
+)
+
+HAND_WRITTEN_GO_INPUTS = glob(
+    ["go/*.go"],
+    exclude = ["go/z*.go"],
+)
+
+genrule(
+    name = "nodejs_projection",
+    srcs = [
+        "//src/native/sdk-params:options-compatibility.json",
+        "//src/native/schema-codegen:generated/api.schema.json",
+        "//src/native/schema-codegen:generated/lifecycle-diagnostics.schema.json",
+        "//src/native/schema-codegen:generated/session-events.schema.json",
+        "scripts/codegen/typescript.ts",
+    ] + SHARED_CODEGEN_INPUTS,
+    outs = ["projections/nodejs.tar"],
+    cmd = """
+set -eu
+execroot="$$PWD"
+root="$$execroot/$(@D)/nodejs-root"
+schemas="$$execroot/$$(dirname $(location //src/native/schema-codegen:generated/api.schema.json))"
+rm -rf "$$root"
+mkdir -p "$$root"
+codegen_root="$$root"
+codegen_schemas="$$schemas"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_root="$$(cygpath -w "$$root")"
+  codegen_schemas="$$(cygpath -w "$$schemas")"
+elif pwd -W >/dev/null 2>&1; then
+  codegen_root="$$(cd "$$root" && pwd -W)"
+  codegen_schemas="$$(cd "$$schemas" && pwd -W)"
+fi
+codegen_dir="$$(node -p 'const fs=require("node:fs"),p=require("node:path");p.dirname(fs.realpathSync("src/sdk/scripts/codegen/package.json")).split(p.sep).join("/")')"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_dir="$$(cygpath -u "$$codegen_dir")"
+fi
+(
+  cd "$$codegen_dir"
+  COPILOT_CODEGEN_OUTPUT_ROOT="$$codegen_root" \
+  COPILOT_CLI_SCHEMA_DIR="$$codegen_schemas" \
+  node --import tsx typescript.ts
+)
+tar -cf "$@" -C "$$root" .
+""",
+    tags = [
+        "local",
+        "manual",
+        "no-sandbox",
+    ],
+)
+
+genrule(
+    name = "python_projection",
+    srcs = [
+        "//src/native/schema-codegen:generated/api.schema.json",
+        "//src/native/schema-codegen:generated/lifecycle-diagnostics.schema.json",
+        "//src/native/schema-codegen:generated/session-events.schema.json",
+        "scripts/codegen/python-rpc-ordering.ts",
+        "scripts/codegen/python.ts",
+    ] + SHARED_CODEGEN_INPUTS,
+    outs = ["projections/python.tar"],
+    cmd = """
+set -eu
+execroot="$$PWD"
+root="$$execroot/$(@D)/python-root"
+schemas="$$execroot/$$(dirname $(location //src/native/schema-codegen:generated/api.schema.json))"
+rm -rf "$$root"
+mkdir -p "$$root"
+codegen_root="$$root"
+codegen_schemas="$$schemas"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_root="$$(cygpath -w "$$root")"
+  codegen_schemas="$$(cygpath -w "$$schemas")"
+elif pwd -W >/dev/null 2>&1; then
+  codegen_root="$$(cd "$$root" && pwd -W)"
+  codegen_schemas="$$(cd "$$schemas" && pwd -W)"
+fi
+codegen_dir="$$(node -p 'const fs=require("node:fs"),p=require("node:path");p.dirname(fs.realpathSync("src/sdk/scripts/codegen/package.json")).split(p.sep).join("/")')"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_dir="$$(cygpath -u "$$codegen_dir")"
+fi
+(
+  cd "$$codegen_dir"
+  COPILOT_CODEGEN_OUTPUT_ROOT="$$codegen_root" \
+  COPILOT_CLI_SCHEMA_DIR="$$codegen_schemas" \
+  node --import tsx python.ts
+)
+tar -cf "$@" -C "$$root" .
+""",
+    tags = [
+        "local",
+        "manual",
+        "no-sandbox",
+    ],
+)
+
+genrule(
+    name = "go_projection",
+    srcs = [
+        "//src/native/schema-codegen:generated/api.schema.json",
+        "//src/native/schema-codegen:generated/lifecycle-diagnostics.schema.json",
+        "//src/native/schema-codegen:generated/session-events.schema.json",
+        "scripts/codegen/go.ts",
+        "scripts/codegen/image-user-input.ts",
+    ] + HAND_WRITTEN_GO_INPUTS + SHARED_CODEGEN_INPUTS,
+    outs = ["projections/go.tar"],
+    cmd = """
+set -eu
+execroot="$$PWD"
+root="$$execroot/$(@D)/go-root"
+schemas="$$execroot/$$(dirname $(location //src/native/schema-codegen:generated/api.schema.json))"
+rm -rf "$$root"
+mkdir -p "$$root"
+codegen_root="$$root"
+codegen_schemas="$$schemas"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_root="$$(cygpath -w "$$root")"
+  codegen_schemas="$$(cygpath -w "$$schemas")"
+elif pwd -W >/dev/null 2>&1; then
+  codegen_root="$$(cd "$$root" && pwd -W)"
+  codegen_schemas="$$(cd "$$schemas" && pwd -W)"
+fi
+codegen_dir="$$(node -p 'const fs=require("node:fs"),p=require("node:path");p.dirname(fs.realpathSync("src/sdk/scripts/codegen/package.json")).split(p.sep).join("/")')"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_dir="$$(cygpath -u "$$codegen_dir")"
+fi
+(
+  cd "$$codegen_dir"
+  COPILOT_CODEGEN_OUTPUT_ROOT="$$codegen_root" \
+  COPILOT_CLI_SCHEMA_DIR="$$codegen_schemas" \
+  node --import tsx go.ts
+)
+tar -cf "$@" -C "$$root" .
+""",
+    tags = [
+        "local",
+        "manual",
+        "no-sandbox",
+    ],
+)
+
+genrule(
+    name = "dotnet_projection",
+    srcs = [
+        "//src/native/schema-codegen:generated/api.schema.json",
+        "//src/native/schema-codegen:generated/lifecycle-diagnostics.schema.json",
+        "//src/native/schema-codegen:generated/session-events.schema.json",
+        ".editorconfig",
+        "dotnet/global.json",
+        "dotnet/src/Microsoft.Copilot.SDK.csproj",
+        "scripts/codegen/csharp.ts",
+    ] + HAND_WRITTEN_DOTNET_INPUTS + SHARED_CODEGEN_INPUTS,
+    outs = ["projections/dotnet.tar"],
+    cmd = """
+set -eu
+execroot="$$PWD"
+root="$$execroot/$(@D)/dotnet-root"
+schemas="$$execroot/$$(dirname $(location //src/native/schema-codegen:generated/api.schema.json))"
+rm -rf "$$root"
+mkdir -p "$$root"
+codegen_root="$$root"
+codegen_schemas="$$schemas"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_root="$$(cygpath -w "$$root")"
+  codegen_schemas="$$(cygpath -w "$$schemas")"
+elif pwd -W >/dev/null 2>&1; then
+  codegen_root="$$(cd "$$root" && pwd -W)"
+  codegen_schemas="$$(cd "$$schemas" && pwd -W)"
+fi
+codegen_dir="$$(node -p 'const fs=require("node:fs"),p=require("node:path");p.dirname(fs.realpathSync("src/sdk/scripts/codegen/package.json")).split(p.sep).join("/")')"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_dir="$$(cygpath -u "$$codegen_dir")"
+fi
+(
+  cd "$$codegen_dir"
+  COPILOT_CODEGEN_OUTPUT_ROOT="$$codegen_root" \
+  COPILOT_CLI_SCHEMA_DIR="$$codegen_schemas" \
+  node --import tsx csharp.ts
+)
+tar -cf "$@" -C "$$root" .
+""",
+    tags = [
+        "local",
+        "manual",
+        "no-sandbox",
+    ],
+)
+
+genrule(
+    name = "rust_projection",
+    srcs = [
+        "//src/native/schema-codegen:generated/api.schema.json",
+        "//src/native/schema-codegen:generated/lifecycle-diagnostics.schema.json",
+        "//src/native/schema-codegen:generated/session-events.schema.json",
+        "scripts/codegen/rust.ts",
+        "scripts/codegen/image-user-input.ts",
+        "scripts/codegen/rust-layout.mjs",
+        "scripts/codegen/rust-api-domains.mjs",
+        "//src/sdk/rust:.rustfmt.toml",
+        "//src/sdk/rust:rust-toolchain.toml",
+    ] + SHARED_CODEGEN_INPUTS,
+    outs = ["projections/rust.tar"],
+    cmd = """
+set -eu
+execroot="$$PWD"
+root="$$execroot/$(@D)/rust-root"
+schemas="$$execroot/$$(dirname $(location //src/native/schema-codegen:generated/api.schema.json))"
+rm -rf "$$root"
+mkdir -p "$$root"
+codegen_root="$$root"
+codegen_schemas="$$schemas"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_root="$$(cygpath -w "$$root")"
+  codegen_schemas="$$(cygpath -w "$$schemas")"
+elif pwd -W >/dev/null 2>&1; then
+  codegen_root="$$(cd "$$root" && pwd -W)"
+  codegen_schemas="$$(cd "$$schemas" && pwd -W)"
+fi
+codegen_dir="$$(node -p 'const fs=require("node:fs"),p=require("node:path");p.dirname(fs.realpathSync("src/sdk/scripts/codegen/package.json")).split(p.sep).join("/")')"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_dir="$$(cygpath -u "$$codegen_dir")"
+fi
+(
+  cd "$$codegen_dir"
+  COPILOT_CODEGEN_OUTPUT_ROOT="$$codegen_root" \
+  COPILOT_CLI_SCHEMA_DIR="$$codegen_schemas" \
+  node --import tsx rust.ts
+)
+tar -cf "$@" -C "$$root" .
+""",
+    tags = [
+        "local",
+        "manual",
+        "no-sandbox",
+    ],
+)
+
+genrule(
+    name = "java_projection",
+    srcs = [
+        "//src/native/schema-codegen:generated/api.schema.json",
+        "//src/native/schema-codegen:generated/lifecycle-diagnostics.schema.json",
+        "//src/native/schema-codegen:generated/session-events.schema.json",
+        "java/scripts/codegen/fetch-schemas.mjs",
+        "java/scripts/codegen/java.ts",
+        "java/scripts/codegen/legacy-public-internal-event-fields.ts",
+        "java/scripts/codegen/pnpm-lock.yaml",
+        "java/scripts/codegen/pnpm-workspace.yaml",
+        "java/scripts/codegen/package.json",
+        "java/scripts/codegen/rpc-variant-owners.ts",
+        "scripts/codegen/extensible-enums.ts",
+        "scripts/codegen/legacy-events.ts",
+        "scripts/codegen/legacy-parameters.ts",
+        "scripts/codegen/protocol-type-roots.ts",
+        "scripts/codegen/secret-fields.ts",
+        "scripts/codegen/session-management.ts",
+        "scripts/codegen/utils.ts",
+        "scripts/runtime-layout.mjs",
+    ],
+    outs = ["projections/java.tar"],
+    cmd = """
+set -eu
+execroot="$$PWD"
+archive_root="$$execroot/$(@D)/java-root"
+root="$$archive_root/java"
+schemas="$$execroot/$(@D)/java-schemas"
+input_schemas="$$execroot/$$(dirname $(location //src/native/schema-codegen:generated/api.schema.json))"
+rm -rf "$$archive_root" "$$schemas"
+mkdir -p "$$root" "$$schemas"
+codegen_root="$$root"
+codegen_schemas="$$schemas"
+codegen_input_schemas="$$input_schemas"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_root="$$(cygpath -w "$$root")"
+  codegen_schemas="$$(cygpath -w "$$schemas")"
+  codegen_input_schemas="$$(cygpath -w "$$input_schemas")"
+elif pwd -W >/dev/null 2>&1; then
+  codegen_root="$$(cd "$$root" && pwd -W)"
+  codegen_schemas="$$(cd "$$schemas" && pwd -W)"
+  codegen_input_schemas="$$(cd "$$input_schemas" && pwd -W)"
+fi
+codegen_dir="$$(node -p 'const fs=require("node:fs"),p=require("node:path");p.dirname(fs.realpathSync("src/sdk/java/scripts/codegen/package.json")).split(p.sep).join("/")')"
+if command -v cygpath >/dev/null 2>&1; then
+  codegen_dir="$$(cygpath -u "$$codegen_dir")"
+fi
+(
+  cd "$$codegen_dir"
+  COPILOT_CODEGEN_OUTPUT_ROOT="$$codegen_root" \
+  COPILOT_CLI_SCHEMA_DIR="$$codegen_input_schemas" \
+  COPILOT_CLI_SCHEMA_OUTPUT="$$codegen_schemas" \
+  node fetch-schemas.mjs &&
+  COPILOT_CODEGEN_OUTPUT_ROOT="$$codegen_root" \
+  COPILOT_CLI_SCHEMA_DIR="$$codegen_input_schemas" \
+  COPILOT_CLI_SCHEMA_OUTPUT="$$codegen_schemas" \
+  node --import tsx java.ts
+)
+tar -cf "$@" -C "$$archive_root" .
+""",
+    tags = [
+        "local",
+        "manual",
+        "no-sandbox",
+    ],
+)

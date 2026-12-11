@@ -1,38 +1,98 @@
-#![doc = include_str!("../README.md")]
+#![cfg_attr(any(doc, doctest), doc = include_str!("../README.md"))]
+#![cfg_attr(not(any(doc, doctest)), doc = "GitHub Copilot SDK for Rust.")]
 #![warn(missing_docs)]
 #![deny(rustdoc::broken_intra_doc_links)]
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+#[cfg(feature = "in-process")]
+#[doc(hidden)]
+pub use ffi::{InProcessPermissionUpdate, InProcessSessionHost};
+#[cfg(feature = "in-process")]
+pub use ffi::{InProcessProtocolConnection, InProcessProtocolConnectionOptions};
+
+/// Experimental runtime-owned Agent Host Protocol listeners.
+pub mod ahp_host;
+pub use ahp_host::{
+    AhpAuthenticationRequest, AhpAuthenticationResult, AhpAuthenticator, AhpHost,
+    AhpHostAuthentication, AhpHostExit, AhpHostExitCallback, AhpHostExitReason, AhpHostOptions,
+    AhpSessionAuthentication, AhpSessionFactory, AhpSessionReleasedCallback, AhpSessionRequest,
+    AhpSessionResumeFactory, AhpSessionResumeRequest,
+};
+
+#[cfg(any(test, has_bundled_cli, has_extracted_cli))]
+mod cache_paths;
 /// Canvas declarations, provider callbacks, and host-side canvas RPC types.
 pub mod canvas;
 mod canvas_dispatch;
+#[cfg(feature = "local-runtime")]
+#[doc(hidden)]
+pub mod cli_host;
+/// Sessionless diagnostic collection without full runtime host startup.
+#[cfg(all(copilot_cli_host, feature = "runtime", feature = "in-process"))]
+#[doc(hidden)]
+pub mod diagnostics;
+/// Local process discovery for in-process SDK hosts.
+#[cfg(feature = "in-process")]
+pub mod discovery;
 /// Bundled CLI binary extraction and caching.
 #[cfg(feature = "bundled-cli")]
 pub(crate) mod embeddedcli;
+mod enum_serde;
 mod errors;
+/// Per-subscriber unbounded session event queues.
+pub(crate) mod event_queue;
+mod extension_host_state;
+pub use extension_host_state::ExtensionHostStateSubscription;
+#[doc(hidden)]
+pub use extension_host_state::{AuthChange, AuthChangeSubscription};
+/// Connection-level extension launch profile provider.
+pub mod extension_launch_provider;
 /// In-process FFI transport hosting the runtime cdylib (`Transport::InProcess`).
-#[cfg(feature = "bundled-in-process")]
+#[cfg(feature = "in-process")]
 pub(crate) mod ffi;
+#[cfg(all(copilot_cli_host, feature = "in-process"))]
+#[doc(hidden)]
+pub mod native_cli;
 pub use errors::*;
 /// Connection-level Copilot request handler — intercept and replace the
 /// model-layer HTTP and WebSocket traffic the runtime issues for both CAPI and
 /// BYOK sessions.
 pub mod copilot_request_handler;
+#[cfg(all(target_os = "macos", feature = "network-forwarding"))]
+mod network_tls;
+
+pub mod entra;
 /// GitHub telemetry forwarding callback surface (experimental). Public but
 /// `#[doc(hidden)]` — re-exports the generated telemetry payload types.
 #[doc(hidden)]
 pub mod github_telemetry;
+/// Session-scoped GitHub token provider callbacks.
+pub mod github_token;
 /// Event handler traits for session lifecycle.
 pub mod handler;
 /// Lifecycle hook callbacks (pre/post tool use, prompt submission, session start/end).
 pub mod hooks;
+mod host_transport;
+/// Connection-global human confirmation for experimental installation operations.
+pub mod installation_confirmation;
 mod jsonrpc;
+/// Host-owned storage for the runtime memory feature.
+pub mod memory_store;
+/// Network callbacks supplied by the SDK host (experimental).
+pub mod network;
 /// Permission-policy helpers that produce a [`handler::PermissionHandler`].
 pub mod permission;
+#[allow(dead_code)]
+mod platform_dirs;
+mod process_telemetry;
+mod process_tree;
+pub use process_telemetry::InProcessHostTelemetry;
 /// BYOK bearer-token provider callbacks.
 pub mod provider_token;
 mod provider_token_dispatch;
+mod record_serde;
 /// GitHub Copilot CLI binary resolution (env var, embedded, dev cache).
+#[cfg(feature = "runtime")]
 pub(crate) mod resolve;
 mod router;
 /// Session management — create, resume, send messages, and interact with the agent.
@@ -40,6 +100,11 @@ pub mod session;
 /// Custom session filesystem provider (virtualizable filesystem layer).
 pub mod session_fs;
 mod session_fs_dispatch;
+/// Remote-to-local handoff callbacks.
+pub mod session_handoff;
+mod shell_authentication;
+/// Session-scoped skill provider callbacks.
+pub mod skill_provider;
 /// Per-phase timing breakdown for [`Client::start`].
 pub mod startup_timings;
 /// Event subscription handles returned by `subscribe()` methods.
@@ -61,6 +126,24 @@ pub mod session_events;
 /// [`Client::rpc`] and [`session::Session::rpc`](crate::session::Session::rpc).
 pub mod rpc;
 
+#[derive(serde::Deserialize)]
+struct SessionDetachResponse {
+    success: bool,
+    error: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct SessionDeleteResponse {
+    success: Option<bool>,
+    error: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct SessionSetForegroundResponse {
+    success: bool,
+    error: Option<String>,
+}
+
 // Auto-generated protocol-type modules. Crate-private so the only public
 // access path is via the `session_events` and `rpc` facade modules above —
 // callers can never depend on the implementation-detail layout under
@@ -72,39 +155,76 @@ pub(crate) mod generated;
 pub mod mode;
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+#[cfg(feature = "runtime")]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(feature = "runtime")]
 use std::process::Stdio;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+pub use github_token::{
+    GitHubToken, GitHubTokenProvider, GitHubTokenProviderArgs, GitHubTokenProviderResult,
+    GitHubTokenRequestReason,
+};
 /// Re-export of [`indexmap::IndexMap`], used for order-preserving maps in the
 /// public API (e.g. [`Tool::parameters`](types::Tool::parameters) and
-/// `SessionConfig::mcp_servers`) so serialized key order stays deterministic.
+/// `CreateSessionOptions::mcp_servers`) so serialized key order stays deterministic.
 pub use indexmap::IndexMap;
 // JSON-RPC wire types are internal transport details.
 // External callers interact via Client/Session methods, not raw RPC.
 pub(crate) use jsonrpc::{
-    JsonRpcClient, JsonRpcError, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, error_codes,
+    JsonRpcClient, JsonRpcError, JsonRpcRequest, JsonRpcResponse, error_codes,
 };
+pub use memory_store::{MemoryStore, StoredMemory};
 pub use mode::{BUILTIN_TOOLS_ISOLATED, ClientMode, ToolSet};
 pub use provider_token::{BearerTokenError, BearerTokenProvider, ProviderTokenArgs};
+pub use skill_provider::{SkillProvider, SkillProviderDescriptor};
+pub mod session_management;
+pub use session_management::SessionCreationHandler;
 
-/// Re-exported JSON-RPC internals for integration tests (requires `test-support` feature).
-#[cfg(feature = "test-support")]
-pub mod test_support {
-    pub use crate::jsonrpc::{
-        JsonRpcClient, JsonRpcMessage, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse,
-        error_codes,
-    };
+#[cfg(all(not(feature = "bundled-cli"), has_extracted_cli))]
+#[doc(hidden)]
+pub fn extracted_runtime_install_dir(version: &str) -> std::io::Result<std::path::PathBuf> {
+    cache_paths::extracted_runtime_install_dir(version)
 }
+pub use generated::api_types::EntraAuthConfig;
+pub use generated::api_types::RuntimeHostConfiguration;
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
+#[cfg(feature = "runtime")]
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite};
+#[cfg(feature = "runtime")]
 use tokio::net::TcpStream;
+#[cfg(feature = "runtime")]
 use tokio::process::{Child, Command};
-use tokio::sync::{broadcast, mpsc, oneshot};
-use tracing::{Instrument, debug, error, info, warn};
+#[cfg(feature = "runtime")]
+use tokio::sync::oneshot;
+use tokio::sync::{broadcast, mpsc};
+#[cfg(feature = "runtime")]
+use tracing::Instrument;
+use tracing::{debug, error, info, warn};
 pub use types::*;
+
+mod client_options;
+pub use client_options::*;
+
+/// Host-only plugin operations with parameterless public wire contracts.
+///
+/// These operations use the existing private SDK connection. Raw protocol peers
+/// cannot gain this host capability through request parameters.
+#[cfg(feature = "in-process")]
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub enum InProcessPluginHostOperation {
+    /// List installed plugins with the host's effective configuration.
+    List = 0,
+    /// Update installed plugins with the host's effective configuration.
+    UpdateAll = 1,
+    /// List marketplaces with the host's effective configuration.
+    ListMarketplaces = 2,
+}
 
 mod sdk_protocol_version;
 pub use sdk_protocol_version::{SDK_PROTOCOL_VERSION, get_sdk_protocol_version};
@@ -112,9 +232,14 @@ pub use startup_timings::StartupTimings;
 pub use subscription::{EventSubscription, LifecycleSubscription};
 
 /// Minimum protocol version this SDK can communicate with.
-const MIN_PROTOCOL_VERSION: u32 = 3;
+const MIN_PROTOCOL_VERSION: u32 = 4;
 const RUNTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long an owned stdio runtime that has exited may keep its output open
+/// before its pending requests fail. A process the runtime started can
+/// inherit that output and hold it open after the runtime exits.
+const RUNTIME_OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
+#[cfg(feature = "runtime")]
 fn record_optional_millis(span: &tracing::Span, field: &'static str, value: Option<u64>) {
     match value {
         Some(value) => {
@@ -126,31 +251,32 @@ fn record_optional_millis(span: &tracing::Span, field: &'static str, value: Opti
     }
 }
 
-/// How the SDK communicates with the CLI server.
+/// How the SDK connects to the Copilot runtime.
+#[cfg(any(feature = "runtime", test))]
 #[derive(Debug, Default)]
-#[non_exhaustive]
-pub enum Transport {
+enum Transport {
     /// Resolve the transport from `COPILOT_SDK_DEFAULT_CONNECTION`, falling
-    /// back to [`Transport::Stdio`] when the variable is unset.
+    /// back to [`Transport::InProcess`] when the variable is unset.
     #[default]
     Default,
-    /// Communicate over stdin/stdout pipes (default).
-    Stdio,
+    /// Spawn the runtime and communicate over stdin/stdout pipes.
+    SpawnedStdio(SpawnedProcessOptions),
     /// Host the runtime in-process over FFI (no child process).
     ///
     /// Loads the native runtime library and speaks JSON-RPC over its C ABI.
-    /// This is **experimental**. Per-client [`ClientOptions::program`],
-    /// [`ClientOptions::extra_args`], [`ClientOptions::working_directory`],
-    /// [`ClientOptions::env`]/[`ClientOptions::env_remove`],
-    /// and [`ClientOptions::telemetry`] are not supported because native
-    /// runtime code shares the host process. Typed runtime options such as
-    /// authentication, log level, and [`ClientOptions::base_directory`] remain
+    /// This is the default transport. Process options belong only to spawned
+    /// transports because native runtime code shares the host process.
+    /// Typed runtime options such as
+    /// authentication, telemetry, log level, and [`OwnedRuntimeOptions::base_directory`] remain
     /// supported.
     ///
-    /// Requires the `bundled-in-process` Cargo feature.
+    /// Requires the `in-process` Cargo feature, enabled by either
+    /// the default `bundled-in-process` feature or `local-runtime`.
     InProcess,
     /// Spawn the CLI with `--port` and connect via TCP.
-    Tcp {
+    SpawnedTcp {
+        /// Configuration of the child process owned by this connection.
+        process: SpawnedProcessOptions,
         /// Port to listen on (0 for OS-assigned).
         port: u16,
         /// Optional connection token. When `None` and the SDK is spawning
@@ -158,8 +284,8 @@ pub enum Transport {
         /// loopback listener is safe by default.
         connection_token: Option<String>,
     },
-    /// Connect to an already-running CLI server (no process spawning).
-    External {
+    /// Connect over plaintext TCP without spawning or owning the runtime.
+    Tcp {
         /// Hostname or IP of the running server.
         host: String,
         /// Port of the running server.
@@ -170,11 +296,24 @@ pub enum Transport {
     },
 }
 
+#[cfg(any(feature = "runtime", test))]
+impl Transport {
+    #[cfg(any(feature = "runtime", feature = "in-process", test))]
+    fn spawned_process(&self) -> Option<&SpawnedProcessOptions> {
+        match self {
+            Self::SpawnedStdio(process) | Self::SpawnedTcp { process, .. } => Some(process),
+            _ => None,
+        }
+    }
+}
+
 /// How the SDK locates the GitHub Copilot CLI binary.
 #[derive(Debug, Clone, Default)]
 pub enum CliProgram {
-    /// Auto-resolve: `COPILOT_CLI_PATH` → embedded CLI → dev cache.
-    /// This is the default.
+    /// Auto-resolve the transport's program. Managed child-process transports
+    /// select `COPILOT_CLI_PATH`, then the bundled runtime wrapper. In-process
+    /// transport loads the wrapper's adjacent runtime library directly unless
+    /// `COPILOT_CLI_PATH` explicitly selects a legacy embedded host.
     #[default]
     Resolve,
     /// Use an explicit binary path (skips resolution).
@@ -184,6 +323,133 @@ pub enum CliProgram {
 impl From<PathBuf> for CliProgram {
     fn from(path: PathBuf) -> Self {
         Self::Path(path)
+    }
+}
+
+/// Process configuration for [`RuntimeConnection::SpawnedStdio`] and [`RuntimeConnection::SpawnedTcp`].
+///
+/// Omitting [`Self::env`] inherits the host environment; supplying it replaces
+/// that environment, including when empty. [`Self::env_remove`] applies to that
+/// base environment before typed startup options and SDK-required settings.
+/// These settings never change the host process or an attached runtime.
+/// A live in-process auth owner cannot be assigned to a child process.
+///
+/// ```compile_fail
+/// use copilot_sdk::SpawnedProcessOptions;
+/// let mut process = SpawnedProcessOptions::new();
+/// process.auth_owner = None;
+/// ```
+#[derive(Clone, Default)]
+pub struct SpawnedProcessOptions {
+    /// Settings for this client-owned runtime.
+    pub owned: OwnedRuntimeOptions,
+    /// How to locate the child-process runtime.
+    ///
+    /// [`CliProgram::Resolve`] uses `COPILOT_CLI_PATH`, then the bundled
+    /// `copilot-runtime` wrapper or the build-time extraction cache.
+    pub program: CliProgram,
+    /// Arguments placed before SDK-managed server, transport, and runtime flags.
+    ///
+    /// Include an interpreter's script path here when [`Self::program`] selects
+    /// an interpreter. SDK-managed flags follow these arguments.
+    pub args: Vec<OsString>,
+    /// Working directory for the child process. An empty path uses the host's
+    /// current directory at startup.
+    pub working_directory: PathBuf,
+    /// Replacement child environment. `None` inherits; `Some(vec![])` does not.
+    /// Explicit typed startup options override equivalent environment entries.
+    pub env: Option<Vec<(OsString, OsString)>>,
+    /// Names to remove from the base environment, before SDK-managed settings.
+    pub env_remove: Vec<OsString>,
+}
+
+impl std::fmt::Debug for SpawnedProcessOptions {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SpawnedProcessOptions")
+            .finish_non_exhaustive()
+    }
+}
+
+impl SpawnedProcessOptions {
+    /// Construct process options with runtime resolution and inherited cwd/environment.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Update shared owned-runtime settings.
+    pub fn with_owned(
+        mut self,
+        configure: impl FnOnce(OwnedRuntimeOptions) -> OwnedRuntimeOptions,
+    ) -> Self {
+        self.owned = configure(self.owned);
+        self
+    }
+
+    /// Select the child-process runtime. See [`CliProgram`].
+    pub fn with_program(mut self, program: impl Into<CliProgram>) -> Self {
+        self.program = program.into();
+        self
+    }
+
+    /// Set arguments placed before the SDK-managed flags.
+    pub fn with_args<I, S>(mut self, args: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.args = args.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Set the child process's working directory.
+    pub fn with_working_directory(mut self, working_directory: impl Into<PathBuf>) -> Self {
+        self.working_directory = working_directory.into();
+        self
+    }
+
+    /// Replace the child environment. An empty iterator clears inherited variables.
+    /// To extend inheritance explicitly, pass `std::env::vars_os().chain(overrides)`.
+    pub fn with_env<I, K, V>(mut self, env: I) -> Self
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<OsString>,
+        V: Into<OsString>,
+    {
+        self.env = Some(env.into_iter().map(|(k, v)| (k.into(), v.into())).collect());
+        self
+    }
+
+    /// Remove variables from the base environment, before SDK-managed settings.
+    pub fn with_env_remove<I, S>(mut self, names: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.env_remove = names.into_iter().map(Into::into).collect();
+        self
+    }
+
+    #[cfg(feature = "runtime")]
+    fn environment_variable(&self, name: &str) -> Option<std::borrow::Cow<'_, std::ffi::OsStr>> {
+        let matches = |key: &OsString| {
+            if cfg!(windows) {
+                key.as_encoded_bytes().eq_ignore_ascii_case(name.as_bytes())
+            } else {
+                key == name
+            }
+        };
+        if self.env_remove.iter().any(matches) {
+            return None;
+        }
+        match &self.env {
+            Some(env) => env
+                .iter()
+                .rev()
+                .find(|(key, _)| matches(key))
+                .map(|(_, value)| std::borrow::Cow::Borrowed(value.as_os_str())),
+            None => std::env::var_os(name).map(std::borrow::Cow::Owned),
+        }
     }
 }
 
@@ -198,12 +464,9 @@ pub const HAS_BUNDLED_CLI: bool = cfg!(has_bundled_cli);
 /// Returns the path to the bundled Copilot CLI, extracting it from the
 /// embedded archive on first call.
 ///
-/// This is the same path [`Client::start`] resolves to when
-/// [`ClientOptions::program`] is [`CliProgram::Resolve`], no
-/// `COPILOT_CLI_PATH` override is set, and no
-/// [`ClientOptions::bundled_cli_extract_dir`] is configured — exposing
-/// it directly so callers (health checks, diagnostics, version probes)
-/// can reach the bundled binary without spinning up a full [`Client`].
+/// This exposes the full CLI artifact directly for callers such as health
+/// checks, diagnostics, and version probes. Managed child-process and
+/// in-process transports resolve the bundled runtime artifacts instead.
 ///
 /// Subsequent calls return the cached result. Extraction is skipped when
 /// an already-published binary passes a cheap integrity re-check; a
@@ -221,7 +484,10 @@ pub const HAS_BUNDLED_CLI: bool = cfg!(has_bundled_cli);
 pub fn install_bundled_cli() -> Option<PathBuf> {
     #[cfg(feature = "bundled-cli")]
     {
-        embeddedcli::path()
+        embeddedcli::path().unwrap_or_else(|error| {
+            tracing::warn!(%error, "embedded CLI installation failed");
+            None
+        })
     }
     #[cfg(not(feature = "bundled-cli"))]
     {
@@ -229,33 +495,121 @@ pub fn install_bundled_cli() -> Option<PathBuf> {
     }
 }
 
+/// Returns the path to the bundled `copilot-runtime` executable, extracting it
+/// with adjacent `runtime.node` on first call.
+///
+/// This is intended for health checks and intermediate launchers that need the
+/// concrete managed runtime path before [`Client::start`]. Subsequent calls
+/// return the cached result.
+///
+/// Returns `None` when the `bundled-cli` feature is off, the target platform
+/// isn't supported, or extraction failed. It does not fall back to the
+/// build-time extraction cache.
+pub fn install_bundled_runtime() -> Option<PathBuf> {
+    #[cfg(feature = "bundled-cli")]
+    {
+        embeddedcli::runtime_path().unwrap_or_else(|error| {
+            tracing::warn!(%error, "embedded runtime installation failed");
+            None
+        })
+    }
+    #[cfg(not(feature = "bundled-cli"))]
+    {
+        None
+    }
+}
+
+/// A capability to borrow an existing native session without replacing its owner.
+///
+/// The registration token comes from the embedding's original session registration.
+/// The runtime validates the native resource and closes the borrowed connection
+/// when that registration or its authenticated parent connection ends.
+#[derive(Clone)]
+pub struct InProcessSessionBinding {
+    /// The authenticated in-process connection that supplies the credential resolver.
+    pub parent_connection_id: u32,
+    /// The native resource ID, which may differ from the public session ID.
+    pub native_session_id: String,
+    /// The original session host registration token.
+    ///
+    /// An empty token requests a generation-scoped view from the original trusted
+    /// CLI owner. The runtime validates that parent's authority and its engine's live ownership.
+    /// This mode never registers or replaces callbacks.
+    pub registration_token: String,
+}
+
+/// Unsupported SDK test infrastructure configuration.
+/// Unset values inherit startup configuration; empty strings clear overrides.
+#[derive(Clone, Default)]
+#[doc(hidden)]
+pub struct InternalTestOptions {
+    /// Replay endpoint for Copilot API requests.
+    pub copilot_api_url: Option<String>,
+    /// Replay endpoint for GitHub API requests, including startup authentication.
+    pub github_api_url: Option<String>,
+    /// HTTP/HTTPS interception proxy for the runtime and its subprocesses.
+    pub proxy_url: Option<String>,
+    /// Comma-separated destinations that bypass the interception proxy.
+    pub no_proxy: Option<String>,
+    /// PEM CA-bundle path trusted by the runtime and its subprocesses.
+    pub ca_certificate_path: Option<String>,
+}
+
+#[cfg(any(feature = "runtime", test))]
+impl InternalTestOptions {
+    fn environment(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        [
+            ("COPILOT_API_URL", self.copilot_api_url.as_deref()),
+            (
+                "COPILOT_DEBUG_GITHUB_API_URL",
+                self.github_api_url.as_deref(),
+            ),
+            ("HTTP_PROXY", self.proxy_url.as_deref()),
+            ("HTTPS_PROXY", self.proxy_url.as_deref()),
+            ("http_proxy", self.proxy_url.as_deref()),
+            ("https_proxy", self.proxy_url.as_deref()),
+            ("NO_PROXY", self.no_proxy.as_deref()),
+            ("no_proxy", self.no_proxy.as_deref()),
+            ("NODE_EXTRA_CA_CERTS", self.ca_certificate_path.as_deref()),
+            ("SSL_CERT_FILE", self.ca_certificate_path.as_deref()),
+            ("REQUESTS_CA_BUNDLE", self.ca_certificate_path.as_deref()),
+            ("CURL_CA_BUNDLE", self.ca_certificate_path.as_deref()),
+            ("GIT_SSL_CAINFO", self.ca_certificate_path.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|value| (key, value)))
+    }
+}
+
 /// Options for starting a [`Client`].
 ///
-/// When `program` is [`CliProgram::Resolve`] (the default), [`Client::start`]
-/// uses `COPILOT_CLI_PATH` when set to a real file. Otherwise it uses the
-/// bundled Copilot CLI when the default `bundled-cli` cargo feature is enabled,
-/// or the build-time extracted dev-cache CLI when that feature is disabled.
-///
-/// Set `program` to [`CliProgram::Path`] to use an explicit binary instead.
-/// This skips auto-resolution entirely.
+/// Process configuration belongs to [`SpawnedProcessOptions`] on spawned
+/// transports. In-process transport loads the resolved runtime's adjacent native
+/// library; attached TCP transport does not resolve or start a runtime.
 #[non_exhaustive]
-pub struct ClientOptions {
-    /// How to locate the child-process runtime.
-    pub program: CliProgram,
-    /// Arguments prepended before `--server` (e.g. the script path for node).
-    pub prefix_args: Vec<OsString>,
-    /// Working directory for the CLI process.
+#[cfg(any(feature = "runtime", test))]
+struct StartupOptions {
+    /// Unsupported SDK test infrastructure configuration for an owned runtime.
+    /// Supplied values override startup configuration without changing the host environment.
+    #[doc(hidden)]
+    pub internal_test_options: Option<InternalTestOptions>,
+    /// Absolute paths to trusted plugin directories bundled by the host.
     ///
-    /// Setting this option is not supported with [`Transport::InProcess`].
-    pub working_directory: PathBuf,
-    /// Environment variables set on the child process.
-    pub env: Vec<(OsString, OsString)>,
-    /// Environment variable names to remove from the child process.
-    pub env_remove: Vec<OsString>,
-    /// Extra flags for child-process transports.
-    pub extra_args: Vec<String>,
+    /// When non-empty, [`Client::start`] replaces the runtime's complete
+    /// trusted built-in plugin directory set before sessions can be created.
+    pub builtin_plugin_directories: Vec<PathBuf>,
     /// Transport mode used to communicate with the CLI server.
     pub transport: Transport,
+    /// Experimental UI scheduling for [`Transport::InProcess`] only.
+    ///
+    /// Execute the supplied native action exactly once on the host's UI thread
+    /// (the process main thread on macOS), completing only after it returns.
+    /// Other in-process clients may share this process-wide capability.
+    ///
+    /// Required for OneAuth interactive authentication on macOS. This general-purpose
+    /// scheduler may also be used for other runtime-owned native UI operations.
+    /// Temporary OneAuth workaround; this API may be removed if no longer needed.
+    pub run_on_ui_thread: Option<Arc<dyn UiThreadHandler>>,
     /// GitHub token for authentication. When set, the SDK passes the token
     /// to the CLI via `--auth-token-env COPILOT_SDK_AUTH_TOKEN` and exports
     /// the token in that env var. When set, the CLI defaults to *not*
@@ -263,7 +617,10 @@ pub struct ClientOptions {
     pub github_token: Option<String>,
     /// Whether the CLI should fall back to the logged-in `gh` user when no
     /// token is provided. `None` means use the runtime default (true unless
-    /// [`Self::github_token`] is set, in which case false).
+    /// [`Self::github_token`] is set, in which case false). When false, only
+    /// explicit tokens such as [`Self::github_token`] are used; environment
+    /// variable tokens (`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`)
+    /// are ignored.
     pub use_logged_in_user: Option<bool>,
     /// Log level passed to the CLI server via `--log-level`. When `None`,
     /// the SDK does not pass `--log-level` to the runtime at all and the
@@ -281,7 +638,7 @@ pub struct ClientOptions {
     /// without making a `models.list` RPC. This is the BYOK escape hatch
     /// for environments where the model catalog is provisioned separately
     /// from the GitHub Copilot CLI (e.g. external inference servers selected via
-    /// [`Transport::External`]).
+    /// [`Transport::Tcp`]).
     pub on_list_models: Option<Arc<dyn ListModelsHandler>>,
     /// Custom session filesystem provider configuration.
     ///
@@ -289,7 +646,7 @@ pub struct ClientOptions {
     /// [`Client::start`] to register a virtualizable filesystem layer with
     /// the CLI. Each session created on this client must supply its own
     /// [`SessionFsProvider`] via
-    /// [`SessionConfig::with_session_fs_provider`](crate::SessionConfig::with_session_fs_provider).
+    /// [`CreateSessionOptions::with_session_fs_provider`](crate::CreateSessionOptions::with_session_fs_provider).
     pub session_fs: Option<SessionFsConfig>,
     /// Connection-level Copilot request handler configuration.
     ///
@@ -300,6 +657,31 @@ pub struct ClientOptions {
     /// [`CopilotRequestHandler`]
     /// instead of issuing the calls itself.
     pub request_handler: Option<Arc<dyn crate::copilot_request_handler::CopilotRequestHandler>>,
+    /// Connection-level extension launch profile provider.
+    ///
+    /// When set, the SDK registers itself with the runtime during
+    /// [`Client::start`] before any session can be created. Incoming
+    /// `extensionLaunchProvider.resolve` requests are dispatched independently
+    /// of sessions.
+    pub extension_launch_provider:
+        Option<Arc<dyn crate::extension_launch_provider::ExtensionLaunchProvider>>,
+    /// Network callbacks through which the SDK host decides the runtime's
+    /// proxies and supplies its Kerberos tokens and Basic proxy credentials.
+    ///
+    /// When set with at least one callback, the SDK handles the configured
+    /// `network.resolveProxy`, `network.authenticateNegotiate` and
+    /// `network.authenticateBasic` requests and registers with the runtime via
+    /// `network.setProvider` during [`Client::start`], before any session can
+    /// be created.
+    ///
+    /// **Experimental.** May change or be removed in future releases.
+    pub network: Option<crate::network::NetworkConfig>,
+    /// Connection-global human review handler for `installations.confirm` (experimental).
+    ///
+    /// This receives requests without session routing or inferred operation authority.
+    /// It does not register or enable installation capabilities on the runtime.
+    pub installation_confirmation_handler:
+        Option<Arc<dyn crate::installation_confirmation::InstallationConfirmationHandler>>,
     /// Connection-level GitHub telemetry forwarding callback (experimental).
     ///
     /// When set, every session created or resumed on this client opts into
@@ -319,28 +701,118 @@ pub struct ClientOptions {
     ///
     /// [`MessageOptions`]: crate::types::MessageOptions
     pub on_get_trace_context: Option<Arc<dyn TraceContextProvider>>,
-    /// OpenTelemetry config forwarded to the spawned CLI process. See
+    /// OpenTelemetry startup config for the owned runtime, including in-process hosts. See
     /// [`TelemetryConfig`] for the env-var mapping. The SDK takes no
-    /// OpenTelemetry dependency — this is pure spawn-time env injection.
+    /// OpenTelemetry dependency — this configures the runtime's exporter.
     pub telemetry: Option<TelemetryConfig>,
+    /// Disable Copilot-owned GitHub and Entra authentication telemetry at startup.
+    ///
+    /// Applies to owned runtimes, including [`Transport::InProcess`], without
+    /// changing the host process environment. User-configured OpenTelemetry and
+    /// [`Self::on_github_telemetry`] forwarding remain independent.
+    pub disable_client_telemetry: bool,
     /// Override the directory where the CLI persists its state (sessions,
     /// auth, telemetry buffers). When set, exported as `COPILOT_HOME` to
     /// the spawned CLI process. Useful for sandboxing test runs or
     /// running multiple isolated SDK instances side-by-side.
+    /// In-process hosts also keep their runtime cache in its `cache` subdirectory.
     pub base_directory: Option<PathBuf>,
-    /// Enable remote session support (Mission Control integration).
-    /// When `true`, the SDK passes `--remote` to the spawned CLI process so
-    /// sessions in a GitHub repository working directory are accessible from
-    /// GitHub web and mobile. Ignored when connecting to an external server
-    /// via [`Transport::External`].
-    pub enable_remote_sessions: bool,
+    /// The native CLI's cache override for an owned in-process host.
+    pub in_process_cache_directory: Option<String>,
+    /// Existing in-process runtime server to attach to without taking ownership.
+    ///
+    /// The embedding host owns this server and must keep it alive until this client stops.
+    /// Only used with [`Transport::InProcess`].
+    #[doc(hidden)]
+    pub in_process_server_id: Option<u32>,
+    /// Explicit native grant for file logging to this exact path on this connection.
+    ///
+    /// Only used with [`Transport::InProcess`]. The SDK sends this grant through
+    /// the native ABI, not a diagnostic RPC. The path is not inferred from the
+    /// process environment. Each connection has one immutable logging target.
+    pub in_process_file_logging_path: Option<PathBuf>,
+    /// Whether an owned in-process host starts PowerShell discovery at startup.
+    ///
+    /// `None` preserves the runtime default. `Some(false)` lets the embedding
+    /// host defer discovery until its launch policy permits it.
+    pub in_process_eager_power_shell_resolution: Option<bool>,
+    /// Bind an existing native session to the SDK engine with its original callback authority.
+    /// Requires an attached in-process server and its already-loaded native image.
+    pub in_process_session_binding: Option<InProcessSessionBinding>,
+    /// Native image the embedding host already loaded, required for an attached server.
+    /// Otherwise defaults to the SDK's ordinary runtime resolver.
+    #[doc(hidden)]
+    pub in_process_runtime_library_path: Option<PathBuf>,
+    /// CLI executable for an in-process runtime host.
+    ///
+    /// This avoids process-environment mutation when the embedding host already
+    /// knows the executable path.
+    #[doc(hidden)]
+    #[cfg_attr(not(feature = "in-process"), expect(dead_code))]
+    pub(crate) in_process_cli_entrypoint: Option<PathBuf>,
+    /// Original live process auth owner for SDK-owned in-process startup.
+    ///
+    /// The owner binds a one-use startup reservation through its existing
+    /// native binder. The SDK retains it until its host closes. This cannot
+    /// be combined with an attached server, a borrowed session, or [`Self::github_token`].
+    pub in_process_auth_owner: Option<Arc<dyn InProcessAuthOwner>>,
+    /// The Copilot CLI hosts this runtime for its own terminal session.
+    ///
+    /// Without [`Self::in_process_auth_owner`], the runtime's own server
+    /// account then takes the CLI's startup auth configuration.
+    #[doc(hidden)]
+    pub in_process_cli_host: bool,
+    /// Name of the environment variable that holds the startup GitHub token.
+    ///
+    /// Only used with SDK-owned in-process startup. This cannot be combined
+    /// with [`Self::in_process_auth_owner`] or [`Self::github_token`].
+    #[doc(hidden)]
+    pub in_process_auth_token_env_var: Option<String>,
+    /// The host already read [`Self::in_process_auth_token_env_var`] and found
+    /// no value, so the runtime reads it as empty, not from the host process.
+    #[doc(hidden)]
+    pub in_process_auth_token_env_unset: bool,
+    /// Directory of the runtime's own account state, when it differs from
+    /// [`Self::base_directory`].
+    ///
+    /// Only used with SDK-owned in-process startup.
+    #[doc(hidden)]
+    pub in_process_auth_directory: Option<String>,
+    /// Process state the Copilot CLI host applies when the runtime starts:
+    /// the root of its bundled binaries and assets, the allocator release for
+    /// a long-running host, the host version in the process user agent, and
+    /// the debug Entra broker URL. These are process-wide.
+    #[doc(hidden)]
+    pub in_process_cli_bundle_root: Option<PathBuf>,
+    #[doc(hidden)]
+    pub in_process_cli_allocator_release: bool,
+    #[doc(hidden)]
+    pub in_process_cli_process_version: Option<String>,
+    #[doc(hidden)]
+    pub in_process_cli_debug_entra_broker_url: Option<String>,
+    /// Give [`Self::entra`] to the runtime's own manager at startup, so the
+    /// runtime's process account uses this client's Entra app.
+    ///
+    /// Only used with SDK-owned in-process startup.
+    pub in_process_startup_entra: bool,
+    /// Ignore a `COPILOT_SDK_AUTH_TOKEN` value that the host process inherited.
+    ///
+    /// Only used with SDK-owned in-process startup without an auth owner or
+    /// another token source.
+    pub in_process_ignore_inherited_sdk_token: bool,
+    /// Session defaults applied before an SDK-owned in-process host accepts connections.
+    pub in_process_host_configuration: Option<serde_json::Value>,
+    /// Process facts and memory samples for an original owned in-process host.
+    ///
+    /// The provider replaces native-only process telemetry before initialization.
+    pub in_process_host_telemetry: Option<Arc<dyn InProcessHostTelemetry>>,
     /// Override the directory where the bundled CLI binary is extracted on
     /// first use.
     ///
     /// When `None` (the default), the SDK extracts the embedded CLI to
-    /// `<platform cache dir>/github-copilot-sdk/cli/<version>/copilot[.exe]`,
-    /// where the cache dir is [`dirs::cache_dir()`] —
-    /// `%LOCALAPPDATA%` on Windows, `~/Library/Caches/` on macOS,
+    /// `<platform cache dir>/copilot-sdk/cli/<version>/copilot[.exe]`,
+    /// where the cache dir is the OS's LocalAppData known folder on
+    /// Windows, `~/Library/Caches/` on macOS,
     /// `$XDG_CACHE_HOME` (or `~/.cache/`) on Linux. Use this knob to
     /// redirect the extraction (e.g. to a session-scoped temp directory in
     /// CI runners) without changing the global cache layout.
@@ -352,23 +824,135 @@ pub struct ClientOptions {
     /// extraction, set `COPILOT_CLI_EXTRACT_DIR` (honored symmetrically
     /// at build and runtime); to point the runtime at a different
     /// binary altogether, use [`CliProgram::Path`] or `COPILOT_CLI_PATH`.
-    pub bundled_cli_extract_dir: Option<PathBuf>,
-    /// SDK-level mode controlling whether sessions get CLI-style defaults
-    /// (the default) or are stripped to a minimal/safe baseline. See
+    pub bundled_cli_extract_directory: Option<PathBuf>,
+    /// Required SDK-level mode controlling whether sessions get CLI-style defaults
+    /// or are stripped to a minimal/safe baseline. See
     /// [`ClientMode`] for the contract and trade-offs.
     pub mode: ClientMode,
+    /// Declares the integrating application's identity, forwarded to the runtime on
+    /// the `server.connect` handshake. Declaring it lets the telemetry the
+    /// runtime emits on this connection be attributed to a consistent surface
+    /// (the application and its Copilot integration) instead of the runtime's own
+    /// build. All fields are optional; leave it `None` to keep the runtime's
+    /// default attribution.
+    pub client_info: Option<ClientInfo>,
+    /// Host's Entra registration, shared by its sessions. Omission disables
+    /// built-in Entra sign-in and token renewal; other auth methods remain available.
+    ///
+    /// **Experimental.** May change or be removed in future releases.
+    pub entra: Option<types::EntraAuthOptions>,
+    github_oauth: Option<(String, Option<String>)>,
 }
 
-impl std::fmt::Debug for ClientOptions {
+/// Identity of the integrating application, declared on the `server.connect`
+/// handshake.
+///
+/// Declaring it lets the telemetry the runtime emits on the connection be
+/// attributed to a single, consistent surface instead of the runtime's own
+/// build. All fields are optional; an empty field is omitted from the
+/// handshake.
+///
+/// The struct is `#[non_exhaustive]`, so construct it with [`ClientInfo::new`]
+/// and the `with_*` builder methods rather than a struct literal. This lets the
+/// SDK add identity fields in future releases without a breaking change.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ClientInfo {
+    /// Name of the application using the SDK.
+    pub application_name: Option<String>,
+    /// Version of the application using the SDK.
+    pub application_version: Option<String>,
+    /// Optional name of a specific integration within the application, such as an
+    /// extension or plugin.
+    pub integration_name: Option<String>,
+    /// Optional version of the integration identified by [`Self::integration_name`].
+    pub integration_version: Option<String>,
+}
+
+impl ClientInfo {
+    /// Create an empty `ClientInfo`. Populate fields with the `with_*` builder
+    /// methods; every field is optional.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set the name of the application using the SDK.
+    pub fn with_application_name(mut self, application_name: impl Into<String>) -> Self {
+        self.application_name = Some(application_name.into());
+        self
+    }
+
+    /// Set the version of the application using the SDK.
+    pub fn with_application_version(mut self, application_version: impl Into<String>) -> Self {
+        self.application_version = Some(application_version.into());
+        self
+    }
+
+    /// Set the name of a specific integration within the application, such as an
+    /// extension or plugin.
+    pub fn with_integration_name(mut self, integration_name: impl Into<String>) -> Self {
+        self.integration_name = Some(integration_name.into());
+        self
+    }
+
+    /// Set the version of the integration identified by
+    /// [`Self::with_integration_name`].
+    pub fn with_integration_version(mut self, integration_version: impl Into<String>) -> Self {
+        self.integration_version = Some(integration_version.into());
+        self
+    }
+
+    /// Returns `true` when no field carries a non-empty value, in which case the
+    /// SDK omits `clientInfo` from the handshake and the runtime keeps its
+    /// default attribution.
+    fn is_empty(&self) -> bool {
+        self.application_name.as_deref().is_none_or(str::is_empty)
+            && self
+                .application_version
+                .as_deref()
+                .is_none_or(str::is_empty)
+            && self.integration_name.as_deref().is_none_or(str::is_empty)
+            && self
+                .integration_version
+                .as_deref()
+                .is_none_or(str::is_empty)
+    }
+
+    /// Clone the field only when it holds a non-empty string, so empty fields are
+    /// dropped from the handshake.
+    fn non_empty(value: &Option<String>) -> Option<String> {
+        value.as_ref().filter(|s| !s.is_empty()).cloned()
+    }
+
+    /// Map onto the generated connect wire shape, dropping empty fields. Returns
+    /// `None` when no field carries a non-empty value.
+    fn to_wire(&self) -> Option<crate::generated::api_types::ConnectClientInfo> {
+        if self.is_empty() {
+            return None;
+        }
+        Some(crate::generated::api_types::ConnectClientInfo {
+            editor_name: Self::non_empty(&self.application_name),
+            editor_version: Self::non_empty(&self.application_version),
+            extension_name: Self::non_empty(&self.integration_name),
+            extension_version: Self::non_empty(&self.integration_version),
+        })
+    }
+}
+
+#[cfg(any(feature = "runtime", test))]
+impl std::fmt::Debug for StartupOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ClientOptions")
-            .field("program", &self.program)
-            .field("prefix_args", &self.prefix_args)
-            .field("working_directory", &self.working_directory)
-            .field("env", &self.env)
-            .field("env_remove", &self.env_remove)
-            .field("extra_args", &self.extra_args)
+        f.debug_struct("StartupOptions")
+            .field("disable_client_telemetry", &self.disable_client_telemetry)
+            .field(
+                "builtin_plugin_directories",
+                &self.builtin_plugin_directories,
+            )
             .field("transport", &self.transport)
+            .field(
+                "run_on_ui_thread",
+                &self.run_on_ui_thread.as_ref().map(|_| "<set>"),
+            )
             .field(
                 "github_token",
                 &self.github_token.as_ref().map(|_| "<redacted>"),
@@ -389,6 +973,18 @@ impl std::fmt::Debug for ClientOptions {
                 &self.request_handler.as_ref().map(|_| "<set>"),
             )
             .field(
+                "extension_launch_provider",
+                &self.extension_launch_provider.as_ref().map(|_| "<set>"),
+            )
+            .field("network", &self.network)
+            .field(
+                "installation_confirmation_handler",
+                &self
+                    .installation_confirmation_handler
+                    .as_ref()
+                    .map(|_| "<set>"),
+            )
+            .field(
                 "on_github_telemetry",
                 &self.on_github_telemetry.as_ref().map(|_| "<set>"),
             )
@@ -398,8 +994,63 @@ impl std::fmt::Debug for ClientOptions {
             )
             .field("telemetry", &self.telemetry)
             .field("base_directory", &self.base_directory)
-            .field("enable_remote_sessions", &self.enable_remote_sessions)
-            .field("bundled_cli_extract_dir", &self.bundled_cli_extract_dir)
+            .field(
+                "in_process_cache_directory",
+                &self.in_process_cache_directory,
+            )
+            .field("in_process_server_id", &self.in_process_server_id)
+            .field(
+                "in_process_file_logging_path",
+                &self.in_process_file_logging_path.as_ref().map(|_| "<set>"),
+            )
+            .field(
+                "in_process_eager_power_shell_resolution",
+                &self.in_process_eager_power_shell_resolution,
+            )
+            .field(
+                "in_process_runtime_library_path",
+                &self.in_process_runtime_library_path,
+            )
+            .field("in_process_cli_host", &self.in_process_cli_host)
+            .field(
+                "in_process_auth_token_env_var",
+                &self.in_process_auth_token_env_var,
+            )
+            .field(
+                "in_process_auth_token_env_unset",
+                &self.in_process_auth_token_env_unset,
+            )
+            .field("in_process_auth_directory", &self.in_process_auth_directory)
+            .field(
+                "in_process_cli_bundle_root",
+                &self.in_process_cli_bundle_root.as_ref().map(|_| "<set>"),
+            )
+            .field(
+                "in_process_cli_allocator_release",
+                &self.in_process_cli_allocator_release,
+            )
+            .field(
+                "in_process_cli_process_version",
+                &self.in_process_cli_process_version,
+            )
+            .field(
+                "in_process_cli_debug_entra_broker_url",
+                &self
+                    .in_process_cli_debug_entra_broker_url
+                    .as_ref()
+                    .map(|_| "<set>"),
+            )
+            .field("in_process_startup_entra", &self.in_process_startup_entra)
+            .field(
+                "in_process_ignore_inherited_sdk_token",
+                &self.in_process_ignore_inherited_sdk_token,
+            )
+            .field(
+                "bundled_cli_extract_directory",
+                &self.bundled_cli_extract_directory,
+            )
+            .field("client_info", &self.client_info)
+            .field("entra", &self.entra)
             .finish()
     }
 }
@@ -407,7 +1058,7 @@ impl std::fmt::Debug for ClientOptions {
 /// Custom handler for [`Client::list_models`].
 ///
 /// Implementations override the default `models.list` RPC, returning a
-/// caller-supplied catalog of models. Set via [`ClientOptions::on_list_models`].
+/// caller-supplied catalog of models. Set via [`ClientModelOptions::on_list_models`].
 ///
 /// Implementations must be `Send + Sync` because [`Client`] is shared across
 /// tasks. Errors returned by [`list_models`](Self::list_models) are propagated
@@ -416,6 +1067,52 @@ impl std::fmt::Debug for ClientOptions {
 pub trait ListModelsHandler: Send + Sync + 'static {
     /// Return the list of available models.
     async fn list_models(&self) -> Result<Vec<Model>>;
+}
+
+/// One runtime-owned native operation. Calling it can block while native UI is open.
+pub type UiThreadAction = Box<dyn FnOnce() -> Result<()> + Send + 'static>;
+
+/// Experimental UI scheduling supplied by an in-process SDK host.
+///
+/// The host supplies the scheduler, not the action. No authentication data
+/// crosses this boundary. On macOS the action must run on the process main thread.
+/// Required for OneAuth interactive authentication on macOS, but not limited to
+/// authentication: other runtime-owned native UI operations may also use it.
+#[async_trait]
+pub trait UiThreadHandler: Send + Sync + 'static {
+    /// Schedule `action` exactly once, and complete only after it returns.
+    async fn run_on_ui_thread(&self, action: UiThreadAction) -> Result<()>;
+}
+
+/// Admission of an existing native auth owner into an SDK-owned host.
+///
+/// The reservation is valid only during this call. Implementations invoke the
+/// original owner's native process-auth binder, without copying credentials or
+/// passing a runtime object across the ABI. The SDK calls this on its startup
+/// blocking thread before constructing the runtime host or issuing requests.
+pub trait InProcessAuthOwner: Send + Sync + 'static {
+    /// Bind this startup reservation through the original native auth owner.
+    fn bind_startup(&self, server: u32, connection: u32) -> Result<()>;
+}
+
+impl<F> InProcessAuthOwner for F
+where
+    F: Fn(u32, u32) -> Result<()> + Send + Sync + 'static,
+{
+    fn bind_startup(&self, server: u32, connection: u32) -> Result<()> {
+        self(server, connection)
+    }
+}
+
+#[async_trait]
+impl<F, Fut> UiThreadHandler for F
+where
+    F: Fn(UiThreadAction) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = Result<()>> + Send,
+{
+    async fn run_on_ui_thread(&self, action: UiThreadAction) -> Result<()> {
+        self(action).await
+    }
 }
 
 /// Log verbosity for the CLI server (passed via `--log-level`).
@@ -508,14 +1205,14 @@ impl OtlpHttpProtocol {
     }
 }
 
-/// OpenTelemetry configuration forwarded to the spawned GitHub Copilot CLI
-/// process.
+/// OpenTelemetry startup configuration for the owned Copilot runtime.
 ///
-/// When [`ClientOptions::telemetry`] is `Some(...)`, the SDK sets
+/// When [`ClientObservabilityOptions::telemetry`] is `Some(...)`, the SDK sets
 /// `COPILOT_OTEL_ENABLED=true` plus any populated fields below as the
 /// corresponding `OTEL_*` / `COPILOT_OTEL_*` environment variables. The
 /// CLI's built-in OpenTelemetry exporter consumes these at startup. The
-/// SDK itself takes no OpenTelemetry dependency.
+/// SDK itself takes no OpenTelemetry dependency. In-process hosts receive
+/// independent configuration snapshots without changing the process environment.
 ///
 /// Environment-variable mapping:
 ///
@@ -527,11 +1224,11 @@ impl OtlpHttpProtocol {
 /// | [`file_path`]        | `COPILOT_OTEL_FILE_EXPORTER_PATH`                     |
 /// | [`exporter_type`]    | `COPILOT_OTEL_EXPORTER_TYPE`                          |
 /// | [`source_name`]      | `COPILOT_OTEL_SOURCE_NAME`                            |
-/// | [`capture_content`]  | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`  |
+/// | [`capture_content`]  | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` (and legacy boolean alias) |
 ///
-/// Caller-supplied entries in [`ClientOptions::env`] override these, so a
-/// developer can pin any individual variable to a different value while
-/// keeping the rest of the config managed by [`TelemetryConfig`].
+/// For subprocesses, these typed settings override equivalent entries and
+/// removals in [`SpawnedProcessOptions`]. Leave a field unset to configure
+/// its variable through the environment instead.
 ///
 /// Marked `#[non_exhaustive]` so future CLI-side telemetry knobs can be
 /// added without breaking callers.
@@ -623,16 +1320,14 @@ impl TelemetryConfig {
     }
 }
 
-impl Default for ClientOptions {
+#[cfg(any(feature = "runtime", test))]
+impl Default for StartupOptions {
     fn default() -> Self {
         Self {
-            program: CliProgram::Resolve,
-            prefix_args: Vec::new(),
-            working_directory: PathBuf::new(),
-            env: Vec::new(),
-            env_remove: Vec::new(),
-            extra_args: Vec::new(),
+            internal_test_options: None,
+            builtin_plugin_directories: Vec::new(),
             transport: Transport::default(),
+            run_on_ui_thread: None,
             github_token: None,
             use_logged_in_user: None,
             log_level: None,
@@ -640,221 +1335,45 @@ impl Default for ClientOptions {
             on_list_models: None,
             session_fs: None,
             request_handler: None,
+            extension_launch_provider: None,
+            network: None,
+            installation_confirmation_handler: None,
             on_github_telemetry: None,
             on_get_trace_context: None,
             telemetry: None,
+            disable_client_telemetry: false,
             base_directory: None,
-            enable_remote_sessions: false,
-            bundled_cli_extract_dir: None,
-            mode: ClientMode::default(),
+            in_process_cache_directory: None,
+            in_process_server_id: None,
+            in_process_file_logging_path: None,
+            in_process_eager_power_shell_resolution: None,
+            in_process_session_binding: None,
+            in_process_runtime_library_path: None,
+            in_process_cli_entrypoint: None,
+            in_process_auth_owner: None,
+            in_process_cli_host: false,
+            in_process_auth_token_env_var: None,
+            in_process_auth_token_env_unset: false,
+            in_process_auth_directory: None,
+            in_process_cli_bundle_root: None,
+            in_process_cli_allocator_release: false,
+            in_process_cli_process_version: None,
+            in_process_cli_debug_entra_broker_url: None,
+            in_process_startup_entra: false,
+            in_process_ignore_inherited_sdk_token: false,
+            in_process_host_configuration: None,
+            in_process_host_telemetry: None,
+            bundled_cli_extract_directory: None,
+            mode: ClientMode::CodingAgent,
+            client_info: None,
+            entra: None,
+            github_oauth: None,
         }
     }
 }
 
-impl ClientOptions {
-    /// Construct a new [`ClientOptions`] with default values.
-    ///
-    /// Equivalent to [`ClientOptions::default`]; provided as a documented
-    /// construction entry point for the builder chain. The struct is
-    /// `#[non_exhaustive]`, so external callers cannot use struct-literal
-    /// syntax — use this builder or [`Default::default`] plus mut-let.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// # use github_copilot_sdk::{ClientOptions, LogLevel};
-    /// let opts = ClientOptions::new()
-    ///     .with_log_level(LogLevel::Debug)
-    ///     .with_github_token("ghp_…");
-    /// ```
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// How to locate the child-process runtime. See [`CliProgram`].
-    pub fn with_program(mut self, program: impl Into<CliProgram>) -> Self {
-        self.program = program.into();
-        self
-    }
-
-    /// Arguments prepended before `--server` (e.g. the script path for node).
-    pub fn with_prefix_args<I, S>(mut self, args: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<OsString>,
-    {
-        self.prefix_args = args.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// Working directory for the CLI process.
-    pub fn with_cwd(mut self, cwd: impl Into<PathBuf>) -> Self {
-        self.working_directory = cwd.into();
-        self
-    }
-
-    /// Environment variables to set on the child process.
-    pub fn with_env<I, K, V>(mut self, env: I) -> Self
-    where
-        I: IntoIterator<Item = (K, V)>,
-        K: Into<OsString>,
-        V: Into<OsString>,
-    {
-        self.env = env.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
-        self
-    }
-
-    /// Environment variable names to remove from the child process.
-    pub fn with_env_remove<I, S>(mut self, names: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<OsString>,
-    {
-        self.env_remove = names.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// Extra CLI flags appended after the transport-specific arguments.
-    pub fn with_extra_args<I, S>(mut self, args: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.extra_args = args.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// Transport mode used to communicate with the CLI server. See [`Transport`].
-    pub fn with_transport(mut self, transport: Transport) -> Self {
-        self.transport = transport;
-        self
-    }
-
-    /// GitHub token for authentication. The SDK passes the token to the
-    /// CLI via `--auth-token-env COPILOT_SDK_AUTH_TOKEN`.
-    pub fn with_github_token(mut self, token: impl Into<String>) -> Self {
-        self.github_token = Some(token.into());
-        self
-    }
-
-    /// Whether the CLI should fall back to the logged-in `gh` user when
-    /// no token is provided. See the field docs for default semantics.
-    pub fn with_use_logged_in_user(mut self, use_logged_in: bool) -> Self {
-        self.use_logged_in_user = Some(use_logged_in);
-        self
-    }
-
-    /// Log level passed to the CLI server via `--log-level`.
-    pub fn with_log_level(mut self, level: LogLevel) -> Self {
-        self.log_level = Some(level);
-        self
-    }
-
-    /// Server-wide idle timeout for sessions (seconds). Pass `0` to leave
-    /// sessions running indefinitely (the CLI default).
-    pub fn with_session_idle_timeout_seconds(mut self, seconds: u64) -> Self {
-        self.session_idle_timeout_seconds = Some(seconds);
-        self
-    }
-
-    /// Override [`Client::list_models`] with a caller-supplied handler.
-    /// The handler is wrapped in `Arc` internally.
-    pub fn with_list_models_handler<H>(mut self, handler: H) -> Self
-    where
-        H: ListModelsHandler + 'static,
-    {
-        self.on_list_models = Some(Arc::new(handler));
-        self
-    }
-
-    /// Custom session filesystem provider configuration.
-    pub fn with_session_fs(mut self, config: SessionFsConfig) -> Self {
-        self.session_fs = Some(config);
-        self
-    }
-
-    /// Register a connection-level Copilot request handler. The runtime will
-    /// route its model-layer HTTP and WebSocket traffic through the handler
-    /// configured here instead of issuing the calls itself. The handler is
-    /// wrapped in `Arc` internally.
-    pub fn with_request_handler<H>(mut self, handler: H) -> Self
-    where
-        H: crate::copilot_request_handler::CopilotRequestHandler,
-    {
-        self.request_handler = Some(Arc::new(handler));
-        self
-    }
-
-    /// Register a connection-level GitHub telemetry forwarding callback
-    /// (internal/experimental). Registering a callback auto-enables telemetry
-    /// forwarding on every session created or resumed on this client; the
-    /// callback fires for each forwarded `gitHubTelemetry.event` notification.
-    /// The callback is wrapped in `Arc` internally.
-    #[doc(hidden)]
-    pub fn with_on_github_telemetry<F>(mut self, callback: F) -> Self
-    where
-        F: Fn(crate::github_telemetry::GitHubTelemetryNotification) + Send + Sync + 'static,
-    {
-        self.on_github_telemetry = Some(Arc::new(callback));
-        self
-    }
-
-    /// Set the [`TraceContextProvider`] used to inject W3C Trace Context
-    /// headers on outbound `session.create` / `session.resume` /
-    /// `session.send` requests. The provider is wrapped in `Arc` internally.
-    pub fn with_trace_context_provider<P>(mut self, provider: P) -> Self
-    where
-        P: TraceContextProvider + 'static,
-    {
-        self.on_get_trace_context = Some(Arc::new(provider));
-        self
-    }
-
-    /// OpenTelemetry config forwarded to the spawned CLI process.
-    pub fn with_telemetry(mut self, config: TelemetryConfig) -> Self {
-        self.telemetry = Some(config);
-        self
-    }
-
-    /// Override the directory where the CLI persists its state. Set as
-    /// `COPILOT_HOME` on the spawned CLI process.
-    pub fn with_base_directory(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.base_directory = Some(dir.into());
-        self
-    }
-
-    /// Enable remote session support (Mission Control). Passes `--remote`
-    /// to the spawned CLI process.
-    pub fn with_enable_remote_sessions(mut self, enabled: bool) -> Self {
-        self.enable_remote_sessions = enabled;
-        self
-    }
-
-    /// Override the directory where the bundled CLI binary is extracted on
-    /// first use. See [`Self::bundled_cli_extract_dir`].
-    ///
-    /// Only applies when the `bundled-cli` cargo feature is on. With
-    /// `bundled-cli` disabled (`default-features = false`), set
-    /// `COPILOT_CLI_EXTRACT_DIR` to relocate the build-time extraction
-    /// (honored symmetrically at build and runtime), or use
-    /// [`CliProgram::Path`] / `COPILOT_CLI_PATH` to point at a different
-    /// binary at runtime.
-    pub fn with_bundled_cli_extract_dir(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.bundled_cli_extract_dir = Some(dir.into());
-        self
-    }
-
-    /// Set the SDK [`ClientMode`]. Use [`ClientMode::Empty`] for any
-    /// scenario where CLI-like ambient behavior is unsafe (e.g. multi-user
-    /// servers). Empty mode additionally requires [`Self::base_directory`]
-    /// or [`Self::session_fs`] to be set, validated at [`Client::start`].
-    pub fn with_mode(mut self, mode: ClientMode) -> Self {
-        self.mode = mode;
-        self
-    }
-}
-
 /// Validate a [`SessionFsConfig`] before sending `sessionFs.setProvider`.
+#[cfg(feature = "runtime")]
 fn validate_session_fs_config(cfg: &SessionFsConfig) -> Result<()> {
     if cfg.initial_cwd.trim().is_empty() {
         return Err(Error::with_message(
@@ -871,15 +1390,37 @@ fn validate_session_fs_config(cfg: &SessionFsConfig) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(feature = "runtime", test))]
+fn spawned_tcp_host(args: &[OsString]) -> String {
+    let mut host = "127.0.0.1".to_string();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--host" {
+            if let Some(value) = args.next() {
+                host = value.to_string_lossy().into_owned();
+            }
+        } else if let Some(value) = arg.to_string_lossy().strip_prefix("--host=") {
+            host = value.to_string();
+        }
+    }
+    // Winsock rejects wildcard destinations, unlike wildcard bind addresses.
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(address)) if address.is_unspecified() => "127.0.0.1".to_string(),
+        Ok(std::net::IpAddr::V6(address)) if address.is_unspecified() => "::1".to_string(),
+        _ => host,
+    }
+}
+
 /// Generate a fresh CSPRNG-backed token for authenticating an SDK-spawned
 /// loopback CLI server. 128 bits of entropy, lowercase-hex encoded — not
 /// a UUID (the schema-shaped IDs in this crate stay `String` per the
 /// pre-1.0 review consensus, so adopting a `Uuid` type just for SDK-
 /// generated secrets would be inconsistent and semantically misleading;
 /// this is opaque random data, not an identifier).
+#[cfg(any(feature = "runtime", test, feature = "test-support"))]
 fn generate_connection_token() -> String {
     let mut bytes = [0u8; 16];
-    getrandom::getrandom(&mut bytes)
+    getrandom::fill(&mut bytes)
         .expect("OS CSPRNG (getrandom) is unavailable; cannot generate connection token");
     let mut hex = String::with_capacity(32);
     for byte in bytes {
@@ -890,91 +1431,180 @@ fn generate_connection_token() -> String {
 }
 
 /// Environment variable that overrides the transport used when the caller
-/// leaves [`ClientOptions::transport`] at [`Transport::Default`].
+/// calls [`RuntimeConnection::for_default`].
 /// Accepts `"inprocess"` or `"stdio"` (case-insensitive); unset preserves
-/// stdio. Any other value is an error.
+/// in-process hosting. Any other value is an error.
 const DEFAULT_CONNECTION_ENV_VAR: &str = "COPILOT_SDK_DEFAULT_CONNECTION";
 
-/// Resolve a transport override from [`DEFAULT_CONNECTION_ENV_VAR`].
-fn resolve_default_transport(options: &ClientOptions) -> Result<Transport> {
-    let configured = options
-        .env
-        .iter()
-        .find(|(key, _)| {
-            key.to_string_lossy()
-                .eq_ignore_ascii_case(DEFAULT_CONNECTION_ENV_VAR)
+#[cfg(any(feature = "in-process", test))]
+fn inprocess_environment(options: &StartupOptions) -> Result<Vec<(String, String)>> {
+    let mut environment = Vec::new();
+    if let Some(base_directory) = &options.base_directory {
+        let value = base_directory.to_str().ok_or_else(|| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                "base_directory must be valid UTF-8 for Transport::InProcess",
+            )
+        })?;
+        environment.push(("COPILOT_HOME".to_owned(), value.to_owned()));
+    }
+    if let Some(cache_directory) = options.in_process_cache_directory.clone().or_else(|| {
+        options.base_directory.as_ref().map(|dir| {
+            // The base directory was already validated above.
+            dir.join("cache").to_string_lossy().into_owned()
         })
-        .map(|(_, value)| value.to_string_lossy().into_owned());
-    let process = std::env::var(DEFAULT_CONNECTION_ENV_VAR).ok();
-    resolve_default_transport_value(configured.as_deref().or(process.as_deref()))
+    }) {
+        environment.push(("COPILOT_CACHE_HOME".to_owned(), cache_directory));
+    }
+    if options.mode == ClientMode::Empty {
+        environment.push(("COPILOT_DISABLE_KEYTAR".to_owned(), "1".to_owned()));
+    }
+    if options.in_process_auth_token_env_unset
+        && let Some(name) = &options.in_process_auth_token_env_var
+    {
+        environment.push((name.clone(), String::new()));
+    }
+    if let Some(github_token) = &options.github_token {
+        environment.push(("COPILOT_SDK_AUTH_TOKEN".to_owned(), github_token.clone()));
+    } else if options.in_process_ignore_inherited_sdk_token
+        && options.in_process_auth_token_env_var.is_none()
+        && options.in_process_auth_owner.is_none()
+    {
+        // A value the host process inherited is not this client's credential.
+        environment.push(("COPILOT_SDK_AUTH_TOKEN".to_owned(), String::new()));
+    }
+    if options.disable_client_telemetry {
+        environment.push(("COPILOT_TELEMETRY_DISABLED".to_owned(), "true".to_owned()));
+    }
+    if let Some(test_options) = &options.internal_test_options {
+        environment.extend(
+            test_options
+                .environment()
+                .map(|(key, value)| (key.to_owned(), value.to_owned())),
+        );
+    }
+    for (key, value) in telemetry_environment(options) {
+        let value = value.into_string().map_err(|_| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                format!("{key} must be valid UTF-8 for Transport::InProcess"),
+            )
+        })?;
+        environment.push((key.to_owned(), value));
+    }
+    // The embedded host captures inheritance and normalizes platform-specific environment names.
+    Ok(environment)
 }
 
-fn resolve_default_transport_value(value: Option<&str>) -> Result<Transport> {
-    match value {
-        None => Ok(Transport::Stdio),
-        Some(v) if v.is_empty() || v.eq_ignore_ascii_case("stdio") => Ok(Transport::Stdio),
-        Some(v) if v.eq_ignore_ascii_case("inprocess") => Ok(Transport::InProcess),
-        Some(v) => Err(Error::with_message(
-            ErrorKind::InvalidConfig,
-            format!(
-                "invalid {DEFAULT_CONNECTION_ENV_VAR} value '{v}'. \
-                 Expected 'inprocess', 'stdio', or unset."
-            ),
-        )),
-    }
-}
-
-#[cfg(any(feature = "bundled-in-process", test))]
-fn validate_inprocess_options(options: &ClientOptions) -> Result<()> {
-    if !matches!(&options.program, CliProgram::Resolve) {
-        return Err(Error::with_message(
-            ErrorKind::InvalidConfig,
-            "ClientOptions::program is not supported with Transport::InProcess; \
-             set COPILOT_CLI_PATH only when using an externally provisioned runtime package",
-        ));
-    }
-    if !options.extra_args.is_empty() {
-        return Err(Error::with_message(
-            ErrorKind::InvalidConfig,
-            "ClientOptions::extra_args is not supported with Transport::InProcess; \
-             use typed client options instead",
-        ));
-    }
-
-    let unsupported = if !options.working_directory.as_os_str().is_empty() {
-        Some("working_directory")
-    } else if !options.env.is_empty() {
-        Some("env")
-    } else if !options.env_remove.is_empty() {
-        Some("env_remove")
-    } else if options.telemetry.is_some() {
-        Some("telemetry")
-    } else if !options.prefix_args.is_empty() {
-        Some("prefix_args")
-    } else {
-        None
+#[cfg(any(feature = "runtime", test))]
+fn validate_runtime_startup_options(options: &StartupOptions) -> Result<()> {
+    let connection = match &options.transport {
+        Transport::Tcp { .. } => "an attached Transport::Tcp server",
+        Transport::InProcess if options.in_process_server_id.is_some() => {
+            "an existing in_process_server_id"
+        }
+        _ => return Ok(()),
     };
-
-    if let Some(option) = unsupported {
+    let incompatible = [
+        ("github.token", options.github_token.is_some()),
+        (
+            "github.use_logged_in_user",
+            options.use_logged_in_user.is_some(),
+        ),
+        ("observability.log_level", options.log_level.is_some()),
+        (
+            "runtime.owned.session_idle_timeout_seconds",
+            options.session_idle_timeout_seconds.is_some(),
+        ),
+        ("observability.telemetry", options.telemetry.is_some()),
+        (
+            "observability.disable_client_telemetry",
+            options.disable_client_telemetry,
+        ),
+        (
+            "runtime.owned.base_directory",
+            options.base_directory.is_some(),
+        ),
+        (
+            "internal_test_options",
+            options.internal_test_options.is_some(),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, configured)| configured.then_some(name))
+    .collect::<Vec<_>>();
+    if !incompatible.is_empty() {
         return Err(Error::with_message(
             ErrorKind::InvalidConfig,
             format!(
-                "ClientOptions::{option} is not supported with Transport::InProcess; \
-                 configure process-global settings on the host process instead"
+                "ClientOptions configuration requires an owned runtime: {}; \
+                 remove these options when connecting to {connection} \
+                 and configure the existing runtime instead",
+                incompatible.join(", "),
             ),
         ));
     }
-
     Ok(())
+}
+
+#[cfg(any(feature = "runtime", feature = "in-process", test))]
+fn telemetry_environment(options: &StartupOptions) -> Vec<(&'static str, OsString)> {
+    let mut environment = Vec::new();
+    if let Some(telemetry) = &options.telemetry {
+        environment.push(("COPILOT_OTEL_ENABLED", "true".into()));
+        if let Some(endpoint) = &telemetry.otlp_endpoint {
+            environment.push(("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint.into()));
+        }
+        if let Some(protocol) = telemetry.otlp_protocol {
+            environment.push(("OTEL_EXPORTER_OTLP_PROTOCOL", protocol.as_str().into()));
+        }
+        if let Some(path) = &telemetry.file_path {
+            environment.push(("COPILOT_OTEL_FILE_EXPORTER_PATH", path.as_os_str().into()));
+        }
+        if let Some(exporter) = telemetry.exporter_type {
+            environment.push(("COPILOT_OTEL_EXPORTER_TYPE", exporter.as_str().into()));
+        }
+        if let Some(source) = &telemetry.source_name {
+            environment.push(("COPILOT_OTEL_SOURCE_NAME", source.into()));
+        }
+        if let Some(capture) = telemetry.capture_content {
+            environment.push((
+                "OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT",
+                if capture { "SPAN_ONLY" } else { "NO_CONTENT" }.into(),
+            ));
+            environment.push((
+                "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
+                if capture { "true" } else { "false" }.into(),
+            ));
+        }
+    }
+    environment
 }
 
 /// Connection to a GitHub Copilot CLI server (stdio, TCP, or external).
 ///
 /// Cheaply cloneable — cloning shares the underlying connection.
-/// The child process (if any) is killed when the last clone drops.
+/// Last-clone drop terminates the spawned CLI and its contained descendants.
+/// Unix children run in a private process group: terminal SIGINT/SIGHUP
+/// no longer propagate from the host's group. Hosts must handle shutdown signals
+/// by dropping the client or calling [`force_stop`](Self::force_stop).
+/// Abrupt host exit without Rust cleanup is not contained on Unix, and
+/// descendants that deliberately leave the group are not covered.
+/// Darwin synchronously waits for group exit events, with a two-second deadline
+/// and 64-generation safety limit. Unconfirmed cleanup is returned by [`stop`](Self::stop)
+/// or logged on force-stop/drop; no background reaper runs.
 #[derive(Clone)]
 pub struct Client {
+    // Session-internal clients share the connection, not its AHP retention root.
+    ahp_host_sessions: Option<Arc<dyn ahp_host::HostSessionOwner>>,
+    // Unrelated handles on the same connection must not inherit callback causality.
+    foreground_callback: Option<std::sync::Weak<()>>,
     inner: Arc<ClientInner>,
+    request_handler: Option<std::sync::Weak<RequestHandlerScope>>,
+}
+
+struct RequestHandlerScope {
+    method: Arc<str>,
 }
 
 impl std::fmt::Debug for Client {
@@ -986,29 +1616,82 @@ impl std::fmt::Debug for Client {
     }
 }
 
+/// A spawn failure with the context that names what was being started. The
+/// original `io::Error` is its source, so callers can still inspect the OS
+/// error code and any nested source.
+#[cfg(feature = "runtime")]
+#[derive(Debug)]
+struct SpawnError {
+    context: String,
+    source: std::io::Error,
+}
+
+#[cfg(feature = "runtime")]
+impl std::fmt::Display for SpawnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.context, self.source)
+    }
+}
+
+#[cfg(feature = "runtime")]
+impl std::error::Error for SpawnError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
 struct ClientInner {
-    child: parking_lot::Mutex<Option<Child>>,
-    #[cfg(feature = "bundled-in-process")]
+    notification_handlers: Arc<
+        parking_lot::Mutex<
+            std::collections::HashMap<String, mpsc::UnboundedSender<serde_json::Value>>,
+        >,
+    >,
+    ahp_host_callbacks: Arc<ahp_host::ExitCallbacks>,
+    ahp_host_sessions: std::sync::Weak<dyn ahp_host::HostSessionOwner>,
+    /// Shared with the exit watcher of an owned stdio child
+    /// (see `Client::spawn_child_exit_watcher`).
+    child: Arc<parking_lot::Mutex<Option<process_tree::OwnedProcess>>>,
+    owns_stdio: bool,
+    force_stop_requested: tokio_util::sync::CancellationToken,
+    session_subscriptions: subscription::SubscriptionRegistry,
+    /// Ends the exit watcher: cancelled when stop, force stop or drop takes
+    /// over the child.
+    stop_child_watch: tokio_util::sync::CancellationToken,
+    #[cfg(feature = "in-process")]
     /// In-process FFI runtime host, set only for [`Transport::InProcess`].
     /// Closing it tears down the native runtime connection.
     ffi_host: parking_lot::Mutex<Option<Arc<crate::ffi::FfiShared>>>,
     rpc: JsonRpcClient,
+    runtime_handle: tokio::runtime::Handle,
     cwd: PathBuf,
     request_rx: parking_lot::Mutex<Option<mpsc::UnboundedReceiver<JsonRpcRequest>>>,
-    notification_tx: broadcast::Sender<JsonRpcNotification>,
     router: router::SessionRouter,
+    github_token_registry: Arc<github_token::GitHubTokenRegistry>,
     negotiated_protocol_version: OnceLock<u32>,
     state: parking_lot::Mutex<ConnectionState>,
-    lifecycle_tx: broadcast::Sender<SessionLifecycleEvent>,
+    lifecycle_tx: broadcast::WeakSender<SessionLifecycleEvent>,
+    extension_host_state: Arc<extension_host_state::Notifications<SessionId>>,
+    auth_changes: Arc<extension_host_state::Notifications<extension_host_state::AuthChange>>,
     on_list_models: Option<Arc<dyn ListModelsHandler>>,
     models_cache: parking_lot::Mutex<Arc<tokio::sync::OnceCell<Vec<Model>>>>,
     session_fs_configured: bool,
     session_fs_sqlite_declared: bool,
+    session_fs_binary_declared: bool,
+    session_fs_read_file_range_declared: bool,
+    session_fs_provider_resolver: OnceLock<Arc<dyn SessionFsProviderResolver>>,
+    handoff_progress: Arc<OnceLock<mpsc::UnboundedSender<session_handoff::ProgressInput>>>,
     /// Inbound `llmInference.*` dispatcher, installed when
-    /// [`ClientOptions::request_handler`] is set.
+    /// [`StartupOptions::request_handler`] is set.
     llm_inference: OnceLock<Arc<copilot_request_handler::CopilotRequestDispatcher>>,
+    extension_launch_provider: Arc<extension_launch_provider::ExtensionLaunchProviderDispatcher>,
+    installation_confirmation: Arc<installation_confirmation::InstallationConfirmationDispatcher>,
+    /// Open shell password prompts, keyed by session and request.
+    shell_authentication_requests: shell_authentication::PendingShellAuthenticationRequests,
+    #[cfg(feature = "local-runtime")]
+    send_admissions: cli_host::PendingSendAdmissions,
+    entra_token: Arc<entra::EntraTokenDispatcher>,
     /// Connection-level GitHub telemetry forwarding callback, set from
-    /// [`ClientOptions::on_github_telemetry`]. Drives the
+    /// [`StartupOptions::on_github_telemetry`]. Drives the
     /// `enableGitHubTelemetryForwarding` wire flag and the
     /// `gitHubTelemetry.event` notification dispatch.
     on_github_telemetry: Option<crate::github_telemetry::GitHubTelemetryCallback>,
@@ -1018,6 +1701,12 @@ struct ClientInner {
     /// `None` for stdio and for external-server transport without an
     /// explicit token.
     effective_connection_token: Option<String>,
+    /// Application identity forwarded on the `connect` handshake, set from
+    /// [`StartupOptions::client_info`]. `None` keeps the runtime's default
+    /// telemetry attribution.
+    client_info: Option<ClientInfo>,
+    entra: Option<types::EntraAuthOptions>,
+    github_oauth: OnceLock<(String, Option<String>)>,
     /// SDK [`ClientMode`] captured at start time. Drives empty-mode safe
     /// defaults inside `create_session` / `resume_session`.
     pub(crate) mode: ClientMode,
@@ -1027,38 +1716,522 @@ struct ClientInner {
     startup_timings: OnceLock<StartupTimings>,
 }
 
+// Callback owners point back to ClientInner. Keep their weak edge opaque so
+// downstream Send/Sync proofs do not repeatedly traverse the connection graph.
+trait ClientOwner: Send + Sync {
+    fn into_inner(self: Arc<Self>) -> Arc<ClientInner>;
+}
+
+impl ClientOwner for ClientInner {
+    fn into_inner(self: Arc<Self>) -> Arc<ClientInner> {
+        self
+    }
+}
+
+#[derive(Clone)]
+struct WeakClientInner(std::sync::Weak<dyn ClientOwner>);
+
+impl Default for WeakClientInner {
+    fn default() -> Self {
+        Self(std::sync::Weak::<ClientInner>::new())
+    }
+}
+
+impl WeakClientInner {
+    fn downgrade(inner: &Arc<ClientInner>) -> Self {
+        let owner = Arc::downgrade(inner);
+        Self(owner)
+    }
+
+    fn upgrade(&self) -> Option<Arc<ClientInner>> {
+        self.0.upgrade().map(|owner| owner.into_inner())
+    }
+}
+
+struct StdioShutdownGuard<'a> {
+    client: &'a Client,
+    armed: bool,
+}
+
+impl Drop for StdioShutdownGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.client.force_stop();
+        }
+    }
+}
+
 impl Client {
-    /// Start a CLI server process with the given options.
+    /// Admit this owned engine's original connection for embedding callbacks.
     ///
-    /// For [`Transport::Stdio`], spawns the CLI with `--stdio` and communicates
-    /// over stdin/stdout pipes. For [`Transport::Tcp`], spawns with `--port`
+    /// Register the four `embedder.*` request handlers before this call.
+    /// Callbacks dispose process resources or change visible UI; the runtime
+    /// keeps session ownership and shutdown. Borrowed engines cannot register.
+    #[cfg(feature = "in-process")]
+    pub async fn register_in_process_embedder_observer(&self) -> Result<()> {
+        let host = self.in_process_host()?;
+        tokio::task::spawn_blocking(move || host.register_embedder_observer())
+            .await
+            .map_err(|error| Error::with_message(ErrorKind::InvalidConfig, error.to_string()))?
+    }
+
+    #[cfg(feature = "in-process")]
+    fn in_process_host(&self) -> Result<Arc<ffi::FfiShared>> {
+        self.inner.ffi_host.lock().clone().ok_or_else(|| {
+            Error::with_message(ErrorKind::InvalidConfig, "client has no in-process server")
+        })
+    }
+
+    /// Publish this embedding host's foreground owner without requesting a UI switch.
+    ///
+    /// `None` clears the owner. This changes the existing engine's orphaning
+    /// state, unlike [`Self::set_foreground_session_id`], which requests a switch.
+    /// Calls reserve FIFO order immediately, even when their futures are polled
+    /// in a different order. Dropping an unsubmitted future cancels its reservation.
+    /// A submitted mutation keeps its place until the native call completes.
+    #[cfg(feature = "in-process")]
+    pub fn publish_in_process_foreground_session(
+        &self,
+        session_id: Option<&str>,
+    ) -> impl std::future::Future<Output = Result<bool>> + Send + 'static + use<> {
+        let publication = self.in_process_host().map(|host| {
+            let reservation = host.reserve_foreground_publication();
+            (host, reservation, session_id.map(str::to_owned))
+        });
+        async move {
+            let (host, reservation, session_id) = publication?;
+            let guard = reservation.await;
+            tokio::task::spawn_blocking(move || {
+                let _guard = guard;
+                host.publish_foreground_session(session_id.as_deref())
+            })
+            .await
+            .map_err(|error| Error::with_message(ErrorKind::InvalidConfig, error.to_string()))?
+        }
+    }
+
+    /// Read retention from this client's existing in-process engine.
+    ///
+    /// This does not create, resume, or retain the session.
+    #[cfg(feature = "in-process")]
+    pub async fn in_process_is_session_retained(&self, session_id: &str) -> Result<bool> {
+        let host = self.in_process_host()?;
+        let session_id = session_id.to_owned();
+        tokio::task::spawn_blocking(move || host.is_session_retained(&session_id))
+            .await
+            .map_err(|error| Error::with_message(ErrorKind::InvalidConfig, error.to_string()))?
+    }
+
+    /// Read whether the engine has a connection to this session.
+    ///
+    /// Connections in `ignored_connection_ids` do not count as owners.
+    #[cfg(feature = "in-process")]
+    pub async fn in_process_has_session_connection(
+        &self,
+        session_id: &str,
+        ignored_connection_ids: &[u32],
+    ) -> Result<bool> {
+        let host = self.in_process_host()?;
+        let session_id = session_id.to_owned();
+        let ignored_connection_ids = ignored_connection_ids.to_vec();
+        tokio::task::spawn_blocking(move || {
+            host.has_session_connection(&session_id, &ignored_connection_ids)
+        })
+        .await
+        .map_err(|error| Error::with_message(ErrorKind::InvalidConfig, error.to_string()))?
+    }
+
+    /// Set an existing peer's default session on this client's in-process engine.
+    ///
+    /// The engine rejects connections that do not belong to it.
+    #[cfg(feature = "in-process")]
+    pub async fn set_in_process_connection_default_session_id(
+        &self,
+        connection_id: u32,
+        session_id: &str,
+    ) -> Result<bool> {
+        let host = self.in_process_host()?;
+        let session_id = session_id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            host.set_connection_default_session(connection_id, &session_id)
+        })
+        .await
+        .map_err(|error| Error::with_message(ErrorKind::InvalidConfig, error.to_string()))?
+    }
+
+    /// Apply native session defaults to this client's in-process server.
+    ///
+    /// The runtime validates these embedding-host overrides against its own
+    /// configuration. Omitted fields retain their native defaults. Invalid
+    /// overrides leave all defaults unchanged. This does not replace the engine,
+    /// its credential owner, or the caller's configuration.
+    #[cfg(feature = "in-process")]
+    pub async fn configure_in_process_server(
+        &self,
+        overrides: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<()> {
+        let host = self.in_process_host()?;
+        let payload = serde_json::to_vec(overrides)?;
+        tokio::task::spawn_blocking(move || host.configure_server_defaults(&payload))
+            .await
+            .map_err(|error| Error::with_message(ErrorKind::InvalidConfig, error.to_string()))?
+    }
+
+    /// Invoke a bounded plugin operation with legacy host-only options.
+    ///
+    /// This does not change public JSON-RPC arity or grant general CLI authority.
+    /// The runtime validates the private registration and preserves canonical
+    /// plugin policy, connection identity, and renewable authentication.
+    ///
+    /// Cancellation drops only the response receiver. An accepted operation
+    /// still completes its native callback and releases its callback state.
+    #[cfg(feature = "in-process")]
+    pub async fn call_in_process_plugin_host(
+        &self,
+        operation: InProcessPluginHostOperation,
+        params: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let host = self.in_process_host()?;
+        let envelope = host.call_plugin_host(operation, params).await?;
+        if envelope["ok"] == true {
+            Ok(envelope["result"].clone())
+        } else {
+            let error: JsonRpcError = serde_json::from_value(envelope["error"].clone())?;
+            Err(Self::call_error(error, None, false))
+        }
+    }
+
+    /// Open an independent inbound protocol peer on this client's in-process server.
+    ///
+    /// The peer uses the same engine, but no SDK response reader. An embedding
+    /// host can bridge its bytes to stdio or TCP without creating another client.
+    /// The client must use the in-process transport. Stopping this client closes
+    /// its peers; closing a peer never stops this client or its server.
+    #[cfg(feature = "in-process")]
+    pub async fn open_in_process_protocol_connection(
+        &self,
+        options: InProcessProtocolConnectionOptions,
+    ) -> Result<InProcessProtocolConnection> {
+        let parent = self.in_process_host()?;
+        ffi::open_protocol_connection(parent, options).await
+    }
+
+    /// Create a local discovery publisher owned by this in-process SDK host.
+    ///
+    /// Session updates read metadata through this client's original connection.
+    /// The runtime owns file writes, generations, heartbeats, and removal.
+    #[cfg(feature = "in-process")]
+    pub fn create_in_process_discovery_publisher(
+        &self,
+        configuration: discovery::DiscoveryPublisherConfig,
+    ) -> Result<discovery::DiscoveryPublisher> {
+        discovery::DiscoveryPublisher::create(self.clone(), configuration)
+    }
+
+    #[doc(hidden)]
+    /// The live server ID selected by the in-process transport.
+    pub fn in_process_server_id(&self) -> Option<u32> {
+        #[cfg(feature = "in-process")]
+        {
+            self.inner.ffi_host.lock().as_ref()?.server_id()
+        }
+        #[cfg(not(feature = "in-process"))]
+        {
+            None
+        }
+    }
+
+    #[doc(hidden)]
+    /// Whether this client owns the in-process host rather than an attached connection.
+    pub fn owns_in_process_host(&self) -> bool {
+        #[cfg(feature = "in-process")]
+        {
+            self.inner
+                .ffi_host
+                .lock()
+                .as_ref()
+                .is_some_and(|host| host.owns_host())
+        }
+        #[cfg(not(feature = "in-process"))]
+        {
+            false
+        }
+    }
+
+    #[doc(hidden)]
+    /// Library path selected by the in-process transport, if this client uses it.
+    pub fn in_process_library_path(&self) -> Option<PathBuf> {
+        #[cfg(feature = "in-process")]
+        {
+            return self
+                .inner
+                .ffi_host
+                .lock()
+                .as_ref()
+                .map(|host| host.library_path().to_path_buf());
+        }
+        #[cfg(not(feature = "in-process"))]
+        {
+            None
+        }
+    }
+
+    #[doc(hidden)]
+    /// The live connection ID of an attached in-process client, when available.
+    pub fn in_process_connection_id(&self) -> Option<u32> {
+        #[cfg(feature = "in-process")]
+        {
+            return self.inner.ffi_host.lock().as_ref()?.connection_id();
+        }
+        #[cfg(not(feature = "in-process"))]
+        {
+            None
+        }
+    }
+
+    /// Create a native session from an embedding host's resolved construction options.
+    ///
+    /// The runtime creates and owns the resource. The host attaches its existing
+    /// facade using the returned construction plan, then completes host initialization.
+    #[doc(hidden)]
+    #[cfg(feature = "in-process")]
+    pub async fn create_host_session(&self, payload: &str) -> Result<serde_json::Value> {
+        let library = self.in_process_library_path().ok_or_else(|| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                "host construction requires in-process transport",
+            )
+        })?;
+        let connection_id = self.in_process_connection_id().ok_or_else(|| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                "the in-process connection is not active",
+            )
+        })?;
+        let construction =
+            ffi::prepare_host_session_construction(&library, connection_id, payload)?;
+        self.call(
+            "sessions.open",
+            Some(serde_json::json!({
+                "kind": "create",
+                "emitStart": false,
+                "hostConstructionToken": construction.token,
+            })),
+        )
+        .await
+    }
+
+    /// Prepare callback authority for an existing resource owned by this SDK connection.
+    #[doc(hidden)]
+    #[cfg(feature = "in-process")]
+    pub async fn prepare_session_host(&self, payload: String) -> Result<InProcessSessionHost> {
+        let library = self.in_process_library_path().ok_or_else(|| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                "The SDK runtime is no longer available",
+            )
+        })?;
+        let connection_id = self.in_process_connection_id().ok_or_else(|| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                "The SDK connection is no longer active",
+            )
+        })?;
+        tokio::task::spawn_blocking(move || {
+            ffi::prepare_session_host(&library, connection_id, &payload)
+        })
+        .await
+        .map_err(|error| Error::with_message(ErrorKind::InvalidConfig, error.to_string()))?
+    }
+
+    /// Replay an embedding host's prepared history into its SDK-owned native resource.
+    ///
+    /// The original facade must install its filesystem and callbacks before replay.
+    /// Construction and replay use the same in-process connection and credential owner.
+    #[doc(hidden)]
+    #[cfg(feature = "in-process")]
+    pub async fn complete_host_session_resume(
+        &self,
+        native_session_id: &str,
+        replay_plan_token: u32,
+        clear_external_tool_definitions: bool,
+        auto_tier: Option<&str>,
+    ) -> Result<()> {
+        let library = self.in_process_library_path().ok_or_else(|| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                "host resume requires in-process transport",
+            )
+        })?;
+        let connection_id = self.in_process_connection_id().ok_or_else(|| {
+            Error::with_message(
+                ErrorKind::InvalidConfig,
+                "the in-process connection is not active",
+            )
+        })?;
+        let payload = serde_json::json!({
+            "nativeSessionId": native_session_id,
+            "replayPlanToken": replay_plan_token,
+            "clearExternalToolDefinitions": clear_external_tool_definitions,
+            "autoTier": auto_tier,
+        })
+        .to_string();
+        let construction =
+            ffi::prepare_host_session_construction(&library, connection_id, &payload)?;
+        self.call(
+            "sessions.open",
+            Some(serde_json::json!({
+                "kind": "resume",
+                "sessionId": native_session_id,
+                "resume": false,
+                "hostConstructionToken": construction.token,
+            })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Start a runtime host or connect to an external server with the given options.
+    ///
+    /// By default, loads the native runtime in-process over its C ABI.
+    /// For [`RuntimeConnection::SpawnedStdio`], spawns the CLI with `--stdio` and communicates
+    /// over stdin/stdout pipes. For [`RuntimeConnection::SpawnedTcp`], spawns with `--port`
     /// and connects via TCP once the server reports it is listening. For
-    /// [`Transport::External`], connects to an already-running server.
+    /// [`RuntimeConnection::Tcp`], connects to an already-running server.
     ///
     /// After establishing the connection, calls [`verify_protocol_version`](Self::verify_protocol_version)
     /// to ensure the CLI server speaks a compatible protocol version.
+    /// When [`ClientOptions::network`] configures a callback, next registers
+    /// the configured network callbacks via `network.setProvider`.
     /// When [`ClientOptions::session_fs`] is set, also calls
     /// `sessionFs.setProvider` to register the SDK as the filesystem
     /// backend.
+    #[cfg(feature = "runtime")]
     pub async fn start(options: ClientOptions) -> Result<Self> {
+        Self::start_internal(options, None, None).await
+    }
+
+    #[cfg(feature = "runtime")]
+    async fn start_internal(
+        options: ClientOptions,
+        host_integration_id: Option<String>,
+        host_client_type: Option<&str>,
+    ) -> Result<Self> {
+        let options = options.into_startup()?;
+        Self::start_with_options(options, host_integration_id, host_client_type).await
+    }
+
+    /// Start an SDK-owned in-process host with session defaults applied before admission.
+    ///
+    /// Select [`RuntimeConnection::InProcess`] in `options`. External, spawned, and
+    /// attached connections cannot change host startup configuration and return
+    /// [`ErrorKind::InvalidConfig`]. Authentication retains the options' live auth owner
+    /// or ordinary SDK credentials.
+    #[cfg(feature = "runtime")]
+    pub async fn start_with_host_configuration(
+        options: ClientOptions,
+        configuration: RuntimeHostConfiguration,
+    ) -> Result<Self> {
+        let mut options = options.into_startup()?;
+        options.in_process_host_configuration = Some(serde_json::to_value(configuration)?);
+        Self::start_with_options(options, None, None).await
+    }
+
+    #[cfg(feature = "runtime")]
+    async fn start_with_options(
+        options: StartupOptions,
+        host_integration_id: Option<String>,
+        host_client_type: Option<&str>,
+    ) -> Result<Self> {
+        #[cfg(not(feature = "in-process"))]
+        let _ = (host_integration_id, host_client_type);
         let start_time = Instant::now();
         let mut timings = StartupTimings::default();
         let mut options = options;
-        if matches!(options.transport, Transport::Default) {
-            options.transport = resolve_default_transport(&options)?;
+        let requires_host_configuration = options.in_process_host_configuration.is_some();
+        if options.in_process_auth_owner.is_some()
+            && (!matches!(options.transport, Transport::InProcess)
+                || options.in_process_server_id.is_some()
+                || options.in_process_session_binding.is_some())
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "a live auth owner requires SDK-owned in-process startup",
+            ));
         }
+        if options.in_process_auth_owner.is_some() && options.github_token.is_some() {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "a live auth owner cannot be combined with github_token",
+            ));
+        }
+        if (options.in_process_cli_host
+            || options.in_process_auth_token_env_var.is_some()
+            || options.in_process_auth_directory.is_some())
+            && (!matches!(options.transport, Transport::InProcess)
+                || options.in_process_server_id.is_some()
+                || options.in_process_session_binding.is_some())
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "CLI startup auth requires SDK-owned in-process startup",
+            ));
+        }
+        if options.in_process_auth_token_env_var.is_some()
+            && (options.in_process_auth_owner.is_some() || options.github_token.is_some())
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "a startup token environment variable cannot be combined with another credential",
+            ));
+        }
+        if (requires_host_configuration || options.in_process_cache_directory.is_some())
+            && (!matches!(options.transport, Transport::InProcess)
+                || options.in_process_server_id.is_some()
+                || options.in_process_session_binding.is_some())
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "host configuration requires SDK-owned in-process startup",
+            ));
+        }
+        if options.in_process_host_telemetry.is_some()
+            && (!matches!(options.transport, Transport::InProcess)
+                || options.in_process_server_id.is_some()
+                || options.in_process_session_binding.is_some())
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "process telemetry requires SDK-owned in-process startup",
+            ));
+        }
+        if options.run_on_ui_thread.is_some() && !matches!(options.transport, Transport::InProcess)
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "run_on_ui_thread is supported only with Transport::InProcess",
+            ));
+        }
+        if options.in_process_file_logging_path.is_some()
+            && !matches!(options.transport, Transport::InProcess)
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "in_process_file_logging_path is supported only with Transport::InProcess",
+            ));
+        }
+        #[cfg(not(feature = "in-process"))]
         if matches!(options.transport, Transport::InProcess) {
-            #[cfg(not(feature = "bundled-in-process"))]
-            {
-                return Err(Error::with_message(
-                    ErrorKind::InvalidConfig,
-                    "Transport::InProcess requires the `bundled-in-process` Cargo feature",
-                ));
-            }
-            #[cfg(feature = "bundled-in-process")]
-            validate_inprocess_options(&options)?;
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "Transport::InProcess requires the `in-process` Cargo feature",
+            ));
         }
+        validate_runtime_startup_options(&options)?;
         if options.mode == ClientMode::Empty
+            && !matches!(options.transport, Transport::Tcp { .. })
+            && !(matches!(options.transport, Transport::InProcess)
+                && options.in_process_server_id.is_some())
             && options.base_directory.is_none()
             && options.session_fs.is_none()
         {
@@ -1071,33 +2244,58 @@ impl Client {
         if let Some(cfg) = &options.session_fs {
             validate_session_fs_config(cfg)?;
         }
-        // Auth options only make sense when the SDK spawns the CLI; with an
-        // external server, the server manages its own auth.
-        if matches!(options.transport, Transport::External { .. }) {
-            if options.github_token.is_some() {
-                return Err(Error::with_message(
-                    ErrorKind::InvalidConfig,
-                    "invalid client configuration: github_token cannot be used with \
-                     Transport::External (external server manages its own auth)",
-                ));
-            }
-            if options.use_logged_in_user == Some(true) {
-                return Err(Error::with_message(
-                    ErrorKind::InvalidConfig,
-                    "invalid client configuration: use_logged_in_user cannot be used with \
-                     Transport::External (external server manages its own auth)",
-                ));
-            }
+        let builtin_plugin_directories = options
+            .builtin_plugin_directories
+            .iter()
+            .map(|path| {
+                if !path.is_absolute() {
+                    return Err(Error::with_message(
+                        ErrorKind::InvalidConfig,
+                        format!(
+                            "builtin_plugin_directories must contain only absolute paths: {}",
+                            path.display()
+                        ),
+                    ));
+                }
+                path.to_str().ok_or_else(|| {
+                    Error::with_message(
+                        ErrorKind::InvalidConfig,
+                        format!(
+                            "builtin_plugin_directories must contain valid UTF-8 paths: {}",
+                            path.display()
+                        ),
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if let Transport::Tcp { host, port, .. } = &options.transport
+            && (host.is_empty()
+                || host
+                    .chars()
+                    .any(|c| c.is_whitespace() || "/\\?#@[]".contains(c))
+                || (host.contains(':')
+                    && host
+                        .split_once('%')
+                        .map_or(host.as_str(), |(address, _)| address)
+                        .parse::<std::net::Ipv6Addr>()
+                        .is_err())
+                || *port == 0)
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "TCP connection requires a hostname or IP address without a scheme, port, or path, \
+                 and a nonzero port",
+            ));
         }
         // Validate token shape. Stdio variants no longer carry a token
-        // (enforced by the type). For Tcp/External, empty-string is
+        // (enforced by the type). For SpawnedTcp/Tcp, empty-string is
         // rejected eagerly.
         match &options.transport {
-            Transport::Tcp {
+            Transport::SpawnedTcp {
                 connection_token: Some(t),
                 ..
             }
-            | Transport::External {
+            | Transport::Tcp {
                 connection_token: Some(t),
                 ..
             } if t.is_empty() => {
@@ -1109,64 +2307,103 @@ impl Client {
             _ => {}
         }
         // Capture (and where needed, auto-generate) the token actually sent
-        // to the server. For Tcp, the SDK auto-generates one when the
+        // to the server. For SpawnedTcp, the SDK auto-generates one when the
         // caller leaves it unset so the loopback listener is safe by
         // default.
         let effective_connection_token: Option<String> = match &mut options.transport {
             Transport::Default => unreachable!("default transport resolved above"),
-            Transport::Stdio | Transport::InProcess => None,
-            Transport::Tcp {
+            Transport::SpawnedStdio(_) | Transport::InProcess => None,
+            Transport::SpawnedTcp {
                 connection_token, ..
             } => Some(
                 connection_token
                     .get_or_insert_with(generate_connection_token)
                     .clone(),
             ),
-            Transport::External {
+            Transport::Tcp {
                 connection_token, ..
             } => connection_token.clone(),
         };
         let session_fs_config = options.session_fs.clone();
         let request_handler = options.request_handler.clone();
+        let extension_launch_provider = options.extension_launch_provider.clone();
+        let network_config = options.network.clone();
+        let installation_confirmation_handler = options.installation_confirmation_handler.clone();
         let session_fs_sqlite_declared = session_fs_config
             .as_ref()
             .and_then(|c| c.capabilities.as_ref())
             .is_some_and(|caps| caps.sqlite);
-        let program = match &options.program {
-            CliProgram::Path(path) => {
-                info!(path = %path.display(), "using explicit copilot CLI path");
-                path.clone()
-            }
-            CliProgram::Resolve => {
-                let resolve_start = Instant::now();
-                let resolved = resolve::copilot_binary_with_extract_dir(
-                    options.bundled_cli_extract_dir.as_deref(),
-                )?;
-                let resolve_elapsed = resolve_start.elapsed();
-                timings.program_resolve_ms = Some(StartupTimings::millis(resolve_elapsed));
-                debug!(
-                    elapsed_ms = resolve_elapsed.as_millis(),
-                    "Client::start CLI program resolution complete"
-                );
-                info!(path = %resolved.display(), "resolved copilot CLI");
-                #[cfg(windows)]
+        let session_fs_binary_declared = session_fs_config
+            .as_ref()
+            .and_then(|c| c.capabilities.as_ref())
+            .is_some_and(|caps| caps.binary);
+        let session_fs_read_file_range_declared = session_fs_config
+            .as_ref()
+            .and_then(|c| c.capabilities.as_ref())
+            .is_some_and(|caps| caps.read_file_range);
+        let program = if matches!(options.transport, Transport::Tcp { .. })
+            || (matches!(options.transport, Transport::InProcess)
+                && options.in_process_runtime_library_path.is_some())
+        {
+            None
+        } else {
+            Some(
+                match options
+                    .transport
+                    .spawned_process()
+                    .map(|process| &process.program)
                 {
-                    if let Some(ext) = resolved.extension().and_then(|e| e.to_str()).filter(|ext| {
-                        ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat")
-                    }) {
-                        warn!(
-                            path = %resolved.display(),
-                            ext = %ext,
-                            "resolved copilot CLI is a .cmd/.bat wrapper; \
-                             this may cause console window flashes on Windows"
-                        );
+                    Some(CliProgram::Path(path)) => {
+                        info!(path = %path.display(), "using explicit copilot CLI path");
+                        std::borrow::Cow::Borrowed(path.as_path())
                     }
-                }
-                resolved
-            }
+                    Some(CliProgram::Resolve) | None => {
+                        let resolve_start = Instant::now();
+                        let env_cli_path = match options.transport.spawned_process() {
+                            Some(process) => process.environment_variable("COPILOT_CLI_PATH"),
+                            None => {
+                                std::env::var_os("COPILOT_CLI_PATH").map(std::borrow::Cow::Owned)
+                            }
+                        };
+                        let resolved = resolve::copilot_binary_with_extract_dir(
+                            &options,
+                            true,
+                            env_cli_path.as_deref(),
+                        )?;
+                        let resolve_elapsed = resolve_start.elapsed();
+                        timings.program_resolve_ms = Some(StartupTimings::millis(resolve_elapsed));
+                        debug!(
+                            elapsed_ms = resolve_elapsed.as_millis(),
+                            "Client::start CLI program resolution complete"
+                        );
+                        info!(path = %resolved.display(), "resolved copilot runtime");
+                        #[cfg(windows)]
+                        {
+                            if let Some(ext) =
+                                resolved.extension().and_then(|e| e.to_str()).filter(|ext| {
+                                    ext.eq_ignore_ascii_case("cmd")
+                                        || ext.eq_ignore_ascii_case("bat")
+                                })
+                            {
+                                warn!(
+                                    path = %resolved.display(),
+                                    ext = %ext,
+                                    "resolved copilot CLI is a .cmd/.bat wrapper; \
+                                     this may cause console window flashes on Windows"
+                                );
+                            }
+                        }
+                        std::borrow::Cow::Owned(resolved)
+                    }
+                },
+            )
         };
         let working_directory = {
-            let cwd = options.working_directory.clone();
+            let cwd = options
+                .transport
+                .spawned_process()
+                .map(|process| process.working_directory.clone())
+                .unwrap_or_default();
             if cwd.as_os_str().is_empty() {
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
             } else {
@@ -1177,7 +2414,7 @@ impl Client {
         let transport_setup_start = Instant::now();
         let client = match options.transport {
             Transport::Default => unreachable!("default transport resolved above"),
-            Transport::External {
+            Transport::Tcp {
                 ref host,
                 port,
                 connection_token: _,
@@ -1194,150 +2431,284 @@ impl Client {
                 let (reader, writer) = tokio::io::split(stream);
                 Self::from_transport(
                     reader,
-                    writer,
+                    jsonrpc::MessageWriter::stream(writer),
                     None,
                     working_directory,
                     options.on_list_models,
+                    extension_launch_provider,
                     session_fs_config.is_some(),
                     session_fs_sqlite_declared,
+                    session_fs_binary_declared,
+                    session_fs_read_file_range_declared,
                     options.on_get_trace_context,
                     options.on_github_telemetry,
-                    effective_connection_token.clone(),
+                    effective_connection_token,
                     options.mode,
+                    options.client_info,
+                    options.entra,
+                    false,
                 )?
             }
-            Transport::Tcp {
+            Transport::SpawnedTcp {
+                ref process,
                 port,
                 connection_token: _,
             } => {
-                let (mut child, actual_port, spawn_elapsed, port_wait_elapsed) =
-                    Self::spawn_tcp(&program, &options, &working_directory, port).await?;
+                let host = spawned_tcp_host(&process.args);
+                let (process, actual_port, spawn_elapsed, port_wait_elapsed) = Self::spawn_tcp(
+                    program
+                        .as_deref()
+                        .expect("spawned transports resolve a CLI program"),
+                    &options,
+                    process,
+                    &working_directory,
+                    port,
+                )
+                .await?;
                 timings.process_spawn_ms = Some(StartupTimings::millis(spawn_elapsed));
                 timings.port_wait_ms = Some(StartupTimings::millis(port_wait_elapsed));
                 let connect_start = Instant::now();
-                let stream = TcpStream::connect(("127.0.0.1", actual_port)).await?;
+                let stream = TcpStream::connect((host.as_str(), actual_port)).await?;
                 debug!(
                     elapsed_ms = connect_start.elapsed().as_millis(),
                     port = actual_port,
                     "Client::start TCP connect complete"
                 );
                 let (reader, writer) = tokio::io::split(stream);
-                Self::drain_stderr(&mut child);
                 Self::from_transport(
                     reader,
-                    writer,
-                    Some(child),
+                    jsonrpc::MessageWriter::stream(writer),
+                    Some(process),
                     working_directory,
                     options.on_list_models,
+                    extension_launch_provider,
                     session_fs_config.is_some(),
                     session_fs_sqlite_declared,
+                    session_fs_binary_declared,
+                    session_fs_read_file_range_declared,
                     options.on_get_trace_context,
                     options.on_github_telemetry,
-                    effective_connection_token.clone(),
+                    effective_connection_token,
                     options.mode,
+                    options.client_info,
+                    options.entra,
+                    false,
                 )?
             }
-            Transport::Stdio => {
-                let (mut child, spawn_elapsed) =
-                    Self::spawn_stdio(&program, &options, &working_directory)?;
+            Transport::SpawnedStdio(ref process) => {
+                let (mut process, spawn_elapsed) = Self::spawn_stdio(
+                    program
+                        .as_deref()
+                        .expect("spawned transports resolve a CLI program"),
+                    &options,
+                    process,
+                    &working_directory,
+                )?;
                 timings.process_spawn_ms = Some(StartupTimings::millis(spawn_elapsed));
-                let stdin = child.stdin.take().expect("stdin is piped");
-                let stdout = child.stdout.take().expect("stdout is piped");
-                Self::drain_stderr(&mut child);
+                let stdin = process.child.stdin.take().expect("stdin is piped");
+                let stdout = process.child.stdout.take().expect("stdout is piped");
+                Self::drain_stderr(&mut process.child);
                 Self::from_transport(
                     stdout,
-                    stdin,
-                    Some(child),
+                    jsonrpc::MessageWriter::stream(stdin),
+                    Some(process),
                     working_directory,
                     options.on_list_models,
+                    extension_launch_provider,
                     session_fs_config.is_some(),
                     session_fs_sqlite_declared,
+                    session_fs_binary_declared,
+                    session_fs_read_file_range_declared,
                     options.on_get_trace_context,
                     options.on_github_telemetry,
-                    effective_connection_token.clone(),
+                    effective_connection_token,
                     options.mode,
+                    options.client_info,
+                    options.entra,
+                    true,
                 )?
             }
             Transport::InProcess => {
-                #[cfg(feature = "bundled-in-process")]
+                #[cfg(feature = "in-process")]
                 {
-                    info!(runtime_path = %program.display(), "hosting copilot runtime in-process (FFI)");
-                    let mut environment = Vec::new();
-                    if let Some(base_directory) = &options.base_directory {
-                        let value = base_directory.to_str().ok_or_else(|| {
-                            Error::with_message(
-                                ErrorKind::InvalidConfig,
-                                "base_directory must be valid UTF-8 for Transport::InProcess",
-                            )
-                        })?;
-                        environment.push(("COPILOT_HOME".to_string(), value.to_string()));
+                    if let Some(program) = &program {
+                        info!(runtime_path = %program.display(), "hosting copilot runtime in-process (FFI)");
+                    } else {
+                        info!("hosting copilot runtime in-process (FFI)");
                     }
-                    if options.mode == ClientMode::Empty {
-                        environment.push(("COPILOT_DISABLE_KEYTAR".to_string(), "1".to_string()));
-                    }
-                    if let Some(github_token) = &options.github_token {
-                        environment
-                            .push(("COPILOT_SDK_AUTH_TOKEN".to_string(), github_token.clone()));
-                    }
+                    let environment = inprocess_environment(&options)?;
                     let mut args = Vec::new();
+                    if let Some(client_type) = host_client_type {
+                        args.extend(["--telemetry-client-type".to_owned(), client_type.to_owned()]);
+                    }
                     args.extend(
                         Self::log_level_args(&options)
                             .into_iter()
                             .map(str::to_string),
                     );
                     args.extend(Self::session_idle_timeout_args(&options));
-                    args.extend(Self::remote_args(&options));
+                    if options.in_process_eager_power_shell_resolution == Some(false) {
+                        args.push("--no-eager-powershell-resolution".to_owned());
+                    }
                     if options.github_token.is_some() {
                         args.extend([
                             "--auth-token-env".to_string(),
                             "COPILOT_SDK_AUTH_TOKEN".to_string(),
                         ]);
                     }
-                    let use_logged_in_user = options
-                        .use_logged_in_user
-                        .unwrap_or(options.github_token.is_none());
+                    args.extend(Self::in_process_auth_args(&options));
+                    args.extend(Self::in_process_cli_process_args(&options));
+                    let use_logged_in_user = options.use_logged_in_user.unwrap_or(
+                        options.github_token.is_none()
+                            && options.in_process_auth_token_env_var.is_none(),
+                    );
                     if !use_logged_in_user {
                         args.push("--no-auto-login".to_string());
                     }
-                    let host = crate::ffi::FfiHost::create(&program, environment, args)?;
-                    let (reader, writer, shared) = host.start().await?;
+                    let integration_id = host_integration_id.or_else(|| {
+                        std::env::var("GITHUB_COPILOT_INTEGRATION_ID")
+                            .ok()
+                            .map(|value| value.trim().to_owned())
+                            .filter(|value| !value.is_empty())
+                    });
+                    let explicit_cli = options.in_process_cli_entrypoint.clone().or_else(|| {
+                        std::env::var_os("COPILOT_CLI_PATH")
+                            .map(PathBuf::from)
+                            .filter(|path| path.is_file())
+                    });
+                    if options.in_process_host_telemetry.is_some() {
+                        args.push("--defer-process-host-telemetry".to_owned());
+                    }
+                    let host = crate::ffi::FfiHost::create(
+                        program.as_deref(),
+                        explicit_cli.as_deref(),
+                        integration_id.as_deref(),
+                        environment,
+                        args,
+                        crate::ffi::FfiHostTarget {
+                            server_id: options.in_process_server_id,
+                            library_path: options.in_process_runtime_library_path.as_deref(),
+                            session_binding: options.in_process_session_binding,
+                            auth_owner: options.in_process_auth_owner,
+                            configuration: options.in_process_host_configuration,
+                            file_logging_path: options.in_process_file_logging_path.as_deref(),
+                        },
+                    )?;
+                    let (reader, shared) = host.start().await?;
+                    let sender = shared.clone();
                     let client = Self::from_transport(
                         reader,
-                        writer,
+                        jsonrpc::MessageWriter::Synchronous(Arc::new(move |frame| {
+                            sender.write_frame(frame)
+                        })),
                         None,
                         working_directory,
                         options.on_list_models,
+                        extension_launch_provider,
                         session_fs_config.is_some(),
                         session_fs_sqlite_declared,
+                        session_fs_binary_declared,
+                        session_fs_read_file_range_declared,
                         options.on_get_trace_context,
                         options.on_github_telemetry,
-                        effective_connection_token.clone(),
+                        effective_connection_token,
                         options.mode,
+                        options.client_info,
+                        options.entra,
+                        false,
                     )?;
+                    let ui_handler = options.run_on_ui_thread;
+                    if let Some(handler) = ui_handler.as_ref() {
+                        let handler = Arc::clone(handler);
+                        let shared = Arc::clone(&shared);
+                        client.register_request_handler(
+                            "uiThread.run",
+                            move |params, _client| {
+                                let handler = Arc::clone(&handler);
+                                let shared = Arc::clone(&shared);
+                                async move {
+                                    let request: crate::generated::api_types::UiThreadRunRequest =
+                                        serde_json::from_value(params)?;
+                                    let action_id =
+                                        u32::try_from(request.action_id).map_err(|_| {
+                                            Error::with_message(
+                                                ErrorKind::InvalidConfig,
+                                                "Invalid native UI action identifier",
+                                            )
+                                        })?;
+                                    handler
+                                        .run_on_ui_thread(Box::new(move || {
+                                            shared.run_ui_action(action_id)
+                                        }))
+                                        .await?;
+                                    Ok(serde_json::Value::Null)
+                                }
+                            },
+                        )?;
+                    }
+                    shared.configure_ui_thread(ui_handler.is_some())?;
+                    if let Some(provider) = options.in_process_host_telemetry {
+                        crate::process_telemetry::register(&client, provider)?;
+                        shared.configure_process_telemetry_host()?;
+                    }
                     *client.inner.ffi_host.lock() = Some(shared);
                     client
                 }
-                #[cfg(not(feature = "bundled-in-process"))]
+                #[cfg(not(feature = "in-process"))]
                 unreachable!("in-process feature validation returned above")
             }
         };
         timings.transport_setup_ms = StartupTimings::millis(transport_setup_start.elapsed());
+        if let Some(config) = options.github_oauth {
+            let _ = client.inner.github_oauth.set(config);
+        }
+        client
+            .inner
+            .installation_confirmation
+            .set_handler(installation_confirmation_handler);
         debug!(
             elapsed_ms = start_time.elapsed().as_millis(),
             "Client::start transport setup complete"
         );
         let handshake_start = Instant::now();
-        client.verify_protocol_version().await?;
+        client
+            .verify_protocol_version_with_host_configuration(requires_host_configuration)
+            .await?;
         timings.handshake_ms = StartupTimings::millis(handshake_start.elapsed());
         debug!(
             elapsed_ms = start_time.elapsed().as_millis(),
             "Client::start protocol verification complete"
         );
+        let request_dispatcher = request_handler.map(|handler| {
+            let dispatcher = Arc::new(copilot_request_handler::CopilotRequestDispatcher::new(
+                handler,
+            ));
+            dispatcher.set_client(WeakClientInner::downgrade(&client.inner));
+            let _ = client.inner.llm_inference.set(dispatcher.clone());
+            dispatcher
+        });
+        client.inner.router.ensure_started(&client.inner);
+        if let Some(config) = network_config {
+            client.register_network(config).await?;
+        }
+        if client.inner.extension_launch_provider.is_configured() {
+            client.rpc().register_extension_launch_provider().await?;
+        }
+        if !builtin_plugin_directories.is_empty() {
+            client
+                .call(
+                    "plugins.builtin.set",
+                    Some(serde_json::json!({ "paths": builtin_plugin_directories })),
+                )
+                .await?;
+        }
         if let Some(cfg) = session_fs_config {
             let session_fs_start = Instant::now();
             let capabilities = cfg.capabilities.as_ref().map(|c| {
                 crate::generated::api_types::SessionFsSetProviderCapabilities {
                     sqlite: Some(c.sqlite),
+                    binary: Some(c.binary),
+                    read_file_range: c.read_file_range.then_some(true),
                 }
             });
             let request = crate::generated::api_types::SessionFsSetProviderRequest {
@@ -1354,21 +2725,8 @@ impl Client {
                 "Client::start session filesystem setup complete"
             );
         }
-        if let Some(handler) = request_handler {
+        if request_dispatcher.is_some() {
             let llm_inference_start = Instant::now();
-            let dispatcher = Arc::new(copilot_request_handler::CopilotRequestDispatcher::new(
-                handler,
-            ));
-            dispatcher.set_client(Arc::downgrade(&client.inner));
-            let _ = client.inner.llm_inference.set(dispatcher.clone());
-            // Start the router early (before any session is registered) so the
-            // startup model catalog request is dispatched to the handler.
-            client.inner.router.ensure_started(
-                &client.inner.notification_tx,
-                &client.inner.request_rx,
-                Some(dispatcher.clone()),
-                client.inner.on_github_telemetry.clone(),
-            );
             client.rpc().llm_inference().set_provider().await?;
             let llm_inference_elapsed = llm_inference_start.elapsed();
             timings.llm_handler_ms = Some(StartupTimings::millis(llm_inference_elapsed));
@@ -1409,171 +2767,413 @@ impl Client {
         Ok(client)
     }
 
+    /// Runtime startup is unavailable in an external-stream-only build.
+    ///
+    /// Enable the `runtime` feature to launch or discover a runtime, or use
+    /// [`Client::from_streams`] to attach an externally supplied connection.
+    #[cfg(not(feature = "runtime"))]
+    pub async fn start(_options: ClientOptions) -> Result<Self> {
+        Err(Error::with_message(
+            ErrorKind::InvalidConfig,
+            "Client::start requires the `runtime` Cargo feature; use Client::from_streams",
+        ))
+    }
+
+    /// Register a filesystem resolver for a client with session filesystem configuration.
+    ///
+    /// Register once, before an operation needs storage for an unopened session.
+    /// Existing session providers take precedence. Configure `session_fs` in the client's startup options first.
+    /// The resolver must return the same storage namespace for each session ID.
+    pub fn register_session_fs_provider_resolver(
+        &self,
+        resolver: Arc<dyn SessionFsProviderResolver>,
+    ) -> Result<()> {
+        if !self.inner.session_fs_configured {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "session_fs_provider_resolver requires session_fs",
+            ));
+        }
+        self.inner
+            .session_fs_provider_resolver
+            .set(resolver)
+            .map_err(|_| {
+                Error::with_message(
+                    ErrorKind::InvalidConfig,
+                    "session filesystem resolver is already registered",
+                )
+            })?;
+        self.inner.router.ensure_started(&self.inner);
+        Ok(())
+    }
+
+    /// Register an inbound connection-level SDK JSON-RPC operation.
+    ///
+    /// The handler runs independently of the reader, so it may await ordinary
+    /// SDK requests on this connection. Its result is written using the normal
+    /// framed writer. Duplicate registrations are rejected.
+    /// Notifications use the same handler without writing a response.
+    /// Use the supplied request-scoped client for SDK calls instead of capturing
+    /// a client clone, which would create an ownership cycle in the registry.
+    /// Inside `acp.telemetry`, this client waits for ACP listener and session
+    /// retirement on `acp.shutdown`, but not for its own callback completion.
+    /// It rejects `runtime.shutdown`; return from the callback before runtime shutdown.
+    /// The original `acp.serve` call still waits for every callback.
+    /// A foreground callback cannot select another foreground session through
+    /// its scoped client until the callback returns. Independent clients still
+    /// submit selections normally.
+    ///
+    /// This low-level integration hook is used by runtime-supervised hosts.
+    #[doc(hidden)]
+    pub fn register_request_handler<F, Fut>(&self, method: &str, handler: F) -> Result<()>
+    where
+        F: Fn(serde_json::Value, Client) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = Result<serde_json::Value>> + Send + 'static,
+    {
+        let client = WeakClientInner::downgrade(&self.inner);
+        let handler = Arc::new(handler);
+        let method_name: Arc<str> = Arc::from(method);
+        let foreground = method == "runtimeHost.foregroundSessionChange";
+        self.inner.rpc.register_request_handler(
+            method,
+            Arc::new(move |params| {
+                let client = client.clone();
+                let handler = handler.clone();
+                let method = Arc::clone(&method_name);
+                Box::pin(async move {
+                    let inner = client.upgrade().ok_or_else(|| {
+                        Error::with_message(
+                            ErrorKind::Protocol(ProtocolErrorKind::RequestCancelled),
+                            "Request handler connection is closed",
+                        )
+                    })?;
+                    let scope = Arc::new(RequestHandlerScope { method });
+                    let callback = foreground.then(|| Arc::new(()));
+                    let mut client = Client::from_inner(inner);
+                    client.request_handler = Some(Arc::downgrade(&scope));
+                    client.foreground_callback = callback.as_ref().map(Arc::downgrade);
+                    let result = handler(params, client).await;
+                    drop(scope);
+                    drop(callback);
+                    result
+                })
+            }),
+        )
+    }
+
+    /// Register a connection-level JSON-RPC notification handler.
+    ///
+    /// Each handler receives notifications in wire order, independently of the
+    /// reader and other handlers. It may await SDK requests through the supplied
+    /// client. Duplicate registrations fail. Connection closure cancels the handler.
+    /// Do not capture a client clone in the handler; use its supplied client.
+    #[doc(hidden)]
+    pub fn register_notification_handler<F, Fut>(&self, method: &str, handler: F) -> Result<()>
+    where
+        F: Fn(serde_json::Value, Client) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let closed = self.inner.rpc.connection_closed_token();
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        {
+            let mut handlers = self.inner.notification_handlers.lock();
+            if method.is_empty() || closed.is_cancelled() || handlers.contains_key(method) {
+                return Err(Error::with_message(
+                    ErrorKind::InvalidConfig,
+                    "Notification handler is already registered, invalid, or the connection is closed",
+                ));
+            }
+            handlers.insert(method.to_owned(), sender);
+        }
+        let client = WeakClientInner::downgrade(&self.inner);
+        tokio::spawn(async move {
+            loop {
+                let params = tokio::select! {
+                    biased;
+                    _ = closed.cancelled() => break,
+                    params = receiver.recv() => match params {
+                        Some(params) => params,
+                        None => break,
+                    },
+                };
+                let Some(inner) = client.upgrade() else {
+                    break;
+                };
+                tokio::select! {
+                    biased;
+                    _ = closed.cancelled() => break,
+                    () = handler(params, Client::from_inner(inner)) => {},
+                }
+            }
+        });
+        Ok(())
+    }
+
+    /// Register `config`'s network callbacks with the runtime, for a client created with
+    /// [`Self::from_streams`], which takes no [`ClientOptions`]; [`Self::start`] does this for
+    /// [`ClientOptions::with_network`]. Call it once, after [`Self::verify_protocol_version`] and
+    /// before creating sessions, so their requests use the callbacks. A rejected registration,
+    /// for example while another client holds the runtime scope, can be retried. If this future is
+    /// dropped, the registration still completes in the background, and is rolled back if the
+    /// runtime rejects it.
+    ///
+    /// **Experimental.** May change or be removed in future releases.
+    pub async fn register_network(&self, config: network::NetworkConfig) -> Result<()> {
+        self.inner.router.ensure_started(&self.inner);
+        network::register(self, config).await
+    }
+
     /// Create a Client from raw async streams (no child process).
     ///
     /// Useful for testing or connecting to a server over a custom transport.
+    /// Register network callbacks for it with [`Self::register_network`].
     pub fn from_streams(
+        mode: ClientMode,
         reader: impl AsyncRead + Unpin + Send + 'static,
         writer: impl AsyncWrite + Unpin + Send + 'static,
         cwd: PathBuf,
     ) -> Result<Self> {
-        Self::from_transport(
-            reader,
-            writer,
-            None,
-            cwd,
-            None,
-            false,
-            false,
-            None,
-            None,
-            None,
-            ClientMode::default(),
-        )
+        Self::from_streams_with_entra(mode, reader, writer, cwd, None)
     }
 
-    /// Construct a [`Client`] from raw streams with a
-    /// [`TraceContextProvider`] preset, for integration testing.
+    /// Create a client from a custom transport with optional host Entra configuration.
     ///
-    /// Mirrors [`from_streams`](Self::from_streams) but exposes the
-    /// `on_get_trace_context` plumbing so tests can verify outbound
-    /// `traceparent` / `tracestate` injection on `session.create`,
-    /// `session.resume`, and `session.send`.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn from_streams_with_trace_provider(
+    /// Supplying `entra` enables built-in Entra sign-in and renewal using the host's
+    /// registration. `None` retains the behavior of [`Self::from_streams`].
+    /// Call [`Self::verify_protocol_version`] before using the client to send the
+    /// configuration and reject legacy servers that cannot accept it.
+    ///
+    /// **Experimental.** May change or be removed in future releases.
+    pub fn from_streams_with_entra(
+        mode: ClientMode,
         reader: impl AsyncRead + Unpin + Send + 'static,
         writer: impl AsyncWrite + Unpin + Send + 'static,
         cwd: PathBuf,
-        provider: Arc<dyn TraceContextProvider>,
+        entra: Option<EntraAuthConfig>,
     ) -> Result<Self> {
-        Self::from_transport(
-            reader,
-            writer,
-            None,
-            cwd,
-            None,
-            false,
-            false,
-            Some(provider),
-            None,
-            None,
-            ClientMode::default(),
-        )
+        Self::from_streams_with_entra_options(mode, reader, writer, cwd, entra.map(Into::into))
     }
 
-    /// Construct a [`Client`] from raw streams with a preset
-    /// `effective_connection_token`, for integration testing the
-    /// `connect` handshake's token-forwarding path.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn from_streams_with_connection_token(
+    /// Create a custom-transport client with optional host-owned Entra acquisition.
+    ///
+    /// Call [`Self::verify_protocol_version`] before issuing other operations.
+    ///
+    /// **Experimental.** May change or be removed in future releases.
+    pub fn from_streams_with_entra_options(
+        mode: ClientMode,
         reader: impl AsyncRead + Unpin + Send + 'static,
         writer: impl AsyncWrite + Unpin + Send + 'static,
         cwd: PathBuf,
-        token: Option<String>,
+        entra: Option<types::EntraAuthOptions>,
     ) -> Result<Self> {
-        Self::from_transport(
+        Self::from_streams_with_auth_options(
+            mode,
             reader,
             writer,
-            None,
             cwd,
-            None,
-            false,
-            false,
-            None,
-            None,
-            token,
-            ClientMode::default(),
+            entra,
+            &ClientGitHubOptions::default(),
         )
     }
 
-    /// Construct a [`Client`] from raw streams with a preset GitHub telemetry
-    /// callback, for integration testing telemetry forwarding.
-    #[doc(hidden)]
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn from_streams_with_github_telemetry(
+    /// Create a custom-transport client with optional Entra and GitHub OAuth configuration.
+    ///
+    /// The transport owns authentication with any existing GitHub bearer. Only the
+    /// GitHub OAuth client ID and secret are read from `github`. Call
+    /// [`Self::verify_protocol_version`] before issuing other operations.
+    pub fn from_streams_with_auth_options(
+        mode: ClientMode,
         reader: impl AsyncRead + Unpin + Send + 'static,
         writer: impl AsyncWrite + Unpin + Send + 'static,
         cwd: PathBuf,
-        on_github_telemetry: crate::github_telemetry::GitHubTelemetryCallback,
+        entra: Option<types::EntraAuthOptions>,
+        github: &ClientGitHubOptions,
     ) -> Result<Self> {
-        Self::from_transport(
+        let oauth = github.oauth_config()?;
+        let client = Self::from_transport(
             reader,
-            writer,
+            jsonrpc::MessageWriter::stream(writer),
             None,
             cwd,
             None,
+            None,
+            false,
+            false,
             false,
             false,
             None,
-            Some(on_github_telemetry),
             None,
-            ClientMode::default(),
-        )
-    }
-
-    /// Public test-only wrapper around the random connection-token
-    /// generator used by [`Client::start`] when the SDK spawns a TCP
-    /// server without an explicit token. Lets integration tests
-    /// validate the token shape (32-char lowercase hex, 128 bits of
-    /// entropy) without re-implementing the helper.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn generate_connection_token_for_test() -> String {
-        generate_connection_token()
+            None,
+            mode,
+            None,
+            entra,
+            false,
+        )?;
+        if let Some(oauth) = oauth {
+            let _ = client.inner.github_oauth.set(oauth);
+        }
+        Ok(client)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn from_transport(
         reader: impl AsyncRead + Unpin + Send + 'static,
-        writer: impl AsyncWrite + Unpin + Send + 'static,
-        child: Option<Child>,
+        writer: jsonrpc::MessageWriter,
+        child: Option<process_tree::OwnedProcess>,
         cwd: PathBuf,
         on_list_models: Option<Arc<dyn ListModelsHandler>>,
+        extension_launch_provider: Option<
+            Arc<dyn crate::extension_launch_provider::ExtensionLaunchProvider>,
+        >,
         session_fs_configured: bool,
         session_fs_sqlite_declared: bool,
+        session_fs_binary_declared: bool,
+        session_fs_read_file_range_declared: bool,
         on_get_trace_context: Option<Arc<dyn TraceContextProvider>>,
         on_github_telemetry: Option<crate::github_telemetry::GitHubTelemetryCallback>,
         effective_connection_token: Option<String>,
         mode: ClientMode,
+        client_info: Option<ClientInfo>,
+        entra: Option<types::EntraAuthOptions>,
+        owns_stdio: bool,
     ) -> Result<Self> {
         let setup_start = Instant::now();
         let (request_tx, request_rx) = mpsc::unbounded_channel::<JsonRpcRequest>();
-        let (notification_broadcast_tx, _) = broadcast::channel::<JsonRpcNotification>(1024);
-        let rpc = JsonRpcClient::new(
+        let (notification_tx, notification_rx) = mpsc::unbounded_channel();
+        let (host_notification_tx, host_notification_rx) = mpsc::unbounded_channel();
+        let router = router::SessionRouter::new();
+        router.connect_dispatcher(&notification_tx);
+        let extension_host_state = Arc::new(extension_host_state::Notifications::default());
+        let extension_host_state_sink = extension_host_state.clone();
+        let auth_changes = Arc::new(extension_host_state::Notifications::default());
+        let auth_changes_sink = auth_changes.clone();
+        let rpc = JsonRpcClient::new_with_host_notifications(
             writer,
             reader,
-            notification_broadcast_tx.clone(),
+            Box::new(move |notification| {
+                if notification.method == "runtimeHost.extensionHostStateChanged"
+                    && let Some(params) = &notification.params
+                {
+                    match serde_json::from_value::<rpc::HostRetainSessionRequest>(params.clone()) {
+                        Ok(event) => extension_host_state_sink.publish(event.session_id),
+                        Err(error) => {
+                            warn!(%error, "failed to deserialize extension host state notification");
+                        }
+                    }
+                }
+                if notification.method == "account.authChanged"
+                    && let Some(params) = &notification.params
+                {
+                    match serde_json::from_value::<rpc::AccountAuthChangedNotification>(
+                        params.clone(),
+                    ) {
+                        Ok(event) => auth_changes_sink.publish(extension_host_state::AuthChange {
+                            auth_info: event.auth_info,
+                            selection_id: event.selection_id,
+                        }),
+                        Err(error) => {
+                            warn!(%error, "failed to deserialize account auth change notification");
+                        }
+                    }
+                }
+                let _ = notification_tx.send(router::DispatcherInput::Notification(notification));
+            }),
             request_tx,
+            Some(host_notification_tx),
         );
 
-        let pid = child.as_ref().and_then(|c| c.id());
+        let pid = child.as_ref().and_then(|c| c.child.id());
         info!(pid = ?pid, "copilot CLI client ready");
 
+        let github_token_registry = Arc::new(github_token::GitHubTokenRegistry::new());
+        let extension_launch_provider = Arc::new(
+            extension_launch_provider::ExtensionLaunchProviderDispatcher::new(
+                extension_launch_provider,
+            ),
+        );
+        let installation_confirmation =
+            Arc::new(installation_confirmation::InstallationConfirmationDispatcher::new());
+        let entra_token = Arc::new(entra::EntraTokenDispatcher::new(
+            entra
+                .as_ref()
+                .and_then(|options| options.token_provider.clone()),
+        ));
+        let ahp_host_sessions = Arc::new(ahp_host::HostSessions::new());
+        let weak_host_sessions = Arc::downgrade(&ahp_host_sessions);
+        let (lifecycle_tx, _) = broadcast::channel(256);
         let client = Self {
+            ahp_host_sessions: Some(ahp_host_sessions.clone()),
+            request_handler: None,
+            foreground_callback: None,
             inner: Arc::new(ClientInner {
-                child: parking_lot::Mutex::new(child),
-                #[cfg(feature = "bundled-in-process")]
+                notification_handlers: Arc::default(),
+                ahp_host_callbacks: Arc::new(ahp_host::ExitCallbacks::default()),
+                ahp_host_sessions: weak_host_sessions,
+                child: Arc::new(parking_lot::Mutex::new(child)),
+                owns_stdio,
+                force_stop_requested: tokio_util::sync::CancellationToken::new(),
+                session_subscriptions: subscription::SubscriptionRegistry::default(),
+                stop_child_watch: tokio_util::sync::CancellationToken::new(),
+                #[cfg(feature = "in-process")]
                 ffi_host: parking_lot::Mutex::new(None),
                 rpc,
+                runtime_handle: tokio::runtime::Handle::current(),
                 cwd,
                 request_rx: parking_lot::Mutex::new(Some(request_rx)),
-                notification_tx: notification_broadcast_tx,
-                router: router::SessionRouter::new(),
+                router,
+                github_token_registry: github_token_registry.clone(),
                 negotiated_protocol_version: OnceLock::new(),
                 state: parking_lot::Mutex::new(ConnectionState::Connected),
-                lifecycle_tx: broadcast::channel(256).0,
+                lifecycle_tx: lifecycle_tx.downgrade(),
+                extension_host_state,
+                auth_changes,
                 on_list_models,
                 models_cache: parking_lot::Mutex::new(Arc::new(tokio::sync::OnceCell::new())),
                 session_fs_configured,
                 session_fs_sqlite_declared,
+                session_fs_binary_declared,
+                session_fs_read_file_range_declared,
+                session_fs_provider_resolver: OnceLock::new(),
+                handoff_progress: Arc::new(OnceLock::new()),
                 llm_inference: OnceLock::new(),
+                extension_launch_provider: extension_launch_provider.clone(),
+                installation_confirmation: installation_confirmation.clone(),
+                shell_authentication_requests:
+                    shell_authentication::PendingShellAuthenticationRequests::default(),
+                #[cfg(feature = "local-runtime")]
+                send_admissions: cli_host::PendingSendAdmissions::default(),
+                entra_token: entra_token.clone(),
                 on_github_telemetry,
                 on_get_trace_context,
                 effective_connection_token,
                 mode,
+                client_info,
+                entra,
+                github_oauth: OnceLock::new(),
                 startup_timings: OnceLock::new(),
             }),
         };
-        client.spawn_lifecycle_dispatcher();
+        ahp_host_sessions.set_owner(WeakClientInner::downgrade(&client.inner));
+        github_token_registry.set_client(WeakClientInner::downgrade(&client.inner));
+        extension_launch_provider.set_client(WeakClientInner::downgrade(&client.inner));
+        installation_confirmation.set_client(WeakClientInner::downgrade(&client.inner));
+        entra_token.set_client(WeakClientInner::downgrade(&client.inner));
+        client.spawn_notification_dispatcher(notification_rx, lifecycle_tx);
+        client.spawn_ahp_host_dispatcher(host_notification_rx);
+        if owns_stdio && client.inner.child.lock().is_some() {
+            client.spawn_child_exit_watcher();
+        }
+        client.register_ahp_session_factory()?;
+        #[cfg(feature = "local-runtime")]
+        cli_host::register_send_admission_handler(&client)?;
+        if client
+            .inner
+            .entra
+            .as_ref()
+            .is_some_and(|options| options.token_provider.is_some())
+        {
+            client.inner.router.ensure_started(&client.inner);
+        }
         debug!(
             elapsed_ms = setup_start.elapsed().as_millis(),
             pid = ?pid,
@@ -1582,82 +3182,191 @@ impl Client {
         Ok(client)
     }
 
-    /// Spawn the background task that re-broadcasts `session.lifecycle`
-    /// notifications via [`ClientInner::lifecycle_tx`] to subscribers
-    /// returned by [`Self::subscribe_lifecycle`].
-    fn spawn_lifecycle_dispatcher(&self) {
-        let inner = Arc::clone(&self.inner);
-        let mut notif_rx = inner.notification_tx.subscribe();
+    /// Spawn the task that watches an owned stdio child for its exit.
+    ///
+    /// The read loop ends only at the end of the child's stdout, and a process
+    /// the child started can inherit that stdout and keep it open after the
+    /// child exits, so pending and later requests would wait for replies that
+    /// never come. Once the child exits, this task gives the read loop
+    /// `RUNTIME_OUTPUT_DRAIN_TIMEOUT` to read what the child wrote and reach
+    /// the end of its output. Past that bound it closes the connection,
+    /// failing the pending requests with a message that names the exit.
+    ///
+    /// On Unix the exit is observed without reaping: an unreaped root keeps its
+    /// process group identity until stop or force stop has contained the
+    /// group, and `pid()` keeps reporting it until then. Stop, force stop and
+    /// drop cancel `stop_child_watch` before taking the child.
+    fn spawn_child_exit_watcher(&self) {
+        let child = Arc::clone(&self.inner.child);
+        let stop_watch = self.inner.stop_child_watch.clone();
+        let connection_closed = self.inner.rpc.connection_closed_token();
+        let inner = Arc::downgrade(&self.inner);
         tokio::spawn(async move {
-            loop {
-                match notif_rx.recv().await {
-                    Ok(notification) => {
-                        if notification.method != "session.lifecycle" {
-                            continue;
-                        }
-                        let Some(params) = notification.params.as_ref() else {
-                            continue;
+            let exited = async {
+                loop {
+                    {
+                        let mut child = child.lock();
+                        let Some(process) = child.as_mut() else {
+                            return false;
                         };
-                        let event: SessionLifecycleEvent =
-                            match serde_json::from_value(params.clone()) {
-                                Ok(e) => e,
-                                Err(e) => {
-                                    warn!(
-                                        error = %e,
-                                        "failed to deserialize session.lifecycle notification"
-                                    );
-                                    continue;
-                                }
-                            };
-                        // `send` only errors when there are no subscribers — that's
-                        // the normal case before any consumer calls subscribe_lifecycle.
-                        let _ = inner.lifecycle_tx.send(event);
+                        match process.has_exited() {
+                            Ok(true) => return true,
+                            Ok(false) => {}
+                            // has_exited disarms Unix containment when another
+                            // reaper releases the PID; output still needs draining.
+                            #[cfg(unix)]
+                            Err(error) if error.raw_os_error() == Some(libc::ECHILD) => {
+                                return true;
+                            }
+                            Err(error) => {
+                                warn!(%error, "failed to observe the CLI process exit");
+                                return false;
+                            }
+                        }
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        warn!(missed = n, "lifecycle dispatcher lagged");
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    tokio::time::sleep(Duration::from_millis(20)).await;
                 }
+            };
+            let exited = tokio::select! {
+                biased;
+                _ = stop_watch.cancelled() => return,
+                exited = exited => exited,
+            };
+            if !exited {
+                return;
             }
+            tokio::select! {
+                biased;
+                _ = stop_watch.cancelled() => return,
+                _ = connection_closed.cancelled() => return,
+                _ = tokio::time::sleep(RUNTIME_OUTPUT_DRAIN_TIMEOUT) => {}
+            }
+            let Some(inner) = inner.upgrade() else {
+                return;
+            };
+            warn!(
+                timeout = ?RUNTIME_OUTPUT_DRAIN_TIMEOUT,
+                "the CLI process exited but its output is still open; closing the connection"
+            );
+            inner
+                .rpc
+                .close_after_exit("request cancelled: the CLI process exited");
         });
     }
 
-    fn build_command(program: &Path, options: &ClientOptions, working_directory: &Path) -> Command {
+    /// Spawn the task that delivers every notification the read loop hands
+    /// over: `session.event` to its session, `session.lifecycle` to
+    /// [`Self::subscribe_lifecycle`] subscribers, and `gitHubTelemetry.event`
+    /// to the registered callback's own task.
+    ///
+    /// The read loop's channel to this task is unbounded and this task never
+    /// waits on a consumer or runs host code, so no notification is lost to
+    /// a backlog and no response waits behind one. Handing session events to
+    /// per-session channels in arrival order keeps each session's events in
+    /// order while a slow session holds up only itself.
+    fn spawn_notification_dispatcher(
+        &self,
+        mut notifications: mpsc::UnboundedReceiver<router::DispatcherInput>,
+        lifecycle_tx: broadcast::Sender<SessionLifecycleEvent>,
+    ) {
+        let sessions = self.inner.router.event_sink();
+        let extension_host_state = self.inner.extension_host_state.clone();
+        let auth_changes = self.inner.auth_changes.clone();
+        let handoff_progress = self.inner.handoff_progress.clone();
+        let notification_handlers = self.inner.notification_handlers.clone();
+        let telemetry = self
+            .inner
+            .on_github_telemetry
+            .clone()
+            .map(spawn_github_telemetry_dispatcher);
+        tokio::spawn(async move {
+            while let Some(input) = notifications.recv().await {
+                let notification = match input {
+                    router::DispatcherInput::Notification(notification) => notification,
+                    router::DispatcherInput::Claim(session_id, token) => {
+                        sessions.claim(&session_id, token);
+                        continue;
+                    }
+                    router::DispatcherInput::Detached(session_id, token) => {
+                        sessions.detached(&session_id, token);
+                        continue;
+                    }
+                    #[cfg(any(feature = "local-runtime", test))]
+                    router::DispatcherInput::HandoffProgressBarrier(completed) => {
+                        if let Some(progress) = handoff_progress.get() {
+                            let _ =
+                                progress.send(session_handoff::ProgressInput::Barrier(completed));
+                        }
+                        continue;
+                    }
+                };
+                let Some(params) = notification.params else {
+                    continue;
+                };
+                if let Some(handler) = notification_handlers.lock().get(&notification.method) {
+                    let _ = handler.send(params.clone());
+                }
+                match notification.method.as_str() {
+                    "session.event" => sessions.route(params),
+                    "session.lifecycle" => match SessionLifecycleEvent::deserialize(&params) {
+                        // `send` only errors when there are no subscribers.
+                        Ok(event) => {
+                            if event.event_type == SessionLifecycleEventType::Deleted {
+                                sessions.deleted(&event.session_id);
+                            }
+                            let _ = lifecycle_tx.send(event);
+                        }
+                        Err(e) => {
+                            warn!(error = %e, "failed to deserialize session.lifecycle notification");
+                        }
+                    },
+                    "gitHubTelemetry.event" => {
+                        if let Some(telemetry) = &telemetry {
+                            let _ = telemetry.send(params);
+                        }
+                    }
+                    "sessionHandoff.progress" => {
+                        if let Some(progress) = handoff_progress.get() {
+                            let _ = progress.send(session_handoff::ProgressInput::Update(params));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            sessions.close();
+            extension_host_state.close();
+            auth_changes.close();
+            notification_handlers.lock().clear();
+        });
+    }
+
+    #[cfg(feature = "runtime")]
+    fn build_command(
+        program: &Path,
+        options: &StartupOptions,
+        process: &SpawnedProcessOptions,
+        working_directory: &Path,
+    ) -> Command {
         let mut command = Command::new(program);
-        for arg in &options.prefix_args {
-            command.arg(arg);
+        command.kill_on_drop(true);
+        command.args(&process.args);
+        if let Some(environment) = &process.env {
+            command.env_clear();
+            for (key, value) in environment {
+                command.env(key, value);
+            }
         }
-        // Inject the SDK auth token first so explicit `env` / `env_remove`
-        // entries can override or strip it.
+        for key in &process.env_remove {
+            command.env_remove(key);
+        }
+        if let Some(test_options) = &options.internal_test_options {
+            command.envs(test_options.environment());
+        }
+        // Explicit typed options and required settings win over the base environment.
         if let Some(token) = &options.github_token {
             command.env("COPILOT_SDK_AUTH_TOKEN", token);
         }
-        // Inject telemetry env vars before user env so callers can still
-        // override individual variables via `options.env`.
-        if let Some(telemetry) = &options.telemetry {
-            command.env("COPILOT_OTEL_ENABLED", "true");
-            if let Some(endpoint) = &telemetry.otlp_endpoint {
-                command.env("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
-            }
-            if let Some(protocol) = telemetry.otlp_protocol {
-                command.env("OTEL_EXPORTER_OTLP_PROTOCOL", protocol.as_str());
-            }
-            if let Some(path) = &telemetry.file_path {
-                command.env("COPILOT_OTEL_FILE_EXPORTER_PATH", path);
-            }
-            if let Some(exporter) = telemetry.exporter_type {
-                command.env("COPILOT_OTEL_EXPORTER_TYPE", exporter.as_str());
-            }
-            if let Some(source) = &telemetry.source_name {
-                command.env("COPILOT_OTEL_SOURCE_NAME", source);
-            }
-            if let Some(capture) = telemetry.capture_content {
-                command.env(
-                    "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
-                    if capture { "true" } else { "false" },
-                );
-            }
-        }
+        command.envs(telemetry_environment(options));
         if let Some(dir) = &options.base_directory {
             command.env("COPILOT_HOME", dir);
         }
@@ -1666,60 +3375,104 @@ impl Client {
         if options.mode == ClientMode::Empty {
             command.env("COPILOT_DISABLE_KEYTAR", "1");
         }
-        if let Transport::Tcp {
+        if let Transport::SpawnedTcp {
             connection_token: Some(token),
             ..
         } = &options.transport
         {
             command.env("COPILOT_CONNECTION_TOKEN", token);
         }
-        for (key, value) in &options.env {
-            command.env(key, value);
+        if options.disable_client_telemetry {
+            command.env("COPILOT_TELEMETRY_DISABLED", "true");
         }
-        for key in &options.env_remove {
-            command.env_remove(key);
+        if options.mode != ClientMode::Empty {
+            command.env("COPILOT_RUNTIME_PROCESS_FILE_LOGGING", "1");
         }
         command
             .current_dir(working_directory)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x08000000;
-            command.as_std_mut().creation_flags(CREATE_NO_WINDOW);
-        }
-
         command
     }
 
-    /// Returns the CLI auth flags derived from [`ClientOptions::github_token`]
-    /// and [`ClientOptions::use_logged_in_user`].
+    /// Returns the CLI auth flags derived from [`StartupOptions::github_token`]
+    /// and [`StartupOptions::use_logged_in_user`].
     ///
     /// When a token is set, adds `--auth-token-env COPILOT_SDK_AUTH_TOKEN`.
     /// When the effective `use_logged_in_user` is `false` (either explicitly
     /// or because a token was provided without an override), adds
     /// `--no-auto-login`.
-    fn auth_args(options: &ClientOptions) -> Vec<&'static str> {
-        let mut args: Vec<&'static str> = Vec::new();
-        if options.github_token.is_some() {
-            args.push("--auth-token-env");
-            args.push("COPILOT_SDK_AUTH_TOKEN");
+    #[cfg(feature = "runtime")]
+    fn auth_args(options: &StartupOptions) -> impl Iterator<Item = &'static str> + use<> {
+        let token = options.github_token.is_some();
+        let use_logged_in = options.use_logged_in_user.unwrap_or(!token);
+        token
+            .then_some(["--auth-token-env", "COPILOT_SDK_AUTH_TOKEN"])
+            .into_iter()
+            .flatten()
+            .chain((!use_logged_in).then_some("--no-auto-login"))
+    }
+
+    /// Returns the startup auth flags for an SDK-owned in-process runtime.
+    ///
+    /// With [`StartupOptions::in_process_startup_entra`] or a CLI host, the
+    /// runtime gives the Entra flags to its own manager when it has no process
+    /// auth owner, so this client's connection selects that manager. The token
+    /// flag names a variable, not its value.
+    #[cfg(all(feature = "runtime", any(feature = "in-process", test)))]
+    fn in_process_auth_args(options: &StartupOptions) -> Vec<String> {
+        let mut args = Vec::new();
+        if options.in_process_cli_host {
+            args.push("--cli-sdk-server".to_owned());
         }
-        let use_logged_in = options
-            .use_logged_in_user
-            .unwrap_or(options.github_token.is_none());
-        if !use_logged_in {
-            args.push("--no-auto-login");
+        if let Some(entra) = options
+            .entra
+            .as_ref()
+            .filter(|_| options.in_process_cli_host || options.in_process_startup_entra)
+        {
+            args.push(format!("--entra-client-id={}", entra.client_id));
+            if let Some(name) = &entra.mats_app_name {
+                args.push(format!("--entra-mats-app-name={name}"));
+            }
+            if let Some(id) = &entra.one_auth_application_id {
+                args.push(format!("--entra-one-auth-application-id={id}"));
+            }
+        }
+        if let Some(name) = &options.in_process_auth_token_env_var {
+            args.extend(["--auth-token-env".to_owned(), name.clone()]);
+        }
+        if let Some(directory) = &options.in_process_auth_directory {
+            args.push(format!("--auth-config-dir={directory}"));
+        }
+        args
+    }
+
+    /// Returns the process-state flags a Copilot CLI host applies when its
+    /// in-process runtime starts.
+    #[cfg(all(feature = "runtime", any(feature = "in-process", test)))]
+    fn in_process_cli_process_args(options: &StartupOptions) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some(root) = &options.in_process_cli_bundle_root {
+            args.push(format!("--cli-bundle-root={}", root.display()));
+        }
+        if options.in_process_cli_allocator_release {
+            args.push("--cli-allocator-release".to_owned());
+        }
+        if let Some(version) = &options.in_process_cli_process_version {
+            args.push(format!("--cli-process-version={version}"));
+        }
+        if let Some(url) = &options.in_process_cli_debug_entra_broker_url {
+            args.push(format!("--cli-debug-entra-broker-url={url}"));
         }
         args
     }
 
     /// Returns `--session-idle-timeout <secs>` when
-    /// [`ClientOptions::session_idle_timeout_seconds`] is `Some(n)` with
+    /// [`StartupOptions::session_idle_timeout_seconds`] is `Some(n)` with
     /// `n > 0`. Otherwise returns an empty vector.
-    fn session_idle_timeout_args(options: &ClientOptions) -> Vec<String> {
+    #[cfg(feature = "runtime")]
+    fn session_idle_timeout_args(options: &StartupOptions) -> Vec<String> {
         match options.session_idle_timeout_seconds {
             Some(secs) if secs > 0 => {
                 vec!["--session-idle-timeout".to_string(), secs.to_string()]
@@ -1728,70 +3481,102 @@ impl Client {
         }
     }
 
-    fn remote_args(options: &ClientOptions) -> Vec<String> {
-        if options.enable_remote_sessions {
-            vec!["--remote".to_string()]
-        } else {
-            Vec::new()
-        }
-    }
-
-    fn log_level_args(options: &ClientOptions) -> Vec<&'static str> {
+    #[cfg(feature = "runtime")]
+    fn log_level_args(options: &StartupOptions) -> Vec<&'static str> {
         match options.log_level {
             Some(level) => vec!["--log-level", level.as_str()],
             None => Vec::new(),
         }
     }
 
+    /// Spawns the CLI. On Unix a missing working directory fails the spawn
+    /// with the same error as a missing program, so the error names the one
+    /// at fault. The original `io::Error` stays in the source chain.
+    #[cfg(feature = "runtime")]
+    fn spawn_cli(
+        command: &mut Command,
+        program: &Path,
+        working_directory: &Path,
+    ) -> Result<process_tree::OwnedProcess> {
+        process_tree::spawn(command)
+            .map(|(child, tree)| process_tree::OwnedProcess::new(child, tree))
+            .map_err(|source| {
+                // Only claim the directory is at fault when it is known to be
+                // missing or not a directory; any other failure to inspect it
+                // (for example `PermissionDenied`) says nothing about the spawn.
+                let working_directory_unusable = match std::fs::metadata(working_directory) {
+                    Ok(metadata) => !metadata.is_dir(),
+                    Err(error) => matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    ),
+                };
+                let context = if working_directory_unusable {
+                    format!(
+                        "working directory {} does not exist or is not a directory",
+                        working_directory.display()
+                    )
+                } else {
+                    format!(
+                        "failed to start {} in {}",
+                        program.display(),
+                        working_directory.display()
+                    )
+                };
+                Error::new(ErrorKind::Io, SpawnError { context, source })
+            })
+    }
+
+    #[cfg(feature = "runtime")]
     fn spawn_stdio(
         program: &Path,
-        options: &ClientOptions,
+        options: &StartupOptions,
+        process: &SpawnedProcessOptions,
         working_directory: &Path,
-    ) -> Result<(Child, Duration)> {
+    ) -> Result<(process_tree::OwnedProcess, Duration)> {
         info!(cwd = ?working_directory, program = %program.display(), "spawning copilot CLI (stdio)");
-        let mut command = Self::build_command(program, options, working_directory);
+        let mut command = Self::build_command(program, options, process, working_directory);
         command
             .args(["--server", "--stdio", "--no-auto-update"])
             .args(Self::log_level_args(options))
             .args(Self::auth_args(options))
             .args(Self::session_idle_timeout_args(options))
-            .args(Self::remote_args(options))
-            .args(&options.extra_args)
             .stdin(Stdio::piped());
         let spawn_start = Instant::now();
-        let child = command.spawn()?;
+        let process = Self::spawn_cli(&mut command, program, working_directory)?;
         let spawn_elapsed = spawn_start.elapsed();
         debug!(
             elapsed_ms = spawn_elapsed.as_millis(),
             "Client::spawn_stdio subprocess spawned"
         );
-        Ok((child, spawn_elapsed))
+        Ok((process, spawn_elapsed))
     }
 
+    #[cfg(feature = "runtime")]
     async fn spawn_tcp(
         program: &Path,
-        options: &ClientOptions,
+        options: &StartupOptions,
+        process: &SpawnedProcessOptions,
         working_directory: &Path,
         port: u16,
-    ) -> Result<(Child, u16, Duration, Duration)> {
+    ) -> Result<(process_tree::OwnedProcess, u16, Duration, Duration)> {
         info!(cwd = ?working_directory, program = %program.display(), port = %port, "spawning copilot CLI (tcp)");
-        let mut command = Self::build_command(program, options, working_directory);
+        let mut command = Self::build_command(program, options, process, working_directory);
         command
             .args(["--server", "--port", &port.to_string(), "--no-auto-update"])
             .args(Self::log_level_args(options))
             .args(Self::auth_args(options))
             .args(Self::session_idle_timeout_args(options))
-            .args(Self::remote_args(options))
-            .args(&options.extra_args)
             .stdin(Stdio::null());
         let spawn_start = Instant::now();
-        let mut child = command.spawn()?;
+        let mut process = Self::spawn_cli(&mut command, program, working_directory)?;
         let spawn_elapsed = spawn_start.elapsed();
         debug!(
             elapsed_ms = spawn_elapsed.as_millis(),
             "Client::spawn_tcp subprocess spawned"
         );
-        let stdout = child.stdout.take().expect("stdout is piped");
+        Self::drain_stderr(&mut process.child);
+        let stdout = process.child.stdout.take().expect("stdout is piped");
 
         let (port_tx, port_rx) = oneshot::channel::<u16>();
         let span = tracing::error_span!("copilot_cli_port_scan");
@@ -1832,21 +3617,68 @@ impl Client {
             "Client::spawn_tcp TCP port wait complete"
         );
         info!(port = %actual_port, "CLI server listening");
-        Ok((child, actual_port, spawn_elapsed, port_wait_elapsed))
+        Ok((process, actual_port, spawn_elapsed, port_wait_elapsed))
     }
 
+    #[cfg(feature = "runtime")]
     fn drain_stderr(child: &mut Child) {
         if let Some(stderr) = child.stderr.take() {
             let span = tracing::error_span!("copilot_cli");
             tokio::spawn(
                 async move {
-                    let mut reader = BufReader::new(stderr).lines();
-                    while let Ok(Some(line)) = reader.next_line().await {
-                        warn!(line = %line, "CLI stderr");
+                    if let Err(error) =
+                        Self::drain_stderr_stream(stderr, |line| warn!(line = %line, "CLI stderr"))
+                            .await
+                    {
+                        warn!(%error, "Error reading CLI stderr");
                     }
                 }
                 .instrument(span),
             );
+        }
+    }
+
+    #[cfg(feature = "runtime")]
+    async fn drain_stderr_stream(
+        mut stderr: impl AsyncRead + Unpin,
+        mut log: impl FnMut(&str),
+    ) -> std::io::Result<()> {
+        const CHUNK_SIZE: usize = 4096;
+        let mut chunk = [0; CHUNK_SIZE];
+        let mut pending = Vec::with_capacity(2 * CHUNK_SIZE);
+        loop {
+            let count = stderr.read(&mut chunk).await?;
+            if count == 0 {
+                if !pending.is_empty() {
+                    log(&String::from_utf8_lossy(&pending));
+                }
+                return Ok(());
+            }
+            pending.extend_from_slice(&chunk[..count]);
+            let mut rest = pending.as_slice();
+            loop {
+                if let Some(newline) = rest[..rest.len().min(CHUNK_SIZE)]
+                    .iter()
+                    .position(|&byte| byte == b'\n')
+                {
+                    let line = rest[..newline]
+                        .strip_suffix(b"\r")
+                        .unwrap_or(&rest[..newline]);
+                    log(&String::from_utf8_lossy(line));
+                    rest = &rest[newline + 1..];
+                } else if rest.len() >= CHUNK_SIZE {
+                    // Stream long lines without splitting a valid UTF-8 character.
+                    let end = match std::str::from_utf8(&rest[..CHUNK_SIZE]) {
+                        Err(error) if error.error_len().is_none() => error.valid_up_to(),
+                        _ => CHUNK_SIZE,
+                    };
+                    log(&String::from_utf8_lossy(&rest[..end]));
+                    rest = &rest[end..];
+                } else {
+                    break;
+                }
+            }
+            pending.drain(..pending.len() - rest.len());
         }
     }
 
@@ -1892,10 +3724,10 @@ impl Client {
     ///
     /// # Cancel safety
     ///
-    /// **Cancel-safe.** The frame is committed to the wire via the
-    /// writer-actor task before the future yields; cancelling the await
-    /// (via `tokio::time::timeout`, `select!`, or dropped JoinHandle)
-    /// drops the response oneshot but does not desync the transport.
+    /// **Cancel-safe.** The first poll submits a complete frame. The
+    /// in-process transport submits it synchronously; stream transports
+    /// use a writer actor. Cancelling the await drops the response
+    /// oneshot but does not desync the transport.
     /// The pending-requests entry is cleaned up by an RAII guard.
     /// However, the call's *side effect* on the CLI may still occur —
     /// the CLI receives the request and processes it; the caller just
@@ -1908,7 +3740,126 @@ impl Client {
         method: &str,
         params: Option<serde_json::Value>,
     ) -> Result<serde_json::Value> {
-        self.call_with_inline_callback(method, params, None).await
+        #[cfg(feature = "local-runtime")]
+        let abandoned = (method == "session.detach")
+            .then_some(params.as_ref())
+            .flatten()
+            .and_then(|params| {
+                Some((
+                    SessionId::from(params.get("sessionId")?.as_str()?),
+                    params.get("attachmentId")?.as_str()?.to_owned(),
+                ))
+            });
+        let result = self.call_with_inline_callback(method, params, None).await;
+        #[cfg(feature = "local-runtime")]
+        if result.is_err()
+            && let Some((session_id, attachment_id)) = abandoned
+        {
+            self.inner
+                .router
+                .complete_terminal_attachment(&session_id, &attachment_id, false);
+        }
+        result
+    }
+
+    pub(crate) async fn call_typed<T: serde::de::DeserializeOwned>(
+        &self,
+        method: &str,
+        params: Option<serde_json::Value>,
+    ) -> Result<T> {
+        let method = self.request_method(method)?;
+        let preserve_error_text = Self::preserve_rpc_error_text(method);
+        let session_id = params
+            .as_ref()
+            .and_then(|params| {
+                params
+                    .get("sessionId")
+                    .or_else(|| params.get("controllerSessionId"))
+            })
+            .and_then(serde_json::Value::as_str)
+            .map(SessionId::from);
+        let mut response = self.inner.rpc.send_raw_request(method, params).await?;
+        if let Some(error) = response.error.take() {
+            return Err(Self::call_error(error, session_id, preserve_error_text));
+        }
+        response.deserialize()
+    }
+
+    /// Submit a JSON-RPC request now and return its asynchronous completion.
+    ///
+    /// In-process clients submit the complete frame through the runtime C ABI
+    /// before this method returns. Stream clients enqueue the frame for their
+    /// writer actor without waiting for I/O. Neither transport waits for the
+    /// server to finish the request.
+    ///
+    /// Unlike [`Self::call`], initiation does not require polling the returned
+    /// future. Serialization and immediate submission errors are returned here;
+    /// asynchronous write errors and RPC errors are returned by the future.
+    ///
+    /// Dropping the future, even before its first poll, removes its response
+    /// registration but does not retract an accepted request. The future does
+    /// not retain this client or keep its connection open.
+    pub fn begin_call(
+        &self,
+        method: &str,
+        params: Option<serde_json::Value>,
+    ) -> Result<impl std::future::Future<Output = Result<serde_json::Value>> + Send + 'static + use<>>
+    {
+        let method = self.request_method(method)?;
+        let preserve_error_text = Self::preserve_rpc_error_text(method);
+        let session_id = params
+            .as_ref()
+            .and_then(|p| p.get("sessionId").or_else(|| p.get("controllerSessionId")))
+            .and_then(|v| v.as_str())
+            .map(SessionId::from);
+        let inline_callback = self.resume_detach_callback(method, params.as_ref());
+        let request =
+            self.inner
+                .rpc
+                .begin_request_with_inline_callback(method, params, inline_callback)?;
+        Ok(async move { Self::call_result(request.await?, session_id, preserve_error_text) })
+    }
+
+    /// Detach `session_id`. `registration` is the caller's own registration
+    /// for it, which the detach ends; client-wide teardown passes `None`.
+    pub(crate) async fn detach_session(
+        &self,
+        session_id: &str,
+        registration: Option<crate::router::RegistrationToken>,
+    ) -> Result<()> {
+        // Mark where the reply was read, so events after it are held for a
+        // rejoin however late the caller unregisters the session.
+        let detach_replied = self.inner.router.detach_replied(registration);
+        let detached_id = SessionId::from(session_id);
+        let mark: crate::jsonrpc::InlineResponseCallback = Box::new(move |response| {
+            if response
+                .result
+                .as_ref()
+                .and_then(|result| result.get("success"))
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+            {
+                detach_replied(&detached_id);
+            }
+            Ok(())
+        });
+        let response: SessionDetachResponse = serde_json::from_value(
+            self.call_with_inline_callback(
+                "session.detach",
+                Some(serde_json::json!({ "sessionId": session_id })),
+                Some(mark),
+            )
+            .await?,
+        )?;
+        if response.success {
+            return Ok(());
+        }
+        Err(Error::with_message(
+            ErrorKind::Session(SessionErrorKind::DetachFailed),
+            response
+                .error
+                .unwrap_or_else(|| "unknown error".to_string()),
+        ))
     }
 
     /// Same as [`call`](Self::call), but installs an `inline_callback`
@@ -1925,45 +3876,183 @@ impl Client {
     /// If the callback returns an error, that error is propagated to
     /// this awaiter in place of the response. The callback never causes
     /// the read loop to crash.
-    pub(crate) async fn call_with_inline_callback(
+    ///
+    /// The returned future owns the request but not this `Client`, so it
+    /// can be spawned without keeping the connection open.
+    pub(crate) fn call_with_inline_callback(
         &self,
         method: &str,
         params: Option<serde_json::Value>,
         inline_callback: Option<crate::jsonrpc::InlineResponseCallback>,
-    ) -> Result<serde_json::Value> {
+    ) -> impl std::future::Future<Output = Result<serde_json::Value>> + Send + 'static + use<> {
+        let inline_callback =
+            inline_callback.or_else(|| self.resume_detach_callback(method, params.as_ref()));
         let session_id: Option<SessionId> = params
             .as_ref()
-            .and_then(|p| p.get("sessionId"))
+            .and_then(|p| p.get("sessionId").or_else(|| p.get("controllerSessionId")))
             .and_then(|v| v.as_str())
             .map(SessionId::from);
-        let response = self
-            .inner
-            .rpc
-            .send_request_with_inline_callback(method, params, inline_callback)
-            .await?;
-        if let Some(err) = response.error {
-            if err.message.contains("Session not found") {
-                return Err(ErrorKind::Session(SessionErrorKind::NotFound(
-                    session_id.unwrap_or_else(|| "unknown".into()),
-                ))
-                .into());
+        let request = self.request_method(method).map(|method| {
+            let preserve_error_text = Self::preserve_rpc_error_text(method);
+            let request =
+                self.inner
+                    .rpc
+                    .send_request_with_inline_callback(method, params, inline_callback);
+            (request, preserve_error_text)
+        });
+        async move {
+            let (request, preserve_error_text) = request?;
+            let response = request.await?;
+            Self::call_result(response, session_id, preserve_error_text)
+        }
+    }
+
+    fn resume_detach_callback(
+        &self,
+        method: &str,
+        params: Option<&serde_json::Value>,
+    ) -> Option<crate::jsonrpc::InlineResponseCallback> {
+        #[cfg(feature = "local-runtime")]
+        if method == "session.detach" {
+            let params = params?;
+            let session_id = SessionId::from(params.get("sessionId")?.as_str()?);
+            let attachment_id = params.get("attachmentId")?.as_str()?.to_owned();
+            let inner = Arc::downgrade(&self.inner);
+            return Some(Box::new(move |_| {
+                if let Some(inner) = inner.upgrade() {
+                    inner
+                        .router
+                        .complete_terminal_attachment(&session_id, &attachment_id, false);
+                }
+                Ok(())
+            }));
+        }
+        let _ = (method, params);
+        None
+    }
+
+    fn preserve_rpc_error_text(method: &str) -> bool {
+        matches!(
+            method,
+            "repo.settings.writeKey"
+                | "repo.settings.writeAll"
+                | "providers.resolveContext"
+                | "models.resolveStartupConfiguration"
+                | "models.resolveHeadlessConfiguration"
+        )
+    }
+
+    fn request_method<'a>(&self, method: &'a str) -> Result<&'a str> {
+        self.check_foreground_callback(method)?;
+        if self
+            .request_handler
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .is_some_and(|scope| scope.method.as_ref() == "acp.telemetry")
+        {
+            match method {
+                "runtime.shutdown" => {
+                    return Err(Error::with_message(
+                        ErrorKind::InvalidConfig,
+                        "Return from the ACP telemetry callback before shutting down the runtime",
+                    ));
+                }
+                "acp.shutdown" => return Ok("acp.requestShutdown"),
+                _ => {}
             }
+        }
+        Ok(method)
+    }
+
+    fn check_foreground_callback(&self, method: &str) -> Result<()> {
+        if method == "session.setForeground"
+            && self
+                .foreground_callback
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .is_some()
+        {
             return Err(Error::with_message(
-                ErrorKind::Rpc { code: err.code },
-                err.message,
+                ErrorKind::Session(SessionErrorKind::SetForegroundFailed),
+                "Cannot select a foreground session from a pending foreground callback",
             ));
+        }
+        Ok(())
+    }
+
+    fn call_result(
+        response: JsonRpcResponse,
+        session_id: Option<SessionId>,
+        preserve_error_text: bool,
+    ) -> Result<serde_json::Value> {
+        if let Some(err) = response.error {
+            return Err(Self::call_error(err, session_id, preserve_error_text));
         }
         Ok(response.result.unwrap_or(serde_json::Value::Null))
     }
 
+    fn call_error(
+        error: JsonRpcError,
+        session_id: Option<SessionId>,
+        preserve_error_text: bool,
+    ) -> Error {
+        let structured_session_absence = error
+            .data
+            .as_ref()
+            .and_then(|data| data.get("code"))
+            .and_then(serde_json::Value::as_str)
+            == Some("session_not_found");
+        let message = error.message.as_str();
+        let delete_reason = match message.split_once(" failed with message: ") {
+            Some(("Request session.delete" | "Request sessions.delete", reason)) => reason,
+            _ => message,
+        };
+        // Repository paths and provider names can contain these messages without referring to a session.
+        // Structured absence errors must retain the data their callers inspect.
+        if !preserve_error_text
+            && !structured_session_absence
+            && (message.contains("Session not found")
+                || delete_reason.starts_with("Session file not found for "))
+        {
+            return ErrorKind::Session(SessionErrorKind::NotFound(
+                session_id.unwrap_or_else(|| "unknown".into()),
+            ))
+            .into();
+        }
+        Error::from_rpc(error.code, error.message, error.data)
+    }
+
     /// Send a JSON-RPC response back to the CLI (e.g. for permission or tool call requests).
+    ///
+    /// A response that nests deeper than the CLI reads goes out as an error
+    /// response for the same request instead, which says why: the CLI would
+    /// fail its request with a bare parse error, and an older CLI could not
+    /// tell which of its requests the refused frame answered.
     pub(crate) async fn send_response(&self, response: &JsonRpcResponse) -> Result<()> {
+        if response.nests_too_deep_for_peer() {
+            return self.inner.rpc.write(&response.nesting_error()).await;
+        }
         self.inner.rpc.write(response).await
     }
 
     /// Reconstruct a [`Client`] handle from a shared inner pointer.
     pub(crate) fn from_inner(inner: Arc<ClientInner>) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            ahp_host_sessions: None,
+            request_handler: None,
+            foreground_callback: None,
+        }
+    }
+
+    /// Preserve request context without retaining the AHP session owner.
+    fn clone_for_session(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            ahp_host_sessions: None,
+            request_handler: self.request_handler.clone(),
+            foreground_callback: self.foreground_callback.clone(),
+        }
     }
 
     /// Take the receiver for incoming JSON-RPC requests from the CLI.
@@ -1976,27 +4065,83 @@ impl Client {
 
     /// Register a session to receive filtered events and requests.
     ///
-    /// Returns per-session channels for notifications and requests, routed
-    /// by `sessionId`. Starts the internal router on first call.
+    /// Returns the per-session channels plus a
+    /// [`RegistrationToken`](crate::router::RegistrationToken) identifying
+    /// *this* registration. Registering an ID that is already registered
+    /// replaces the previous registration.
     ///
-    /// When done, call [`unregister_session`](Self::unregister_session) to
-    /// clean up (typically on session destroy).
+    /// When done, call
+    /// [`unregister_session_owned`](Self::unregister_session_owned) with
+    /// that token to clean up (typically on session destroy).
     pub(crate) fn register_session(
         &self,
         session_id: &SessionId,
-    ) -> crate::router::SessionChannels {
-        self.inner.router.ensure_started(
-            &self.inner.notification_tx,
-            &self.inner.request_rx,
-            self.inner.llm_inference.get().cloned(),
-            self.inner.on_github_telemetry.clone(),
-        );
+    ) -> crate::router::SessionRegistration {
+        self.inner.router.ensure_started(&self.inner);
         self.inner.router.register(session_id)
     }
 
-    /// Unregister a session, dropping its per-session channels.
-    pub(crate) fn unregister_session(&self, session_id: &SessionId) {
-        self.inner.router.unregister(session_id);
+    /// Like [`register_session`](Self::register_session), but keeps the
+    /// registration it displaced so a failed resume can restore it with
+    /// [`restore_session_owned`](Self::restore_session_owned).
+    pub(crate) fn replace_session_registration(
+        &self,
+        session_id: &SessionId,
+    ) -> (
+        crate::router::SessionRegistration,
+        Option<crate::router::ReplacedRegistration>,
+    ) {
+        self.inner.router.ensure_started(&self.inner);
+        self.inner.router.replace(session_id)
+    }
+
+    /// Unregister the registration identified by `token`, handing the ID back
+    /// to `replaced` if that session is still running.
+    pub(crate) fn restore_session_owned(
+        &self,
+        session_id: &SessionId,
+        token: crate::router::RegistrationToken,
+        replaced: Option<crate::router::ReplacedRegistration>,
+    ) {
+        self.inner.router.restore_owned(session_id, token, replaced);
+    }
+
+    /// Unregister a session only if `token` still identifies the live
+    /// registration.
+    ///
+    /// Session IDs can be reused: a caller may retry a cancelled startup
+    /// with the same pinned ID while the previous owner is still being torn
+    /// down. Compare-and-remove keeps a stale owner from unregistering the
+    /// live session that replaced it.
+    pub(crate) fn unregister_session_owned(
+        &self,
+        session_id: &SessionId,
+        token: crate::router::RegistrationToken,
+    ) {
+        self.inner.router.unregister_owned(session_id, token);
+    }
+
+    /// [`unregister_session_owned`](Self::unregister_session_owned) for a
+    /// session that detached, whose later events are held for a rejoin.
+    pub(crate) fn unregister_session_detached(
+        &self,
+        session_id: &SessionId,
+        token: crate::router::RegistrationToken,
+    ) {
+        self.inner.router.unregister_detached(session_id, token);
+    }
+
+    pub(crate) fn register_github_token_provider(
+        &self,
+        provider: Arc<dyn GitHubTokenProvider>,
+    ) -> github_token::GitHubTokenRegistration {
+        self.inner.router.ensure_started(&self.inner);
+        let id = self.inner.github_token_registry.register(provider);
+        github_token::GitHubTokenRegistration::new(self.inner.github_token_registry.clone(), id)
+    }
+
+    pub(crate) fn retire_github_token_provider(&self, session_id: &SessionId) {
+        self.inner.github_token_registry.retire_session(session_id);
     }
 
     /// Returns the protocol version negotiated with the CLI server, if any.
@@ -2028,7 +4173,7 @@ impl Client {
     /// # Handshake sequence
     ///
     /// 1. Sends the `connect` JSON-RPC method, forwarding the
-    ///    [`Transport`]'s `connection_token` (or the auto-generated
+    ///    [`RuntimeConnection`]'s `connection_token` (or the auto-generated
     ///    token for SDK-spawned TCP servers) as the `token` param. This
     ///    is the canonical handshake used by all SDK languages and is
     ///    what the CLI uses to enforce loopback authentication when
@@ -2043,14 +4188,40 @@ impl Client {
     /// `MIN_PROTOCOL_VERSION`..=[`SDK_PROTOCOL_VERSION`]. If the server
     /// doesn't report a version, logs a warning and succeeds.
     pub async fn verify_protocol_version(&self) -> Result<()> {
+        self.verify_protocol_version_with_host_configuration(false)
+            .await
+    }
+
+    async fn verify_protocol_version_with_host_configuration(
+        &self,
+        requires_host_configuration: bool,
+    ) -> Result<()> {
         let handshake_start = Instant::now();
         let mut used_fallback_ping = false;
         // Try the new `connect` handshake first (sends the connection
         // token, if any). Fall back to `ping` for legacy CLI servers
         // that don't expose `connect` (-32601 MethodNotFound).
-        let server_version = match self.connect_handshake().await {
+        let server_version = match self.connect_handshake(requires_host_configuration).await {
             Ok(v) => v,
             Err(ref e) if e.rpc_code() == Some(error_codes::METHOD_NOT_FOUND) => {
+                if requires_host_configuration {
+                    return Err(Error::with_message(
+                        ErrorKind::InvalidConfig,
+                        "This runtime does not support SDK host configuration",
+                    ));
+                }
+                if self.inner.github_oauth.get().is_some() {
+                    return Err(Error::with_message(
+                        ErrorKind::InvalidConfig,
+                        "This runtime does not support GitHub OAuth client configuration",
+                    ));
+                }
+                if self.inner.entra.is_some() {
+                    return Err(Error::with_message(
+                        ErrorKind::InvalidConfig,
+                        "This runtime does not support Entra client configuration",
+                    ));
+                }
                 used_fallback_ping = true;
                 self.ping(None).await?.protocol_version
             }
@@ -2099,22 +4270,67 @@ impl Client {
     /// auto-generated token for SDK-spawned TCP servers) as the `token`
     /// param. Server-side, the token is required when the server was
     /// started with `COPILOT_CONNECTION_TOKEN`.
-    async fn connect_handshake(&self) -> Result<Option<u32>> {
+    async fn connect_handshake(&self, requires_host_configuration: bool) -> Result<Option<u32>> {
+        let github_oauth = self.inner.github_oauth.get();
         let params = crate::generated::api_types::ConnectRequest {
+            github_client_id: github_oauth.map(|(id, _)| id.clone()),
+            github_client_secret: github_oauth.and_then(|(_, secret)| secret.clone()),
+            entra: self
+                .inner
+                .entra
+                .as_ref()
+                .map(types::EntraAuthOptions::to_wire),
+            entra_token_provider: self
+                .inner
+                .entra
+                .as_ref()
+                .is_some_and(|options| options.token_provider.is_some())
+                .then_some(true),
             token: self.inner.effective_connection_token.clone(),
             enable_git_hub_telemetry_forwarding: self
                 .inner
                 .on_github_telemetry
                 .is_some()
                 .then_some(true),
+            supported_task_kinds: Some(vec![
+                crate::generated::api_types::TaskKind::Agent,
+                crate::generated::api_types::TaskKind::Client,
+                crate::generated::api_types::TaskKind::Shell,
+            ]),
+            // Declare the integrating application's identity so the runtime attributes
+            // the telemetry it emits on this connection to a consistent surface
+            // instead of its own build. `None` when the app didn't supply it, and
+            // empty fields are dropped.
+            client_info: self
+                .inner
+                .client_info
+                .as_ref()
+                .and_then(ClientInfo::to_wire),
         };
-        let value = self
-            .call(
+        let result: crate::generated::api_types::ConnectResult = self
+            .call_typed(
                 crate::generated::api_types::rpc_methods::CONNECT,
                 Some(serde_json::to_value(params)?),
             )
             .await?;
-        let result: crate::generated::api_types::ConnectResult = serde_json::from_value(value)?;
+        if requires_host_configuration && result.runtime_host_configuration != Some(true) {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "This runtime does not support SDK host configuration",
+            ));
+        }
+        if self
+            .inner
+            .entra
+            .as_ref()
+            .is_some_and(|options| options.token_provider.is_some())
+            && result.entra_token_provider != Some(true)
+        {
+            return Err(Error::with_message(
+                ErrorKind::InvalidConfig,
+                "This runtime does not support host-owned Entra token providers",
+            ));
+        }
         Ok(Some(u32::try_from(result.protocol_version).map_err(
             |_| ProtocolErrorKind::InvalidProtocolVersion {
                 server: result.protocol_version,
@@ -2134,10 +4350,8 @@ impl Client {
             Some(m) => serde_json::json!({ "message": m }),
             None => serde_json::json!({}),
         };
-        let value = self
-            .call(generated::api_types::rpc_methods::PING, Some(params))
-            .await?;
-        Ok(serde_json::from_value(value)?)
+        self.call_typed(generated::api_types::rpc_methods::PING, Some(params))
+            .await
     }
 
     /// List persisted sessions, optionally filtered by working directory,
@@ -2150,8 +4364,7 @@ impl Client {
             Some(f) => serde_json::json!({ "filter": f }),
             None => serde_json::json!({}),
         };
-        let result = self.call("session.list", Some(params)).await?;
-        let response: ListSessionsResponse = serde_json::from_value(result)?;
+        let response: ListSessionsResponse = self.call_typed("session.list", Some(params)).await?;
         Ok(response.sessions)
     }
 
@@ -2164,8 +4377,8 @@ impl Client {
     /// # Example
     ///
     /// ```no_run
-    /// # async fn example(client: &github_copilot_sdk::Client) -> Result<(), github_copilot_sdk::Error> {
-    /// use github_copilot_sdk::types::SessionId;
+    /// # async fn example(client: &copilot_sdk::Client) -> Result<(), copilot_sdk::Error> {
+    /// use copilot_sdk::types::SessionId;
     /// if let Some(metadata) = client.get_session_metadata(&SessionId::new("session-123")).await? {
     ///     println!("Session started at: {}", metadata.start_time);
     /// }
@@ -2176,78 +4389,58 @@ impl Client {
         &self,
         session_id: &SessionId,
     ) -> Result<Option<SessionMetadata>> {
-        let result = self
-            .call(
+        let response: GetSessionMetadataResponse = self
+            .call_typed(
                 "session.getMetadata",
                 Some(serde_json::json!({ "sessionId": session_id })),
             )
             .await?;
-        let response: GetSessionMetadataResponse = serde_json::from_value(result)?;
         Ok(response.session)
     }
 
     /// Delete a persisted session by ID.
+    ///
+    /// Use the full session ID. The server may accept a UUID prefix, but its
+    /// reply supplies no canonical ID, so clearing held events is not guaranteed.
+    /// A missing-session RPC error is reported as [`SessionErrorKind::NotFound`].
     pub async fn delete_session(&self, session_id: &SessionId) -> Result<()> {
-        self.call(
-            "session.delete",
-            Some(serde_json::json!({ "sessionId": session_id })),
-        )
-        .await?;
+        self.delete_session_request(session_id).await?;
+        self.retire_github_token_provider(session_id);
         Ok(())
     }
 
-    /// Start this client's notification and request router on the current runtime.
-    /// This is test-harness plumbing, not part of the supported SDK API.
-    #[cfg(feature = "test-support")]
-    #[doc(hidden)]
-    pub fn start_router_for_test(&self) {
-        self.inner.router.ensure_started(
-            &self.inner.notification_tx,
-            &self.inner.request_rx,
-            self.inner.llm_inference.get().cloned(),
-            self.inner.on_github_telemetry.clone(),
-        );
+    pub(crate) async fn delete_session_checked(&self, session_id: &SessionId) -> Result<()> {
+        let response: SessionDeleteResponse =
+            serde_json::from_value(self.delete_session_request(session_id).await?)?;
+        if response.success == Some(false) {
+            return Err(Error::with_message(
+                ErrorKind::Session(SessionErrorKind::DeleteFailed),
+                response
+                    .error
+                    .unwrap_or_else(|| "unknown error".to_string()),
+            ));
+        }
+        self.retire_github_token_provider(session_id);
+        Ok(())
     }
 
-    #[cfg(feature = "test-support")]
-    #[doc(hidden)]
-    /// Disconnect and delete every session owned by this test client's isolated
-    /// runtime. This is test-harness plumbing, not part of the supported SDK API.
-    pub async fn cleanup_sessions_for_test(&self) -> Result<()> {
-        let mut first_error = None;
-
-        for session_id in self.inner.router.session_ids() {
-            if let Err(error) = self
-                .call(
-                    "session.destroy",
-                    Some(serde_json::json!({ "sessionId": session_id })),
-                )
-                .await
-                && first_error.is_none()
-            {
-                first_error = Some(error);
-            }
-            self.inner.router.unregister(&session_id);
-        }
-
-        match self.list_sessions(None).await {
-            Ok(sessions) => {
-                for session in sessions {
-                    if let Err(error) = self.delete_session(&session.session_id).await
-                        && first_error.is_none()
-                    {
-                        first_error = Some(error);
-                    }
+    async fn delete_session_request(&self, session_id: &SessionId) -> Result<serde_json::Value> {
+        let deleted = self.inner.router.delete_replied(session_id);
+        // Queues use exact IDs; the reply does not return an ID resolved from a prefix.
+        let deleted_id = session_id.clone();
+        self.call_with_inline_callback(
+            "session.delete",
+            Some(serde_json::json!({ "sessionId": session_id })),
+            Some(Box::new(move |response| {
+                if response.result.as_ref().is_some_and(|result| {
+                    result.get("success").and_then(serde_json::Value::as_bool) != Some(false)
+                }) {
+                    deleted(&deleted_id);
                 }
-            }
-            Err(error) if first_error.is_none() => first_error = Some(error),
-            Err(_) => {}
-        }
-
-        match first_error {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+                Ok(())
+            })),
+        )
+        .await
     }
 
     /// Return the ID of the most recently updated session, if any.
@@ -2258,7 +4451,7 @@ impl Client {
     /// # Example
     ///
     /// ```no_run
-    /// # async fn example(client: &github_copilot_sdk::Client) -> Result<(), github_copilot_sdk::Error> {
+    /// # async fn example(client: &copilot_sdk::Client) -> Result<(), copilot_sdk::Error> {
     /// if let Some(last_id) = client.get_last_session_id().await? {
     ///     println!("Last session: {last_id}");
     /// }
@@ -2266,56 +4459,106 @@ impl Client {
     /// # }
     /// ```
     pub async fn get_last_session_id(&self) -> Result<Option<SessionId>> {
-        let result = self
-            .call("session.getLastId", Some(serde_json::json!({})))
+        let response: GetLastSessionIdResponse = self
+            .call_typed("session.getLastId", Some(serde_json::json!({})))
             .await?;
-        let response: GetLastSessionIdResponse = serde_json::from_value(result)?;
         Ok(response.session_id)
     }
 
     /// Return the ID of the session currently displayed in the TUI, if any.
     ///
-    /// Only meaningful when connected to a server running in TUI+server mode
-    /// (`--ui-server`). Returns `Ok(None)` if no foreground session is set.
+    /// Requires a foreground UI or SDK host callback; returns `Ok(None)` when no session is selected.
     pub async fn get_foreground_session_id(&self) -> Result<Option<SessionId>> {
-        let result = self
-            .call("session.getForeground", Some(serde_json::json!({})))
+        let response: GetForegroundSessionResponse = self
+            .call_typed("session.getForeground", Some(serde_json::json!({})))
             .await?;
-        let response: GetForegroundSessionResponse = serde_json::from_value(result)?;
         Ok(response.session_id)
     }
 
     /// Request that the TUI switch to displaying the specified session.
     ///
-    /// Only meaningful when connected to a server running in TUI+server mode
-    /// (`--ui-server`).
+    /// Requires a foreground UI or SDK host callback.
     pub async fn set_foreground_session_id(&self, session_id: &SessionId) -> Result<()> {
-        self.call(
-            "session.setForeground",
-            Some(serde_json::json!({ "sessionId": session_id })),
-        )
-        .await?;
-        Ok(())
+        let response: SessionSetForegroundResponse = self
+            .call_typed(
+                "session.setForeground",
+                Some(serde_json::json!({ "sessionId": session_id })),
+            )
+            .await?;
+        if response.success {
+            return Ok(());
+        }
+        Err(Error::with_message(
+            ErrorKind::Session(SessionErrorKind::SetForegroundFailed),
+            response
+                .error
+                .unwrap_or_else(|| "session.setForeground reported failure".to_string()),
+        ))
     }
 
     /// Get the CLI server status.
     pub async fn get_status(&self) -> Result<GetStatusResponse> {
-        let result = self.call("status.get", Some(serde_json::json!({}))).await?;
-        Ok(serde_json::from_value(result)?)
+        self.call_typed("status.get", Some(serde_json::json!({})))
+            .await
     }
 
     /// Get authentication status.
     pub async fn get_auth_status(&self) -> Result<GetAuthStatusResponse> {
-        let result = self
-            .call("auth.getStatus", Some(serde_json::json!({})))
-            .await?;
-        Ok(serde_json::from_value(result)?)
+        self.call_typed("auth.getStatus", Some(serde_json::json!({})))
+            .await
     }
 
     /// List available models.
     ///
-    /// When [`ClientOptions::on_list_models`] is set, returns the handler's
-    /// result without making a `models.list` RPC. Otherwise queries the CLI.
+    /// The returned `auto` model carries no routing tiers. Its Auto routing
+    /// preferences, including the Copilot Fusion tiers, are in the `auto`
+    /// metadata of [`ClientRpcModels::list`](crate::rpc::ClientRpcModels::list).
+    ///
+    /// When [`ClientModelOptions::on_list_models`] is set, returns the handler's
+    /// result without making a `models.list` RPC. Otherwise asks the CLI for
+    /// the models available to its current account. In either case, the first
+    /// successful result is cached for the lifetime of this client, so the
+    /// handler must not return a different catalog for each user.
+    ///
+    /// Without [`ClientModelOptions::on_list_models`] the CLI needs an account to
+    /// answer. For an SDK-owned runtime, a client with no
+    /// [`ClientGitHubOptions::token`] and with
+    /// [`ClientGitHubOptions::use_logged_in_user`] set to `false` has none, so this
+    /// call fails with `Not authenticated`. With [`RuntimeConnection::Tcp`], the
+    /// server manages its own authentication; these client options do not
+    /// control the account used for model listing.
+    ///
+    /// Tokens given to sessions (for example through
+    /// [`SessionGitHubOptions::with_token_provider`](crate::SessionGitHubOptions::with_token_provider))
+    /// are only used by those sessions and do not help here. Such a client
+    /// can instead:
+    ///
+    /// - supply its own catalog through [`ClientModelOptions::on_list_models`], or
+    /// - list the models available to one user by passing that user's token to
+    ///   [`ClientRpcModels::list_with_params`](crate::rpc::ClientRpcModels::list_with_params).
+    ///   That call is experimental, bypasses the cache, and resolves only the
+    ///   token it is given:
+    ///
+    /// ```no_run
+    /// # async fn example(
+    /// #     client: &copilot_sdk::Client,
+    /// #     user_token: String,
+    /// # ) -> Result<(), copilot_sdk::Error> {
+    /// use copilot_sdk::rpc::ModelsListRequest;
+    ///
+    /// let models = client
+    ///     .rpc()
+    ///     .models()
+    ///     .list_with_params(ModelsListRequest {
+    ///         git_hub_token: Some(user_token),
+    ///         ..Default::default()
+    ///     })
+    ///     .await?
+    ///     .models;
+    /// println!("{} models available to this user", models.len());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn list_models(&self) -> Result<Vec<Model>> {
         let cache = self.inner.models_cache.lock().clone();
         let models = cache
@@ -2330,7 +4573,7 @@ impl Client {
         Ok(models.clone())
     }
 
-    /// Invoke [`ClientOptions::on_get_trace_context`] when configured,
+    /// Invoke [`StartupOptions::on_get_trace_context`] when configured,
     /// otherwise return [`TraceContext::default()`].
     pub(crate) async fn resolve_trace_context(&self) -> TraceContext {
         if let Some(provider) = &self.inner.on_get_trace_context {
@@ -2341,68 +4584,99 @@ impl Client {
     }
 
     /// Return the OS process ID of the CLI child process, if one was spawned.
+    ///
+    /// For an owned stdio child on Unix, the exit watcher observes exit without
+    /// reaping, preserving the process-group identity until [`Self::stop`] or
+    /// [`Self::force_stop`] contains the group and takes the child. The ID
+    /// remains available until then. On other platforms, the watcher reaps the
+    /// exited child with `try_wait()`, after which this returns `None`.
     pub fn pid(&self) -> Option<u32> {
-        self.inner.child.lock().as_ref().and_then(|c| c.id())
+        self.inner.child.lock().as_ref().and_then(|c| c.child.id())
     }
 
     /// Cooperatively shut down the client and the CLI child process.
     ///
-    /// Walks every still-registered session and sends `session.destroy`
-    /// for each one, asks SDK-owned runtimes to shut down, then kills the
-    /// CLI child. Errors from per-session destroys, runtime shutdown, and
-    /// the final child-kill are collected into
-    /// [`StopErrors`] rather than short-circuiting on the first failure
-    /// — so callers see the full picture of teardown.
+    /// Walks every still-registered session and sends `session.detach`
+    /// for each one, all detaches sharing one 10-second timeout so an
+    /// unresponsive runtime cannot hold the rest of teardown back, and asks
+    /// SDK-owned runtimes to shut down. For an owned stdio child, closes
+    /// stdin and waits up to 10 seconds for host cleanup and exit
+    /// before falling back to termination. Terminates the CLI's private process
+    /// group or Job Object before reaping the root, bounded to 10 seconds.
+    /// Darwin drains exit notifications on a blocking worker, with a two-second
+    /// deadline and 64-generation limit; either safety limit is a cleanup error.
+    /// Errors from per-session detaches, runtime shutdown, and final process
+    /// termination are collected into [`StopErrors`] rather than
+    /// short-circuiting on the first failure — so callers see the full picture
+    /// of teardown.
     ///
     /// If you have already called [`Session::disconnect`] on every
     /// session this client created, the per-session destroy step is a
-    /// no-op (the router map is empty); only the child-kill remains.
+    /// no-op (the router map is empty); runtime and process shutdown still run.
     ///
     /// [`Session::disconnect`]: crate::session::Session::disconnect
     ///
     /// # Cancel safety
     ///
-    /// **Cancel-unsafe but recoverable.** The body sequentially destroys
+    /// **Cancel-unsafe but recoverable.** The body concurrently detaches
     /// every registered session (each via [`Client::call`](Self::call),
     /// individually cancel-safe) before killing the child. Cancelling
-    /// `stop()` mid-loop leaves some sessions still in the router map
+    /// `stop()` during detachment leaves some sessions still in the router map
     /// and the child still running. Recovery: call [`force_stop`](Self::force_stop)
     /// (sync, kills the child unconditionally and clears router state)
     /// or call `stop()` again with a fresh future. The documented
     /// `tokio::time::timeout(..., client.stop())` pattern in the example
     /// below uses `force_stop` as the fallback for exactly this case.
+    /// Once owned-stdio exit waiting begins, cancelling `stop()` forcibly
+    /// terminates that child. Concurrent `force_stop()` also interrupts the wait.
     pub async fn stop(&self) -> std::result::Result<(), StopErrors> {
         let pid = self.pid();
         info!(pid = ?pid, "stopping CLI process");
         let mut errors: Vec<Error> = Vec::new();
+        self.inner.extension_launch_provider.clear();
+        self.inner.installation_confirmation.clear();
+        self.inner.shell_authentication_requests.cancel_all();
 
         // Snapshot the registered session IDs without holding the router
-        // lock across the destroy RPCs.
-        for session_id in self.inner.router.session_ids() {
-            match self
-                .call(
-                    "session.destroy",
-                    Some(serde_json::json!({ "sessionId": session_id })),
-                )
-                .await
-            {
-                Ok(_) => {}
-                Err(e) => {
-                    warn!(
-                        session_id = %session_id,
-                        error = %e,
-                        "session.destroy failed during Client::stop",
-                    );
-                    errors.push(e);
-                }
-            }
-            self.inner.router.unregister(&session_id);
-        }
+        // lock across the detach RPCs. A hung runtime never answers
+        // session.detach, so every detach shares one deadline; past it, stop()
+        // moves on to runtime shutdown and termination.
+        let detach_deadline = tokio::time::Instant::now() + RUNTIME_SHUTDOWN_TIMEOUT;
+        let session_errors =
+            futures_util::future::join_all(self.inner.router.session_ids().into_iter().map(
+                |session_id| async move {
+                    let detached = tokio::time::timeout_at(
+                        detach_deadline,
+                        self.detach_session(&session_id, None),
+                    )
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "session.detach timed out during Client::stop",
+                        )
+                        .into())
+                    });
+                    self.inner.router.unregister(&session_id);
+                    match detached {
+                        Ok(_) => None,
+                        Err(e) => {
+                            warn!(
+                                session_id = %session_id,
+                                error = %e,
+                                "session.detach failed during Client::stop",
+                            );
+                            Some(e)
+                        }
+                    }
+                },
+            ))
+            .await;
+        errors.extend(session_errors.into_iter().flatten());
+        self.inner.github_token_registry.clear();
 
-        let should_shutdown_runtime = self.inner.child.lock().is_some();
-        #[cfg(feature = "bundled-in-process")]
         let should_shutdown_runtime =
-            should_shutdown_runtime || self.inner.ffi_host.lock().is_some();
+            self.inner.child.lock().is_some() || self.owns_in_process_host();
         if should_shutdown_runtime {
             let runtime_shutdown_start = Instant::now();
             match tokio::time::timeout(RUNTIME_SHUTDOWN_TIMEOUT, self.rpc().runtime().shutdown())
@@ -2438,34 +4712,106 @@ impl Client {
             }
         }
 
-        let child = self.inner.child.lock().take();
         *self.inner.state.lock() = ConnectionState::Disconnected;
         *self.inner.models_cache.lock() = Arc::new(tokio::sync::OnceCell::new());
-        if let Some(mut child) = child {
-            match child.try_wait() {
-                Ok(Some(_status)) => {}
-                Ok(None) => {
-                    // The runtime completes all cleanup before responding to
-                    // runtime.shutdown and then leaves termination to us; it
-                    // deliberately keeps its JSON-RPC server alive to send the
-                    // response and never self-exits. Waiting for a self-exit
-                    // that will never come just wastes time, so terminate the
-                    // child immediately.
-                    if let Err(e) = child.kill().await {
-                        errors.push(e.into());
+        if self.inner.owns_stdio && self.inner.child.lock().is_some() {
+            let mut guard = StdioShutdownGuard {
+                client: self,
+                armed: true,
+            };
+            // The host flushes telemetry after stdin EOF, not after the shutdown RPC.
+            // Drop ChildStdin but retain the reader and process tree until exit.
+            self.inner.rpc.close_writer();
+            let wait = async {
+                tokio::select! {
+                    result = async {
+                        loop {
+                            {
+                                let mut child = self.inner.child.lock();
+                                let Some(process) = child.as_mut() else {
+                                    return Ok::<(), std::io::Error>(());
+                                };
+                                // Observe exit without reaping: an unreaped root pins
+                                // its PGID even when every descendant has already exited.
+                                if process.has_exited()? {
+                                    return Ok(());
+                                }
+                            }
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                    } => result,
+                    _ = self.inner.force_stop_requested.cancelled() => Ok(()),
+                }
+            };
+            match tokio::time::timeout(RUNTIME_SHUTDOWN_TIMEOUT, wait).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => errors.push(error.into()),
+                Err(_) => warn!(
+                    timeout = ?RUNTIME_SHUTDOWN_TIMEOUT,
+                    "CLI did not exit after stdin EOF; terminating"
+                ),
+            }
+            guard.armed = false;
+        }
+        self.inner.stop_child_watch.cancel();
+        let process = self.inner.child.lock().take();
+        if let Some(mut process) = process {
+            // The blocking closure owns the root and group together even if
+            // this stop future is cancelled before exit notifications arrive.
+            #[cfg(target_os = "macos")]
+            let termination = tokio::task::spawn_blocking(move || {
+                let result = process.terminate_tree();
+                (process, result)
+            })
+            .await
+            .map_err(|error| Error::new(ErrorKind::Io, error));
+            #[cfg(not(target_os = "macos"))]
+            let termination = Ok::<_, Error>({
+                let result = process.terminate_tree();
+                (process, result)
+            });
+            match termination {
+                Ok((mut process, result)) => {
+                    if let Err(error) = result {
+                        errors.push(error.into());
+                    }
+                    let child = &mut process.child;
+                    match child.try_wait() {
+                        Ok(Some(_status)) => {}
+                        Ok(None) => {
+                            match tokio::time::timeout(RUNTIME_SHUTDOWN_TIMEOUT, child.kill()).await
+                            {
+                                Ok(Ok(())) => {}
+                                Ok(Err(error)) => errors.push(error.into()),
+                                Err(_) => errors.push(
+                                    std::io::Error::new(
+                                        std::io::ErrorKind::TimedOut,
+                                        "CLI process reap timed out during Client::stop",
+                                    )
+                                    .into(),
+                                ),
+                            }
+                        }
+                        Err(error) => errors.push(error.into()),
                     }
                 }
-                Err(e) => errors.push(e.into()),
+                Err(error) => errors.push(error),
             }
         }
 
-        // The runtime.shutdown RPC above already asked the runtime to clean up;
-        // closing here tears down the transport.
-        #[cfg(feature = "bundled-in-process")]
+        // Provider registration is scoped to the connection. Closing the
+        // transport unregisters it and prevents stale callbacks after stop.
+        self.inner.rpc.force_close();
+        #[cfg(feature = "in-process")]
         {
-            if let Some(host) = self.inner.ffi_host.lock().take() {
-                self.inner.rpc.force_close();
-                host.close();
+            let host = self.inner.ffi_host.lock().take();
+            if let Some(host) = host {
+                if let Err(error) = host.close_protocol_peers().await {
+                    errors.push(error);
+                }
+                if let Err(error) = host.close_and_wait().await {
+                    errors.push(error);
+                }
             }
         }
 
@@ -2477,14 +4823,36 @@ impl Client {
         }
     }
 
-    /// Forcibly stop the CLI process without waiting for it to exit.
+    /// A token cancelled once this client's connection to the CLI has closed:
+    /// the reader ended (end of stream, a read or decode error, a duplicate
+    /// cancellable request id), a router rejection write failed, or
+    /// [`stop`](Self::stop) or [`force_stop`](Self::force_stop) closed it.
+    /// It is a child token: cancelling it cancels nothing else.
+    ///
+    /// The token reflects what the transport observes, so "not cancelled" does
+    /// not mean "connected". On `Transport::InProcess` it is not cancelled when
+    /// the runtime drops the connection on its own: the reader stays pending
+    /// and the next request's write failure does not cancel it. It is
+    /// cancelled there by [`stop`](Self::stop), [`force_stop`](Self::force_stop)
+    /// or dropping the client. It also requires the Tokio runtime that created
+    /// the client to stay alive: if that runtime is shut down or dropped while
+    /// the client is still referenced, the reader task is dropped without
+    /// cancelling it, so stop the client before dropping its runtime.
+    pub fn connection_closed(&self) -> tokio_util::sync::CancellationToken {
+        self.inner.rpc.connection_closed_token()
+    }
+
+    /// Forcibly stop the CLI process without awaiting asynchronous cleanup.
     ///
     /// Synchronous fallback when [`stop`](Self::stop) is unsuitable — for
     /// example when the awaiting tokio runtime is shutting down or the
-    /// process is wedged on I/O. Sends a kill signal without awaiting
-    /// reaper completion and immediately drops all per-session router
-    /// state so dependent tasks observe a closed channel rather than a
-    /// hang.
+    /// process is wedged on I/O. Terminates the CLI's private process group or Job
+    /// when present and immediately drops all per-session router state so
+    /// dependent tasks observe a closed channel rather than a hang.
+    /// Unix hosts must arrange cleanup when handling shutdown signals; terminal
+    /// signals to the host's foreground group do not reach the private CLI group.
+    /// Darwin waits synchronously for group exit events, with a two-second
+    /// deadline and 64-generation limit. Failures are logged; no reaper is started.
     ///
     /// # Cancel safety
     ///
@@ -2495,7 +4863,7 @@ impl Client {
     /// # Example
     ///
     /// ```no_run
-    /// # async fn example(client: github_copilot_sdk::Client) {
+    /// # async fn example(client: copilot_sdk::Client) {
     /// // Try graceful shutdown first; fall back to force_stop if hung.
     /// match tokio::time::timeout(
     ///     std::time::Duration::from_secs(5),
@@ -2509,13 +4877,22 @@ impl Client {
     pub fn force_stop(&self) {
         let pid = self.pid();
         info!(pid = ?pid, "force-stopping CLI process");
-        if let Some(mut child) = self.inner.child.lock().take()
-            && let Err(e) = child.start_kill()
-        {
-            error!(pid = ?pid, error = %e, "failed to send kill signal");
+        self.inner.extension_launch_provider.clear();
+        self.inner.installation_confirmation.clear();
+        self.inner.shell_authentication_requests.cancel_all();
+        self.inner.stop_child_watch.cancel();
+        if let Some(mut process) = self.inner.child.lock().take() {
+            if let Err(error) = process.terminate_tree() {
+                error!(pid = ?pid, %error, "failed to terminate CLI process tree");
+            }
+            if let Err(e) = process.child.start_kill() {
+                error!(pid = ?pid, error = %e, "failed to send kill signal");
+            }
         }
+        self.inner.force_stop_requested.cancel();
+        self.inner.session_subscriptions.clear();
         self.inner.rpc.force_close();
-        #[cfg(feature = "bundled-in-process")]
+        #[cfg(feature = "in-process")]
         {
             if let Some(host) = self.inner.ffi_host.lock().take() {
                 host.close();
@@ -2524,8 +4901,69 @@ impl Client {
         // Drop all session channels so any awaiters see a closed channel
         // instead of waiting for responses that will never arrive.
         self.inner.router.clear();
+        self.inner.github_token_registry.clear();
         *self.inner.state.lock() = ConnectionState::Disconnected;
         *self.inner.models_cache.lock() = Arc::new(tokio::sync::OnceCell::new());
+    }
+
+    /// Observes canonical extension-state changes for this runtime controller.
+    ///
+    /// Subscribe before calling [`Self::set_extension_host_state_notifications_enabled`].
+    /// Subscription does not enable runtime notifications.
+    /// Only the original SDK-owned runtime controller can enable delivery.
+    /// IDE hosts use these notifications to refresh session extension status.
+    /// Dropping the subscription stops local observation; it does not change
+    /// the runtime's application callback registration.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # async fn example(client: copilot_sdk::Client) -> copilot_sdk::Result<()> {
+    /// let mut changes = client.subscribe_extension_host_state();
+    /// client.set_extension_host_state_notifications_enabled(true).await?;
+    /// while let Some(session_id) = changes.recv().await {
+    ///     println!("Refresh extensions for {session_id}");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn subscribe_extension_host_state(&self) -> ExtensionHostStateSubscription {
+        self.inner
+            .extension_host_state
+            .subscribe_extension_host_state(self.inner.rpc.connection_closed_token())
+    }
+
+    /// Observes changes to this connection's signed-in account. Internal SDK host
+    /// plumbing; items never carry a token. The first item is the latest auth state
+    /// that this client received, if any.
+    #[doc(hidden)]
+    pub fn subscribe_auth_changes(&self) -> AuthChangeSubscription {
+        self.inner
+            .auth_changes
+            .subscribe_auth_changes(self.inner.rpc.connection_closed_token())
+    }
+
+    /// Enables or disables extension-state notifications on the original runtime controller.
+    ///
+    /// Subscribe with [`Self::subscribe_extension_host_state`] before enabling notifications.
+    /// Preserves other application callbacks. The runtime rejects callers that do not
+    /// own the original SDK-owned controller.
+    /// Disabling notifications does not remove subscriptions or discard queued events.
+    /// Returns when the runtime accepts the change.
+    pub async fn set_extension_host_state_notifications_enabled(
+        &self,
+        enabled: bool,
+    ) -> Result<()> {
+        self.rpc()
+            .host()
+            .callbacks()
+            .register_application(
+                crate::generated::api_types::HostApplicationCallbacksRegisterRequest {
+                    extension_host_state_changed: Some(enabled),
+                    ..Default::default()
+                },
+            )
+            .await
     }
 
     /// Subscribe to lifecycle events.
@@ -2546,6 +4984,9 @@ impl Client {
     /// should match on it and continue. Slow consumers do not block the
     /// producer.
     ///
+    /// Connection closure lets already-received notifications drain before
+    /// the subscription ends. Retaining the client does not keep it open.
+    ///
     /// To filter by event type, match on `event.event_type` in the
     /// consumer task. There is no built-in typed filter — `match` is more
     /// flexible and keeps the API surface small.
@@ -2553,7 +4994,7 @@ impl Client {
     /// # Example
     ///
     /// ```no_run
-    /// # async fn example(client: github_copilot_sdk::Client) {
+    /// # async fn example(client: copilot_sdk::Client) {
     /// let mut events = client.subscribe_lifecycle();
     /// tokio::spawn(async move {
     ///     while let Ok(event) = events.recv().await {
@@ -2563,24 +5004,66 @@ impl Client {
     /// # }
     /// ```
     pub fn subscribe_lifecycle(&self) -> LifecycleSubscription {
-        LifecycleSubscription::new(self.inner.lifecycle_tx.subscribe())
+        LifecycleSubscription::new(
+            self.inner
+                .lifecycle_tx
+                .upgrade()
+                .map(|sender| sender.subscribe()),
+        )
     }
+}
+
+/// Run the host's telemetry callback on its own task, so a slow callback
+/// delays only later telemetry, never session or lifecycle delivery. Ends
+/// when the notification dispatcher drops the returned sender.
+fn spawn_github_telemetry_dispatcher(
+    callback: crate::github_telemetry::GitHubTelemetryCallback,
+) -> mpsc::UnboundedSender<serde_json::Value> {
+    let (tx, mut rx) = mpsc::unbounded_channel::<serde_json::Value>();
+    tokio::spawn(async move {
+        while let Some(params) = rx.recv().await {
+            // Client-global telemetry carries no routable session.
+            match serde_json::from_value::<crate::github_telemetry::GitHubTelemetryNotification>(
+                params,
+            ) {
+                Ok(telemetry) => {
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        callback(telemetry)
+                    }))
+                    .is_err()
+                    {
+                        warn!(
+                            "gitHubTelemetry.event callback panicked; continuing telemetry delivery"
+                        );
+                    }
+                }
+                Err(e) => {
+                    warn!(error = %e, "failed to deserialize gitHubTelemetry.event notification");
+                }
+            }
+        }
+    });
+    tx
 }
 
 impl Drop for ClientInner {
     fn drop(&mut self) {
-        if let Some(ref mut child) = *self.child.lock() {
-            let pid = child.id();
-            if let Err(e) = child.start_kill() {
+        self.stop_child_watch.cancel();
+        self.rpc.force_close();
+        let pid = self.child.lock().as_ref().and_then(|c| c.child.id());
+        if let Some(mut process) = self.child.lock().take() {
+            if let Err(error) = process.terminate_tree() {
+                error!(pid = ?pid, %error, "failed to terminate CLI process tree on drop");
+            }
+            if let Err(e) = process.child.start_kill() {
                 error!(pid = ?pid, error = %e, "failed to kill CLI process on drop");
             } else {
                 info!(pid = ?pid, "kill signal sent for CLI process on drop");
             }
         }
-        #[cfg(feature = "bundled-in-process")]
+        #[cfg(feature = "in-process")]
         {
             if let Some(host) = self.ffi_host.lock().take() {
-                self.rpc.force_close();
                 host.close();
             }
         }
@@ -2588,675 +5071,14 @@ impl Drop for ClientInner {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod request_handler_tests;
 
-    #[test]
-    fn is_transport_failure_matches_request_cancelled() {
-        let err = Error::from(ErrorKind::Protocol(ProtocolErrorKind::RequestCancelled));
-        assert!(err.is_transport_failure());
-    }
+#[cfg(all(test, feature = "runtime"))]
+mod tests;
 
-    #[test]
-    fn is_transport_failure_matches_io_error() {
-        let err = Error::from(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "gone"));
-        assert!(err.is_transport_failure());
-    }
+/// Test-only transport access and fixtures.
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
-    #[test]
-    fn is_transport_failure_rejects_rpc_error() {
-        let err = Error::with_message(ErrorKind::Rpc { code: -1 }, "bad");
-        assert!(!err.is_transport_failure());
-    }
-
-    #[test]
-    fn is_transport_failure_rejects_session_error() {
-        let err = Error::from(ErrorKind::Session(SessionErrorKind::NotFound("s1".into())));
-        assert!(!err.is_transport_failure());
-    }
-
-    #[test]
-    fn client_options_builder_composes() {
-        let opts = ClientOptions::new()
-            .with_program(CliProgram::Path(PathBuf::from("/usr/local/bin/copilot")))
-            .with_prefix_args(["node"])
-            .with_cwd(PathBuf::from("/tmp"))
-            .with_env([("KEY", "value")])
-            .with_env_remove(["UNWANTED"])
-            .with_extra_args(["--quiet"])
-            .with_github_token("ghp_test")
-            .with_use_logged_in_user(false)
-            .with_log_level(LogLevel::Debug)
-            .with_session_idle_timeout_seconds(120)
-            .with_enable_remote_sessions(true);
-        assert!(matches!(opts.program, CliProgram::Path(_)));
-        assert_eq!(opts.prefix_args, vec![std::ffi::OsString::from("node")]);
-        assert_eq!(opts.working_directory, PathBuf::from("/tmp"));
-        assert_eq!(
-            opts.env,
-            vec![(
-                std::ffi::OsString::from("KEY"),
-                std::ffi::OsString::from("value")
-            )]
-        );
-        assert_eq!(opts.env_remove, vec![std::ffi::OsString::from("UNWANTED")]);
-        assert_eq!(opts.extra_args, vec!["--quiet".to_string()]);
-        assert_eq!(opts.github_token.as_deref(), Some("ghp_test"));
-        assert_eq!(opts.use_logged_in_user, Some(false));
-        assert!(matches!(opts.log_level, Some(LogLevel::Debug)));
-        assert_eq!(opts.session_idle_timeout_seconds, Some(120));
-        assert!(opts.enable_remote_sessions);
-    }
-
-    #[test]
-    fn default_transport_values_resolve_without_process_state() {
-        assert!(matches!(
-            resolve_default_transport_value(None).unwrap(),
-            Transport::Stdio
-        ));
-        assert!(matches!(
-            resolve_default_transport_value(Some("stdio")).unwrap(),
-            Transport::Stdio
-        ));
-        assert!(matches!(
-            resolve_default_transport_value(Some("INPROCESS")).unwrap(),
-            Transport::InProcess
-        ));
-        assert!(resolve_default_transport_value(Some("tcp")).is_err());
-    }
-
-    #[test]
-    fn inprocess_rejects_process_scoped_options() {
-        let invalid = [
-            ClientOptions::new().with_cwd("."),
-            ClientOptions::new().with_env([("KEY", "value")]),
-            ClientOptions::new().with_env_remove(["KEY"]),
-            ClientOptions::new().with_telemetry(TelemetryConfig::default()),
-            ClientOptions::new().with_prefix_args(["index.js"]),
-            ClientOptions::new().with_program(CliProgram::Path("copilot".into())),
-            ClientOptions::new().with_extra_args(["--verbose"]),
-        ];
-
-        for options in invalid {
-            assert!(validate_inprocess_options(&options).is_err());
-        }
-    }
-
-    #[test]
-    fn inprocess_allows_typed_runtime_options() {
-        let options = ClientOptions::new()
-            .with_base_directory("state")
-            .with_log_level(LogLevel::Debug)
-            .with_session_idle_timeout_seconds(10)
-            .with_github_token("token")
-            .with_use_logged_in_user(false)
-            .with_enable_remote_sessions(true);
-
-        assert!(validate_inprocess_options(&options).is_ok());
-    }
-
-    #[cfg(not(feature = "bundled-in-process"))]
-    #[tokio::test]
-    async fn inprocess_requires_cargo_feature() {
-        let error = Client::start(ClientOptions::new().with_transport(Transport::InProcess))
-            .await
-            .unwrap_err();
-
-        assert!(error.to_string().contains("bundled-in-process"));
-    }
-
-    #[test]
-    fn is_transport_failure_rejects_other_protocol_errors() {
-        let err = Error::from(ErrorKind::Protocol(ProtocolErrorKind::CliStartupTimeout));
-        assert!(!err.is_transport_failure());
-    }
-
-    #[test]
-    fn build_command_lets_env_remove_strip_injected_token() {
-        let opts = ClientOptions {
-            github_token: Some("secret".to_string()),
-            env_remove: vec![std::ffi::OsString::from("COPILOT_SDK_AUTH_TOKEN")],
-            ..Default::default()
-        };
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        // get_envs() iter yields the latest action per key — None means removed.
-        let action = cmd
-            .as_std()
-            .get_envs()
-            .find(|(k, _)| *k == std::ffi::OsStr::new("COPILOT_SDK_AUTH_TOKEN"))
-            .map(|(_, v)| v);
-        assert_eq!(
-            action,
-            Some(None),
-            "env_remove should win over github_token"
-        );
-    }
-
-    #[test]
-    fn build_command_lets_env_override_injected_token() {
-        let opts = ClientOptions {
-            github_token: Some("from-options".to_string()),
-            env: vec![(
-                std::ffi::OsString::from("COPILOT_SDK_AUTH_TOKEN"),
-                std::ffi::OsString::from("from-env"),
-            )],
-            ..Default::default()
-        };
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        let value = cmd
-            .as_std()
-            .get_envs()
-            .find(|(k, _)| *k == std::ffi::OsStr::new("COPILOT_SDK_AUTH_TOKEN"))
-            .and_then(|(_, v)| v);
-        assert_eq!(value, Some(std::ffi::OsStr::new("from-env")));
-    }
-
-    #[test]
-    fn build_command_injects_github_token_by_default() {
-        let opts = ClientOptions {
-            github_token: Some("just-the-token".to_string()),
-            ..Default::default()
-        };
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        let value = cmd
-            .as_std()
-            .get_envs()
-            .find(|(k, _)| *k == std::ffi::OsStr::new("COPILOT_SDK_AUTH_TOKEN"))
-            .and_then(|(_, v)| v);
-        assert_eq!(value, Some(std::ffi::OsStr::new("just-the-token")));
-    }
-
-    fn env_value<'a>(cmd: &'a tokio::process::Command, key: &str) -> Option<&'a std::ffi::OsStr> {
-        cmd.as_std()
-            .get_envs()
-            .find(|(k, _)| *k == std::ffi::OsStr::new(key))
-            .and_then(|(_, v)| v)
-    }
-
-    #[test]
-    fn telemetry_config_builder_composes() {
-        let cfg = TelemetryConfig::new()
-            .with_otlp_endpoint("http://collector:4318")
-            .with_otlp_protocol(OtlpHttpProtocol::HttpProtobuf)
-            .with_file_path(PathBuf::from("/var/log/copilot.jsonl"))
-            .with_exporter_type(OtelExporterType::OtlpHttp)
-            .with_source_name("my-app")
-            .with_capture_content(true);
-
-        assert_eq!(cfg.otlp_endpoint.as_deref(), Some("http://collector:4318"));
-        assert_eq!(cfg.otlp_protocol, Some(OtlpHttpProtocol::HttpProtobuf));
-        assert_eq!(
-            cfg.file_path.as_deref(),
-            Some(Path::new("/var/log/copilot.jsonl")),
-        );
-        assert_eq!(cfg.exporter_type, Some(OtelExporterType::OtlpHttp));
-        assert_eq!(cfg.source_name.as_deref(), Some("my-app"));
-        assert_eq!(cfg.capture_content, Some(true));
-        assert!(!cfg.is_empty());
-        assert!(TelemetryConfig::new().is_empty());
-    }
-
-    #[test]
-    fn otlp_http_protocol_serde_matches_env_value() {
-        for (protocol, wire) in [
-            (OtlpHttpProtocol::HttpJson, "http/json"),
-            (OtlpHttpProtocol::HttpProtobuf, "http/protobuf"),
-        ] {
-            assert_eq!(protocol.as_str(), wire);
-
-            let serialized = serde_json::to_string(&protocol).unwrap();
-            assert_eq!(serialized, format!("\"{wire}\""));
-
-            let deserialized: OtlpHttpProtocol = serde_json::from_str(&serialized).unwrap();
-            assert_eq!(deserialized, protocol);
-        }
-    }
-
-    #[test]
-    fn build_command_sets_otel_env_when_telemetry_enabled() {
-        let opts = ClientOptions {
-            telemetry: Some(TelemetryConfig {
-                otlp_endpoint: Some("http://collector:4318".to_string()),
-                otlp_protocol: Some(OtlpHttpProtocol::HttpProtobuf),
-                file_path: Some(PathBuf::from("/var/log/copilot.jsonl")),
-                exporter_type: Some(OtelExporterType::OtlpHttp),
-                source_name: Some("my-app".to_string()),
-                capture_content: Some(true),
-            }),
-            ..Default::default()
-        };
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        assert_eq!(
-            env_value(&cmd, "COPILOT_OTEL_ENABLED"),
-            Some(std::ffi::OsStr::new("true")),
-        );
-        assert_eq!(
-            env_value(&cmd, "OTEL_EXPORTER_OTLP_ENDPOINT"),
-            Some(std::ffi::OsStr::new("http://collector:4318")),
-        );
-        assert_eq!(
-            env_value(&cmd, "OTEL_EXPORTER_OTLP_PROTOCOL"),
-            Some(std::ffi::OsStr::new("http/protobuf")),
-        );
-        assert_eq!(
-            env_value(&cmd, "COPILOT_OTEL_FILE_EXPORTER_PATH"),
-            Some(std::ffi::OsStr::new("/var/log/copilot.jsonl")),
-        );
-        assert_eq!(
-            env_value(&cmd, "COPILOT_OTEL_EXPORTER_TYPE"),
-            Some(std::ffi::OsStr::new("otlp-http")),
-        );
-        assert_eq!(
-            env_value(&cmd, "COPILOT_OTEL_SOURCE_NAME"),
-            Some(std::ffi::OsStr::new("my-app")),
-        );
-        assert_eq!(
-            env_value(&cmd, "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"),
-            Some(std::ffi::OsStr::new("true")),
-        );
-    }
-
-    #[test]
-    fn build_command_omits_otel_env_when_telemetry_none() {
-        let opts = ClientOptions::default();
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        for key in [
-            "COPILOT_OTEL_ENABLED",
-            "OTEL_EXPORTER_OTLP_ENDPOINT",
-            "OTEL_EXPORTER_OTLP_PROTOCOL",
-            "COPILOT_OTEL_FILE_EXPORTER_PATH",
-            "COPILOT_OTEL_EXPORTER_TYPE",
-            "COPILOT_OTEL_SOURCE_NAME",
-            "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
-        ] {
-            assert!(
-                env_value(&cmd, key).is_none(),
-                "expected {key} to be unset when telemetry is None",
-            );
-        }
-    }
-
-    #[test]
-    fn build_command_omits_unset_telemetry_fields() {
-        let opts = ClientOptions {
-            telemetry: Some(TelemetryConfig {
-                otlp_endpoint: Some("http://collector:4318".to_string()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        // The one set field plus the implicit enabled flag should propagate.
-        assert_eq!(
-            env_value(&cmd, "COPILOT_OTEL_ENABLED"),
-            Some(std::ffi::OsStr::new("true")),
-        );
-        assert_eq!(
-            env_value(&cmd, "OTEL_EXPORTER_OTLP_ENDPOINT"),
-            Some(std::ffi::OsStr::new("http://collector:4318")),
-        );
-        // None of the other fields should leak as env vars.
-        for key in [
-            "OTEL_EXPORTER_OTLP_PROTOCOL",
-            "COPILOT_OTEL_FILE_EXPORTER_PATH",
-            "COPILOT_OTEL_EXPORTER_TYPE",
-            "COPILOT_OTEL_SOURCE_NAME",
-            "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
-        ] {
-            assert!(env_value(&cmd, key).is_none(), "{key} should be unset");
-        }
-    }
-
-    #[test]
-    fn build_command_lets_user_env_override_telemetry() {
-        let opts = ClientOptions {
-            telemetry: Some(TelemetryConfig {
-                otlp_endpoint: Some("http://from-config:4318".to_string()),
-                ..Default::default()
-            }),
-            env: vec![(
-                std::ffi::OsString::from("OTEL_EXPORTER_OTLP_ENDPOINT"),
-                std::ffi::OsString::from("http://from-user-env:4318"),
-            )],
-            ..Default::default()
-        };
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        assert_eq!(
-            env_value(&cmd, "OTEL_EXPORTER_OTLP_ENDPOINT"),
-            Some(std::ffi::OsStr::new("http://from-user-env:4318")),
-            "user-supplied options.env should override telemetry config",
-        );
-    }
-
-    #[test]
-    fn build_command_sets_copilot_home_env_when_configured() {
-        let opts = ClientOptions::new().with_base_directory(PathBuf::from("/custom/copilot"));
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        assert_eq!(
-            env_value(&cmd, "COPILOT_HOME"),
-            Some(std::ffi::OsStr::new("/custom/copilot")),
-        );
-
-        let opts = ClientOptions::default();
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        assert!(env_value(&cmd, "COPILOT_HOME").is_none());
-    }
-
-    #[test]
-    fn build_command_sets_connection_token_env_when_configured() {
-        let opts = ClientOptions::new().with_transport(Transport::Tcp {
-            port: 0,
-            connection_token: Some("secret-token".to_string()),
-        });
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        assert_eq!(
-            env_value(&cmd, "COPILOT_CONNECTION_TOKEN"),
-            Some(std::ffi::OsStr::new("secret-token")),
-        );
-
-        let opts = ClientOptions::default();
-        let cmd = Client::build_command(Path::new("/bin/echo"), &opts, Path::new("/tmp"));
-        assert!(env_value(&cmd, "COPILOT_CONNECTION_TOKEN").is_none());
-    }
-
-    #[tokio::test]
-    async fn start_rejects_empty_connection_token() {
-        let opts = ClientOptions::new()
-            .with_transport(Transport::Tcp {
-                port: 0,
-                connection_token: Some(String::new()),
-            })
-            .with_program(CliProgram::Path(PathBuf::from("/bin/echo")));
-        let err = Client::start(opts).await.unwrap_err();
-        assert!(
-            matches!(err.kind(), ErrorKind::InvalidConfig),
-            "got {err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn start_rejects_empty_external_connection_token() {
-        let opts = ClientOptions::new()
-            .with_transport(Transport::External {
-                host: "127.0.0.1".to_string(),
-                port: 1,
-                connection_token: Some(String::new()),
-            })
-            .with_program(CliProgram::Path(PathBuf::from("/bin/echo")));
-        let err = Client::start(opts).await.unwrap_err();
-        assert!(
-            matches!(err.kind(), ErrorKind::InvalidConfig),
-            "got {err:?}"
-        );
-    }
-
-    #[test]
-    fn telemetry_config_capture_content_serializes_as_lowercase_bool() {
-        let opts_true = ClientOptions {
-            telemetry: Some(TelemetryConfig {
-                capture_content: Some(true),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let opts_false = ClientOptions {
-            telemetry: Some(TelemetryConfig {
-                capture_content: Some(false),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let cmd_true = Client::build_command(Path::new("/bin/echo"), &opts_true, Path::new("/tmp"));
-        let cmd_false =
-            Client::build_command(Path::new("/bin/echo"), &opts_false, Path::new("/tmp"));
-        assert_eq!(
-            env_value(
-                &cmd_true,
-                "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
-            ),
-            Some(std::ffi::OsStr::new("true")),
-        );
-        assert_eq!(
-            env_value(
-                &cmd_false,
-                "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
-            ),
-            Some(std::ffi::OsStr::new("false")),
-        );
-    }
-
-    #[test]
-    fn session_idle_timeout_args_are_omitted_by_default() {
-        let opts = ClientOptions::default();
-        assert!(Client::session_idle_timeout_args(&opts).is_empty());
-    }
-
-    #[test]
-    fn session_idle_timeout_args_omitted_for_zero() {
-        let opts = ClientOptions {
-            session_idle_timeout_seconds: Some(0),
-            ..Default::default()
-        };
-        assert!(Client::session_idle_timeout_args(&opts).is_empty());
-    }
-
-    #[test]
-    fn session_idle_timeout_args_emit_flag_for_positive_value() {
-        let opts = ClientOptions {
-            session_idle_timeout_seconds: Some(300),
-            ..Default::default()
-        };
-        assert_eq!(
-            Client::session_idle_timeout_args(&opts),
-            vec!["--session-idle-timeout".to_string(), "300".to_string()]
-        );
-    }
-
-    #[test]
-    fn remote_args_omitted_by_default() {
-        let opts = ClientOptions::default();
-        assert!(Client::remote_args(&opts).is_empty());
-    }
-
-    #[test]
-    fn remote_args_emit_flag_when_enabled() {
-        let opts = ClientOptions {
-            enable_remote_sessions: true,
-            ..Default::default()
-        };
-        assert_eq!(Client::remote_args(&opts), vec!["--remote".to_string()]);
-    }
-
-    #[test]
-    fn log_level_args_omitted_when_unset() {
-        let opts = ClientOptions::default();
-        assert!(opts.log_level.is_none());
-        assert!(
-            Client::log_level_args(&opts).is_empty(),
-            "with no caller-supplied log_level the SDK must not pass --log-level"
-        );
-    }
-
-    #[test]
-    fn log_level_args_emit_flag_when_set() {
-        let opts = ClientOptions::default().with_log_level(LogLevel::Debug);
-        assert_eq!(Client::log_level_args(&opts), vec!["--log-level", "debug"]);
-    }
-
-    #[test]
-    fn log_level_str_round_trips() {
-        for level in [
-            LogLevel::None,
-            LogLevel::Error,
-            LogLevel::Warning,
-            LogLevel::Info,
-            LogLevel::Debug,
-            LogLevel::All,
-        ] {
-            let s = level.as_str();
-            let json = serde_json::to_string(&level).unwrap();
-            assert_eq!(json, format!("\"{s}\""));
-            let parsed: LogLevel = serde_json::from_str(&json).unwrap();
-            assert_eq!(parsed, level);
-        }
-    }
-
-    #[test]
-    fn client_options_debug_redacts_handler() {
-        struct StubHandler;
-        #[async_trait]
-        impl ListModelsHandler for StubHandler {
-            async fn list_models(&self) -> Result<Vec<Model>> {
-                Ok(vec![])
-            }
-        }
-        let opts = ClientOptions {
-            on_list_models: Some(Arc::new(StubHandler)),
-            github_token: Some("secret-token".into()),
-            ..Default::default()
-        };
-        let debug = format!("{opts:?}");
-        assert!(debug.contains("on_list_models: Some(\"<set>\")"));
-        assert!(debug.contains("github_token: Some(\"<redacted>\")"));
-        assert!(!debug.contains("secret-token"));
-    }
-
-    #[tokio::test]
-    async fn list_models_uses_on_list_models_handler_when_set() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        struct CountingHandler {
-            calls: Arc<AtomicUsize>,
-            models: Vec<Model>,
-        }
-        #[async_trait]
-        impl ListModelsHandler for CountingHandler {
-            async fn list_models(&self) -> Result<Vec<Model>> {
-                self.calls.fetch_add(1, Ordering::SeqCst);
-                Ok(self.models.clone())
-            }
-        }
-
-        let calls = Arc::new(AtomicUsize::new(0));
-        let model = Model {
-            id: "byok-gpt-4".into(),
-            name: "BYOK GPT-4".into(),
-            ..Default::default()
-        };
-        let handler: Arc<dyn ListModelsHandler> = Arc::new(CountingHandler {
-            calls: Arc::clone(&calls),
-            models: vec![model.clone()],
-        });
-
-        let client = client_with_list_models_handler(handler);
-
-        let result = client.list_models().await.unwrap();
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].id, "byok-gpt-4");
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
-    async fn list_models_serializes_concurrent_cache_misses() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        struct SlowCountingHandler {
-            calls: Arc<AtomicUsize>,
-            models: Vec<Model>,
-        }
-        #[async_trait]
-        impl ListModelsHandler for SlowCountingHandler {
-            async fn list_models(&self) -> Result<Vec<Model>> {
-                self.calls.fetch_add(1, Ordering::SeqCst);
-                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-                Ok(self.models.clone())
-            }
-        }
-
-        let calls = Arc::new(AtomicUsize::new(0));
-        let model = Model {
-            id: "single-flight-model".into(),
-            name: "Single Flight Model".into(),
-            ..Default::default()
-        };
-        let handler: Arc<dyn ListModelsHandler> = Arc::new(SlowCountingHandler {
-            calls: Arc::clone(&calls),
-            models: vec![model],
-        });
-        let client = client_with_list_models_handler(handler);
-
-        let (first, second) = tokio::join!(client.list_models(), client.list_models());
-        assert_eq!(first.unwrap()[0].id, "single-flight-model");
-        assert_eq!(second.unwrap()[0].id, "single-flight-model");
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
-    async fn cancelled_resume_session_unregisters_pending_session() {
-        let (client_write, _server_read) = tokio::io::duplex(8192);
-        let (_server_write, client_read) = tokio::io::duplex(8192);
-        let client = Client::from_streams(client_read, client_write, std::env::temp_dir()).unwrap();
-        assert!(client.startup_timings().is_none());
-        let session_id = SessionId::new("resume-cancel-test");
-        let handle = tokio::spawn({
-            let client = client.clone();
-            async move {
-                client
-                    .resume_session(ResumeSessionConfig::new(session_id))
-                    .await
-            }
-        });
-
-        wait_for_pending_session_registration(&client).await;
-        handle.abort();
-        let _ = handle.await;
-
-        assert!(client.inner.router.session_ids().is_empty());
-        client.force_stop();
-    }
-
-    fn client_with_list_models_handler(handler: Arc<dyn ListModelsHandler>) -> Client {
-        Client {
-            inner: Arc::new(ClientInner {
-                child: parking_lot::Mutex::new(None),
-                #[cfg(feature = "bundled-in-process")]
-                ffi_host: parking_lot::Mutex::new(None),
-                rpc: {
-                    let (req_tx, _req_rx) = mpsc::unbounded_channel();
-                    let (notif_tx, _notif_rx) = broadcast::channel(16);
-                    let (read_pipe, _write_pipe) = tokio::io::duplex(64);
-                    let (_unused_read, write_pipe) = tokio::io::duplex(64);
-                    JsonRpcClient::new(write_pipe, read_pipe, notif_tx, req_tx)
-                },
-                cwd: PathBuf::from("."),
-                request_rx: parking_lot::Mutex::new(None),
-                notification_tx: broadcast::channel(16).0,
-                router: router::SessionRouter::new(),
-                negotiated_protocol_version: OnceLock::new(),
-                state: parking_lot::Mutex::new(ConnectionState::Connected),
-                lifecycle_tx: broadcast::channel(16).0,
-                on_list_models: Some(handler),
-                models_cache: parking_lot::Mutex::new(Arc::new(tokio::sync::OnceCell::new())),
-                session_fs_configured: false,
-                session_fs_sqlite_declared: false,
-                llm_inference: OnceLock::new(),
-                on_github_telemetry: None,
-                on_get_trace_context: None,
-                effective_connection_token: None,
-                mode: ClientMode::default(),
-                startup_timings: OnceLock::new(),
-            }),
-        }
-    }
-
-    async fn wait_for_pending_session_registration(client: &Client) {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
-        while client.inner.router.session_ids().is_empty() {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "session was not registered"
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    }
-}
+#[cfg(all(test, feature = "local-runtime"))]
+mod auth_owner_transport_tests;

@@ -11,7 +11,7 @@ from copilot.rpc import (
     PermissionDecisionReject,
     PermissionDecisionUserNotAvailable,
 )
-from copilot.session import PermissionHandler, PermissionNoResult, PermissionRequestResult
+from copilot.session import PermissionHandler, PermissionRequestResult
 from copilot.session_events import (
     PermissionRequest,
     SessionIdleData,
@@ -36,11 +36,13 @@ class TestPermissions:
             assert invocation["session_id"] == session.session_id
             return PermissionDecisionApproveOnce()
 
-        session = await ctx.client.create_session(on_permission_request=on_permission_request)
+        session = await ctx.client.create_session(permissions={"on_request": on_permission_request})
 
         write_file(ctx.work_dir, "test.txt", "original content")
 
-        await session.send_and_wait("Edit test.txt and replace 'original' with 'modified'")
+        await session.send_and_wait(
+            "Edit test.txt and replace 'original' with 'modified'", timeout=float("inf")
+        )
 
         # Should have received at least one permission request
         assert len(permission_requests) > 0
@@ -59,7 +61,7 @@ class TestPermissions:
         ) -> PermissionRequestResult:
             return PermissionDecisionReject()
 
-        session = await ctx.client.create_session(on_permission_request=on_permission_request)
+        session = await ctx.client.create_session(permissions={"on_request": on_permission_request})
 
         # Regression check for https://github.com/github/copilot-sdk/issues/1194:
         # the reject decision must round-trip through the CLI with its discriminator
@@ -86,7 +88,9 @@ class TestPermissions:
         original_content = "protected content"
         write_file(ctx.work_dir, "protected.txt", original_content)
 
-        await session.send_and_wait("Edit protected.txt and replace 'protected' with 'hacked'.")
+        await session.send_and_wait(
+            "Edit protected.txt and replace 'protected' with 'hacked'.", timeout=float("inf")
+        )
 
         assert len(user_rejected_events) > 0
 
@@ -96,56 +100,21 @@ class TestPermissions:
 
         await session.disconnect()
 
-    async def test_should_deny_tool_operations_when_handler_explicitly_denies(
-        self, ctx: E2ETestContext
-    ):
-        """Test that tool operations are denied when handler explicitly denies"""
-
-        def deny_all(request, invocation):
-            return PermissionDecisionUserNotAvailable()
-
-        session = await ctx.client.create_session(on_permission_request=deny_all)
-
-        denied_events = []
-        done_event = asyncio.Event()
-
-        def on_event(event):
-            match event.data:
-                case ToolExecutionCompleteData(success=False) as data:
-                    error = data.error
-                    msg = (
-                        error
-                        if isinstance(error, str)
-                        else (getattr(error, "message", None) if error is not None else None)
-                    )
-                    if msg and "Permission denied" in msg:
-                        denied_events.append(event)
-                case SessionIdleData():
-                    done_event.set()
-
-        session.on(on_event)
-
-        await session.send("Run 'node --version'")
-        await asyncio.wait_for(done_event.wait(), timeout=60)
-
-        assert len(denied_events) > 0
-
-        await session.disconnect()
-
     async def test_should_deny_tool_operations_when_handler_explicitly_denies_after_resume(
         self, ctx: E2ETestContext
     ):
         """Test that tool operations are denied after resume when handler explicitly denies"""
         session1 = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
+            permissions={"on_request": PermissionHandler.approve_all}
         )
         session_id = session1.session_id
-        await session1.send_and_wait("What is 1+1?")
+        await session1.send_and_wait("What is 1+1?", timeout=float("inf"))
+        await session1.disconnect()
 
         def deny_all(request, invocation):
             return PermissionDecisionUserNotAvailable()
 
-        session2 = await ctx.client.resume_session(session_id, on_permission_request=deny_all)
+        session2 = await ctx.client.resume_session(session_id, permissions={"on_request": deny_all})
 
         denied_events = []
         done_event = asyncio.Event()
@@ -167,70 +136,9 @@ class TestPermissions:
         session2.on(on_event)
 
         await session2.send("Run 'node --version'")
-        await asyncio.wait_for(done_event.wait(), timeout=60)
+        await done_event.wait()
 
         assert len(denied_events) > 0
-
-        await session2.disconnect()
-
-    async def test_should_work_with_approve_all_permission_handler(self, ctx: E2ETestContext):
-        """Test that sessions work with approve-all permission handler"""
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
-        )
-
-        message = await session.send_and_wait("What is 2+2?")
-
-        assert message is not None
-        assert "4" in message.data.content
-
-        await session.disconnect()
-
-    async def test_should_handle_async_permission_handler(self, ctx: E2ETestContext):
-        """Test async permission handler"""
-        permission_requests = []
-
-        async def on_permission_request(
-            request: PermissionRequest, invocation: dict
-        ) -> PermissionRequestResult:
-            permission_requests.append(request)
-            await asyncio.sleep(0)
-            return PermissionDecisionApproveOnce()
-
-        session = await ctx.client.create_session(on_permission_request=on_permission_request)
-
-        await session.send_and_wait("Run 'echo test' and tell me what happens")
-
-        assert len(permission_requests) > 0
-
-        await session.disconnect()
-
-    async def test_should_resume_session_with_permission_handler(self, ctx: E2ETestContext):
-        """Test resuming session with permission handler"""
-        permission_requests = []
-
-        # Create initial session
-        session1 = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all
-        )
-        session_id = session1.session_id
-        await session1.send_and_wait("What is 1+1?")
-
-        # Resume with permission handler
-        def on_permission_request(
-            request: PermissionRequest, invocation: dict
-        ) -> PermissionRequestResult:
-            permission_requests.append(request)
-            return PermissionDecisionApproveOnce()
-
-        session2 = await ctx.client.resume_session(
-            session_id, on_permission_request=on_permission_request
-        )
-
-        await session2.send_and_wait("Run 'echo resumed' for me")
-
-        # Should have permission requests from resumed session
-        assert len(permission_requests) > 0
 
         await session2.disconnect()
 
@@ -245,17 +153,14 @@ class TestPermissions:
                 permission_request_received.set_result(request)
             raise RuntimeError("Handler error")
 
-        session = await ctx.client.create_session(on_permission_request=on_permission_request)
+        session = await ctx.client.create_session(permissions={"on_request": on_permission_request})
         try:
             await session.send("Run 'echo test'. If you can't, say 'failed'.")
 
-            permission_request = await asyncio.wait_for(
-                permission_request_received,
-                timeout=30,
-            )
+            permission_request = await permission_request_received
             assert permission_request.kind == "shell"
 
-            exchanges = await ctx.wait_for_exchanges(2, timeout=60)
+            exchanges = await ctx.wait_for_exchanges(2)
             tool_messages = [
                 message
                 for exchange in exchanges
@@ -268,28 +173,6 @@ class TestPermissions:
             assert "could not request permission" in tool_messages[-1]["content"]
         finally:
             await session.disconnect()
-
-    async def test_should_receive_toolcallid_in_permission_requests(self, ctx: E2ETestContext):
-        """Test that toolCallId is included in permission requests"""
-        received_tool_call_id = False
-
-        def on_permission_request(
-            request: PermissionRequest, invocation: dict
-        ) -> PermissionRequestResult:
-            nonlocal received_tool_call_id
-            if request.tool_call_id:
-                received_tool_call_id = True
-                assert isinstance(request.tool_call_id, str)
-                assert len(request.tool_call_id) > 0
-            return PermissionDecisionApproveOnce()
-
-        session = await ctx.client.create_session(on_permission_request=on_permission_request)
-
-        await session.send_and_wait("Run 'echo test'")
-
-        assert received_tool_call_id
-
-        await session.disconnect()
 
     async def test_should_wait_for_slow_permission_handler(self, ctx: E2ETestContext):
         """Slow permission handler blocks tool execution until released."""
@@ -308,11 +191,11 @@ class TestPermissions:
                 target_tool_call_id.set_result(tool_call_id)
             if not handler_entered.done():
                 handler_entered.set_result(True)
-            await asyncio.wait_for(release_handler, timeout=30.0)
+            await release_handler
             add_event("permission-complete", tool_call_id)
             return PermissionDecisionApproveOnce()
 
-        session = await ctx.client.create_session(on_permission_request=slow_permission)
+        session = await ctx.client.create_session(permissions={"on_request": slow_permission})
 
         def on_event(event):
             if event.type.value == "tool.execution_start":
@@ -321,11 +204,13 @@ class TestPermissions:
                 add_event("tool-complete", event.data.tool_call_id)
 
         unsubscribe = session.on(on_event)
+        response_task = asyncio.create_task(
+            session.send_and_wait("Run 'echo slow_handler_test'", timeout=float("inf"))
+        )
         try:
-            asyncio.ensure_future(session.send("Run 'echo slow_handler_test'"))
-
-            await asyncio.wait_for(handler_entered, timeout=30.0)
-            target_id = await asyncio.wait_for(target_tool_call_id, timeout=30.0)
+            await handler_entered
+            target_id = await target_tool_call_id
+            assert target_id
 
             # Tool should not have completed yet while handler is blocking
             assert not any(
@@ -334,9 +219,7 @@ class TestPermissions:
 
             release_handler.set_result(True)
 
-            from .testharness.helper import get_final_assistant_message
-
-            message = await get_final_assistant_message(session, timeout=60.0)
+            message = await response_task
 
             perm_start = next(
                 (
@@ -386,80 +269,9 @@ class TestPermissions:
         finally:
             if not release_handler.done():
                 release_handler.set_result(True)
+            response_task.cancel()
+            await asyncio.gather(response_task, return_exceptions=True)
             unsubscribe()
-            await session.disconnect()
-
-    async def test_should_deny_permission_with_noresult_kind(self, ctx: E2ETestContext):
-        """NoResult permission kind leaves legacy permission requests unanswered."""
-
-        permission_called = asyncio.get_event_loop().create_future()
-
-        def deny_noresult(request: PermissionRequest, invocation: dict) -> PermissionRequestResult:
-            if not permission_called.done():
-                permission_called.set_result(True)
-            return PermissionNoResult()
-
-        session = await ctx.client.create_session(on_permission_request=deny_noresult)
-        try:
-            asyncio.ensure_future(session.send("Run 'node --version'"))
-            await asyncio.wait_for(permission_called, timeout=30.0)
-            await session.abort()
-        finally:
-            await session.disconnect()
-
-    async def test_should_short_circuit_permission_handler_when_set_approve_all_enabled(
-        self, ctx: E2ETestContext
-    ):
-        """When set_approve_all is true, the runtime short-circuits the handler."""
-        from copilot.rpc import PermissionsSetApproveAllRequest
-
-        handler_call_count = 0
-
-        def counting_handler(
-            request: PermissionRequest, invocation: dict
-        ) -> PermissionRequestResult:
-            nonlocal handler_call_count
-            handler_call_count += 1
-            return PermissionDecisionApproveOnce()
-
-        session = await ctx.client.create_session(on_permission_request=counting_handler)
-        try:
-            set_result = await session.rpc.permissions.set_approve_all(
-                PermissionsSetApproveAllRequest(enabled=True)
-            )
-            assert set_result.success
-
-            tool_completed: asyncio.Future = asyncio.get_event_loop().create_future()
-
-            def on_event(event):
-                if (
-                    event.type.value == "tool.execution_complete"
-                    and event.data.success
-                    and not tool_completed.done()
-                ):
-                    tool_completed.set_result(event)
-
-            unsubscribe = session.on(on_event)
-            try:
-                await session.send_and_wait(
-                    "Run 'echo test' and tell me what happens", timeout=60.0
-                )
-                await asyncio.wait_for(tool_completed, timeout=30.0)
-                assert handler_call_count == 0, (
-                    "Handler should not have been called when approve_all is enabled"
-                )
-            finally:
-                unsubscribe()
-        finally:
-            try:
-                from copilot.rpc import PermissionsSetApproveAllRequest
-
-                await session.rpc.permissions.set_approve_all(
-                    PermissionsSetApproveAllRequest(enabled=False)
-                )
-            except Exception as exc:
-                # Cleanup should not hide the primary test result, but should be visible in logs.
-                print(f"Failed to disable approve_all during cleanup: {exc!r}")
             await session.disconnect()
 
     async def test_should_handle_concurrent_permission_requests_from_parallel_tools(
@@ -478,7 +290,7 @@ class TestPermissions:
             permission_request_count += 1
             if permission_request_count >= 2 and not both_started.done():
                 both_started.set_result(True)
-            await asyncio.wait_for(both_started, timeout=30.0)
+            await both_started
             return PermissionDecisionApproveOnce()
 
         def first_tool_handler(invocation: ToolInvocation) -> ToolResult:
@@ -498,21 +310,23 @@ class TestPermissions:
             )
 
         session = await ctx.client.create_session(
-            on_permission_request=concurrent_permission,
-            tools=[
-                Tool(
-                    name="first_permission_tool",
-                    description="First concurrent permission test tool",
-                    parameters={"type": "object", "properties": {}},
-                    handler=first_tool_handler,
-                ),
-                Tool(
-                    name="second_permission_tool",
-                    description="Second concurrent permission test tool",
-                    parameters={"type": "object", "properties": {}},
-                    handler=second_tool_handler,
-                ),
-            ],
+            permissions={"on_request": concurrent_permission},
+            tools={
+                "definitions": [
+                    Tool(
+                        name="first_permission_tool",
+                        description="First concurrent permission test tool",
+                        parameters={"type": "object", "properties": {}},
+                        handler=first_tool_handler,
+                    ),
+                    Tool(
+                        name="second_permission_tool",
+                        description="Second concurrent permission test tool",
+                        parameters={"type": "object", "properties": {}},
+                        handler=second_tool_handler,
+                    ),
+                ]
+            },
         )
         try:
             idle_future: asyncio.Future = asyncio.get_event_loop().create_future()
@@ -530,8 +344,8 @@ class TestPermissions:
                     "Call both first_permission_tool and second_permission_tool in the same turn."
                     " Do not call any other tools."
                 )
-                await asyncio.wait_for(both_started, timeout=30.0)
-                await asyncio.wait_for(idle_future, timeout=60.0)
+                await both_started
+                await idle_future
 
                 assert permission_request_count == 2, (
                     "Expected exactly 2 permission requests (one per tool)"

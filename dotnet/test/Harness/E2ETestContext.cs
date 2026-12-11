@@ -3,31 +3,39 @@
  *--------------------------------------------------------------------------------------------*/
 
 using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using Microsoft.Copilot.Rpc;
+using Environment = System.Environment;
 
-namespace GitHub.Copilot.Test.Harness;
+namespace Microsoft.Copilot.Test.Harness;
 
 public sealed class E2ETestContext : IAsyncDisposable
 {
     private const string DefaultGitHubToken = "fake-token-for-e2e-tests";
     private static readonly TimeSpan s_gracefulClientStopTimeout = TimeSpan.FromSeconds(30);
+    private static readonly ConcurrentDictionary<string, Lazy<string>> s_preparedCliPaths = new(StringComparer.Ordinal);
 
     public string HomeDir { get; }
     public string WorkDir { get; }
-    public string ProxyUrl { get; }
+    public string ProxyUrl { get; private set; }
     internal static bool UsesInProcessTransport => IsInProcess(null);
 
     /// <summary>Optional logger injected by tests; applied to all clients created via <see cref="CreateClient"/>.</summary>
     public ILogger? Logger { get; set; }
+    public bool DiagnosticsEnabled { get; set; }
 
     private readonly ReplayProxy _proxy;
     private readonly string _repoRoot;
+    private readonly Lazy<string> _cliPath;
     private readonly object _clientsLock = new();
     private readonly List<CopilotClient> _persistentClients = [];
     private readonly List<CopilotClient> _transientClients = [];
+    private readonly List<CopilotSession> _testSessions = [];
+    private readonly Dictionary<CopilotClient, string> _extensionSdkPaths = [];
+    private readonly Dictionary<CopilotClient, string> _inProcessWorkingDirectories = [];
 
     private E2ETestContext(string homeDir, string workDir, string proxyUrl, ReplayProxy proxy, string repoRoot)
     {
@@ -36,32 +44,55 @@ public sealed class E2ETestContext : IAsyncDisposable
         ProxyUrl = proxyUrl;
         _proxy = proxy;
         _repoRoot = repoRoot;
+        _cliPath = GetCachedCliPath(repoRoot, "--print-path");
     }
 
-    public static async Task<E2ETestContext> CreateAsync()
+    public static Task<E2ETestContext> CreateAsync() => CreateAsync(
+        new ReplayProxy(),
+        Path.Combine(Path.GetTempPath(), $"copilot-test-config-{Guid.NewGuid()}"),
+        Path.Combine(Path.GetTempPath(), $"copilot-test-work-{Guid.NewGuid()}"));
+
+    internal static async Task<E2ETestContext> CreateAsync(ReplayProxy proxy, string homeDir, string workDir)
     {
         var repoRoot = FindRepoRoot();
-
-        var homeDir = Path.Combine(Path.GetTempPath(), $"copilot-test-config-{Guid.NewGuid()}");
-        var workDir = Path.Combine(Path.GetTempPath(), $"copilot-test-work-{Guid.NewGuid()}");
-
-        Directory.CreateDirectory(homeDir);
-        Directory.CreateDirectory(workDir);
 
         // Resolve symlinks (e.g., macOS /var -> /private/var) so paths
         // match what spawned subprocesses see when they resolve their cwd.
         homeDir = ResolveSymlinks(homeDir);
         workDir = ResolveSymlinks(workDir);
 
-        var proxy = new ReplayProxy();
-        var proxyUrl = await proxy.StartAsync();
-        await proxy.SetCopilotUserByTokenAsync(DefaultGitHubToken, new CopilotUserConfig(
-            Login: "e2e-test-user",
-            CopilotPlan: "individual_pro",
-            Endpoints: new CopilotUserEndpoints(Api: proxyUrl, Telemetry: "https://localhost:1/telemetry"),
-            AnalyticsTrackingId: "e2e-test-tracking-id"));
+        var context = new E2ETestContext(homeDir, workDir, string.Empty, proxy, repoRoot);
+        try
+        {
+            Directory.CreateDirectory(homeDir);
+            Directory.CreateDirectory(workDir);
 
-        return new E2ETestContext(homeDir, workDir, proxyUrl, proxy, repoRoot);
+            context.ProxyUrl = await proxy.StartAsync();
+            // Early runtime requests need a valid replay state before a test is configured.
+            await proxy.ConfigureAsync(
+                Path.Combine(workDir, "__unconfigured__.yaml"),
+                workDir,
+                "capi");
+            await proxy.SetCopilotUserByTokenAsync(DefaultGitHubToken, new CopilotUserConfig(
+                Login: "e2e-test-user",
+                CopilotPlan: "individual_pro",
+                Endpoints: new CopilotUserEndpoints(Api: context.ProxyUrl, Telemetry: context.ProxyUrl),
+                AnalyticsTrackingId: "e2e-test-tracking-id", Id: 12345));
+
+            return context;
+        }
+        catch (Exception startupError)
+        {
+            try
+            {
+                await context.DisposeAsync();
+            }
+            catch (Exception cleanupError)
+            {
+                throw new AggregateException(startupError, cleanupError);
+            }
+            throw;
+        }
     }
 
     /// <summary>
@@ -138,49 +169,57 @@ public sealed class E2ETestContext : IAsyncDisposable
         throw new InvalidOperationException("Could not find repository root");
     }
 
-    private static string GetCliPath(string repoRoot)
+    private string GetCliPath()
+        => _cliPath.Value;
+
+    private static Lazy<string> GetCachedCliPath(string repoRoot, string option)
+    {
+        var envPath = Environment.GetEnvironmentVariable("COPILOT_CLI_PATH");
+        var cacheKey = $"{repoRoot}\0{option}\0{envPath}";
+        return s_preparedCliPaths.GetOrAdd(
+            cacheKey,
+            _ => new Lazy<string>(
+                () => PrepareCliPath(repoRoot, option),
+                LazyThreadSafetyMode.ExecutionAndPublication));
+    }
+
+    private static string PrepareCliPath(string repoRoot, string option)
     {
         var envPath = Environment.GetEnvironmentVariable("COPILOT_CLI_PATH");
         if (!string.IsNullOrEmpty(envPath)) return envPath;
 
-        // As of CLI 1.0.64-1 the @github/copilot package is a thin loader; the
-        // runnable index.js ships in the installed platform package.
-        var githubModules = Path.Join(repoRoot, "nodejs", "node_modules", "@github");
-        var packagePrefix = GetCliPackagePrefix();
-        var candidates = Directory.Exists(githubModules)
-            ? Directory.EnumerateDirectories(githubModules, $"{packagePrefix}-*", SearchOption.TopDirectoryOnly)
-                .Select(directory => Path.Join(directory, "index.js"))
-                .Where(File.Exists)
-                .ToArray()
-            : [];
-
-        return candidates.Length switch
+        var startInfo = new ProcessStartInfo
         {
-            1 => candidates[0],
-            0 => throw new InvalidOperationException(
-                $"CLI package matching '{packagePrefix}-*' not found under {githubModules}. " +
-                "Run 'npm install' in the nodejs directory first."),
-            _ => throw new InvalidOperationException(
-                $"Multiple CLI packages matching '{packagePrefix}-*' found under {githubModules}: " +
-                string.Join(", ", candidates.Select(Path.GetDirectoryName))),
+            FileName = "node",
+            WorkingDirectory = Path.Join(repoRoot, "nodejs"),
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            Arguments = $"node_modules/tsx/dist/cli.mjs scripts/prepare-runtime.ts {option}",
         };
+
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Failed to start Node.js runtime preparation.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        var output = stdout.GetAwaiter().GetResult();
+        var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var cliPath = lines.Length == 0 ? string.Empty : lines[^1].Trim();
+        var error = stderr.GetAwaiter().GetResult().Trim();
+        if (process.ExitCode != 0 || string.IsNullOrEmpty(cliPath))
+            throw new InvalidOperationException(
+                $"Failed to prepare the pinned Copilot CLI: {error}");
+        if (!File.Exists(cliPath))
+            throw new InvalidOperationException(
+                $"Pinned Copilot CLI was not created at {cliPath}.");
+        return cliPath;
     }
 
-    private static string GetCliPackagePrefix()
-    {
-        var platform = OperatingSystem.IsWindows()
-            ? "win32"
-            : OperatingSystem.IsMacOS()
-                ? "darwin"
-                : OperatingSystem.IsLinux()
-                    ? RuntimeInformation.RuntimeIdentifier.StartsWith("linux-musl-", StringComparison.Ordinal)
-                        ? "linuxmusl"
-                        : "linux"
-                    : throw new PlatformNotSupportedException("Unsupported operating system for Copilot CLI E2E tests.");
-        return $"copilot-{platform}";
-    }
-
-    public async Task ConfigureForTestAsync(string testFile, [CallerMemberName] string? testName = null)
+    public async Task ConfigureForTestAsync(
+        string testFile,
+        [CallerMemberName] string? testName = null,
+        bool replayOnly = false)
     {
         // Convert test method names to lowercase snake_case for snapshot filenames
         // to avoid case collisions on case-insensitive filesystems (macOS/Windows)
@@ -189,12 +228,13 @@ public sealed class E2ETestContext : IAsyncDisposable
         await _proxy.ConfigureAsync(
             snapshotPath,
             WorkDir,
-            E2ETestBackendConfiguration.Current.ToWireName());
+            E2ETestBackendConfiguration.Current.ToWireName(),
+            replayOnly);
     }
 
-    public Task<List<ParsedHttpExchange>> GetExchangesAsync()
+    public Task<List<ParsedHttpExchange>> GetExchangesAsync(CancellationToken cancellationToken = default)
     {
-        return _proxy.GetExchangesAsync();
+        return _proxy.GetExchangesAsync(cancellationToken);
     }
 
     public Task SetCopilotUserByTokenAsync(string token, CopilotUserConfig response)
@@ -251,107 +291,119 @@ public sealed class E2ETestContext : IAsyncDisposable
         // disables the method (runtime filters out empty HMAC keys).
         env["COPILOT_HMAC_KEY"] = "";
         env["CAPI_HMAC_KEY"] = "";
+        if (DiagnosticsEnabled)
+        {
+            env["RUST_LOG"] = "error,sdk_diagnostics=debug";
+        }
 
         return env!;
-    }
-
-    private static string? GetEffectiveGitHubTokenForTests()
-    {
-        return Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true"
-            ? DefaultGitHubToken
-            : Environment.GetEnvironmentVariable("GITHUB_TOKEN");
     }
 
     public CopilotClient CreateClient(
         CopilotClientOptions? options = null,
         bool autoInjectGitHubToken = true,
         bool persistent = false,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null,
+        string? workingDirectory = null)
     {
-        options ??= new CopilotClientOptions();
+        options ??= new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent };
+        options.Runtime ??= RuntimeConnection.ForDefault();
 
-        options.Logger ??= Logger;
+        (options.Runtime as OwnedRuntimeConnection)?.BaseDirectory ??= HomeDir;
+        options.Observability.Logger ??= Logger;
+        if (DiagnosticsEnabled && options.Runtime is not TcpRuntimeConnection)
+        {
+            options.Observability.LogLevel = CopilotLogLevel.Debug;
+        }
 
-        // Resolve the working directory the worker should run in. Child-process and
-        // URI transports take it as a per-client option; the in-process transport
-        // rejects a per-client WorkingDirectory (the native host spawns the worker
-        // without a cwd parameter), so — mirroring the Node/Rust harnesses — we point
-        // THIS process's cwd at the desired directory before the worker spawns and
-        // clear the per-client option. InProcessEnvIsolationAttribute.After restores
-        // the cwd after the test.
-        var desiredWorkingDirectory = options.WorkingDirectory ?? WorkDir;
+        // In-process clients receive their working directory through session options,
+        // never by changing the test process's cwd.
+        var desiredWorkingDirectory = workingDirectory
+            ?? (options.Runtime as ChildProcessRuntimeConnection)?.WorkingDirectory
+            ?? WorkDir;
 
-        // Tests must supply environment via the 'environment' parameter, which the
-        // harness routes to the right place per transport (the connection for
-        // child-process transports, the host process for in-process). Setting
-        // options.Environment directly bypasses that routing and is unsupported
-        // in-process, so reject it here.
-        if (options.Environment is not null)
+        // Accept a complete child environment from exactly one source.
+        if (environment is not null && (options.Runtime as ChildProcessRuntimeConnection)?.Environment is not null)
         {
             throw new ArgumentException(
-                "Do not set options.Environment in E2E tests; pass the 'environment' parameter to CreateClient instead.",
+                "Supply the process environment on the connection or the harness parameter, not both.",
                 nameof(options));
         }
 
         // The full environment the client runs with: harness defaults (proxy
         // redirect, isolated home, cleared HMAC/tokens, etc.) unless the test
         // supplied a complete replacement.
-        var env = environment is not null
-            ? environment.ToDictionary(kvp => kvp.Key, kvp => kvp.Value)
+        var processEnvironment = environment ?? (options.Runtime as ChildProcessRuntimeConnection)?.Environment;
+        var env = processEnvironment is not null
+            ? processEnvironment.ToDictionary(kvp => kvp.Key, kvp => kvp.Value)
             : GetEnvironment();
+        var extensionSdkPath = Environment.GetEnvironmentVariable("COPILOT_EXTENSION_SDK_PATH");
+        var extensionsEnabled = env.TryGetValue("COPILOT_CLI_ENABLED_FEATURE_FLAGS", out var featureFlags)
+            && featureFlags.Split(',')
+                .Select(flag => flag.Trim())
+                .Where(flag => flag.Length > 0)
+                .Contains("EXTENSIONS", StringComparer.OrdinalIgnoreCase);
+        ConfigureExtensionLaunchProvider(options, extensionsEnabled, extensionSdkPath);
 
-        // When the test doesn't pin a transport, leave Connection null so
-        // CopilotClient honors COPILOT_SDK_DEFAULT_CONNECTION (stdio by default,
-        // or in-process); the CI matrix uses this to run the suite under both.
-        // Tests that need a specific transport set options.Connection directly.
-        var cliPath = GetCliPath(_repoRoot);
-        switch (options.Connection)
+        if (options.Runtime is ChildProcessRuntimeConnection runtime && runtime.Path is null)
         {
-            case null when !IsInProcess(null):
-                // No explicit connection and not the in-process default: the
-                // default resolves to stdio, so materialize it here so the
-                // environment can be attached to the connection below.
-                options.Connection = RuntimeConnection.ForStdio(path: cliPath);
-                break;
-            case null:
-                // In-process default: leave Connection unset so CopilotClient's
-                // ResolveDefaultConnection honors COPILOT_SDK_DEFAULT_CONNECTION.
-                break;
-            case ChildProcessRuntimeConnection child when child.Path is null:
-                child.Path = cliPath;
-                break;
+            runtime.Path = GetCliPath();
         }
 
-        if (IsInProcess(options.Connection))
+        if (IsInProcess(options.Runtime))
         {
-            options.WorkingDirectory = null;
-            ApplyInProcessEnvironment(env, desiredWorkingDirectory);
+            if (environment is not null)
+                throw new ArgumentException("Process environment overrides require a spawned connection.", nameof(environment));
         }
-        else if (options.Connection is ChildProcessRuntimeConnection child)
+        else if (options.Runtime is ChildProcessRuntimeConnection child)
         {
             // Child-process transport: hand the environment to the spawned child
             // via the connection, where per-client environment is coherent.
             child.Environment = env;
-            options.WorkingDirectory = desiredWorkingDirectory;
-        }
-        else
-        {
-            // URI / existing-runtime transport: per-client WorkingDirectory applies normally.
-            options.WorkingDirectory = desiredWorkingDirectory;
+            child.WorkingDirectory = desiredWorkingDirectory;
         }
 
-        // Auto-inject auth token unless connecting to an existing runtime via URI.
-        var isExistingRuntime = options.Connection is UriRuntimeConnection;
+        // Auto-inject auth token unless connecting to an existing runtime.
+        var isExistingRuntime = options.Runtime is TcpRuntimeConnection;
+        if (!isExistingRuntime && options.InternalTestOptions is null)
+        {
+            options.InternalTestOptions = new InternalTestOptions
+            {
+                CopilotApiUrl = env.TryGetValue("COPILOT_API_URL", out var copilotApiUrl) ? copilotApiUrl : null,
+                GitHubApiUrl = env.TryGetValue("COPILOT_DEBUG_GITHUB_API_URL", out var githubApiUrl) ? githubApiUrl : null,
+                ProxyUrl = env.TryGetValue("HTTPS_PROXY", out var proxyUrl) ? proxyUrl : null,
+                NoProxy = env.TryGetValue("NO_PROXY", out var noProxy) ? noProxy : null,
+                CaCertificatePath = env.TryGetValue("NODE_EXTRA_CA_CERTS", out var caCertificatePath) ? caCertificatePath : null,
+            };
+            foreach (var key in new[]
+            {
+                "COPILOT_API_URL", "COPILOT_DEBUG_GITHUB_API_URL",
+                "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy",
+                "NO_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE",
+                "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO",
+            })
+            {
+                env.Remove(key);
+            }
+        }
         if (autoInjectGitHubToken
-            && string.IsNullOrEmpty(options.GitHubToken)
+            && string.IsNullOrEmpty(options.GitHub.Token)
             && !isExistingRuntime)
         {
-            options.GitHubToken = GetEffectiveGitHubTokenForTests();
+            options.GitHub.Token = env.TryGetValue("GITHUB_TOKEN", out var token) ? token : null;
         }
 
         var client = new CopilotClient(options);
         lock (_clientsLock)
         {
+            if (IsInProcess(options.Runtime))
+            {
+                _inProcessWorkingDirectories[client] = options.SessionFs?.InitialWorkingDirectory ?? desiredWorkingDirectory;
+            }
+            if (extensionsEnabled && !string.IsNullOrEmpty(extensionSdkPath))
+            {
+                _extensionSdkPaths[client] = extensionSdkPath;
+            }
             if (persistent)
             {
                 _persistentClients.Add(client);
@@ -364,46 +416,99 @@ public sealed class E2ETestContext : IAsyncDisposable
         return client;
     }
 
-    public Task<CopilotSession> CreateSessionAsync(
+    public async Task<CopilotSession> CreateSessionAsync(
         CopilotClient client,
-        SessionConfig? config = null)
+        CreateSessionOptions? config = null)
     {
-        config ??= new SessionConfig();
+        config ??= new CreateSessionOptions();
+        ApplyWorkingDirectory(client, config);
+        ApplyExtensionSdkPath(client, config);
         E2ETestBackendConfiguration.Current.ApplyProvider(config, ProxyUrl);
-        return client.CreateSessionAsync(config);
+        var session = await client.CreateSessionAsync(config);
+        lock (_clientsLock)
+        {
+            _testSessions.Add(session);
+        }
+        return session;
     }
 
-    public Task<CopilotSession> ResumeSessionAsync(
+    public async Task<CopilotSession> ResumeSessionAsync(
         CopilotClient client,
         string sessionId,
-        ResumeSessionConfig? config = null)
+        ResumeSessionOptions? config = null)
     {
-        config ??= new ResumeSessionConfig();
+        config ??= new ResumeSessionOptions();
+        ApplyExtensionSdkPath(client, config);
         E2ETestBackendConfiguration.Current.ApplyProvider(config, ProxyUrl);
-        return client.ResumeSessionAsync(sessionId, config);
+        var session = await client.ResumeSessionAsync(sessionId, config);
+        lock (_clientsLock)
+        {
+            _testSessions.Add(session);
+        }
+        return session;
     }
 
-    internal void PrepareForTest()
+    private void ApplyExtensionSdkPath(CopilotClient client, SessionOptionsBase config)
     {
-        if (UsesInProcessTransport)
+        if (!string.IsNullOrEmpty(config.Extensions.SdkPath))
         {
-            ApplyInProcessEnvironment(GetEnvironment(), WorkDir);
+            return;
+        }
+        lock (_clientsLock)
+        {
+            if (_extensionSdkPaths.TryGetValue(client, out var extensionSdkPath))
+            {
+                config.Extensions.SdkPath = extensionSdkPath;
+            }
         }
     }
 
-    private static void ApplyInProcessEnvironment(IReadOnlyDictionary<string, string> environment, string workingDirectory)
+    internal static void ConfigureExtensionLaunchProvider(
+        CopilotClientOptions options,
+        bool extensionsEnabled,
+        string? extensionSdkPath)
     {
-        // Runtime code runs host-side in this process and reads its ambient environment,
-        // so restore the per-test redirects and isolated home after the assembly-level
-        // isolation attribute reset them at the end of the preceding test.
-        foreach (var (name, value) in environment)
+        if (extensionsEnabled
+            && !string.IsNullOrEmpty(extensionSdkPath)
+            && options.Runtime is not TcpRuntimeConnection)
         {
-            InProcessEnvIsolation.Apply(name, value);
+            options.Extensions.LaunchProvider ??= new TestExtensionLaunchProvider(Path.GetDirectoryName(extensionSdkPath)!);
         }
+    }
 
-        // The worker inherits the host process cwd because the native host has no
-        // per-client working-directory parameter.
-        InProcessEnvIsolation.SetWorkingDirectory(workingDirectory);
+    private sealed class TestExtensionLaunchProvider(string cliDistDirectory) : IExtensionLaunchProviderHandler
+    {
+        public Task<ExtensionLaunchProviderResolveResult> ResolveAsync(
+            ExtensionLaunchProviderResolveRequest request,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ExtensionLaunchProviderResolveResult
+            {
+                Launch = new ExtensionLaunchProfile
+                {
+                    Executable = "node",
+                    Args = [Path.Join(cliDistDirectory, "preloads", "extension_bootstrap.mjs")],
+                    Env = new Dictionary<string, string>
+                    {
+                        ["COPILOT_CLI_DIST_DIR"] = cliDistDirectory,
+                        ["EXTENSION_PATH"] = request.ModulePath,
+                    },
+                },
+            });
+    }
+
+    private void ApplyWorkingDirectory(CopilotClient client, CreateSessionOptions config)
+    {
+        if (config.Cloud is not null)
+        {
+            return;
+        }
+        lock (_clientsLock)
+        {
+            if (_inProcessWorkingDirectories.TryGetValue(client, out var workingDirectory))
+            {
+                config.WorkingDirectory ??= workingDirectory;
+            }
+        }
     }
 
     public void UntrackClient(CopilotClient client)
@@ -412,6 +517,7 @@ public sealed class E2ETestContext : IAsyncDisposable
         {
             _persistentClients.Remove(client);
             _transientClients.Remove(client);
+            _inProcessWorkingDirectories.Remove(client);
         }
     }
 
@@ -420,12 +526,31 @@ public sealed class E2ETestContext : IAsyncDisposable
         // Per-test cleanup only stops clients created for a specific test.
         // The shared persistent client and temp directories are cleaned when the fixture is disposed.
         var errors = new List<Exception>();
+        CopilotSession[] testSessions;
         CopilotClient[] transientClients;
 
         lock (_clientsLock)
         {
+            testSessions = [.. _testSessions];
+            _testSessions.Clear();
             transientClients = [.. _transientClients];
             _transientClients.Clear();
+            foreach (var client in transientClients)
+            {
+                _inProcessWorkingDirectories.Remove(client);
+            }
+        }
+
+        foreach (var session in testSessions)
+        {
+            try
+            {
+                await session.DisposeAsync();
+            }
+            catch (Exception ex) when (IsTransientCleanupException(ex))
+            {
+                errors.Add(ex);
+            }
         }
 
         foreach (var client in transientClients)
@@ -453,13 +578,29 @@ public sealed class E2ETestContext : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         var errors = new List<Exception>();
+        CopilotSession[] testSessions;
         CopilotClient[] clients;
 
         lock (_clientsLock)
         {
+            testSessions = [.. _testSessions];
+            _testSessions.Clear();
             clients = [.. _persistentClients.Concat(_transientClients)];
             _persistentClients.Clear();
             _transientClients.Clear();
+            _inProcessWorkingDirectories.Clear();
+        }
+
+        foreach (var session in testSessions)
+        {
+            try
+            {
+                await session.DisposeAsync();
+            }
+            catch (Exception ex) when (IsTransientCleanupException(ex))
+            {
+                errors.Add(ex);
+            }
         }
 
         foreach (var client in clients)
@@ -476,7 +617,7 @@ public sealed class E2ETestContext : IAsyncDisposable
 
         // Skip writing snapshots in CI to avoid corrupting them on test failures
         var isCI = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"));
-        try { await _proxy.StopAsync(skipWritingCache: isCI); } catch (Exception ex) when (IsTransientCleanupException(ex)) { errors.Add(ex); }
+        try { await _proxy.StopAsync(skipWritingCache: isCI); } catch (Exception ex) { errors.Add(ex); }
 
         try { await DeleteDirectoryAsync(HomeDir); } catch (Exception ex) when (IsTransientCleanupException(ex)) { errors.Add(ex); }
         try { await DeleteDirectoryAsync(WorkDir); } catch (Exception ex) when (IsTransientCleanupException(ex)) { errors.Add(ex); }
@@ -542,8 +683,9 @@ public sealed class E2ETestContext : IAsyncDisposable
         }
         if (connection is null)
         {
-            return string.Equals(
-                Environment.GetEnvironmentVariable("COPILOT_SDK_DEFAULT_CONNECTION"),
+            var value = Environment.GetEnvironmentVariable("COPILOT_SDK_DEFAULT_CONNECTION");
+            return string.IsNullOrEmpty(value) || string.Equals(
+                value,
                 "inprocess",
                 StringComparison.OrdinalIgnoreCase);
         }
@@ -552,10 +694,7 @@ public sealed class E2ETestContext : IAsyncDisposable
 
     private static async Task StopClientForCleanupAsync(CopilotClient client)
     {
-        var isInProcess = string.Equals(
-            Environment.GetEnvironmentVariable("COPILOT_SDK_DEFAULT_CONNECTION"),
-            "inprocess",
-            StringComparison.OrdinalIgnoreCase);
+        var isInProcess = IsInProcess(null);
         if (isInProcess)
         {
             var gracefulStop = client.StopAsync();
@@ -569,7 +708,7 @@ public sealed class E2ETestContext : IAsyncDisposable
                     $"Graceful in-process client cleanup exceeded {s_gracefulClientStopTimeout}; forcing shutdown.");
                 await client.ForceStopAsync();
 
-                // Disposing the connection completes any session.destroy RPC that
+                // Disposing the connection completes any session.detach RPC that
                 // blocked graceful cleanup. Observe that task before continuing.
                 await gracefulStop.WaitAsync(s_gracefulClientStopTimeout);
             }

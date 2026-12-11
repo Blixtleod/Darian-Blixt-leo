@@ -1,17 +1,16 @@
 package e2e
 
 import (
-	"context"
 	"slices"
 	"sort"
 	"testing"
-	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
 )
 
 func TestFiresSessionTodosChangedAndExposesRowsAndDependencies(t *testing.T) {
+	t.Parallel()
 	ctx := testharness.NewTestContext(t)
 	client := ctx.NewClient()
 	t.Cleanup(func() { client.ForceStop() })
@@ -19,9 +18,7 @@ func TestFiresSessionTodosChangedAndExposesRowsAndDependencies(t *testing.T) {
 	t.Run("fires session.todos_changed and exposes rows and dependencies", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
@@ -34,8 +31,7 @@ func TestFiresSessionTodosChangedAndExposesRowsAndDependencies(t *testing.T) {
 			"session.todos_changed event",
 		)
 
-		sendCtx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
-		defer cancel()
+		sendCtx := testDeadlineContext(t)
 		_, err = session.SendAndWait(sendCtx, copilot.MessageOptions{
 			Prompt: "Use the sql tool exactly once to execute all three of the following statements " +
 				"together, in this exact order, in a single sql tool call (a single query string " +

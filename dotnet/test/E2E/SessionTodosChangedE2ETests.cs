@@ -2,12 +2,12 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
-using GitHub.Copilot.Rpc;
-using GitHub.Copilot.Test.Harness;
+using Microsoft.Copilot.Rpc;
+using Microsoft.Copilot.Test.Harness;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace GitHub.Copilot.Test.E2E;
+namespace Microsoft.Copilot.Test.E2E;
 
 public class SessionTodosChangedE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
     : E2ETestBase(fixture, "session_todos_changed", output)
@@ -17,14 +17,10 @@ public class SessionTodosChangedE2ETests(E2ETestFixture fixture, ITestOutputHelp
     [Fact]
     public async Task Fires_Session_Todos_Changed_And_Exposes_Rows_And_Dependencies()
     {
-        await using var session = await CreateSessionAsync(new SessionConfig
-        {
-            OnPermissionRequest = PermissionHandler.ApproveAll,
-        });
+        await using var session = await CreateSessionAsync(new CreateSessionOptions
+        { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
-        var todosChangedTask = TestHelper.GetNextEventOfTypeAsync<SessionTodosChangedEvent>(
-            session,
-            TimeSpan.FromSeconds(30));
+        using var todosChangedTask = TestHelper.ObserveEvent<SessionTodosChangedEvent>(session);
 
         await session.SendAndWaitAsync(new MessageOptions
         {
@@ -36,9 +32,9 @@ public class SessionTodosChangedE2ETests(E2ETestFixture fixture, ITestOutputHelp
                 "2. INSERT INTO todos (id, title, status) VALUES ('beta', 'Second todo', 'done');\n" +
                 "3. INSERT INTO todo_deps (todo_id, depends_on) VALUES ('beta', 'alpha');\n" +
                 "Then stop. Do not insert any other rows or create any other tables.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
-        await todosChangedTask;
+        await todosChangedTask.Task;
 
         var result = await session.Rpc.Plan.ReadSqlTodosWithDependenciesAsync();
 

@@ -50,7 +50,7 @@ async fn send_error(client: &Client, request_id: u64, code: i32, message: &str) 
             id: request_id,
             result: None,
             error: Some(crate::JsonRpcError {
-                code,
+                code: code.into(),
                 message: message.to_string(),
                 data: None,
             }),
@@ -62,12 +62,11 @@ async fn parse_params<T: serde::de::DeserializeOwned>(
     client: &Client,
     request: &JsonRpcRequest,
 ) -> Option<T> {
-    let params = request
-        .params
-        .as_ref()
-        .cloned()
-        .unwrap_or(Value::Object(serde_json::Map::new()));
-    match serde_json::from_value(params) {
+    let parsed = match request.params.as_ref() {
+        Some(params) => T::deserialize(params),
+        None => T::deserialize(&Value::Object(serde_json::Map::new())),
+    };
+    match parsed {
         Ok(params) => Some(params),
         Err(error) => {
             send_error(

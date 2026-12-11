@@ -1,0 +1,130 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *--------------------------------------------------------------------------------------------*/
+
+using Microsoft.Copilot.Rpc;
+using Microsoft.Extensions.AI;
+using System.ComponentModel;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Microsoft.Copilot.Test.E2E;
+
+public class ScenarioTestingPermissionsE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
+    : ScenarioTestingE2ETestBase(fixture, "scenario_testing_permissions", output)
+{
+    [Fact]
+    public async Task Should_Report_Managed_Effective_Mode_When_Scenario_Escalation_Fails()
+    {
+        var enforced = new TaskCompletionSource<SessionManagedSettingsEnforcedEvent>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var session = await CreateSessionAsync(new CreateSessionOptions
+        {
+            GitHub = new SessionGitHubOptions { FetchManagedSettings = true },
+            Policy = new SessionPolicyOptions { ManagedSettings = new ManagedSettings { Permissions = new ManagedSettingsPermissions { DisableBypassPermissionsMode = DisableBypassPermissionsModes.Disable, }, } },
+            Events = new SessionEventOptions
+            {
+                OnEvent = evt =>
+        {
+            if (evt is SessionManagedSettingsEnforcedEvent enforcedEvent)
+            {
+                enforced.TrySetResult(enforcedEvent);
+            }
+        }
+            }
+        });
+
+        var resolved = await session.Rpc.ManagedSettings.GetAsync();
+        Assert.True(resolved.ClientManaged);
+        Assert.True(resolved.BypassPermissionsDisabled);
+        Assert.Contains("permissions", resolved.ManagedKeys);
+
+        var set = await session.Rpc.Permissions.SetModeAsync(
+            PermissionMode.AllowAll,
+            source: PermissionModeSource.Rpc);
+        Assert.False(set.Success);
+        Assert.NotEqual(PermissionMode.AllowAll, set.Mode);
+
+        var authoritative = await session.Rpc.Permissions.GetModeAsync();
+        Assert.Equal(set.Mode, authoritative.Mode);
+
+        var enforcedEvent = await enforced.Task;
+        Assert.Equal(ManagedSettingsEnforcedAction.BypassPermissionsBlocked, enforcedEvent.Data.Action);
+        Assert.Equal(ManagedSettingsEnforcedEscalation.AllowAll, enforcedEvent.Data.Escalation);
+        Assert.Equal("permissions.disableBypassPermissionsMode", enforcedEvent.Data.Setting);
+    }
+
+    [Fact]
+    public async Task Should_Require_Managed_Review_For_Concrete_Permission_Request()
+    {
+        await using var session = await CreateSessionAsync(new CreateSessionOptions
+        {
+            GitHub = new SessionGitHubOptions { FetchManagedSettings = true },
+            Policy = new SessionPolicyOptions { ManagedSettings = new ManagedSettings { Permissions = new ManagedSettingsPermissions { Deny = ["Shell(rm)"] } } },
+        });
+        await session.Rpc.ManagedSettings.AwaitAppliedAsync();
+
+        PermissionRequest shell = new PermissionRequestShell
+        {
+            CanOfferSessionApproval = false,
+            Commands = [new PermissionRequestShellCommand { Identifier = "rm", ReadOnly = false }],
+            FullCommandText = "rm build",
+            HasWriteFileRedirection = false,
+            Intention = "Remove build output",
+            PossiblePaths = [],
+            PossibleUrls = [],
+        };
+        PermissionRequest mcp = new PermissionRequestMcp
+        {
+            ReadOnly = true,
+            ServerName = "unmanaged-server",
+            ToolName = "list_files",
+            ToolTitle = "List files",
+        };
+
+        Assert.True(await session.Rpc.Permissions.ManagedReviewRequiredAsync(shell));
+        Assert.False(await session.Rpc.Permissions.ManagedReviewRequiredAsync(mcp));
+    }
+
+    [Fact]
+    public async Task Should_Forward_Exact_Scenario_Permission_Callback_Payload()
+    {
+        var callback = new TaskCompletionSource<(PermissionRequestCustomTool Request, PermissionInvocation Invocation)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        CopilotSession? session = null;
+        session = await CreateSessionAsync(new CreateSessionOptions
+        {
+            Tools = new SessionToolOptions { Definitions = [AIFunctionFactory.Create(ScenarioPermissionTool, "scenario_permission_tool", "Reads a scenario-owned value after user approval")] },
+            Permissions = new SessionPermissionOptions
+            {
+                OnRequest = (request, invocation) =>
+        {
+            callback.TrySetResult((Assert.IsType<PermissionRequestCustomTool>(request), invocation));
+            return Task.FromResult<PermissionDecision>(PermissionDecision.ApproveOnce());
+        }
+            }
+        });
+
+        var response = await session.SendAndWaitAsync(new MessageOptions
+        {
+            Prompt = "Call scenario_permission_tool with key 'payload', then reply with exactly its result.",
+            DisplayPrompt = "Run permission-gated scenario action",
+            Source = MessageSource.Agent("scenario-client"),
+        }, timeout: Timeout.InfiniteTimeSpan);
+
+        var (request, invocation) = await callback.Task;
+        Assert.Equal(session.SessionId, invocation.SessionId);
+        Assert.False(invocation.ManagedSettingsEnabled);
+        Assert.Equal("scenario_permission_tool", request.ToolName);
+        Assert.Equal("Reads a scenario-owned value after user approval", request.ToolDescription);
+        Assert.Equal("payload", request.Args!.Value.GetProperty("key").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(request.ToolCallId));
+        Assert.Contains("SCENARIO_PERMISSION_PAYLOAD", response?.Data.Content ?? string.Empty, StringComparison.Ordinal);
+
+        [Description("Reads a scenario-owned value after user approval")]
+        static string ScenarioPermissionTool([Description("Scenario lookup key")] string key) =>
+            $"SCENARIO_PERMISSION_{key.ToUpperInvariant()}";
+    }
+
+}

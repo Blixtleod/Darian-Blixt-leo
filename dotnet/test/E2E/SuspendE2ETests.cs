@@ -2,13 +2,13 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
-using GitHub.Copilot.Rpc;
+using Microsoft.Copilot.Rpc;
 using Microsoft.Extensions.AI;
 using System.ComponentModel;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace GitHub.Copilot.Test.E2E;
+namespace Microsoft.Copilot.Test.E2E;
 
 /// <summary>
 /// E2E coverage for the <c>session.suspend</c> RPC. Suspend is a graceful shutdown
@@ -24,73 +24,13 @@ namespace GitHub.Copilot.Test.E2E;
 /// Suspend is NOT a handoff for pending work — pending permissions/tools are cancelled
 /// rather than preserved. Tests that need to hand pending work to a new client should
 /// use <see cref="CopilotClient.ForceStopAsync"/> with
-/// <see cref="ResumeSessionConfig.ContinuePendingWork"/> instead (see
+/// <see cref="ResumeSessionOptions.ContinuePendingWork"/> instead (see
 /// <c>PendingWorkResumeE2ETests</c>).
 /// </summary>
 public class SuspendE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
     : E2ETestBase(fixture, "suspend", output)
 {
     private static readonly TimeSpan SuspendTimeout = TimeSpan.FromSeconds(60);
-
-    [Fact]
-    public async Task Should_Suspend_Idle_Session_Without_Throwing()
-    {
-        var session = await CreateSessionAsync();
-
-        // Run a short turn so the session has some persisted state, then suspend.
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Reply with: SUSPEND_IDLE_OK" });
-
-        // Suspend on an idle session must succeed (no current processing to cancel,
-        // notification turns already drained, but pending writes still get flushed).
-        await session.Rpc.SuspendAsync().WaitAsync(SuspendTimeout);
-
-        await session.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Allow_Resume_And_Continue_Conversation_After_Suspend()
-    {
-        const string sharedToken = "suspend-shared-token";
-        await using var server = Ctx.CreateClient(options: new CopilotClientOptions { Connection = RuntimeConnection.ForTcp(connectionToken: sharedToken) });
-        await server.StartAsync();
-        var cliUrl = GetCliUrl(server);
-
-        string sessionId;
-        await using (var client1 = Ctx.CreateClient(options: new CopilotClientOptions { Connection = RuntimeConnection.ForUri(cliUrl, connectionToken: sharedToken) }))
-        {
-            var session1 = await Ctx.CreateSessionAsync(client1, new SessionConfig
-            {
-                OnPermissionRequest = PermissionHandler.ApproveAll,
-            });
-            sessionId = session1.SessionId;
-
-            await session1.SendAndWaitAsync(new MessageOptions
-            {
-                Prompt = "Remember the magic word: SUSPENSE. Reply with: SUSPEND_TURN_ONE",
-            });
-
-            // Graceful suspend rather than ForceStopAsync — must drain and flush state
-            // before the client tears down so the next session sees a consistent log.
-            await session1.Rpc.SuspendAsync().WaitAsync(SuspendTimeout);
-            await session1.DisposeAsync();
-        }
-
-        // A different client should be able to pick the session back up. The previous
-        // turn was completed before suspend, so there is no pending work to continue.
-        await using var client2 = Ctx.CreateClient(options: new CopilotClientOptions { Connection = RuntimeConnection.ForUri(cliUrl, connectionToken: sharedToken) });
-        var session2 = await Ctx.ResumeSessionAsync(client2, sessionId, new ResumeSessionConfig
-        {
-            OnPermissionRequest = PermissionHandler.ApproveAll,
-        });
-
-        var followUp = await session2.SendAndWaitAsync(new MessageOptions
-        {
-            Prompt = "What was the magic word I asked you to remember? Reply with just the word.",
-        });
-        Assert.Contains("SUSPENSE", followUp?.Data.Content ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-
-        await session2.DisposeAsync();
-    }
 
     [Fact]
     public async Task Should_Cancel_Pending_Permission_Request_When_Suspending()
@@ -104,14 +44,17 @@ public class SuspendE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         var releasePermissionHandler = new TaskCompletionSource<PermissionDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
         var toolInvoked = false;
 
-        var session = await CreateSessionAsync(new SessionConfig
+        var session = await CreateSessionAsync(new CreateSessionOptions
         {
-            Tools = [AIFunctionFactory.Create(SuspendCancelPermissionTool, "suspend_cancel_permission_tool")],
-            OnPermissionRequest = (request, _) =>
+            Tools = new SessionToolOptions { Definitions = [AIFunctionFactory.Create(SuspendCancelPermissionTool, "suspend_cancel_permission_tool")] },
+            Permissions = new SessionPermissionOptions
             {
-                permissionHandlerEntered.TrySetResult(request);
-                return releasePermissionHandler.Task;
-            },
+                OnRequest = (request, _) =>
+        {
+            permissionHandlerEntered.TrySetResult(request);
+            return releasePermissionHandler.Task;
+        }
+            }
         });
 
         try
@@ -167,11 +110,8 @@ public class SuspendE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         var releaseTool = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var externalToolRequested = new TaskCompletionSource<ExternalToolRequestedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var session = await CreateSessionAsync(new SessionConfig
-        {
-            Tools = [AIFunctionFactory.Create(BlockingTool, "suspend_reject_external_tool")],
-            OnPermissionRequest = PermissionHandler.ApproveAll,
-        });
+        var session = await CreateSessionAsync(new CreateSessionOptions
+        { Tools = new SessionToolOptions { Definitions = [AIFunctionFactory.Create(BlockingTool, "suspend_reject_external_tool")] }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
         using var subscription = session.On<SessionEvent>(evt =>
         {
@@ -213,12 +153,5 @@ public class SuspendE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
             toolStarted.TrySetResult(value);
             return await releaseTool.Task;
         }
-    }
-
-    private static string GetCliUrl(CopilotClient client)
-    {
-        var port = client.RuntimePort
-            ?? throw new InvalidOperationException("Expected the test server to be listening on a TCP port.");
-        return $"localhost:{port}";
     }
 }

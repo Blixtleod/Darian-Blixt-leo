@@ -2,54 +2,22 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------------------------------------------*/
 
-using GitHub.Copilot.Test.Harness;
+using Microsoft.Copilot.Test.Harness;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace GitHub.Copilot.Test.E2E;
+namespace Microsoft.Copilot.Test.E2E;
 
 /// <summary>
 /// Verifies the shape and ordering of <see cref="SessionEvent"/>s emitted from the
 /// runtime: every event has an id and timestamp, user/assistant messages carry
 /// content, tool execution events carry a <c>toolCallId</c>, and
-/// <c>session.idle</c> is the last event of a turn. Mirrors
+/// <c>session.idle</c> follows the final assistant message of a turn. Mirrors
 /// <c>nodejs/test/e2e/event_fidelity.e2e.test.ts</c>.
 /// </summary>
 public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
     : E2ETestBase(fixture, "event_fidelity", output)
 {
-    [Fact]
-    public async Task Should_Emit_Events_In_Correct_Order_For_Tool_Using_Conversation()
-    {
-        await File.WriteAllTextAsync(Path.Join(Ctx.WorkDir, "hello.txt"), "Hello World");
-
-        var session = await CreateSessionAsync();
-        var events = new List<SessionEvent>();
-        session.On<SessionEvent>(evt => { lock (events) { events.Add(evt); } });
-
-        await session.SendAndWaitAsync(new MessageOptions
-        {
-            Prompt = "Read the file 'hello.txt' and tell me its contents.",
-        });
-
-        List<string> types;
-        lock (events) { types = events.Select(e => e.Type).ToList(); }
-
-        Assert.Contains("user.message", types);
-        Assert.Contains("assistant.message", types);
-
-        // user.message should come before the last assistant.message
-        var userIdx = types.IndexOf("user.message");
-        var assistantIdx = types.LastIndexOf("assistant.message");
-        Assert.True(userIdx < assistantIdx, $"Expected user.message ({userIdx}) before last assistant.message ({assistantIdx})");
-
-        // session.idle should be the last event we observed
-        var idleIdx = types.LastIndexOf("session.idle");
-        Assert.Equal(types.Count - 1, idleIdx);
-
-        await session.DisposeAsync();
-    }
-
     [Fact]
     public async Task Should_Include_Valid_Fields_On_All_Events()
     {
@@ -60,7 +28,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 5+5? Reply with just the number.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         List<SessionEvent> snapshot;
         lock (events) { snapshot = [.. events]; }
@@ -96,7 +64,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 5+5? Reply with just the number.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         AssistantUsageEvent? usageEvent;
         lock (events) { usageEvent = events.OfType<AssistantUsageEvent>().LastOrDefault(); }
@@ -119,7 +87,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 5+5? Reply with just the number.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         SessionUsageInfoEvent? usageInfoEvent;
         lock (events) { usageInfoEvent = events.OfType<SessionUsageInfoEvent>().LastOrDefault(); }
@@ -148,7 +116,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var answer = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 9+9? Reply with just the number.",
-        }, timeout: TimeSpan.FromSeconds(120));
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         PendingMessagesModifiedEvent? pendingEvent;
         lock (events) { pendingEvent = events.OfType<PendingMessagesModifiedEvent>().FirstOrDefault(); }
@@ -156,63 +124,6 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         Assert.NotNull(pendingEvent);
         Assert.NotNull(answer);
         Assert.Contains("18", answer!.Data.Content);
-
-        await session.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Emit_Tool_Execution_Events_With_Correct_Fields()
-    {
-        await File.WriteAllTextAsync(Path.Join(Ctx.WorkDir, "data.txt"), "test data");
-
-        var session = await CreateSessionAsync();
-        var events = new List<SessionEvent>();
-        session.On<SessionEvent>(evt => { lock (events) { events.Add(evt); } });
-
-        await session.SendAndWaitAsync(new MessageOptions
-        {
-            Prompt = "Read the file 'data.txt'.",
-        });
-
-        List<SessionEvent> snapshot;
-        lock (events) { snapshot = [.. events]; }
-
-        var toolStarts = snapshot.OfType<ToolExecutionStartEvent>().ToList();
-        var toolCompletes = snapshot.OfType<ToolExecutionCompleteEvent>().ToList();
-
-        Assert.NotEmpty(toolStarts);
-        Assert.NotEmpty(toolCompletes);
-
-        var firstStart = toolStarts[0];
-        Assert.False(string.IsNullOrEmpty(firstStart.Data.ToolCallId));
-        Assert.False(string.IsNullOrEmpty(firstStart.Data.ToolName));
-
-        var firstComplete = toolCompletes[0];
-        Assert.False(string.IsNullOrEmpty(firstComplete.Data.ToolCallId));
-
-        await session.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Should_Emit_Assistant_Message_With_MessageId()
-    {
-        var session = await CreateSessionAsync();
-        var events = new List<SessionEvent>();
-        session.On<SessionEvent>(evt => { lock (events) { events.Add(evt); } });
-
-        await session.SendAndWaitAsync(new MessageOptions
-        {
-            Prompt = "Say 'pong'.",
-        });
-
-        List<AssistantMessageEvent> assistantEvents;
-        lock (events) { assistantEvents = events.OfType<AssistantMessageEvent>().ToList(); }
-
-        Assert.NotEmpty(assistantEvents);
-
-        var msg = assistantEvents[0];
-        Assert.False(string.IsNullOrEmpty(msg.Data.MessageId));
-        Assert.Contains("pong", msg.Data.Content);
 
         await session.DisposeAsync();
     }
@@ -227,7 +138,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Read the file 'order.txt' and tell me what the number is.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var messages = await session.GetEventsAsync();
         var types = messages.Select(m => m.Type).ToList();

@@ -1,97 +1,51 @@
-"""Unit tests for the E2E harness's Copilot CLI platform-package resolution.
-
-Regression coverage for github/copilot-sdk#2103: the harness used to return the
-first ``@github/copilot-*`` directory in alphabetical order instead of the package
-built for the current platform.
-"""
+"""Unit tests for the E2E harness's same-checkout CLI preparation."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import get_type_hints
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from copilot._cli_version import get_npm_platform
+from copilot import CopilotClient, RuntimeConnection, SpawnedStdioRuntimeConnection
+from copilot.client import CloudSessionOptions
+from e2e import test_inprocess_ffi_e2e
 from e2e.testharness import context
 
 
-def _make_package(github_modules: Path, name: str) -> Path:
-    """Create ``<github_modules>/<name>/index.js`` and return the entrypoint path."""
-    package_dir = github_modules / name
-    package_dir.mkdir(parents=True, exist_ok=True)
-    index = package_dir / "index.js"
-    index.write_text("// fake CLI entrypoint\n")
-    return index
+def test_fixture_client_preserves_session_option_annotations_for_ahp():
+    assert get_type_hints(context._TestClient.create_session) == get_type_hints(
+        CopilotClient.create_session
+    )
 
 
-class TestCliPlatformPackageNames:
-    def test_non_linux_platform_yields_single_candidate(self):
-        assert context._cli_platform_package_names("darwin-arm64") == ["copilot-darwin-arm64"]
-
-    def test_windows_platform_yields_single_candidate(self):
-        assert context._cli_platform_package_names("win32-x64") == ["copilot-win32-x64"]
-
-    def test_glibc_linux_also_considers_musl_variant(self):
-        assert context._cli_platform_package_names("linux-x64") == [
-            "copilot-linux-x64",
-            "copilot-linuxmusl-x64",
-        ]
-
-    def test_musl_linux_prefers_musl_then_falls_back_to_glibc(self):
-        assert context._cli_platform_package_names("linuxmusl-arm64") == [
-            "copilot-linuxmusl-arm64",
-            "copilot-linux-arm64",
-        ]
-
-    def test_defaults_to_current_host_platform(self):
-        assert context._cli_platform_package_names()[0] == f"copilot-{get_npm_platform()}"
-
-
-class TestFindCliInNodeModules:
-    def test_skips_alphabetically_earlier_foreign_package(self, tmp_path):
-        # The #2103 regression: "aardvark" sorts before every real platform name.
-        _make_package(tmp_path, "copilot-aardvark-x64")
-        expected = _make_package(tmp_path, "copilot-darwin-arm64")
-        found = context._find_cli_in_node_modules(tmp_path, ["copilot-darwin-arm64"])
-        assert found == str(expected.resolve())
-
-    def test_returns_none_when_no_candidate_is_installed(self, tmp_path):
-        _make_package(tmp_path, "copilot-win32-x64")
-        assert context._find_cli_in_node_modules(tmp_path, ["copilot-darwin-arm64"]) is None
-
-    def test_ignores_non_platform_copilot_packages(self, tmp_path):
-        _make_package(tmp_path, "copilot-language-server")
-        assert context._find_cli_in_node_modules(tmp_path, ["copilot-linux-x64"]) is None
-
-    def test_prefers_earlier_candidate_when_both_libc_variants_exist(self, tmp_path):
-        expected = _make_package(tmp_path, "copilot-linuxmusl-x64")
-        _make_package(tmp_path, "copilot-linux-x64")
-        found = context._find_cli_in_node_modules(
-            tmp_path, ["copilot-linuxmusl-x64", "copilot-linux-x64"]
-        )
-        assert found == str(expected.resolve())
-
-    def test_returns_none_when_package_dir_has_no_index_js(self, tmp_path):
-        (tmp_path / "copilot-linux-x64").mkdir()
-        assert context._find_cli_in_node_modules(tmp_path, ["copilot-linux-x64"]) is None
-
-    def test_returns_none_when_github_modules_is_absent(self, tmp_path):
-        missing = tmp_path / "missing"
-        assert context._find_cli_in_node_modules(missing, ["copilot-linux-x64"]) is None
-
-
-class TestInstalledCliPackageNames:
-    def test_lists_platform_directories_sorted(self, tmp_path):
-        _make_package(tmp_path, "copilot-win32-x64")
-        _make_package(tmp_path, "copilot-darwin-arm64")
-        (tmp_path / "not-copilot").mkdir()
-        assert context._installed_cli_package_names(tmp_path) == [
-            "copilot-darwin-arm64",
-            "copilot-win32-x64",
-        ]
-
-    def test_returns_empty_when_directory_is_absent(self, tmp_path):
-        assert context._installed_cli_package_names(tmp_path / "missing") == []
+async def test_session_cwd_defaults_do_not_override_cloud_or_explicit_directories(monkeypatch):
+    create_session = AsyncMock()
+    monkeypatch.setattr(CopilotClient, "create_session", create_session)
+    client = context._TestClient(
+        "/fixture",
+        mode="coding-agent",
+        cli_path="unused-runtime",
+        runtime=RuntimeConnection.for_spawned_stdio(path="unused-runtime"),
+    )
+    await client.create_session()
+    create_session.assert_awaited_once_with(working_directory="/fixture")
+    create_session.reset_mock()
+    await client.create_session(working_directory="/explicit")
+    create_session.assert_awaited_once_with(working_directory="/explicit")
+    create_session.reset_mock()
+    cloud = CloudSessionOptions()
+    await client.create_session(cloud=cloud)
+    create_session.assert_awaited_once_with(cloud=cloud)
+    create_session.reset_mock()
+    subprocess_client = context._TestClient(
+        None,
+        mode="coding-agent",
+        cli_path="unused-runtime",
+        runtime=RuntimeConnection.for_spawned_stdio(path="unused-runtime"),
+    )
+    await subprocess_client.create_session()
+    create_session.assert_awaited_once_with()
 
 
 class TestGetCliPathForTests:
@@ -101,46 +55,147 @@ class TestGetCliPathForTests:
         monkeypatch.setenv("COPILOT_CLI_PATH", str(cli))
         assert context.get_cli_path_for_tests() == str(cli.resolve())
 
-    def test_error_names_the_packages_tried_and_the_remedy(self, monkeypatch):
-        monkeypatch.delenv("COPILOT_CLI_PATH", raising=False)
+    def test_rejects_missing_selected_cli_without_falling_back(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("COPILOT_CLI_PATH", str(tmp_path / "missing-cli"))
         monkeypatch.setattr(
-            context, "_cli_platform_package_names", lambda *_: ["copilot-linux-x64"]
+            context,
+            "_prepare_checkout_cli",
+            lambda *_args: pytest.fail("fallback preparation must not run"),
         )
-        monkeypatch.setattr(context, "_find_cli_in_node_modules", lambda *_: None)
-        with pytest.raises(RuntimeError) as excinfo:
+
+        with pytest.raises(RuntimeError, match="COPILOT_CLI_PATH"):
             context.get_cli_path_for_tests()
-        message = str(excinfo.value)
-        assert "copilot-linux-x64" in message
-        assert "npm install" in message
-        assert "COPILOT_CLI_PATH" in message
 
-    def test_error_names_the_searched_directory(self, monkeypatch):
-        monkeypatch.delenv("COPILOT_CLI_PATH", raising=False)
-        seen: list[Path] = []
 
-        def fake_find(github_modules, package_names):
-            seen.append(github_modules)
-            return None
+@pytest.fixture
+def prepared_runtime(tmp_path, monkeypatch):
+    cli = tmp_path / "copilot-runtime"
+    cli.write_text("runtime\n")
+    (tmp_path / "runtime.node").write_text("native runtime\n")
+    monkeypatch.setattr(context, "_prepare_checkout_cli", Mock(return_value=str(cli)))
+    monkeypatch.setattr(
+        "copilot._cli_download.ensure_runtime_wrapper",
+        Mock(side_effect=AssertionError("managed runtime provisioner must not run")),
+    )
+    monkeypatch.setenv("COPILOT_SDK_DEFAULT_CONNECTION", "inprocess")
+    monkeypatch.setenv("COPILOT_SKIP_CLI_DOWNLOAD", "1")
+    monkeypatch.delenv("COPILOT_CLI_PATH", raising=False)
 
-        monkeypatch.setattr(context, "_cli_platform_package_names", lambda *_: ["copilot-nope-x64"])
-        monkeypatch.setattr(context, "_find_cli_in_node_modules", fake_find)
-        with pytest.raises(RuntimeError) as excinfo:
-            context.get_cli_path_for_tests()
-        assert seen, "get_cli_path_for_tests must consult _find_cli_in_node_modules"
-        assert seen[0].name == "@github"
-        assert seen[0].parent.name == "node_modules"
-        assert seen[0].parent.parent.name == "nodejs"
-        assert str(seen[0]) in str(excinfo.value)
+    proxy = Mock(spec=context.CapiProxy)
+    proxy.start.return_value = "http://proxy.test"
+    proxy.get_proxy_env.return_value = {}
+    monkeypatch.setattr(context, "CapiProxy", Mock(return_value=proxy))
+    return cli
 
-    def test_error_lists_the_packages_actually_installed(self, monkeypatch):
-        monkeypatch.delenv("COPILOT_CLI_PATH", raising=False)
-        monkeypatch.setattr(context, "_cli_platform_package_names", lambda *_: ["copilot-nope-x64"])
-        monkeypatch.setattr(context, "_find_cli_in_node_modules", lambda *_: None)
+
+@pytest.mark.parametrize("use_override", [False, True])
+async def test_inprocess_setup_reuses_prepared_runtime_without_mutating_host(
+    prepared_runtime, monkeypatch, use_override
+):
+    if use_override:
+        monkeypatch.setenv("COPILOT_CLI_PATH", str(prepared_runtime))
         monkeypatch.setattr(
-            context, "_installed_cli_package_names", lambda *_: ["copilot-darwin-arm64"]
+            context,
+            "_prepare_checkout_cli",
+            Mock(side_effect=AssertionError("override must bypass checkout preparation")),
         )
-        with pytest.raises(RuntimeError) as excinfo:
-            context.get_cli_path_for_tests()
-        message = str(excinfo.value)
-        assert "present: copilot-darwin-arm64" in message
-        assert "copilot-nope-x64" in message
+    monkeypatch.setenv("COPILOT_HMAC_KEY", "ambient-hmac")
+    original_env = context.os.environ.copy()
+    original_cwd = context.os.getcwd()
+
+    test_context = context.E2ETestContext()
+    try:
+        await test_context.setup()
+        assert test_context.cli_path == str(prepared_runtime)
+        assert test_context.client._inprocess_runtime_path == str(
+            prepared_runtime.with_name("runtime.node")
+        )
+        assert test_context.client._inprocess_cli_entrypoint == str(prepared_runtime)
+        environment = test_context.get_env()
+        assert environment["COPILOT_CLI_PATH"] == str(prepared_runtime)
+        assert environment["COPILOT_HOME"] == test_context.home_dir
+        assert environment["COPILOT_HMAC_KEY"] == ""
+    finally:
+        await test_context.teardown()
+    assert context.os.environ == original_env
+    assert context.os.getcwd() == original_cwd
+
+
+async def test_standalone_ffi_smoke_uses_the_fixture_runtime(prepared_runtime, monkeypatch):
+    create_host = Mock(side_effect=RuntimeError("native startup stopped"))
+    monkeypatch.setattr("copilot.client.FfiRuntimeHost.create", create_host)
+    test_context = context.E2ETestContext()
+    try:
+        await test_context.setup()
+        with pytest.raises(RuntimeError, match="native startup stopped"):
+            await test_context.client._start_inprocess_ffi()
+        monkeypatch.setenv("COPILOT_CLI_PATH", test_context.cli_path)
+        smoke_test = test_inprocess_ffi_e2e.TestInProcessFfi()
+        with pytest.raises(RuntimeError, match="native startup stopped"):
+            await smoke_test.test_should_start_and_connect_over_in_process_ffi_by_default(
+                test_context, monkeypatch
+            )
+        assert create_host.call_count == 2
+        for call in create_host.call_args_list:
+            assert call.args == (str(prepared_runtime.with_name("runtime.node")),)
+            assert call.kwargs["cli_entrypoint"] == str(prepared_runtime)
+    finally:
+        await test_context.teardown()
+
+
+@pytest.mark.parametrize(("use_stdio", "cli_args"), [(True, None), (False, ["--log-level=debug"])])
+async def test_setup_preserves_subprocess_runtime_selection(prepared_runtime, use_stdio, cli_args):
+    test_context = context.E2ETestContext(use_stdio=use_stdio)
+    try:
+        await test_context.setup(cli_args=cli_args)
+        connection = test_context.client._connection
+        assert isinstance(connection, SpawnedStdioRuntimeConnection)
+        assert connection.path == str(prepared_runtime)
+        assert connection.args == tuple(cli_args or [])
+        assert connection.working_directory == test_context.work_dir
+        assert test_context.client._inprocess_runtime_path is None
+    finally:
+        await test_context.teardown()
+
+
+@pytest.mark.parametrize("skip_download", ["1", "true", "yes"])
+def test_inprocess_collection_preserves_offline_runtime_override(
+    tmp_path, monkeypatch, skip_download
+):
+    cli = tmp_path / "copilot-runtime"
+    cli.write_text("runtime\n")
+    runtime = tmp_path / "runtime.node"
+    runtime.write_text("native runtime\n")
+    monkeypatch.setenv("COPILOT_CLI_PATH", str(cli))
+    monkeypatch.setenv("COPILOT_SKIP_CLI_DOWNLOAD", skip_download)
+    monkeypatch.setenv("COPILOT_HMAC_KEY", "secret")
+    monkeypatch.setenv("CAPI_HMAC_KEY", "secret")
+
+    assert context.get_cli_path_for_tests() == str(cli.resolve())
+    client = CopilotClient(mode="coding-agent", runtime=RuntimeConnection.for_inprocess())
+    assert client._inprocess_runtime_path == str(runtime)
+    assert client._cli_path_source == "environment"
+    assert context.os.environ["COPILOT_HMAC_KEY"] == "secret"
+    assert context.os.environ["CAPI_HMAC_KEY"] == "secret"
+
+
+def test_inprocess_collection_rejects_incomplete_offline_runtime(tmp_path, monkeypatch):
+    cli = tmp_path / "copilot-runtime"
+    cli.write_text("runtime\n")
+    monkeypatch.setenv("COPILOT_CLI_PATH", str(cli))
+    monkeypatch.setenv("COPILOT_SKIP_CLI_DOWNLOAD", "1")
+
+    with pytest.raises(RuntimeError, match="In-process runtime library not found next to"):
+        CopilotClient(mode="coding-agent", runtime=RuntimeConnection.for_inprocess())
+
+
+def test_inprocess_runtime_selection_uses_process_environment(tmp_path, monkeypatch):
+    cli = tmp_path / "copilot-runtime"
+    cli.write_text("runtime\n")
+    runtime = tmp_path / "runtime.node"
+    runtime.write_text("native runtime\n")
+    monkeypatch.setenv("COPILOT_CLI_PATH", str(cli))
+
+    client = CopilotClient(mode="coding-agent", runtime=RuntimeConnection.for_inprocess())
+    assert client._inprocess_runtime_path == str(runtime)
+    assert context.os.environ["COPILOT_CLI_PATH"] == str(cli)

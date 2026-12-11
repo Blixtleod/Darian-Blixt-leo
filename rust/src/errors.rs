@@ -5,6 +5,9 @@ use std::borrow::{Borrow, Cow};
 use std::fmt;
 use std::time::Duration;
 
+use serde_json::Value;
+
+use crate::generated::api_types::ModelSwitchToResult;
 use crate::types::SessionId;
 
 /// Crate-specific [`Result`](std::result::Result).
@@ -76,6 +79,33 @@ pub enum ProtocolErrorKind {
         /// Newly reported version.
         current: u32,
     },
+
+    /// The CLI rejected a frame it could not identify: its error response had
+    /// a `null` id, so it could not be matched to a request. Every request
+    /// pending at that moment fails with this error, and the connection stays
+    /// open. The CLI may still have acted on a request that failed this way, so
+    /// retry only a request that is safe to repeat. The SDK sends no request
+    /// or response nested deeper than the CLI reads (see
+    /// [`RequestTooDeep`](Self::RequestTooDeep)), so this error means a frame
+    /// the CLI could not read for another reason.
+    UncorrelatedRejection {
+        /// The CLI's JSON-RPC error code.
+        code: i64,
+        /// The CLI's error message, with quoted values elided.
+        message: String,
+    },
+
+    /// The request's parameters nest arrays and objects deeper than the CLI
+    /// reads, so the SDK did not send it. The CLI would answer it with a parse
+    /// error, but an older CLI could not have identified such a frame, and its
+    /// rejection would fail every request pending on the connection. Nothing
+    /// was written: the connection and its other requests are unaffected.
+    RequestTooDeep {
+        /// The request's JSON-RPC method.
+        method: String,
+        /// The deepest nesting a frame the CLI reads can carry.
+        limit: usize,
+    },
 }
 
 impl fmt::Display for ProtocolErrorKind {
@@ -106,6 +136,18 @@ impl fmt::Display for ProtocolErrorKind {
             ProtocolErrorKind::VersionChanged { previous, current } => {
                 write!(f, "version changed: was {previous}, now {current}")
             }
+            ProtocolErrorKind::UncorrelatedRejection { code, message } => {
+                write!(
+                    f,
+                    "the CLI rejected a frame it could not identify (code {code}): {message}"
+                )
+            }
+            ProtocolErrorKind::RequestTooDeep { method, limit } => {
+                write!(
+                    f,
+                    "the {method} request was not sent: it nests deeper than {limit} levels of arrays and objects, which the CLI cannot read"
+                )
+            }
         }
     }
 }
@@ -135,10 +177,12 @@ pub enum SessionErrorKind {
     /// Check `session.capabilities().ui.elicitation` before calling UI methods.
     ElicitationNotSupported,
 
+    /// The runtime did not acknowledge explicit retained-request Auto recovery enrollment.
+    AutoModeRecoveryNotSupported,
+
     /// The client was started with [`crate::ClientOptions::session_fs`] but this
     /// session was created without a [`crate::session_fs::SessionFsProvider`]. Set one via
-    /// [`crate::SessionConfig::with_session_fs_provider`] (or
-    /// [`crate::ResumeSessionConfig::with_session_fs_provider`]).
+    /// [`crate::SessionStateOptions::with_session_fs_provider`].
     SessionFsProviderRequired,
 
     /// [`crate::ClientOptions::session_fs`] was provided with empty or invalid
@@ -152,6 +196,20 @@ pub enum SessionErrorKind {
         /// Session ID returned by the CLI.
         returned: SessionId,
     },
+
+    /// The CLI could not detach the session.
+    DetachFailed,
+
+    /// The CLI could not delete the persisted session.
+    DeleteFailed,
+
+    /// The host refused a foreground session change.
+    SetForegroundFailed,
+
+    /// [`crate::session::Session::set_model`] did not switch models because the
+    /// conversation needs a compaction decision first. The selected model is
+    /// unchanged; [`Error::model_switch_result`] returns the runtime's result.
+    ModelSwitchConfirmationRequired,
 }
 
 impl fmt::Display for SessionErrorKind {
@@ -171,6 +229,9 @@ impl fmt::Display for SessionErrorKind {
                 "elicitation not supported by host \
                  \u{2014} check session.capabilities().ui.elicitation first"
             ),
+            SessionErrorKind::AutoModeRecoveryNotSupported => {
+                write!(f, "the runtime does not support auto_mode_recovery")
+            }
             SessionErrorKind::SessionFsProviderRequired => write!(
                 f,
                 "session was created on a client with session_fs configured \
@@ -186,6 +247,12 @@ impl fmt::Display for SessionErrorKind {
                 f,
                 "CLI returned session ID {returned} after SDK registered {requested}"
             ),
+            SessionErrorKind::DetachFailed => write!(f, "failed to detach session"),
+            SessionErrorKind::DeleteFailed => write!(f, "failed to delete session"),
+            SessionErrorKind::SetForegroundFailed => write!(f, "failed to set foreground session"),
+            SessionErrorKind::ModelSwitchConfirmationRequired => {
+                write!(f, "model switch needs a compaction decision")
+            }
         }
     }
 }
@@ -198,7 +265,7 @@ impl fmt::Display for SessionErrorKind {
 pub enum ErrorKind {
     /// JSON-RPC transport or protocol violation.
     Protocol(ProtocolErrorKind),
-    /// The CLI returned a JSON-RPC error response.
+    /// A JSON-RPC error response.
     Rpc {
         /// JSON-RPC error code.
         code: i32,
@@ -218,6 +285,8 @@ pub enum ErrorKind {
     },
     /// Invalid combination of options or configuration.
     InvalidConfig,
+    /// A session-scoped GitHub token provider failed or returned invalid data.
+    GitHubTokenProvider,
 }
 
 impl fmt::Display for ErrorKind {
@@ -238,6 +307,7 @@ impl fmt::Display for ErrorKind {
                 write!(f, "binary not found: {name}")
             }
             ErrorKind::InvalidConfig => write!(f, "invalid configuration"),
+            ErrorKind::GitHubTokenProvider => write!(f, "GitHub token provider error"),
         }
     }
 }
@@ -245,6 +315,7 @@ impl fmt::Display for ErrorKind {
 /// Errors returned by the SDK.
 pub struct Error {
     repr: Repr<ErrorKind>,
+    rpc_data: Option<Box<Value>>,
     // Only `Some` when `RUST_BACKTRACE` is set; boxed so the `Some` variant
     // doesn't inflate `Error` beyond `clippy::result_large_err` limits.
     backtrace: Option<Box<Backtrace>>,
@@ -261,6 +332,7 @@ impl Error {
                 kind,
                 error: error.into(),
             }),
+            rpc_data: None,
             backtrace: capture_backtrace(),
         }
     }
@@ -290,6 +362,47 @@ impl Error {
     {
         Self {
             repr: Repr::SimpleMessage(kind, message.into()),
+            rpc_data: None,
+            backtrace: capture_backtrace(),
+        }
+    }
+
+    /// Creates an [`ErrorKind::Rpc`] error for a JSON-RPC response or callback.
+    ///
+    /// Request handlers preserve its code, message, and data in their replies.
+    /// Other error kinds use the internal-error code without data.
+    ///
+    /// The wire code is an `i64`. The public code is an `i32`, which every code
+    /// the CLI sends fits. A wider code saturates, and the message keeps its exact value.
+    ///
+    /// ```
+    /// # fn register(client: &copilot_sdk::Client) -> copilot_sdk::Result<()> {
+    /// client.register_request_handler("application.confirm", |_, _| async {
+    ///     Err(copilot_sdk::Error::from_rpc(
+    ///         -32023,
+    ///         "Application confirmation failed",
+    ///         Some(serde_json::json!({ "reason": "approval_required" })),
+    ///     ))
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn from_rpc<C>(code: i64, message: C, data: Option<Value>) -> Self
+    where
+        C: Into<Cow<'static, str>>,
+    {
+        let (code, message) = match i32::try_from(code) {
+            Ok(code) => (code, message.into()),
+            Err(_) => {
+                let saturated = if code < 0 { i32::MIN } else { i32::MAX };
+                let message = format!("{} (code {code})", message.into());
+                (saturated, Cow::Owned(message))
+            }
+        };
+        Self {
+            repr: Repr::SimpleMessage(ErrorKind::Rpc { code }, message),
+            rpc_data: data.map(Box::new),
             backtrace: capture_backtrace(),
         }
     }
@@ -311,6 +424,52 @@ impl Error {
             ErrorKind::Rpc { code } => Some(*code),
             _ => None,
         }
+    }
+
+    pub(crate) fn into_agent_error(mut self) -> Self {
+        let kind = match &mut self.repr {
+            Repr::Simple(kind)
+            | Repr::SimpleMessage(kind, ..)
+            | Repr::Custom(Custom { kind, .. }) => kind,
+        };
+        *kind = ErrorKind::Session(SessionErrorKind::AgentError);
+        self
+    }
+
+    /// A [`SessionErrorKind::ModelSwitchConfirmationRequired`] error carrying the
+    /// runtime's result for a switch it did not apply.
+    pub(crate) fn model_switch_confirmation_required(result: ModelSwitchToResult) -> Self {
+        Self::new(
+            ErrorKind::Session(SessionErrorKind::ModelSwitchConfirmationRequired),
+            ModelSwitchConfirmationRequired(Box::new(result)),
+        )
+    }
+
+    /// Returns the runtime's result when this is a
+    /// [`SessionErrorKind::ModelSwitchConfirmationRequired`] error: its `status`
+    /// is `confirmation_required` and `confirmation` describes the compaction.
+    ///
+    /// Answer it by calling [`crate::session::Session::switch_model`] with
+    /// `Some("compact")` or `Some("cancel")` as the third argument.
+    ///
+    /// **Experimental.** Returns an experimental RPC result type and may change
+    /// or be removed in future releases.
+    pub fn model_switch_result(&self) -> Option<&ModelSwitchToResult> {
+        match &self.repr {
+            Repr::Custom(Custom { error, .. }) => error
+                .downcast_ref::<ModelSwitchConfirmationRequired>()
+                .map(|confirmation| confirmation.0.as_ref()),
+            _ => None,
+        }
+    }
+
+    /// Returns the non-null JSON-RPC error data, including terminal session error details.
+    ///
+    /// The value may be an object, array, or scalar. Missing and `null` data
+    /// return `None`. Data is not included in this error's `Display` or `Debug`
+    /// output.
+    pub fn rpc_data(&self) -> Option<&Value> {
+        self.rpc_data.as_deref()
     }
 }
 
@@ -354,6 +513,7 @@ impl From<ErrorKind> for Error {
     fn from(kind: ErrorKind) -> Self {
         Self {
             repr: Repr::Simple(kind),
+            rpc_data: None,
             backtrace: capture_backtrace(),
         }
     }
@@ -393,11 +553,26 @@ fn capture_backtrace() -> Option<Box<Backtrace>> {
     }
 }
 
+/// Source of a [`SessionErrorKind::ModelSwitchConfirmationRequired`] error.
+#[derive(Debug)]
+struct ModelSwitchConfirmationRequired(Box<ModelSwitchToResult>);
+
+impl fmt::Display for ModelSwitchConfirmationRequired {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "model switch needs a compaction decision; answer it with switch_model and a compaction decision"
+        )
+    }
+}
+
+impl std::error::Error for ModelSwitchConfirmationRequired {}
+
 /// Aggregate of errors collected during [`crate::Client::stop`].
 ///
 /// `Client::stop` performs cooperative shutdown across every active
 /// session before killing the CLI child process. Errors from any
-/// per-session `session.destroy` RPC and from the terminal child-kill
+/// per-session `session.detach` RPC and from the terminal child-kill
 /// step are collected here rather than short-circuiting on the first
 /// failure, so callers see the full picture of what went wrong during
 /// teardown.

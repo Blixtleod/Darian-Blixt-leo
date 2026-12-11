@@ -40,15 +40,18 @@ Attach an image file to any message using the file attachment type. The path mus
 <details open>
 <summary><strong>Node.js / TypeScript</strong></summary>
 
+<!-- docs-validate: strict -->
 ```typescript
-import { CopilotClient } from "@github/copilot-sdk";
+import { CopilotClient } from "@microsoft/copilot-sdk";
 
-const client = new CopilotClient();
+const client = new CopilotClient({ mode: "coding-agent" });
 await client.start();
 
 const session = await client.createSession({
-    model: "gpt-5.4",
-    onPermissionRequest: async () => ({ kind: "approve-once" }),
+    model: "auto",
+    permissions: {
+        onRequest: async () => ({ kind: "approve-once" }),
+    },
 });
 
 await session.send({
@@ -68,14 +71,15 @@ await session.send({
 <summary><strong>Python</strong></summary>
 
 ```python
-from copilot import CopilotClient, PermissionDecisionApproveOnce
+from copilot import CopilotClient
+from copilot.session import PermissionDecisionApproveOnce
 
-client = CopilotClient()
+client = CopilotClient(mode="coding-agent")
 await client.start()
 
 session = await client.create_session(
-    on_permission_request=lambda req, inv: PermissionDecisionApproveOnce(),
-    model="gpt-5.4",
+    model="auto",
+    permissions={"on_request": lambda req, inv: PermissionDecisionApproveOnce()},
 )
 
 await session.send(
@@ -100,29 +104,33 @@ package main
 
 import (
 	"context"
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/rpc"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
 func main() {
 	ctx := context.Background()
-	client := copilot.NewClient(nil)
+	client := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent})
 	client.Start(ctx)
 
-	session, _ := client.CreateSession(ctx, &copilot.SessionConfig{
-		Model: "gpt-5.4",
-		OnPermissionRequest: func(req copilot.PermissionRequest, inv copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-			return &rpc.PermissionDecisionApproveOnce{}, nil
+	session, _ := client.CreateSession(ctx, &copilot.CreateSessionOptions{
+		Model: "auto",
+		Permissions: copilot.SessionPermissionOptions{
+			OnRequest: func(req copilot.PermissionRequest, inv copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
+				return &rpc.PermissionDecisionApproveOnce{}, nil
+			},
 		},
 	})
 
 	path := "/absolute/path/to/screenshot.png"
 	session.Send(ctx, copilot.MessageOptions{
+
 		Prompt: "Describe what you see in this image",
+
 		Attachments: []copilot.Attachment{
-            &copilot.AttachmentFile{
-                DisplayName: "screenshot.png",
-                Path:        path,
+			&copilot.AttachmentFile{
+				DisplayName: "screenshot.png",
+				Path:        path,
 			},
 		},
 	})
@@ -132,26 +140,31 @@ func main() {
 
 ```go
 ctx := context.Background()
-client := copilot.NewClient(nil)
+client := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent})
 client.Start(ctx)
 
-session, _ := client.CreateSession(ctx, &copilot.SessionConfig{
-    Model: "gpt-5.4",
-    OnPermissionRequest: func(req copilot.PermissionRequest, inv copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-        return &rpc.PermissionDecisionApproveOnce{}, nil
-    },
+session, _ := client.CreateSession(ctx, &copilot.CreateSessionOptions{
+	Model: "auto",
+	Permissions: copilot.SessionPermissionOptions{
+		OnRequest: func(req copilot.PermissionRequest, inv copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
+			return &rpc.PermissionDecisionApproveOnce{}, nil
+		},
+	},
 })
 
 path := "/absolute/path/to/screenshot.png"
 session.Send(ctx, copilot.MessageOptions{
-    Prompt: "Describe what you see in this image",
-    Attachments: []copilot.Attachment{
-        &copilot.AttachmentFile{
-            DisplayName: "screenshot.png",
-            Path:        path,
-        },
-    },
+
+	Prompt: "Describe what you see in this image",
+
+	Attachments: []copilot.Attachment{
+		&copilot.AttachmentFile{
+			DisplayName: "screenshot.png",
+			Path:        path,
+		},
+	},
 })
+
 ```
 
 </details>
@@ -159,52 +172,20 @@ session.Send(ctx, copilot.MessageOptions{
 <details>
 <summary><strong>.NET</strong></summary>
 
-<!-- docs-validate: hidden -->
 ```csharp
-using GitHub.Copilot;
-using GitHub.Copilot.Rpc;
+#pragma warning disable MCPSDK001 // PermissionDecision is experimental.
+using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 
-public static class ImageInputExample
+await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent });
+await using var session = await client.CreateSessionAsync(new CreateSessionOptions
 {
-    public static async Task Main()
+    Model = "auto",
+    Permissions = new SessionPermissionOptions
     {
-        await using var client = new CopilotClient();
-        await using var session = await client.CreateSessionAsync(new SessionConfig
-        {
-            Model = "gpt-5.4",
-            OnPermissionRequest = (req, inv) =>
-                Task.FromResult(PermissionDecision.ApproveOnce()),
-        });
-
-        await session.SendAsync(new MessageOptions
-        {
-            Prompt = "Describe what you see in this image",
-            Attachments = new List<Attachment>
-            {
-                new AttachmentFile
-                {
-                    Path = "/absolute/path/to/screenshot.png",
-                    DisplayName = "screenshot.png",
-                },
-            },
-        });
+        OnRequest = (req, inv) => Task.FromResult(PermissionDecision.ApproveOnce())
     }
-}
-```
-<!-- /docs-validate: hidden -->
-
-```csharp
-using GitHub.Copilot;
-using GitHub.Copilot.Rpc;
-
-await using var client = new CopilotClient();
-await using var session = await client.CreateSessionAsync(new SessionConfig
-{
-    Model = "gpt-5.4",
-    OnPermissionRequest = (req, inv) =>
-        Task.FromResult(PermissionDecision.ApproveOnce()),
 });
-
 await session.SendAsync(new MessageOptions
 {
     Prompt = "Describe what you see in this image",
@@ -225,25 +206,28 @@ await session.SendAsync(new MessageOptions
 <summary><strong>Java</strong></summary>
 
 ```java
-import com.github.copilot.CopilotClient;
-import com.github.copilot.rpc.*;
+import com.microsoft.copilot.CopilotClient;
+import com.microsoft.copilot.rpc.*;
 import java.util.List;
 
-try (var client = new CopilotClient()) {
-    client.start().get();
+try (var client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT))) {
+    client
+            .start()
+            .get();
 
-    var session = client.createSession(
-        new SessionConfig()
-            .setModel("gpt-5.4")
-            .setOnPermissionRequest(PermissionHandler.APPROVE_ALL)
-    ).get();
+    var session = client
+            .createSession(new CreateSessionOptions()
+                    .setModel("auto")
+                    .setPermissions(new SessionPermissionOptions()
+                            .setOnRequest(PermissionHandler.APPROVE_ALL)))
+            .get();
 
-    session.send(new MessageOptions()
-        .setPrompt("Describe what you see in this image")
-        .setAttachments(List.of(
-            new Attachment("file", "/absolute/path/to/screenshot.png", "screenshot.png")
-        ))
-    ).get();
+    session
+            .send(new MessageOptions()
+                    .setPrompt("Describe what you see in this image")
+                    .setAttachments(List
+                            .of(new Attachment("file", "/absolute/path/to/screenshot.png", "screenshot.png"))))
+            .get();
 }
 ```
 
@@ -256,15 +240,18 @@ When you already have image data in memory (e.g., a screenshot captured by your 
 <details open>
 <summary><strong>Node.js / TypeScript</strong></summary>
 
+<!-- docs-validate: strict -->
 ```typescript
-import { CopilotClient } from "@github/copilot-sdk";
+import { CopilotClient } from "@microsoft/copilot-sdk";
 
-const client = new CopilotClient();
+const client = new CopilotClient({ mode: "coding-agent" });
 await client.start();
 
 const session = await client.createSession({
-    model: "gpt-5.4",
-    onPermissionRequest: async () => ({ kind: "approve-once" }),
+    model: "auto",
+    permissions: {
+        onRequest: async () => ({ kind: "approve-once" }),
+    },
 });
 
 const base64ImageData = "..."; // your base64-encoded image
@@ -287,14 +274,15 @@ await session.send({
 <summary><strong>Python</strong></summary>
 
 ```python
-from copilot import CopilotClient, PermissionDecisionApproveOnce
+from copilot import CopilotClient
+from copilot.session import PermissionDecisionApproveOnce
 
-client = CopilotClient()
+client = CopilotClient(mode="coding-agent")
 await client.start()
 
 session = await client.create_session(
-    on_permission_request=lambda req, inv: PermissionDecisionApproveOnce(),
-    model="gpt-5.4",
+    model="auto",
+    permissions={"on_request": lambda req, inv: PermissionDecisionApproveOnce()},
 )
 
 base64_image_data = "..."  # your base64-encoded image
@@ -322,19 +310,21 @@ package main
 
 import (
 	"context"
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/rpc"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
 func main() {
 	ctx := context.Background()
-	client := copilot.NewClient(nil)
+	client := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent})
 	client.Start(ctx)
 
-	session, _ := client.CreateSession(ctx, &copilot.SessionConfig{
-		Model: "gpt-5.4",
-		OnPermissionRequest: func(req copilot.PermissionRequest, inv copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-			return &rpc.PermissionDecisionApproveOnce{}, nil
+	session, _ := client.CreateSession(ctx, &copilot.CreateSessionOptions{
+		Model: "auto",
+		Permissions: copilot.SessionPermissionOptions{
+			OnRequest: func(req copilot.PermissionRequest, inv copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
+				return &rpc.PermissionDecisionApproveOnce{}, nil
+			},
 		},
 	})
 
@@ -342,11 +332,13 @@ func main() {
 	mimeType := "image/png"
 	displayName := "screenshot.png"
 	session.Send(ctx, copilot.MessageOptions{
+
 		Prompt: "Describe what you see in this image",
+
 		Attachments: []copilot.Attachment{
-            &copilot.AttachmentBlob{
-                Data:        &base64ImageData,
-                MIMEType:    mimeType,
+			&copilot.AttachmentBlob{
+				Data:        &base64ImageData,
+				MIMEType:    mimeType,
 				DisplayName: &displayName,
 			},
 		},
@@ -377,21 +369,23 @@ session.Send(ctx, copilot.MessageOptions{
 
 <!-- docs-validate: hidden -->
 ```csharp
-using GitHub.Copilot;
-using GitHub.Copilot.Rpc;
+#pragma warning disable MCPSDK001 // PermissionDecision is experimental.
+using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 
 public static class BlobAttachmentExample
 {
     public static async Task Main()
     {
-        await using var client = new CopilotClient();
-        await using var session = await client.CreateSessionAsync(new SessionConfig
+        await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent });
+        await using var session = await client.CreateSessionAsync(new CreateSessionOptions
         {
-            Model = "gpt-5.4",
-            OnPermissionRequest = (req, inv) =>
-                Task.FromResult(PermissionDecision.ApproveOnce()),
+            Model = "auto",
+            Permissions = new SessionPermissionOptions
+            {
+                OnRequest = (req, inv) => Task.FromResult(PermissionDecision.ApproveOnce())
+            }
         });
-
         var base64ImageData = "...";
         await session.SendAsync(new MessageOptions
         {
@@ -433,29 +427,32 @@ await session.SendAsync(new MessageOptions
 <summary><strong>Java</strong></summary>
 
 ```java
-import com.github.copilot.CopilotClient;
-import com.github.copilot.rpc.*;
+import com.microsoft.copilot.CopilotClient;
+import com.microsoft.copilot.rpc.*;
 import java.util.List;
 
-try (var client = new CopilotClient()) {
-    client.start().get();
+try (var client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT))) {
+    client
+            .start()
+            .get();
 
-    var session = client.createSession(
-        new SessionConfig()
-            .setModel("gpt-5.4")
-            .setOnPermissionRequest(PermissionHandler.APPROVE_ALL)
-    ).get();
+    var session = client
+            .createSession(new CreateSessionOptions()
+                    .setModel("auto")
+                    .setPermissions(new SessionPermissionOptions()
+                            .setOnRequest(PermissionHandler.APPROVE_ALL)))
+            .get();
 
     var base64ImageData = "..."; // your base64-encoded image
-    session.send(new MessageOptions()
-        .setPrompt("Describe what you see in this image")
-        .setAttachments(List.of(
-            new BlobAttachment()
-                .setData(base64ImageData)
-                .setMimeType("image/png")
-                .setDisplayName("screenshot.png")
-        ))
-    ).get();
+    session
+            .send(new MessageOptions()
+                    .setPrompt("Describe what you see in this image")
+                    .setAttachments(List
+                            .of(new BlobAttachment()
+                                    .setData(base64ImageData)
+                                    .setMimeType("image/png")
+                                    .setDisplayName("screenshot.png"))))
+            .get();
 }
 ```
 
@@ -463,7 +460,7 @@ try (var client = new CopilotClient()) {
 
 ## Supported formats
 
-Supported image formats include JPG, PNG, GIF, and other common image types. For file attachments, the runtime reads the image from disk and converts it as needed. For blob attachments, you provide the base64 data and MIME type directly. Use PNG or JPEG for best results, as these are the most widely supported formats.
+The runtime sends PNG, JPEG, WebP, and GIF images to the model. An image in any other format, such as BMP or TIFF, is not sent: the model receives a short note that the image was omitted instead. For file attachments, the runtime reads the image from disk and converts it as needed. For blob attachments, you provide the base64 data and MIME type directly. Use PNG or JPEG for best results, as these are the most widely supported formats.
 
 The model's `capabilities.limits.vision.supported_media_types` field lists the exact MIME types it accepts.
 
@@ -493,6 +490,7 @@ Not all models support vision. Check the model's capabilities before sending ima
 ### Vision limits type
 
 <!-- docs-validate: hidden -->
+<!-- docs-validate: strict -->
 ```typescript
 interface VisionCapabilities {
     vision?: {

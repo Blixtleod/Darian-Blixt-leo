@@ -1,0 +1,52 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *--------------------------------------------------------------------------------------------*/
+
+#if NET
+using System.Text.Json;
+using Microsoft.Extensions.AI;
+using Xunit;
+
+namespace Microsoft.Copilot.Test.Unit;
+
+public sealed partial class ClientSessionLifetimeTests
+{
+    [Theory]
+    [InlineData("string", "plain text")]
+    [InlineData("JSON string", "plain text")]
+    [InlineData("number", "42")]
+    public async Task ExternalTool_Sends_Tool_Result_Text(string kind, string expected)
+    {
+        AIFunction tool = kind switch
+        {
+            "string" => new ReturningFunction("plain text"),
+            "JSON string" => new ReturningFunction(JsonDocument.Parse("\"plain text\"").RootElement.Clone()),
+            _ => new ReturningFunction(42),
+        };
+        await using var server = await FakeCopilotServer.StartAsync();
+        await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp(server.Host, server.Port) });
+        await using var session = await client.CreateSessionAsync(new CreateSessionOptions { Tools = new SessionToolOptions { Definitions = [tool] } });
+
+        await server.SendSessionEventAsync(session.SessionId, "external_tool.requested", new()
+        {
+            ["requestId"] = "text-request",
+            ["sessionId"] = session.SessionId,
+            ["toolCallId"] = "text-call",
+            ["toolName"] = "record_note",
+            ["arguments"] = new Dictionary<string, object?>(),
+        });
+        var response = await WaitForRequestAsync(server, "session.tools.handlePendingToolCall");
+
+        Assert.Equal(expected, response.Params.GetProperty("result").GetProperty("textResultForLlm").GetString());
+    }
+
+    /// <summary>Returns a fixed value without marshalling it through a serializer.</summary>
+    private sealed class ReturningFunction(object value) : AIFunction
+    {
+        public override string Name => "record_note";
+
+        protected override ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken) =>
+            new(value);
+    }
+}
+#endif

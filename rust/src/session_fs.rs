@@ -28,7 +28,7 @@
 //! ```no_run
 //! use std::sync::Arc;
 //! use async_trait::async_trait;
-//! use github_copilot_sdk::types::{SessionFsProvider, FsError, FileInfo, DirEntry};
+//! use copilot_sdk::types::{SessionFsProvider, FsError, FileInfo, DirEntry};
 //!
 //! struct MyProvider;
 //!
@@ -38,18 +38,23 @@
 //!         std::fs::read_to_string(path)
 //!             .map_err(FsError::from)
 //!     }
+//!
+//!     // Implement the other core methods too; see `SessionFsProvider`.
 //! }
 //! ```
 
 use std::borrow::{Borrow, Cow};
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 
+#[cfg(any(feature = "runtime", test))]
+use crate::generated::api_types::SessionFsSetProviderConventions;
 use crate::generated::api_types::{
     SessionFsError, SessionFsErrorCode, SessionFsReaddirWithTypesEntry,
-    SessionFsReaddirWithTypesEntryType, SessionFsSetProviderConventions, SessionFsStatResult,
+    SessionFsReaddirWithTypesEntryType, SessionFsStatResult,
 };
 pub use crate::generated::api_types::{
     SessionFsSqliteQueryType, SessionFsSqliteTransactionErrorClass,
@@ -57,12 +62,35 @@ pub use crate::generated::api_types::{
 };
 use crate::{Custom, Repr};
 
+/// Resolves filesystem storage before an SDK session handle exists.
+///
+/// Existing session providers take precedence. The SDK calls this resolver per request,
+/// without holding its session registry lock. Each ID must resolve to the same storage namespace.
+/// Return a provider without performing I/O; its asynchronous methods own filesystem work.
+pub trait SessionFsProviderResolver: Send + Sync + 'static {
+    /// Resolve storage for the exact session ID supplied by the runtime.
+    fn resolve(&self, session_id: &str) -> crate::Result<Arc<dyn SessionFsProvider>>;
+}
+
+impl<F> SessionFsProviderResolver for F
+where
+    F: Fn(&str) -> crate::Result<Arc<dyn SessionFsProvider>> + Send + Sync + 'static,
+{
+    fn resolve(&self, session_id: &str) -> crate::Result<Arc<dyn SessionFsProvider>> {
+        self(session_id)
+    }
+}
+
 /// Optional capabilities declared by a session filesystem provider.
 #[non_exhaustive]
 #[derive(Debug, Clone, Default)]
 pub struct SessionFsCapabilities {
     /// Whether the provider supports SQLite query/exists operations.
     pub sqlite: bool,
+    /// Whether the provider supports exact binary reads and writes.
+    pub binary: bool,
+    /// Whether every provider exposes bounded reads through [`SessionFsProvider::byte_ranges`].
+    pub read_file_range: bool,
 }
 
 impl SessionFsCapabilities {
@@ -74,6 +102,18 @@ impl SessionFsCapabilities {
     /// Enable SQLite support.
     pub fn with_sqlite(mut self, sqlite: bool) -> Self {
         self.sqlite = sqlite;
+        self
+    }
+
+    /// Enable binary file reads and writes.
+    pub fn with_binary(mut self, binary: bool) -> Self {
+        self.binary = binary;
+        self
+    }
+
+    /// Enable bounded byte-range reads independently of binary reads and writes.
+    pub fn with_read_file_range(mut self, read_file_range: bool) -> Self {
+        self.read_file_range = read_file_range;
         self
     }
 }
@@ -134,6 +174,7 @@ pub enum SessionFsConventions {
 }
 
 impl SessionFsConventions {
+    #[cfg(any(feature = "runtime", test))]
     pub(crate) fn into_wire(self) -> SessionFsSetProviderConventions {
         match self {
             Self::Posix => SessionFsSetProviderConventions::Posix,
@@ -172,6 +213,7 @@ impl fmt::Display for FsErrorKind {
 #[derive(Debug)]
 pub struct FsError {
     repr: Repr<FsErrorKind>,
+    write_changed: bool,
 }
 
 impl FsError {
@@ -185,6 +227,7 @@ impl FsError {
                 kind,
                 error: error.into(),
             }),
+            write_changed: false,
         }
     }
 
@@ -213,7 +256,24 @@ impl FsError {
     {
         Self {
             repr: Repr::SimpleMessage(kind, message.into()),
+            write_changed: false,
         }
+    }
+
+    /// Mark a failed `write_file` as having changed its target before failing.
+    #[must_use]
+    pub fn with_write_changed(mut self) -> Self {
+        self.write_changed = true;
+        self
+    }
+
+    pub(crate) fn into_write_wire(self) -> SessionFsError {
+        let changed = self.write_changed;
+        let mut wire = self.into_wire();
+        if changed {
+            wire.write_changed = Some(true);
+        }
+        wire
     }
 
     pub(crate) fn into_wire(self) -> SessionFsError {
@@ -221,10 +281,12 @@ impl FsError {
             FsErrorKind::NotFound(message) => SessionFsError {
                 code: SessionFsErrorCode::ENOENT,
                 message: Some(message.clone()),
+                write_changed: None,
             },
             FsErrorKind::Other => SessionFsError {
                 code: SessionFsErrorCode::UNKNOWN,
                 message: Some(self.to_string()),
+                write_changed: None,
             },
         }
     }
@@ -253,6 +315,7 @@ impl From<FsErrorKind> for FsError {
     fn from(kind: FsErrorKind) -> Self {
         Self {
             repr: Repr::Simple(kind),
+            write_changed: false,
         }
     }
 }
@@ -264,6 +327,40 @@ impl From<std::io::Error> for FsError {
             _ => Self::new(FsErrorKind::Other, err),
         }
     }
+}
+
+/// Raw bytes and the authoritative total file byte length captured by the same read.
+#[non_exhaustive]
+pub struct FileByteRange {
+    /// Requested bytes; boundaries may split UTF-8 characters.
+    pub content: Vec<u8>,
+    /// Total file byte length, independent of the requested range.
+    pub byte_length: i64,
+}
+
+impl FileByteRange {
+    /// Construct a byte range with the total file byte length at the read.
+    pub fn new(content: Vec<u8>, byte_length: i64) -> Self {
+        Self {
+            content,
+            byte_length,
+        }
+    }
+}
+
+/// Optional bounded byte reads for providers declaring `read_file_range`.
+#[async_trait]
+pub trait SessionFsReadFileRangeProvider: Send + Sync {
+    /// Read raw bytes without downloading the full file.
+    ///
+    /// Offset and length must be non-negative safe integers. Omit length to read
+    /// through EOF; zero returns only byte length. At or beyond EOF, content is empty.
+    async fn read_file_range(
+        &self,
+        path: &str,
+        offset: i64,
+        length: Option<i64>,
+    ) -> Result<FileByteRange, FsError>;
 }
 
 /// File or directory metadata returned by [`SessionFsProvider::stat`].
@@ -381,13 +478,23 @@ impl DirEntry {
 /// [`tokio::sync::Mutex`] keyed by path) if your backing store requires
 /// ordering.
 ///
+/// # Required methods
+///
+/// The runtime relies on all ten core methods: [`read_file`](Self::read_file),
+/// [`write_file`](Self::write_file), [`append_file`](Self::append_file),
+/// [`exists`](Self::exists), [`stat`](Self::stat), [`mkdir`](Self::mkdir),
+/// [`readdir`](Self::readdir), [`readdir_with_types`](Self::readdir_with_types),
+/// [`rm`](Self::rm) and [`rename`](Self::rename). Implement every one of them.
+/// A core method left at its default fails the operation that needs it, which
+/// can make session creation fail or stop the session's events from being
+/// saved.
+///
 /// # Forward compatibility
 ///
 /// Methods on this trait have default implementations that return
-/// `Err(FsError::with_message(FsErrorKind::Other, "operation not supported"))`. When the CLI
+/// `Err(FsError::with_message(FsErrorKind::Other, "<method> not supported"))`. When the CLI
 /// schema grows new `sessionFs.*` methods, the SDK adds them to this trait
 /// with default impls so existing implementations continue to compile.
-/// Override only the methods relevant to your backing store.
 #[async_trait]
 pub trait SessionFsProvider: Send + Sync + 'static {
     /// Read the full contents of a file as UTF-8.
@@ -399,7 +506,21 @@ pub trait SessionFsProvider: Send + Sync + 'static {
         ))
     }
 
-    /// Write content to a file, creating parent directories if needed.
+    /// Return an optional binary implementation when this provider supports it.
+    fn binary(&self) -> Option<&dyn SessionFsBinaryProvider> {
+        None
+    }
+
+    /// Return bounded byte reads independently of binary support.
+    ///
+    /// Providers declaring `read_file_range` implement [`SessionFsReadFileRangeProvider`]
+    /// and return `Some(self)`; legacy providers retain the default.
+    fn byte_ranges(&self) -> Option<&dyn SessionFsReadFileRangeProvider> {
+        None
+    }
+
+    /// Write content to a file, creating parent directories if needed. Mark a failed
+    /// write with [`FsError::with_write_changed`] only if it changed the target.
     async fn write_file(
         &self,
         path: &str,
@@ -500,6 +621,21 @@ pub trait SessionFsProvider: Send + Sync + 'static {
     fn sqlite(&self) -> Option<&dyn SessionFsSqliteProvider> {
         None
     }
+}
+
+/// Optional exact-byte reads and writes for providers declaring `binary`.
+#[async_trait]
+pub trait SessionFsBinaryProvider: Send + Sync {
+    /// Read exact bytes of the file at `path`.
+    async fn read_file_bytes(&self, path: &str) -> Result<Vec<u8>, FsError>;
+
+    /// Write exact bytes to the file at `path`, using `mode` when supplied.
+    async fn write_file_bytes(
+        &self,
+        path: &str,
+        content: &[u8],
+        mode: Option<i64>,
+    ) -> Result<(), FsError>;
 }
 
 /// Optional trait for providers that support SQLite operations.
@@ -618,52 +754,7 @@ pub struct SessionFsSqliteQueryResult {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    #[test]
-    fn fs_error_maps_io_not_found_to_enoent() {
-        let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "missing.txt");
-        let fs_err: FsError = io_err.into();
-        assert!(
-            matches!(fs_err.kind(), FsErrorKind::NotFound(message) if message == "missing.txt")
-        );
-        let wire = fs_err.into_wire();
-        assert_eq!(wire.code, SessionFsErrorCode::ENOENT);
-    }
-
-    #[test]
-    fn fs_error_maps_other_io_to_unknown() {
-        let io_err = std::io::Error::other("disk full");
-        let fs_err: FsError = io_err.into();
-        assert!(matches!(fs_err.kind(), FsErrorKind::Other));
-        let wire = fs_err.into_wire();
-        assert_eq!(wire.code, SessionFsErrorCode::UNKNOWN);
-        assert!(wire.message.unwrap().contains("disk full"));
-    }
-
-    #[test]
-    fn conventions_maps_to_wire() {
-        assert_eq!(
-            SessionFsConventions::Posix.into_wire(),
-            SessionFsSetProviderConventions::Posix
-        );
-        assert_eq!(
-            SessionFsConventions::Windows.into_wire(),
-            SessionFsSetProviderConventions::Windows
-        );
-    }
-
-    struct DefaultProvider;
-    #[async_trait]
-    impl SessionFsProvider for DefaultProvider {}
-
-    #[tokio::test]
-    async fn default_impls_return_unsupported() {
-        let p = DefaultProvider;
-        let err = p.read_file("/x").await.unwrap_err();
-        assert!(
-            matches!(err.kind(), FsErrorKind::Other) && err.to_string().contains("not supported")
-        );
-    }
-}
+#[cfg(test)]
+mod write_failure_tests;

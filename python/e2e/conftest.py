@@ -1,23 +1,21 @@
 """Shared pytest fixtures for e2e tests."""
 
+import json
 import os
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
 
-from .testharness import E2ETestContext, is_inprocess_transport
+import copilot._cli_download as cli_download
 
-# Host-side auth resolution ranks HMAC above the GitHub token, so an ambient
-# COPILOT_HMAC_KEY (CI sets one as a job-level credential) would be picked over
-# the token the replay snapshots expect, yielding 401s. For the in-process
-# transport the runtime is hosted in this test process and can capture the key as
-# early as client construction, so neutralize it at module load — the analogue of
-# .NET's InProcessEnvIsolation [ModuleInitializer] and Node's module-init guard.
-# Out-of-process children resolve auth in their own process where the token already
-# outranks HMAC. See https://github.com/github/copilot-sdk/issues/1934.
-if is_inprocess_transport():
-    os.environ.pop("COPILOT_HMAC_KEY", None)
-    os.environ.pop("CAPI_HMAC_KEY", None)
+from .testharness import E2ETestContext
+from .timeout_diagnostics import add_timeout_diagnostics, cancel_timed_out_test
+from .timeout_diagnostics import pytest_timeout_set_timer as pytest_timeout_set_timer
+
+if not cli_download.CLI_VERSION:
+    package_json = json.loads((Path(__file__).parents[2] / "nodejs" / "package.json").read_text())
+    cli_download.CLI_VERSION = package_json["copilotCliVersion"]
 
 
 @pytest.hookimpl(tryfirst=True, hookwrapper=True)
@@ -25,7 +23,9 @@ def pytest_runtest_makereport(item, call):
     """Track test failures to avoid writing corrupted snapshots."""
     outcome = yield
     rep = outcome.get_result()
+    add_timeout_diagnostics(item, call, rep)
     if rep.when == "call" and rep.failed:
+        cancel_timed_out_test(call)
         # Store on the item's stash so the fixture can access it
         item.session.stash.setdefault("any_test_failed", False)
         item.session.stash["any_test_failed"] = True
@@ -61,4 +61,7 @@ async def configure_test(request, ctx):
         test_name = test_name[5:]  # Remove "test_" prefix
 
     await ctx.configure_for_test(test_file, test_name)
-    yield
+    try:
+        yield
+    finally:
+        await ctx.disconnect_sessions()

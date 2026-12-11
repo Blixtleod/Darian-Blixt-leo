@@ -1,0 +1,634 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+
+use std::sync::Arc;
+
+use copilot_sdk::handler::{ApproveAllHandler, PermissionHandler, PermissionResult};
+use copilot_sdk::tool::ToolHandler;
+use copilot_sdk::{
+    CreateSessionOptions, Error, PermissionRequestData, RequestId, SessionId, Tool, ToolInvocation,
+    ToolResult, ToolSet,
+};
+use serde_json::json;
+use tokio::sync::{Mutex, mpsc};
+
+use super::support::{assistant_message_content, recv_with_timeout};
+
+#[cfg(feature = "derive")]
+#[tokio::test]
+async fn string_schema_apply_patch_override_binds_patch_input() {
+    super::support::with_shared_e2e_context(
+        &E2E,
+        "tools",
+        "string_schema_apply_patch_override_binds_patch_input",
+        |ctx| {
+            Box::pin(async move {
+                ctx.set_default_copilot_user();
+                let client = ctx.start_client().await;
+                let (tx, mut rx) = mpsc::unbounded_channel();
+                let tool = copilot_sdk::tool::define_tool::<String, _, _>(
+                    "apply_patch",
+                    "Apply a patch",
+                    move |_invocation, input| {
+                        let tx = tx.clone();
+                        async move {
+                            tx.send(input).expect("capture patch");
+                            Ok(ToolResult::Text("HOST_PATCH_HANDLED".to_owned()))
+                        }
+                    },
+                )
+                .with_overrides_built_in_tool(true);
+                let session = client
+                    .create_session(ctx.approve_all_session_config().with_tools(|group| group.with_definitions(vec![tool])))
+                    .await
+                    .expect("create session");
+                let response = session
+                    .send_and_wait("Use apply_patch to apply the supplied patch.")
+                    .await
+                    .expect("send")
+                    .expect("assistant message");
+
+                assert_eq!(
+                    recv_with_timeout(&mut rx, "string-schema patch").await,
+                    "*** Begin Patch\n*** Add File: override-marker.txt\n+from-native\n*** End Patch"
+                );
+                assert_eq!(assistant_message_content(&response), "Host override completed.");
+                assert!(!ctx.work_dir().join("override-marker.txt").exists());
+                session.disconnect().await.expect("disconnect session");
+                client.stop().await.expect("stop client");
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn low_level_tool_definition() {
+    super::support::with_shared_e2e_context(&E2E, "tools", "low_level_tool_definition", |ctx| {
+        Box::pin(async move {
+            ctx.set_default_copilot_user();
+            let client = ctx.start_client().await;
+            let permissions = Arc::new(ApproveAllHandler);
+            let current_phase = Arc::new(Mutex::new(String::new()));
+            let tools = vec![
+                set_current_phase_tool(current_phase.clone()),
+                search_items_tool(),
+            ];
+            let available_tools = ToolSet::new()
+                .add_custom("*")
+                .expect("add custom wildcard")
+                .add_builtin("web_fetch")
+                .expect("add web_fetch")
+                .into_vec();
+            let session = client
+                .create_session(
+                    tool_session_options(permissions, tools)
+.with_tools(|group| group.with_available_tools(available_tools)),
+                )
+                .await
+                .expect("create session");
+
+            let answer = session
+                .send_and_wait(
+                    "First, set the current phase to 'analyzing'. Then search for items with keyword 'copilot'. Report the phase and search results.",
+                )
+                .await
+                .expect("send")
+                .expect("assistant message");
+            let content = assistant_message_content(&answer);
+            assert!(!content.is_empty());
+            assert!(content.to_lowercase().contains("analyzing"));
+            assert!(content.contains("item_alpha") || content.contains("item_beta"));
+            assert_eq!(current_phase.lock().await.clone(), "analyzing");
+
+            session.disconnect().await.expect("disconnect session");
+            client.stop().await.expect("stop client");
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn handles_tool_calling_errors() {
+    super::support::with_shared_e2e_context(&E2E, "tools", "handles_tool_calling_errors", |ctx| {
+        Box::pin(async move {
+            ctx.set_default_copilot_user();
+            let client = ctx.start_client().await;
+            let permissions = Arc::new(ApproveAllHandler);
+            let tools = vec![error_tool()];
+            let session = client
+                .create_session(tool_session_options(permissions, tools))
+                .await
+                .expect("create session");
+
+            let answer = session
+                .send_and_wait("What is my location? If you can't find out, just say 'unknown'.")
+                .await
+                .expect("send")
+                .expect("assistant message");
+            let content = assistant_message_content(&answer);
+            assert!(!content.contains("Melbourne"));
+            assert!(content.to_lowercase().contains("unknown"));
+
+            let exchanges = ctx.exchanges();
+            let tool_results: Vec<_> = exchanges
+                .last()
+                .and_then(|exchange| exchange.get("request"))
+                .and_then(|request| request.get("messages"))
+                .and_then(serde_json::Value::as_array)
+                .expect("messages")
+                .iter()
+                .filter(|message| {
+                    message.get("role").and_then(serde_json::Value::as_str) == Some("tool")
+                })
+                .collect();
+            assert_eq!(tool_results.len(), 1);
+            assert!(!tool_results[0].to_string().contains("Melbourne"));
+
+            session.disconnect().await.expect("disconnect session");
+            client.stop().await.expect("stop client");
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn can_receive_and_return_complex_types() {
+    super::support::with_shared_e2e_context(&E2E, "tools", "can_receive_and_return_complex_types", |ctx| {
+        Box::pin(async move {
+            ctx.set_default_copilot_user();
+            let client = ctx.start_client().await;
+            let permissions = Arc::new(ApproveAllHandler);
+            let tools = vec![db_query_tool()];
+            let session = client
+                .create_session(
+                    tool_session_options(permissions, tools))
+                .await
+                .expect("create session");
+
+            let answer = session
+                .send_and_wait(
+                    "Perform a DB query for the 'cities' table using IDs 12 and 19, sorting ascending. \
+                     Reply only with lines of the form: [cityname] [population]",
+                )
+                .await
+                .expect("send")
+                .expect("assistant message");
+            let content = assistant_message_content(&answer);
+            assert!(content.contains("Passos"));
+            assert!(content.contains("San Lorenzo"));
+            assert!(content.replace(',', "").contains("135460"));
+            assert!(content.replace(',', "").contains("204356"));
+
+            session.disconnect().await.expect("disconnect session");
+            client.stop().await.expect("stop client");
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn overrides_built_in_tool_with_custom_tool() {
+    super::support::with_shared_e2e_context(
+        &E2E,
+        "tools",
+        "overrides_built_in_tool_with_custom_tool",
+        |ctx| {
+            Box::pin(async move {
+                ctx.set_default_copilot_user();
+                let client = ctx.start_client().await;
+                let permissions = Arc::new(ApproveAllHandler);
+                let tools = vec![custom_grep_tool()];
+                let session = client
+                    .create_session(tool_session_options(permissions, tools))
+                    .await
+                    .expect("create session");
+
+                let answer = session
+                    .send_and_wait("Use grep to search for the word 'hello'")
+                    .await
+                    .expect("send")
+                    .expect("assistant message");
+                assert!(assistant_message_content(&answer).contains("CUSTOM_GREP_RESULT"));
+
+                session.disconnect().await.expect("disconnect session");
+                client.stop().await.expect("stop client");
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn skippermission_sent_in_tool_definition() {
+    super::support::with_shared_e2e_context(
+        &E2E,
+        "tools",
+        "skippermission_sent_in_tool_definition",
+        |ctx| {
+            Box::pin(async move {
+                ctx.set_default_copilot_user();
+                let client = ctx.start_client().await;
+                let (permission_tx, mut permission_requests) = mpsc::unbounded_channel();
+                let permissions = Arc::new(RecordingPermissionHandler {
+                    permission_tx,
+                    decision: PermissionResult::reject(None),
+                });
+                let tools = vec![safe_lookup_tool()];
+                let session = client
+                    .create_session(tool_session_options(permissions, tools))
+                    .await
+                    .expect("create session");
+
+                let answer = session
+                    .send_and_wait("Use safe_lookup to look up 'test123'")
+                    .await
+                    .expect("send")
+                    .expect("assistant message");
+                assert!(assistant_message_content(&answer).contains("RESULT"));
+                assert!(
+                    tokio::time::timeout(
+                        std::time::Duration::from_millis(100),
+                        permission_requests.recv()
+                    )
+                    .await
+                    .is_err(),
+                    "skip_permission tool should not request permission"
+                );
+
+                session.disconnect().await.expect("disconnect session");
+                client.stop().await.expect("stop client");
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn invokes_custom_tool_with_permission_handler() {
+    super::support::with_shared_e2e_context(
+        &E2E,
+        "tools",
+        "invokes_custom_tool_with_permission_handler",
+        |ctx| {
+            Box::pin(async move {
+                ctx.set_default_copilot_user();
+                let client = ctx.start_client().await;
+                let (permission_tx, mut permission_rx) = mpsc::unbounded_channel();
+                let permissions = Arc::new(RecordingPermissionHandler {
+                    permission_tx,
+                    decision: PermissionResult::approve_once(),
+                });
+                let tools = vec![encrypt_string_tool(None)];
+                let session = client
+                    .create_session(tool_session_options(permissions, tools))
+                    .await
+                    .expect("create session");
+
+                let answer = session
+                    .send_and_wait("Use encrypt_string to encrypt this string: Hello")
+                    .await
+                    .expect("send")
+                    .expect("assistant message");
+                assert!(assistant_message_content(&answer).contains("HELLO"));
+                let request = recv_with_timeout(&mut permission_rx, "custom tool permission").await;
+                assert!(request.extra.is_object() || request.kind.is_some());
+
+                session.disconnect().await.expect("disconnect session");
+                client.stop().await.expect("stop client");
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn denies_custom_tool_when_permission_denied() {
+    super::support::with_shared_e2e_context(
+        &E2E,
+        "tools",
+        "denies_custom_tool_when_permission_denied",
+        |ctx| {
+            Box::pin(async move {
+                ctx.set_default_copilot_user();
+                let client = ctx.start_client().await;
+                let (call_tx, mut call_rx) = mpsc::unbounded_channel();
+                let (permission_tx, _permission_rx) = mpsc::unbounded_channel();
+                let permissions = Arc::new(RecordingPermissionHandler {
+                    permission_tx,
+                    decision: PermissionResult::reject(None),
+                });
+                let tools = vec![encrypt_string_tool(Some(call_tx))];
+                let session = client
+                    .create_session(tool_session_options(permissions, tools))
+                    .await
+                    .expect("create session");
+
+                session
+                    .send_and_wait("Use encrypt_string to encrypt this string: Hello")
+                    .await
+                    .expect("send");
+                assert!(
+                    tokio::time::timeout(std::time::Duration::from_millis(100), call_rx.recv())
+                        .await
+                        .is_err(),
+                    "denied custom tool should not be invoked"
+                );
+
+                session.disconnect().await.expect("disconnect session");
+                client.stop().await.expect("stop client");
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn should_execute_multiple_custom_tools_in_parallel_single_turn() {
+    super::support::with_shared_e2e_context(&E2E,
+        "tools",
+        "should_execute_multiple_custom_tools_in_parallel_single_turn",
+        |ctx| {
+            Box::pin(async move {
+                ctx.set_default_copilot_user();
+                let client = ctx.start_client().await;
+                let (city_tx, mut city_rx) = mpsc::unbounded_channel();
+                let (country_tx, mut country_rx) = mpsc::unbounded_channel();
+                let permissions = Arc::new(ApproveAllHandler);
+                let tools = vec![
+                    lookup_city_tool(city_tx),
+                    lookup_country_tool(country_tx),
+                ];
+                let session = client
+                    .create_session(
+                        tool_session_options(permissions, tools))
+                    .await
+                    .expect("create session");
+
+                let answer = session
+                    .send_and_wait("Use lookup_city with 'Paris' and lookup_country with 'France' at the same time, then combine both results in your reply.")
+                    .await
+                    .expect("send")
+                    .expect("assistant message");
+                assert_eq!(recv_with_timeout(&mut city_rx, "city tool").await, "Paris");
+                assert_eq!(
+                    recv_with_timeout(&mut country_rx, "country tool").await,
+                    "France"
+                );
+                let content = assistant_message_content(&answer);
+                assert!(content.contains("CITY_PARIS"));
+                assert!(content.contains("COUNTRY_FRANCE"));
+
+                session.disconnect().await.expect("disconnect session");
+                client.stop().await.expect("stop client");
+            })
+        },
+    )
+    .await;
+}
+
+/// Handler for tools that take a single string argument and reply with a
+/// value computed from it, optionally recording each received argument.
+struct StringArgTool {
+    arg: &'static str,
+    calls: Option<mpsc::UnboundedSender<String>>,
+    respond: fn(&str) -> String,
+}
+
+fn string_arg_tool(
+    name: &str,
+    description: &str,
+    arg: &'static str,
+    arg_schema: serde_json::Value,
+    calls: Option<mpsc::UnboundedSender<String>>,
+    respond: fn(&str) -> String,
+) -> Tool {
+    Tool::new(name)
+        .with_description(description)
+        .with_parameters(json!({
+            "type": "object",
+            "properties": { arg: arg_schema },
+            "required": [arg]
+        }))
+        .with_handler(Arc::new(StringArgTool {
+            arg,
+            calls,
+            respond,
+        }))
+}
+
+#[async_trait::async_trait]
+impl ToolHandler for StringArgTool {
+    async fn call(&self, invocation: ToolInvocation) -> Result<ToolResult, Error> {
+        let value = invocation
+            .arguments
+            .get(self.arg)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        if let Some(calls) = &self.calls {
+            let _ = calls.send(value.to_string());
+        }
+        Ok(ToolResult::Text((self.respond)(value)))
+    }
+}
+
+fn encrypt_string_tool(calls: Option<mpsc::UnboundedSender<String>>) -> Tool {
+    string_arg_tool(
+        "encrypt_string",
+        "Encrypts a string",
+        "input",
+        json!({ "type": "string", "description": "String to encrypt" }),
+        calls,
+        str::to_uppercase,
+    )
+}
+
+struct ErrorTool;
+
+fn error_tool() -> Tool {
+    Tool::new("get_user_location")
+        .with_description("Gets the user's location")
+        .with_handler(Arc::new(ErrorTool))
+}
+
+#[async_trait::async_trait]
+impl ToolHandler for ErrorTool {
+    async fn call(&self, _invocation: ToolInvocation) -> Result<ToolResult, Error> {
+        Err(std::io::Error::other("Melbourne").into())
+    }
+}
+
+struct SetCurrentPhaseTool {
+    current_phase: Arc<Mutex<String>>,
+}
+
+fn set_current_phase_tool(current_phase: Arc<Mutex<String>>) -> Tool {
+    Tool::new("set_current_phase")
+        .with_description("Sets the current phase of the agent")
+        .with_parameters(json!({
+            "type": "object",
+            "properties": {
+                "phase": {
+                    "type": "string",
+                    "description": "Current phase",
+                    "pattern": "^(searching|analyzing|done)$"
+                }
+            },
+            "required": ["phase"]
+        }))
+        .with_handler(Arc::new(SetCurrentPhaseTool { current_phase }))
+}
+
+#[async_trait::async_trait]
+impl ToolHandler for SetCurrentPhaseTool {
+    async fn call(&self, invocation: ToolInvocation) -> Result<ToolResult, Error> {
+        let phase = invocation
+            .arguments
+            .get("phase")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        *self.current_phase.lock().await = phase.clone();
+        Ok(ToolResult::Text(format!("Phase set to {phase}")))
+    }
+}
+
+fn search_items_tool() -> Tool {
+    string_arg_tool(
+        "search_items",
+        "Search for items by keyword",
+        "keyword",
+        json!({ "type": "string" }),
+        None,
+        |keyword| {
+            assert_eq!(keyword, "copilot");
+            "Found: item_alpha, item_beta".to_string()
+        },
+    )
+}
+
+fn custom_grep_tool() -> Tool {
+    string_arg_tool(
+        "grep",
+        "A custom grep implementation that overrides the built-in",
+        "query",
+        json!({ "type": "string", "description": "Search query" }),
+        None,
+        |query| format!("CUSTOM_GREP_RESULT: {query}"),
+    )
+    .with_overrides_built_in_tool(true)
+}
+
+fn safe_lookup_tool() -> Tool {
+    string_arg_tool(
+        "safe_lookup",
+        "A tool that skips permission",
+        "id",
+        json!({ "type": "string", "description": "Lookup ID" }),
+        None,
+        |id| format!("RESULT: {id}"),
+    )
+    .with_skip_permission(true)
+}
+
+fn lookup_city_tool(calls: mpsc::UnboundedSender<String>) -> Tool {
+    string_arg_tool(
+        "lookup_city",
+        "Looks up city information",
+        "city",
+        json!({ "type": "string", "description": "City name" }),
+        Some(calls),
+        |city| format!("CITY_{}", city.to_uppercase()),
+    )
+}
+
+fn lookup_country_tool(calls: mpsc::UnboundedSender<String>) -> Tool {
+    string_arg_tool(
+        "lookup_country",
+        "Looks up country information",
+        "country",
+        json!({ "type": "string", "description": "Country name" }),
+        Some(calls),
+        |country| format!("COUNTRY_{}", country.to_uppercase()),
+    )
+}
+
+fn tool_session_options(
+    permissions: Arc<dyn PermissionHandler>,
+    tools: Vec<Tool>,
+) -> CreateSessionOptions {
+    CreateSessionOptions::default()
+        .with_github(|group| group.with_token(super::support::DEFAULT_TEST_TOKEN))
+        .with_permissions(|group| group.with_on_request(permissions))
+        .with_tools(|group| group.with_definitions(tools))
+}
+
+struct RecordingPermissionHandler {
+    permission_tx: mpsc::UnboundedSender<PermissionRequestData>,
+    decision: PermissionResult,
+}
+
+#[async_trait::async_trait]
+impl PermissionHandler for RecordingPermissionHandler {
+    async fn handle(
+        &self,
+        _session_id: SessionId,
+        _request_id: RequestId,
+        data: PermissionRequestData,
+    ) -> PermissionResult {
+        let _ = self.permission_tx.send(data);
+        self.decision.clone()
+    }
+}
+
+struct DbQueryTool;
+
+fn db_query_tool() -> Tool {
+    Tool::new("db_query")
+        .with_description("Performs a database query")
+        .with_parameters(json!({
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "object",
+                    "properties": {
+                        "table": { "type": "string" },
+                        "ids": {
+                            "type": "array",
+                            "items": { "type": "integer" }
+                        },
+                        "sortAscending": { "type": "boolean" }
+                    },
+                    "required": ["table", "ids", "sortAscending"]
+                }
+            },
+            "required": ["query"]
+        }))
+        .with_handler(Arc::new(DbQueryTool))
+}
+
+#[async_trait::async_trait]
+impl ToolHandler for DbQueryTool {
+    async fn call(&self, invocation: ToolInvocation) -> Result<ToolResult, Error> {
+        let query = invocation.arguments.get("query").expect("query argument");
+        assert_eq!(
+            query.get("table").and_then(serde_json::Value::as_str),
+            Some("cities")
+        );
+        assert_eq!(
+            query.get("ids").and_then(serde_json::Value::as_array),
+            Some(&vec![json!(12), json!(19)])
+        );
+        assert_eq!(
+            query
+                .get("sortAscending")
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        Ok(ToolResult::Text(
+            r#"[{"cityName":"Passos","countryId":19,"population":135460},{"cityName":"San Lorenzo","countryId":12,"population":204356}]"#
+                .to_string(),
+        ))
+    }
+}
+static E2E: super::support::SharedE2eGroup =
+    super::support::SharedE2eGroup::standard("tools", if cfg!(feature = "derive") { 9 } else { 8 });

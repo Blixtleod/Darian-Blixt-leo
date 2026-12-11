@@ -14,28 +14,162 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::canvas::{CanvasDeclaration, CanvasHandler};
+
+/// Autopilot objective result with its creation time and resume count.
+///
+/// **Experimental.** May change or be removed in future releases.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct AutopilotObjectiveGetStateDetails {
+    /// Current objective state, or `None` when the session has no objective.
+    pub state: Option<crate::rpc::AutopilotObjectiveStateDetails>,
+}
+
+/// Session extension inventory with executable module paths and process log paths.
+///
+/// **Experimental.** May change or be removed in future releases.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionListDetails {
+    /// Whether the runtime installed an extension service, including an empty catalog.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub configured: Option<bool>,
+    /// Whether the latest explicit create or resume choice disabled extensions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit_opt_out: Option<bool>,
+    /// Discovered extensions with their current status and available paths.
+    pub extensions: Vec<crate::rpc::ExtensionDetails>,
+}
+
+/// Host's Entra registration and optional connection-owned acquisition.
+///
+/// **Experimental.** May change or be removed in future releases.
+#[derive(Clone)]
+pub struct EntraAuthOptions {
+    /// **Experimental.** Application registration used for identity establishment.
+    pub client_id: String,
+    /// **Experimental.** OneAuth MATS application name. Omission disables MATS telemetry.
+    pub mats_app_name: Option<String>,
+    /// **Experimental.** Native OneAuth descriptor override. Omission uses `client_id`;
+    /// this does not isolate accounts.
+    pub one_auth_application_id: Option<String>,
+    /// **Experimental.** Host callback. Omission retains built-in runtime authentication.
+    pub token_provider: Option<Arc<dyn crate::entra::EntraTokenProvider>>,
+}
+
+impl EntraAuthOptions {
+    /// Configure an Entra application with built-in runtime acquisition.
+    ///
+    /// **Experimental.** May change or be removed in future releases.
+    pub fn new(client_id: impl Into<String>) -> Self {
+        Self {
+            client_id: client_id.into(),
+            mats_app_name: None,
+            one_auth_application_id: None,
+            token_provider: None,
+        }
+    }
+
+    /// Delegate identity and resource acquisition to the host.
+    ///
+    /// **Experimental.** May change or be removed in future releases.
+    pub fn with_token_provider(mut self, provider: impl crate::entra::EntraTokenProvider) -> Self {
+        self.token_provider = Some(Arc::new(provider));
+        self
+    }
+
+    pub(crate) fn to_wire(&self) -> crate::rpc::EntraAuthConfig {
+        crate::rpc::EntraAuthConfig {
+            client_id: self.client_id.clone(),
+            mats_app_name: self.mats_app_name.clone(),
+            one_auth_application_id: self.one_auth_application_id.clone(),
+        }
+    }
+}
+
+impl From<crate::rpc::EntraAuthConfig> for EntraAuthOptions {
+    fn from(config: crate::rpc::EntraAuthConfig) -> Self {
+        Self {
+            mats_app_name: config.mats_app_name,
+            one_auth_application_id: config.one_auth_application_id,
+            ..Self::new(config.client_id)
+        }
+    }
+}
+
+impl std::fmt::Debug for EntraAuthOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EntraAuthOptions")
+            .field("client_id", &self.client_id)
+            .field("mats_app_name", &self.mats_app_name)
+            .field("one_auth_application_id", &self.one_auth_application_id)
+            .field(
+                "token_provider",
+                &self.token_provider.as_ref().map(|_| "<provider>"),
+            )
+            .finish()
+    }
+}
 pub use crate::copilot_request_handler::{
     CopilotHttpRequest, CopilotHttpResponse, CopilotHttpResponseBody, CopilotRequestContext,
-    CopilotRequestError, CopilotRequestHandler, CopilotRequestTransport, CopilotWebSocketForwarder,
-    CopilotWebSocketForwarderBuilder, CopilotWebSocketHandler, CopilotWebSocketMessage,
-    CopilotWebSocketResponse, WebSocketTransform, forward_http,
+    CopilotRequestError, CopilotRequestHandler, CopilotRequestTransport, CopilotWebSocketHandler,
+    CopilotWebSocketMessage, CopilotWebSocketResponse, WebSocketContextTransform,
+    WebSocketTransform,
 };
-use crate::generated::api_types::{CurrentToolMetadata, OpenCanvasInstance};
+#[cfg(feature = "network-forwarding")]
+pub use crate::copilot_request_handler::{
+    CopilotWebSocketForwarder, CopilotWebSocketForwarderBuilder, forward_http,
+};
+pub use crate::generated::api_types::ExtensionSources;
+/// Copilot Fusion tier, matching the CLI's `--fusion-tier`. The runtime
+/// resolves each tier to the Auto routing preference it stands for.
+pub use crate::generated::api_types::FusionTier;
+/// Result of [`Session::set_service_tier`](crate::session::Session::set_service_tier).
+pub use crate::generated::api_types::ModelSetServiceTierResult;
+/// Outcome of an initial permission mode requested at create or resume.
+pub use crate::generated::api_types::PermissionsSetModeResult;
+pub use crate::generated::api_types::{
+    AutopilotOptions, DiagnosticLogLevel, DiagnosticSourcesConfiguration, DiagnosticsConfiguration,
+    McpDiagnosticSourceConfiguration, SessionLifecycleMode, SessionManagementScope,
+};
+use crate::generated::api_types::{
+    CurrentToolMetadata, LifecycleDiagnosticsConfiguration, OpenCanvasInstance, SandboxConfig,
+};
+/// Acknowledgement and Auto preference snapshot returned by an Auto tier switch.
+pub use crate::generated::api_types::{ModelSwitchAutoTierResult, ModelSwitchAutoTierStatus};
+pub use crate::generated::session_events::AgentModelPolicy;
+/// Routing tier for the `auto` model with Auto mode V2.
+///
+/// [`AutoTier::Fast`] is an integrator-only latency preset, not a first-party
+/// GitHub Copilot product preference.
+pub use crate::generated::session_events::AutoTier;
+/// Permission mode requested for a session.
+pub use crate::generated::session_events::PermissionMode;
 use crate::generated::session_events::ReasoningSummary;
 /// Context window tier for models that support tiered context windows.
 pub use crate::generated::session_events::{ContextTier, SessionLimitsConfig};
+/// Service tier preference for a session's model requests.
+///
+/// **Experimental.** Part of an experimental service tier surface and may
+/// change or be removed in a future release.
+pub use crate::generated::session_events::{ServiceTier, ServiceTierOptions};
+use crate::github_token::GitHubTokenProvider;
 use crate::handler::{
     AutoModeSwitchHandler, ElicitationHandler, ExitPlanModeHandler, McpAuthHandler,
-    PermissionHandler, UserInputHandler,
+    PermissionHandler, ShellAuthenticationHandler, UserInputHandler,
 };
 use crate::hooks::SessionHooks;
+use crate::memory_store::MemoryStore;
 use crate::provider_token::BearerTokenProvider;
 pub use crate::session_fs::{
-    DirEntry, DirEntryKind, FileInfo, FsError, SessionFsCapabilities, SessionFsConfig,
-    SessionFsConventions, SessionFsProvider, SessionFsSqliteProvider, SessionFsSqliteQueryResult,
-    SessionFsSqliteQueryType, SessionFsSqliteTransactionError,
+    DirEntry, DirEntryKind, FileByteRange, FileInfo, FsError, SessionFsBinaryProvider,
+    SessionFsCapabilities, SessionFsConfig, SessionFsConventions, SessionFsProvider,
+    SessionFsProviderResolver, SessionFsReadFileRangeProvider, SessionFsSqliteProvider,
+    SessionFsSqliteQueryResult, SessionFsSqliteQueryType, SessionFsSqliteTransactionError,
     SessionFsSqliteTransactionErrorClass, SessionFsSqliteTransactionStatement,
 };
+use crate::skill_provider::SkillProvider;
 pub use crate::trace_context::{TraceContext, TraceContextProvider};
 use crate::transforms::SystemMessageTransform;
 
@@ -305,7 +439,7 @@ impl PartialEq<&str> for RequestId {
 
 /// A tool that the client exposes to the Copilot agent.
 ///
-/// Sent to the CLI as part of [`SessionConfig::tools`] / [`ResumeSessionConfig::tools`]
+/// Sent to the CLI as part of [`SessionToolOptions::definitions`]
 /// at session creation/resume time. The Rust SDK hand-authors this struct
 /// (rather than using the schema-generated form) so it can carry runtime
 /// hints — `overrides_built_in_tool`, `skip_permission` — that don't appear
@@ -339,19 +473,30 @@ pub struct Tool {
     /// When `true`, this tool replaces a built-in tool of the same name
     /// (e.g. supplying a custom `grep` that the agent uses in place of the
     /// CLI's built-in implementation).
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overrides_built_in_tool: bool,
+    /// Replace a same-named built-in for the executing model; otherwise ignore this tool.
+    /// Takes precedence over [`Self::overrides_built_in_tool`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_overrides_built_in_tool: bool,
     /// When `true`, the CLI does not request permission before invoking
     /// this tool. Use with caution — the tool is responsible for any
     /// access control.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skip_permission: bool,
     /// When `true`, a successful call to this tool ends the agent turn: the
     /// runtime's tool phase halts instead of feeding the result back to the
     /// model for another round. A failed call leaves the loop running so the
     /// model can read the error and retry.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_terminal: bool,
+    /// When `true`, declares that repeating a call with the same arguments
+    /// has no additional effect beyond the first call, as is true of any tool
+    /// without side effects. The runtime may use this to decide that a call
+    /// whose outcome was lost can be safely repeated. It does not affect
+    /// permission checks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub idempotent: bool,
     /// Controls whether the tool may be deferred (loaded lazily via tool
     /// search) rather than always pre-loaded. When [`DeferMode::Auto`], the
     /// tool can be deferred and surfaced through tool search. When
@@ -359,30 +504,162 @@ pub struct Tool {
     /// runtime decide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defer: Option<DeferMode>,
+    /// Controls which agents automatically receive this tool. `None` or
+    /// [`ExposureMode::Automatic`] preserves the default behavior.
+    /// [`ExposureMode::Explicit`] makes the tool available only to custom
+    /// agents whose tool list explicitly names it. This controls model
+    /// visibility, not execution permission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure: Option<ExposureMode>,
     /// Opaque, host-defined metadata associated with the tool definition.
     /// Keys are namespaced and not part of the stable public API; values are
     /// not interpreted and may be recognized to inform host-specific behavior.
     /// Unknown keys are preserved and round-tripped untouched.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub metadata: IndexMap<String, Value>,
+    /// **Experimental.** Optional namespace grouping this tool with related
+    /// tools for model tool discovery. Where the model provider supports
+    /// native tool namespaces, deferred tools sharing a namespace are
+    /// presented to the model as one group; elsewhere the tool stays flat.
+    /// [`name`](Self::name) remains the tool's unique invocation name either
+    /// way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<ToolNamespace>,
+    /// **Experimental.** Declares that the host runs this tool on one of the
+    /// session's host-bound targets, which the session's owning connection
+    /// sets with `session.permissions.configure({ boundTargets })`, unless the
+    /// call's arguments name another target. The runtime then tells the
+    /// Assisted Permissions judge which target the call acts on. Declaring it
+    /// commits the handler to act only on that target when the arguments name
+    /// no other, and to reject any identifier in the arguments, such as a
+    /// review thread ID, that belongs to a different target. Send it only when
+    /// `session.permissions.getCapabilities()` reports `boundTargets`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_binding: Option<ToolTargetBinding>,
     /// Optional runtime implementation. When `Some`, the SDK dispatches
     /// matching `external_tool.requested` broadcasts to this handler.
     /// When `None`, the tool is declaration-only.
     ///
-    /// Skipped during serialization — the handler is runtime behavior,
-    /// not part of the wire representation.
+    /// Serialized only as a boolean `hasHandler` ownership marker.
     ///
     /// Crate-private to enforce builder semantics: external callers must
     /// install a handler through [`Tool::with_handler`] and inspect via
     /// [`Tool::handler`], so an already-attached handler cannot be
     /// silently overwritten by direct field assignment.
-    #[serde(skip)]
+    #[serde(
+        rename = "hasHandler",
+        serialize_with = "serialize_tool_handler",
+        skip_deserializing
+    )]
     pub(crate) handler: Option<Arc<dyn crate::tool::ToolHandler>>,
 }
 
-#[inline]
-fn is_false(b: &bool) -> bool {
-    !*b
+fn serialize_tool_handler<S: serde::Serializer>(
+    handler: &Option<Arc<dyn crate::tool::ToolHandler>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bool(handler.is_some())
+}
+
+/// **Experimental.** Namespace grouping related [`Tool`]s for model tool
+/// discovery. See [`Tool::namespace`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ToolNamespace {
+    /// Namespace name: 1-64 ASCII letters, digits, underscores, or hyphens.
+    pub name: String,
+    /// Optional model-visible explanation of the tools in this namespace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+impl ToolNamespace {
+    /// Construct a namespace with the given name and no description.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            description: None,
+        }
+    }
+
+    /// Set the model-visible explanation of the tools in this namespace.
+    #[must_use]
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+}
+
+/// **Experimental.** How a [`Tool`] binds its target to one of the session's
+/// host-bound targets. See [`Tool::target_binding`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ToolTargetBinding {
+    /// The host-bound target the tool acts on when its call names none.
+    pub target: ToolBoundTarget,
+    /// The tool's own input parameters that name a target explicitly. Each
+    /// must be a property of the tool's input schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<ToolTargetArguments>,
+}
+
+impl ToolTargetBinding {
+    /// Bind the tool to the session's pull request.
+    pub fn pull_request() -> Self {
+        Self {
+            target: ToolBoundTarget::PullRequest,
+            arguments: None,
+        }
+    }
+
+    /// Name the tool's parameters that name a pull request explicitly.
+    #[must_use]
+    pub fn with_arguments(mut self, arguments: ToolTargetArguments) -> Self {
+        self.arguments = Some(arguments);
+        self
+    }
+}
+
+/// **Experimental.** A kind of host-bound session target. See
+/// [`ToolTargetBinding`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum ToolBoundTarget {
+    /// The pull request the session's host binds to the session.
+    PullRequest,
+}
+
+/// **Experimental.** Names of a [`Tool`]'s input parameters that name a pull
+/// request explicitly. See [`ToolTargetBinding::with_arguments`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ToolTargetArguments {
+    /// Parameter holding the repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// Parameter holding the pull request number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+}
+
+impl ToolTargetArguments {
+    /// Name the parameter holding the repository.
+    #[must_use]
+    pub fn with_repository(mut self, parameter: impl Into<String>) -> Self {
+        self.repository = Some(parameter.into());
+        self
+    }
+
+    /// Name the parameter holding the pull request number.
+    #[must_use]
+    pub fn with_number(mut self, parameter: impl Into<String>) -> Self {
+        self.number = Some(parameter.into());
+        self
+    }
 }
 
 /// Controls whether a [`Tool`] may be deferred (loaded lazily via tool search)
@@ -396,6 +673,16 @@ pub enum DeferMode {
     Never,
 }
 
+/// Controls which agents automatically receive a [`Tool`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExposureMode {
+    /// The tool is available to the default agent and unrestricted custom agents.
+    Automatic,
+    /// The tool is available only to custom agents whose tool list explicitly names it.
+    Explicit,
+}
+
 impl Tool {
     /// Construct a new [`Tool`] with the given name and otherwise default
     /// values. The struct is `#[non_exhaustive]`, so external callers
@@ -405,7 +692,7 @@ impl Tool {
     /// # Example
     ///
     /// ```
-    /// # use github_copilot_sdk::types::Tool;
+    /// # use copilot_sdk::types::Tool;
     /// # use serde_json::json;
     /// let tool = Tool::new("greet")
     ///     .with_description("Say hello to a user")
@@ -468,6 +755,12 @@ impl Tool {
         self
     }
 
+    /// Ignore this tool unless it replaces a built-in for the executing model.
+    pub fn with_only_overrides_built_in_tool(mut self, only_overrides: bool) -> Self {
+        self.only_overrides_built_in_tool = only_overrides;
+        self
+    }
+
     /// When `true`, the CLI will not request permission before invoking
     /// this tool. Use with caution — the tool is responsible for any
     /// access control.
@@ -488,6 +781,18 @@ impl Tool {
         self
     }
 
+    /// Declares whether repeating a call with the same arguments has no
+    /// additional effect beyond the first call, as is true of any tool
+    /// without side effects.
+    ///
+    /// The runtime may use this to decide that a call whose outcome was lost
+    /// can be safely repeated. It does not affect permission checks.
+    #[must_use]
+    pub fn with_idempotent(mut self, idempotent: bool) -> Self {
+        self.idempotent = idempotent;
+        self
+    }
+
     /// Set the deferral mode controlling whether the tool may be loaded
     /// lazily via tool search ([`DeferMode::Auto`]) or always pre-loaded
     /// ([`DeferMode::Never`]).
@@ -496,10 +801,32 @@ impl Tool {
         self
     }
 
+    /// Set which agents automatically receive this tool.
+    pub fn with_exposure(mut self, exposure: ExposureMode) -> Self {
+        self.exposure = Some(exposure);
+        self
+    }
+
     /// Set opaque, host-defined metadata for the tool. Keys are namespaced and
     /// not part of the stable public API. Replaces any previously-set metadata.
     pub fn with_metadata(mut self, metadata: IndexMap<String, Value>) -> Self {
         self.metadata = metadata;
+        self
+    }
+
+    /// **Experimental.** Group this tool with related tools under a namespace
+    /// for model tool discovery. See [`Tool::namespace`].
+    #[must_use]
+    pub fn with_namespace(mut self, namespace: ToolNamespace) -> Self {
+        self.namespace = Some(namespace);
+        self
+    }
+
+    /// **Experimental.** Declare which host-bound session target this tool
+    /// acts on when its call names none. See [`Tool::target_binding`].
+    #[must_use]
+    pub fn with_target_binding(mut self, binding: ToolTargetBinding) -> Self {
+        self.target_binding = Some(binding);
         self
     }
 
@@ -520,6 +847,31 @@ impl Tool {
     }
 }
 
+/// Handlers for a session's client-supplied tools, keyed by tool name.
+pub(crate) type ToolHandlerMap = HashMap<String, Arc<dyn crate::tool::ToolHandler>>;
+
+/// Collect each tool's handler into a [`ToolHandlerMap`], preserving handler
+/// presence for the wire ownership marker.
+///
+/// Two handlers for one name are rejected because dispatch, which is keyed by
+/// name, could only ever reach one of them.
+pub(crate) fn collect_tool_handlers(tools: &[Tool]) -> Result<ToolHandlerMap, crate::Error> {
+    let mut handlers = ToolHandlerMap::new();
+    for tool in tools {
+        if let Some(handler) = &tool.handler
+            && handlers
+                .insert(tool.name.clone(), handler.clone())
+                .is_some()
+        {
+            return Err(crate::Error::with_message(
+                crate::ErrorKind::InvalidConfig,
+                format!("duplicate tool handler registered for name {:?}", tool.name),
+            ));
+        }
+    }
+    Ok(handlers)
+}
+
 impl std::fmt::Debug for Tool {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Tool")
@@ -529,10 +881,18 @@ impl std::fmt::Debug for Tool {
             .field("instructions", &self.instructions)
             .field("parameters", &self.parameters)
             .field("overrides_built_in_tool", &self.overrides_built_in_tool)
+            .field(
+                "only_overrides_built_in_tool",
+                &self.only_overrides_built_in_tool,
+            )
             .field("skip_permission", &self.skip_permission)
             .field("is_terminal", &self.is_terminal)
+            .field("idempotent", &self.idempotent)
             .field("defer", &self.defer)
+            .field("exposure", &self.exposure)
             .field("metadata", &self.metadata)
+            .field("namespace", &self.namespace)
+            .field("target_binding", &self.target_binding)
             .field(
                 "handler",
                 &self.handler.as_ref().map(|_| "<set>").unwrap_or("None"),
@@ -560,7 +920,9 @@ pub struct CommandContext {
 ///
 /// Returning `Err(_)` causes the SDK to forward the error message back to
 /// the CLI via `session.commands.handlePendingCommand` so the TUI can
-/// surface it. Returning `Ok(())` reports success.
+/// surface it. Returning `Ok(())` reports success. When panic unwinding is enabled,
+/// a panic is reported as the error `command handler panicked`. With `panic = "abort"`,
+/// a panic terminates the process instead.
 #[async_trait::async_trait]
 pub trait CommandHandler: Send + Sync {
     /// Called when the user invokes the command this handler is registered for.
@@ -614,12 +976,9 @@ impl std::fmt::Debug for CommandDefinition {
 impl Serialize for CommandDefinition {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let len = if self.description.is_some() { 2 } else { 1 };
-        let mut state = serializer.serialize_struct("CommandDefinition", len)?;
+        let mut state = serializer.serialize_struct("CommandDefinition", 2)?;
         state.serialize_field("name", &self.name)?;
-        if let Some(description) = &self.description {
-            state.serialize_field("description", description)?;
-        }
+        state.serialize_field("description", self.description.as_deref().unwrap_or(""))?;
         state.end()
     }
 }
@@ -628,12 +987,18 @@ impl Serialize for CommandDefinition {
 ///
 /// Custom agents have their own prompt, tool allowlist, and optionally
 /// their own MCP servers and skill set. The agent named in
-/// [`SessionConfig::agent`] (or the runtime default) is the active one
+/// [`SessionAgentOptions::selected`] (or the runtime default) is the active one
 /// when the session starts.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct CustomAgentConfig {
+    /// Maximum logical model turns per request as a local subagent, overriding inheritance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tool_turns: Option<u32>,
+    /// Declarative hook action objects keyed by event name, active only for this agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks: Option<IndexMap<String, Vec<IndexMap<String, Value>>>>,
     /// Unique name of the custom agent.
     pub name: String,
     /// Display name for UI purposes.
@@ -659,9 +1024,13 @@ pub struct CustomAgentConfig {
     /// Model identifier for this agent (e.g. `"claude-haiku-4.5"`).
     ///
     /// When set, the runtime will attempt to use this model for the agent,
-    /// falling back to the parent session model if unavailable.
+    /// falling back to the parent session model if unavailable unless
+    /// [`model_policy`](Self::model_policy) is [`AgentModelPolicy::Required`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Whether the authored model is preferred (default) or required without fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_policy: Option<AgentModelPolicy>,
     /// Reasoning effort level for this agent's model.
     ///
     /// When unset, the runtime resolves model configuration, then inherits the
@@ -671,6 +1040,39 @@ pub struct CustomAgentConfig {
 }
 
 impl CustomAgentConfig {
+    /// Override the inherited maximum logical model turns when running as a local subagent.
+    pub fn with_max_tool_turns(mut self, limit: u32) -> Self {
+        self.max_tool_turns = Some(limit);
+        self
+    }
+
+    /// Set declarative hook action objects scoped to this agent.
+    pub fn with_hooks(mut self, hooks: IndexMap<String, Vec<IndexMap<String, Value>>>) -> Self {
+        self.hooks = Some(hooks);
+        self
+    }
+
+    /// Use the optional hooks returned by the internal agent Markdown parser.
+    #[allow(dead_code, reason = "internal agent-authoring configuration")]
+    pub(crate) fn with_parsed_hooks(
+        mut self,
+        hooks: Option<HashMap<String, Vec<HashMap<String, Value>>>>,
+    ) -> Self {
+        self.hooks = hooks.map(|events| {
+            events
+                .into_iter()
+                .map(|(event, actions)| {
+                    let actions = actions
+                        .into_iter()
+                        .map(|action| action.into_iter().collect())
+                        .collect();
+                    (event, actions)
+                })
+                .collect()
+        });
+        self
+    }
+
     /// Construct a custom agent configuration with the required `name`
     /// and `prompt` fields populated.
     ///
@@ -736,6 +1138,12 @@ impl CustomAgentConfig {
         self
     }
 
+    /// Set whether the authored model is preferred or required.
+    pub fn with_model_policy(mut self, model_policy: AgentModelPolicy) -> Self {
+        self.model_policy = Some(model_policy);
+        self
+    }
+
     /// Set the reasoning effort level for this agent's model.
     pub fn with_reasoning_effort(mut self, reasoning_effort: impl Into<String>) -> Self {
         self.reasoning_effort = Some(reasoning_effort.into());
@@ -760,8 +1168,8 @@ pub struct DefaultAgentConfig {
 /// Configuration for large tool output handling.
 ///
 /// When a tool produces output exceeding [`max_size_bytes`](Self::max_size_bytes),
-/// the SDK writes the full output to a file in [`output_directory`](Self::output_directory)
-/// and returns a truncated preview to the model.
+/// the runtime writes the full output to a file in [`output_directory`](Self::output_directory)
+/// and returns the file path and a truncated preview to the model.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
@@ -770,7 +1178,8 @@ pub struct LargeToolOutputConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
     /// Maximum tool output size in bytes before it is redirected to a file.
-    /// Defaults to 50KB on the CLI.
+    /// Uses the runtime's configured threshold when unset
+    /// (20480 bytes by default on the CLI).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_size_bytes: Option<u64>,
     /// Directory where large tool output files are written. Defaults to
@@ -801,6 +1210,88 @@ impl LargeToolOutputConfig {
     /// Set the directory where large tool output files are written.
     pub fn with_output_directory<P: Into<PathBuf>>(mut self, output_directory: P) -> Self {
         self.output_directory = Some(output_directory.into());
+        self
+    }
+}
+
+/// Opt in to image generation through an authorized Copilot image model.
+///
+/// Omission disables on create/cold resume and preserves resident resume state.
+/// Not persisted: re-supply after runtime restart. Policy, permissions, offline
+/// mode, and tool filters still apply. BYOK image generation is not supported.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ImageGenerationConfig {
+    /// True opts in; false disables image generation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Request a visible "Made with AI" label on generated and edited images.
+    /// Overrides the user's imageGenerationWatermark preference (default false).
+    /// Re-supply after cold resume. Does not enable image generation or enforce
+    /// enterprise policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watermark: Option<bool>,
+    /// Save generated and edited images under the session-state
+    /// directory's `images` folder and give the model each path as a
+    /// `saved_to:` line in the tool result. Defaults to true; set false to opt
+    /// out. Subagents follow
+    /// their parent's value unless they set their own. A failed save still
+    /// returns the image. Sessions without a local session-state directory
+    /// never save. Re-supply after cold resume. Does not enable image
+    /// generation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_to_disk: Option<bool>,
+}
+
+impl ImageGenerationConfig {
+    /// Construct an unset image generation configuration.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Enable or disable image generation.
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = Some(enabled);
+        self
+    }
+
+    /// Request or opt out of the visible image label for this session.
+    pub fn with_watermark(mut self, watermark: bool) -> Self {
+        self.watermark = Some(watermark);
+        self
+    }
+
+    /// Save generated and edited images to the session folder, or opt out.
+    pub fn with_save_to_disk(mut self, save_to_disk: bool) -> Self {
+        self.save_to_disk = Some(save_to_disk);
+        self
+    }
+}
+
+/// Opt in to programmatic tool calling, which exposes the `run_program` tool so the model can
+/// call tools from a short program.
+///
+/// Off by default for SDK sessions. Not persisted: re-supply after runtime restart or cold
+/// resume.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ProgrammaticToolCallingConfig {
+    /// True opts in; false disables programmatic tool calling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+impl ProgrammaticToolCallingConfig {
+    /// Construct an unset programmatic tool calling configuration.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Enable or disable programmatic tool calling.
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = Some(enabled);
         self
     }
 }
@@ -970,38 +1461,69 @@ impl InfiniteSessionConfig {
     }
 }
 
+/// Where retrieved memories enter the model conversation.
+///
+/// **Experimental.** This type may change or be removed in a future release.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum MemoryMode {
+    /// Include memories in the system prompt (default).
+    #[default]
+    SystemPrompt,
+    /// Include memories in user messages.
+    UserPrompt,
+}
+
 /// Per-session configuration for the runtime memory feature.
 ///
-/// Supplied via [`SessionConfig::with_memory`] /
-/// [`ResumeSessionConfig::with_memory`]. When a session is created or resumed
+/// Supplied via [`SessionStateOptions::with_memory`]. When a session is created or resumed
 /// without a memory configuration, the runtime applies its own default for the
 /// memory feature.
 ///
-/// The type is extensible: today it carries [`enabled`](Self::enabled), and
-/// further tuning knobs can be added as optional fields without a breaking
-/// change.
+/// Omitted [`mode`](Self::mode) preserves the runtime's system-prompt injection.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct MemoryConfiguration {
     /// Whether the memory feature is enabled for this session.
     pub enabled: bool,
+    /// "system-prompt" (default) places memories in the system prompt.
+    /// "user-prompt" places memories in generated user-role messages.
+    ///
+    /// **Experimental.** This option may change or be removed in a future release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<MemoryMode>,
 }
 
 impl MemoryConfiguration {
     /// A configuration with the memory feature enabled.
     pub fn enabled() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            mode: None,
+        }
     }
 
     /// A configuration with the memory feature disabled.
     pub fn disabled() -> Self {
-        Self { enabled: false }
+        Self {
+            enabled: false,
+            mode: None,
+        }
     }
 
     /// Set whether the memory feature is enabled.
     pub fn with_enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Choose where retrieved memories enter the model conversation.
+    ///
+    /// **Experimental.** This method may change or be removed in a future release.
+    pub fn with_mode(mut self, mode: MemoryMode) -> Self {
+        self.mode = Some(mode);
         self
     }
 }
@@ -1124,8 +1646,8 @@ impl CanvasProviderIdentity {
 /// # Example
 ///
 /// ```
-/// # use github_copilot_sdk::types::{McpServerConfig, McpStdioServerConfig, McpHttpServerConfig};
-/// # use github_copilot_sdk::IndexMap;
+/// # use copilot_sdk::types::{McpServerConfig, McpStdioServerConfig, McpHttpServerConfig};
+/// # use copilot_sdk::IndexMap;
 /// let mut servers = IndexMap::new();
 /// servers.insert(
 ///     "playwright".to_string(),
@@ -1176,6 +1698,12 @@ pub struct McpStdioServerConfig {
     /// Optional timeout in milliseconds for tool calls to this server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout: Option<i64>,
+    /// Controls whether this server's tools may be deferred behind tool
+    /// search. [`DeferMode::Auto`] lets the runtime defer them when tool
+    /// search is enabled; [`DeferMode::Never`] keeps them in the initial tool
+    /// list, even when tool search is enabled. `None` lets the runtime decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defer_tools: Option<DeferMode>,
     /// Subprocess executable.
     pub command: String,
     /// Arguments to pass to the subprocess.
@@ -1206,6 +1734,12 @@ pub struct McpHttpServerConfig {
     /// Optional timeout in milliseconds for tool calls to this server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout: Option<i64>,
+    /// Controls whether this server's tools may be deferred behind tool
+    /// search. [`DeferMode::Auto`] lets the runtime defer them when tool
+    /// search is enabled; [`DeferMode::Never`] keeps them in the initial tool
+    /// list, even when tool search is enabled. `None` lets the runtime decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defer_tools: Option<DeferMode>,
     /// Server URL.
     pub url: String,
     /// Optional HTTP headers to include on every request.
@@ -1222,7 +1756,7 @@ pub struct McpHttpServerConfig {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct ProviderConfig {
-    /// Provider type: `"openai"`, `"azure"`, or `"anthropic"`. Defaults to
+    /// Provider type: `"openai"`, `"azure"`, `"anthropic"`, or `"google"`. Defaults to
     /// `"openai"` on the CLI.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "type")]
     pub provider_type: Option<String>,
@@ -1236,11 +1770,21 @@ pub struct ProviderConfig {
     /// Applies to OpenAI-compatible providers using `wire_api` `"responses"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport: Option<String>,
+    /// Product serving the model, such as `"ollama"` or `"lm_studio"`,
+    /// reported in telemetry as `model_provider`. Allowed values are
+    /// `"openai"`, `"anthropic"`, `"azure_openai"`, `"ollama"`,
+    /// `"lm_studio"`, `"foundry_local"`, and `"llama_cpp"`; only affects telemetry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_provider: Option<String>,
     /// API endpoint URL.
     pub base_url: String,
     /// API key. Optional for local providers like Ollama.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
+    /// Command run by the runtime before each provider request to obtain a fresh
+    /// API key. Command failures fail the turn before sending a model request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_command: Option<String>,
     /// Bearer token for authentication. Sets the `Authorization` header
     /// directly. Use for services requiring bearer-token auth instead of
     /// API key. Takes precedence over `api_key` when both are set.
@@ -1260,7 +1804,7 @@ pub struct ProviderConfig {
     pub headers: Option<HashMap<String, String>>,
     /// Well-known model ID used to look up agent config and default token
     /// limits. Also used as the wire model when [`wire_model`](Self::wire_model)
-    /// is unset. Falls back to [`SessionConfig::model`](crate::SessionConfig::model).
+    /// is unset. Falls back to [`CreateSessionOptions::model`](crate::CreateSessionOptions::model).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
     /// Model name sent to the provider API for inference. Use this when
@@ -1268,7 +1812,7 @@ pub struct ProviderConfig {
     /// custom fine-tune name) differs from
     /// [`model_id`](Self::model_id). Falls back to
     /// [`model_id`](Self::model_id), then to
-    /// [`SessionConfig::model`](crate::SessionConfig::model).
+    /// [`CreateSessionOptions::model`](crate::CreateSessionOptions::model).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wire_model: Option<String>,
     /// Overrides the resolved model's default max prompt tokens. The
@@ -1281,6 +1825,19 @@ pub struct ProviderConfig {
     /// hit, the model stops generating and returns a truncated response.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<i64>,
+    /// Controls request recovery for this BYOK provider. Defaults to `true`.
+    /// When `false`, the runtime leaves input-window admission to the
+    /// provider: it does not compact an already over-window request, truncate
+    /// the current turn, or strip or downscale content to fit a client-side
+    /// size estimate. A provider error never leads it to rewrite a request: no
+    /// forced compaction, smaller learned limits, changed tools or reasoning
+    /// options, final-retry attachment strip, or removed messages, attachments
+    /// or replay items. Errors are retried only as the retry policy allows, and
+    /// `x-should-retry: false` is final. Capability filtering, truncation of
+    /// earlier turns and compaction started within the window still apply, and
+    /// retries are not guaranteed to be byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_request_rewrites: Option<bool>,
 }
 
 impl std::fmt::Debug for ProviderConfig {
@@ -1289,8 +1846,13 @@ impl std::fmt::Debug for ProviderConfig {
             .field("provider_type", &self.provider_type)
             .field("wire_api", &self.wire_api)
             .field("transport", &self.transport)
+            .field("model_provider", &self.model_provider)
             .field("base_url", &self.base_url)
             .field("api_key", &self.api_key)
+            .field(
+                "api_key_command",
+                &self.api_key_command.as_ref().map(|_| "<set>"),
+            )
             .field("bearer_token", &self.bearer_token)
             .field(
                 "bearer_token_provider",
@@ -1303,6 +1865,7 @@ impl std::fmt::Debug for ProviderConfig {
             .field("wire_model", &self.wire_model)
             .field("max_prompt_tokens", &self.max_prompt_tokens)
             .field("max_output_tokens", &self.max_output_tokens)
+            .field("allow_request_rewrites", &self.allow_request_rewrites)
             .finish()
     }
 }
@@ -1317,7 +1880,7 @@ impl ProviderConfig {
         }
     }
 
-    /// Set the provider type (`"openai"`, `"azure"`, or `"anthropic"`).
+    /// Set the provider type (`"openai"`, `"azure"`, `"anthropic"`, or `"google"`).
     pub fn with_provider_type(mut self, provider_type: impl Into<String>) -> Self {
         self.provider_type = Some(provider_type.into());
         self
@@ -1336,9 +1899,24 @@ impl ProviderConfig {
         self
     }
 
+    /// Set the product serving the model. Allowed values are `"openai"`,
+    /// `"anthropic"`, `"azure_openai"`, `"ollama"`, `"lm_studio"`,
+    /// `"foundry_local"`, and `"llama_cpp"`. Only affects telemetry.
+    pub fn with_model_provider(mut self, model_provider: impl Into<String>) -> Self {
+        self.model_provider = Some(model_provider.into());
+        self
+    }
+
     /// Set the API key. Optional for local providers like Ollama.
     pub fn with_api_key(mut self, api_key: impl Into<String>) -> Self {
         self.api_key = Some(api_key.into());
+        self
+    }
+
+    /// Set the command used to obtain a fresh API key before each provider
+    /// request. Bearer authentication takes precedence over this command.
+    pub fn with_api_key_command(mut self, command: impl Into<String>) -> Self {
+        self.api_key_command = Some(command.into());
         self
     }
 
@@ -1401,6 +1979,13 @@ impl ProviderConfig {
         self.max_output_tokens = Some(max);
         self
     }
+
+    /// Set request recovery for this provider. See
+    /// [`allow_request_rewrites`](Self::allow_request_rewrites).
+    pub fn with_allow_request_rewrites(mut self, allow: bool) -> Self {
+        self.allow_request_rewrites = Some(allow);
+        self
+    }
 }
 
 /// Provider-scoped Copilot API (CAPI) session options.
@@ -1419,6 +2004,42 @@ impl ProviderConfig {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct CapiSessionOptions {
+    /// Enables Copilot API models independently of GitHub identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Routing tier, meaningful only with model `auto` (Auto mode V2).
+    /// Requires a runtime version that supports `capi.autoTier`.
+    ///
+    /// When omitted, the runtime chooses its default on create and restores
+    /// the last committed tier on cold resume. On resident resume, a different
+    /// tier requests a safe switch that takes effect after resume succeeds and
+    /// never disturbs a turn that is already running.
+    ///
+    /// To change the preference on a live session, use
+    /// [`Session::set_auto_tier`](crate::session::Session::set_auto_tier).
+    ///
+    /// For Copilot Fusion, prefer [`fusion_tier`](Self::fusion_tier). The
+    /// `balance`, `hydrafusion` and `hydrafusion-max` identifiers it replaces
+    /// remain accepted but are deprecated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_tier: Option<AutoTier>,
+
+    /// Copilot Fusion tier for model `fusion` or `auto`, matching the CLI's
+    /// `--fusion-tier`.
+    ///
+    /// The runtime resolves the tier to the Auto routing preference it stands
+    /// for and then applies it exactly like [`auto_tier`](Self::auto_tier), so
+    /// `session.model.getCurrent` and `session.model_change` events report that
+    /// preference as `autoTier`. Cannot be combined with `auto_tier`.
+    ///
+    /// To change the tier on a live session, use
+    /// [`Session::set_fusion_tier`](crate::session::Session::set_fusion_tier).
+    ///
+    /// **Experimental.** Part of an experimental Auto routing surface and may
+    /// change or be removed in a future release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fusion_tier: Option<FusionTier>,
+
     /// Whether to use WebSocket transport for CAPI Responses API calls.
     ///
     /// When `Some(false)`, the runtime uses HTTP Responses transport even if
@@ -1432,6 +2053,24 @@ impl CapiSessionOptions {
     /// Construct CAPI session options with all fields unset.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Enable or disable Copilot API models without changing GitHub identity.
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = Some(enabled);
+        self
+    }
+
+    /// Set the routing tier for the `auto` model (Auto mode V2).
+    pub fn with_auto_tier(mut self, auto_tier: AutoTier) -> Self {
+        self.auto_tier = Some(auto_tier);
+        self
+    }
+
+    /// Set the Copilot Fusion tier for the `fusion` or `auto` model.
+    pub fn with_fusion_tier(mut self, fusion_tier: FusionTier) -> Self {
+        self.fusion_tier = Some(fusion_tier);
+        self
     }
 
     /// Set whether to use WebSocket transport for CAPI Responses API calls.
@@ -1455,19 +2094,21 @@ pub struct AzureProviderOptions {
 /// **Experimental.** Multi-provider BYOK configuration is part of an
 /// experimental surface and may change or be removed in a future release.
 ///
-/// Unlike [`ProviderConfig`], which routes the whole session through a
-/// single provider, named providers are additive: the session keeps its
-/// default Copilot routing and exposes these providers' models alongside
-/// it. Models are attached via [`ProviderModelConfig`], which references a
+/// Connections coexist with GitHub identity; [`CapiSessionOptions::enabled`]
+/// controls Copilot model availability independently.
+/// Models are attached via [`ProviderModelConfig`], which references a
 /// provider by [`name`](Self::name).
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct NamedProviderConfig {
+    /// Forward-compatible runtime options for a local model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_model: Option<serde_json::Value>,
     /// Unique name used by [`ProviderModelConfig::provider`] to reference
     /// this connection.
     pub name: String,
-    /// Provider type: `"openai"`, `"azure"`, or `"anthropic"`. Defaults to
+    /// Provider type: `"openai"`, `"azure"`, `"anthropic"`, or `"google"`. Defaults to
     /// `"openai"` on the CLI.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "type")]
     pub provider_type: Option<String>,
@@ -1475,11 +2116,24 @@ pub struct NamedProviderConfig {
     /// Defaults to `"completions"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wire_api: Option<String>,
+    /// Transport: `"http"` (default), or `"websockets"` for OpenAI Responses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transport: Option<String>,
+    /// Product serving this provider's models, such as `"ollama"` or
+    /// `"lm_studio"`, reported in telemetry as `model_provider`. Allowed values
+    /// are `"openai"`, `"anthropic"`, `"azure_openai"`, `"ollama"`,
+    /// `"lm_studio"`, `"foundry_local"`, and `"llama_cpp"`; only affects telemetry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_provider: Option<String>,
     /// API endpoint URL.
     pub base_url: String,
     /// API key. Optional for local providers like Ollama.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
+    /// Command run before each request. Failure fails the request without
+    /// static-key fallback. Bearer authentication takes precedence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_command: Option<String>,
     /// Bearer token for authentication. Sets the `Authorization` header
     /// directly. Takes precedence over `api_key` when both are set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1496,6 +2150,10 @@ pub struct NamedProviderConfig {
     /// Custom HTTP headers included in outbound provider requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headers: Option<HashMap<String, String>>,
+    /// Controls request recovery for this provider. Defaults to `true`. See
+    /// [`ProviderConfig::allow_request_rewrites`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_request_rewrites: Option<bool>,
 }
 
 impl std::fmt::Debug for NamedProviderConfig {
@@ -1504,6 +2162,8 @@ impl std::fmt::Debug for NamedProviderConfig {
             .field("name", &self.name)
             .field("provider_type", &self.provider_type)
             .field("wire_api", &self.wire_api)
+            .field("transport", &self.transport)
+            .field("model_provider", &self.model_provider)
             .field("base_url", &self.base_url)
             .field("api_key", &self.api_key)
             .field("bearer_token", &self.bearer_token)
@@ -1514,11 +2174,18 @@ impl std::fmt::Debug for NamedProviderConfig {
             .field("has_bearer_token_provider", &self.has_bearer_token_provider)
             .field("azure", &self.azure)
             .field("headers", &self.headers)
+            .field("allow_request_rewrites", &self.allow_request_rewrites)
             .finish()
     }
 }
 
 impl NamedProviderConfig {
+    /// Set runtime options for a local model without changing their JSON shape.
+    pub fn with_local_model(mut self, options: serde_json::Value) -> Self {
+        self.local_model = Some(options);
+        self
+    }
+
     /// Construct a [`NamedProviderConfig`] with the required `name` and
     /// `base_url` set; all other fields default to unset.
     pub fn new(name: impl Into<String>, base_url: impl Into<String>) -> Self {
@@ -1529,7 +2196,7 @@ impl NamedProviderConfig {
         }
     }
 
-    /// Set the provider type (`"openai"`, `"azure"`, or `"anthropic"`).
+    /// Set the provider type (`"openai"`, `"azure"`, `"anthropic"`, or `"google"`).
     pub fn with_provider_type(mut self, provider_type: impl Into<String>) -> Self {
         self.provider_type = Some(provider_type.into());
         self
@@ -1538,6 +2205,26 @@ impl NamedProviderConfig {
     /// Set the API format (`"completions"` or `"responses"`; openai/azure only).
     pub fn with_wire_api(mut self, wire_api: impl Into<String>) -> Self {
         self.wire_api = Some(wire_api.into());
+        self
+    }
+
+    /// Set the transport; WebSockets require OpenAI Responses.
+    pub fn with_transport(mut self, transport: impl Into<String>) -> Self {
+        self.transport = Some(transport.into());
+        self
+    }
+
+    /// Set a command that obtains a fresh API key before every request.
+    pub fn with_api_key_command(mut self, command: impl Into<String>) -> Self {
+        self.api_key_command = Some(command.into());
+        self
+    }
+
+    /// Set the product serving this provider's models. Allowed values are
+    /// `"openai"`, `"anthropic"`, `"azure_openai"`, `"ollama"`,
+    /// `"lm_studio"`, `"foundry_local"`, and `"llama_cpp"`. Only affects telemetry.
+    pub fn with_model_provider(mut self, model_provider: impl Into<String>) -> Self {
+        self.model_provider = Some(model_provider.into());
         self
     }
 
@@ -1575,31 +2262,13 @@ impl NamedProviderConfig {
         self.headers = Some(headers);
         self
     }
-}
 
-fn prepare_bearer_token_providers(
-    provider: &mut Option<ProviderConfig>,
-    providers: &mut Option<Vec<NamedProviderConfig>>,
-) -> HashMap<String, Arc<dyn BearerTokenProvider>> {
-    let mut bearer_token_providers = HashMap::new();
-
-    if let Some(provider) = provider.as_mut()
-        && let Some(token_provider) = provider.bearer_token_provider.take()
-    {
-        provider.has_bearer_token_provider = Some(true);
-        bearer_token_providers.insert("default".to_string(), token_provider);
+    /// Set request recovery for this provider. See
+    /// [`ProviderConfig::allow_request_rewrites`].
+    pub fn with_allow_request_rewrites(mut self, allow: bool) -> Self {
+        self.allow_request_rewrites = Some(allow);
+        self
     }
-
-    if let Some(providers) = providers.as_mut() {
-        for provider in providers {
-            if let Some(token_provider) = provider.bearer_token_provider.take() {
-                provider.has_bearer_token_provider = Some(true);
-                bearer_token_providers.insert(provider.name.clone(), token_provider);
-            }
-        }
-    }
-
-    bearer_token_providers
 }
 
 /// A BYOK model definition in the multi-provider registry.
@@ -1613,6 +2282,12 @@ fn prepare_bearer_token_providers(
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct ProviderModelConfig {
+    /// Persisted on-device Auto annotation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_local: Option<serde_json::Value>,
+    /// Provider-published model metadata, including live Auto routing annotations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<HashMap<String, serde_json::Value>>,
     /// Model identifier, unique within its provider. Combined with
     /// [`provider`](Self::provider) to form the selection id `provider/id`.
     pub id: String,
@@ -1645,6 +2320,18 @@ pub struct ProviderModelConfig {
 }
 
 impl ProviderModelConfig {
+    /// Set the persisted on-device Auto annotation.
+    pub fn with_auto_local(mut self, annotation: serde_json::Value) -> Self {
+        self.auto_local = Some(annotation);
+        self
+    }
+
+    /// Set provider-published model metadata.
+    pub fn with_metadata(mut self, metadata: HashMap<String, serde_json::Value>) -> Self {
+        self.metadata = Some(metadata);
+        self
+    }
+
     /// Construct a [`ProviderModelConfig`] with the required `id` and
     /// `provider` set; all other fields default to unset.
     pub fn new(id: impl Into<String>, provider: impl Into<String>) -> Self {
@@ -1763,13 +2450,14 @@ pub struct CopilotExpAssignmentResponse {
     pub assignment_context: String,
 }
 
-/// Controls whether bypass-permissions mode is available in a managed session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum DisableBypassPermissionsMode {
-    /// Turn off bypass-permissions mode.
-    Disable,
+/// Well-known managed bypass-permissions policies.
+pub struct DisableBypassPermissionsModes;
+
+impl DisableBypassPermissionsModes {
+    /// Permit automatic bypass but block full allow-all.
+    pub const ALLOW_AUTO_ONLY: &'static str = "allow-auto-only";
+    /// Turn off bypass-permissions mode entirely.
+    pub const DISABLE: &'static str = "disable";
 }
 
 /// Permission rules injected as a managed-settings layer at session bootstrap.
@@ -1778,36 +2466,125 @@ pub enum DisableBypassPermissionsMode {
 /// layer. This layer composes restrictively with any server- or device-level
 /// managed settings: [`deny`](Self::deny) and [`ask`](Self::ask) rules are
 /// unioned across layers, every present [`allow`](Self::allow) list must admit a
-/// tool for it to be allowed, and
-/// [`disable_bypass_permissions_mode`](Self::disable_bypass_permissions_mode) is
-/// honored if any layer sets it (deny-wins).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// tool for it to be allowed, and bypass-mode restrictions compose to the most
+/// restrictive setting.
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ManagedSettingsPermissions {
-    /// When set to `"disable"`, bypass-permissions mode is turned off for the
-    /// session regardless of other layers. Serialized as
-    /// `disableBypassPermissionsMode`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub disable_bypass_permissions_mode: Option<DisableBypassPermissionsMode>,
+    /// Restricts bypass-permissions mode using a legacy string value. See
+    /// [`DisableBypassPermissionsModes`] for well-known values. Unknown values
+    /// are forwarded so newer runtime policies fail closed.
+    pub disable_bypass_permissions_mode: Option<String>,
+    /// Boolean default bypass restriction: `true` prevents bypass; `false`
+    /// imposes no default restriction. Mutually exclusive with
+    /// [`disable_bypass_permissions_mode`](Self::disable_bypass_permissions_mode).
+    /// Serialized as `disableBypassPermissionsMode`.
+    pub disable_bypass_permissions: Option<bool>,
+    /// When true, prevents Assisted Permissions from being activated.
+    pub disable_assisted_permissions_mode: Option<bool>,
     /// Tool-permission patterns that are always denied.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deny: Option<Vec<String>>,
     /// Tool-permission patterns that require an explicit ask.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<Vec<String>>,
     /// Tool-permission patterns that are allowed without prompting.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow: Option<Vec<String>>,
+    /// Closed-world host boundary expressed as `Domain(hostname)`,
+    /// `Domain(IP)`, or `Domain(*.example.com)` rules. Schemes, ports, paths,
+    /// queries, and fragments are rejected. Multiple managed layers intersect
+    /// their lists. A present empty list denies all hosts.
+    pub limit_to: Option<Vec<String>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum ManagedBypassModeWire {
+    Bool(bool),
+    String(String),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManagedSettingsPermissionsWire {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    disable_bypass_permissions_mode: Option<ManagedBypassModeWire>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    disable_assisted_permissions_mode: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deny: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ask: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    allow: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    limit_to: Option<Vec<String>>,
+}
+
+impl Serialize for ManagedSettingsPermissions {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let disable_bypass_permissions_mode = match (
+            self.disable_bypass_permissions,
+            &self.disable_bypass_permissions_mode,
+        ) {
+            (Some(_), Some(_)) => {
+                return Err(serde::ser::Error::custom(
+                    "managed settings permissions cannot set both disable_bypass_permissions and disable_bypass_permissions_mode",
+                ));
+            }
+            (Some(value), None) => Some(ManagedBypassModeWire::Bool(value)),
+            (None, Some(value)) => Some(ManagedBypassModeWire::String(value.clone())),
+            (None, None) => None,
+        };
+        ManagedSettingsPermissionsWire {
+            disable_bypass_permissions_mode,
+            disable_assisted_permissions_mode: self.disable_assisted_permissions_mode,
+            deny: self.deny.clone(),
+            ask: self.ask.clone(),
+            allow: self.allow.clone(),
+            limit_to: self.limit_to.clone(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ManagedSettingsPermissions {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = ManagedSettingsPermissionsWire::deserialize(deserializer)?;
+        let (disable_bypass_permissions, disable_bypass_permissions_mode) =
+            match wire.disable_bypass_permissions_mode {
+                Some(ManagedBypassModeWire::Bool(value)) => (Some(value), None),
+                Some(ManagedBypassModeWire::String(value)) => (None, Some(value)),
+                None => (None, None),
+            };
+        Ok(Self {
+            disable_bypass_permissions_mode,
+            disable_bypass_permissions,
+            disable_assisted_permissions_mode: wire.disable_assisted_permissions_mode,
+            deny: wire.deny,
+            ask: wire.ask,
+            allow: wire.allow,
+            limit_to: wire.limit_to,
+        })
+    }
 }
 
 impl ManagedSettingsPermissions {
-    /// Sets the bypass-permissions policy for this managed layer.
-    pub fn with_disable_bypass_permissions_mode(
-        mut self,
-        value: DisableBypassPermissionsMode,
-    ) -> Self {
-        self.disable_bypass_permissions_mode = Some(value);
+    /// Sets the legacy string bypass-permissions policy for this managed layer.
+    pub fn with_disable_bypass_permissions_mode(mut self, value: impl Into<String>) -> Self {
+        self.disable_bypass_permissions_mode = Some(value.into());
+        self.disable_bypass_permissions = None;
+        self
+    }
+
+    /// Sets the boolean default bypass restriction for this managed layer.
+    pub fn with_disable_bypass_permissions(mut self, disabled: bool) -> Self {
+        self.disable_bypass_permissions = Some(disabled);
+        self.disable_bypass_permissions_mode = None;
+        self
+    }
+
+    /// Sets whether this managed layer disables Assisted Permissions.
+    pub fn with_disable_assisted_permissions_mode(mut self, value: bool) -> Self {
+        self.disable_assisted_permissions_mode = Some(value);
         self
     }
 
@@ -1828,15 +2605,60 @@ impl ManagedSettingsPermissions {
         self.allow = Some(rules);
         self
     }
+
+    /// Sets the closed-world domain boundary for this managed layer.
+    pub fn with_limit_to(mut self, rules: Vec<String>) -> Self {
+        self.limit_to = Some(rules);
+        self
+    }
 }
 
-/// Managed-settings layer injected at session startup. Currently carries only a
-/// [`permissions`](Self::permissions) object.
+/// Narrow bypass-permissions override for sandboxed execution.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ManagedSettingsSandboxPermissions {
+    /// Overrides this layer's default bypass restriction during sandboxed execution.
+    /// `false` permits sandboxed bypass unless another managed layer restricts it;
+    /// `true` prohibits it. Omit to inherit the root permission setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disable_bypass_permissions_mode: Option<bool>,
+}
+
+impl ManagedSettingsSandboxPermissions {
+    /// Sets the sandboxed bypass-permissions override.
+    pub fn with_disable_bypass_permissions_mode(mut self, disabled: bool) -> Self {
+        self.disable_bypass_permissions_mode = Some(disabled);
+        self
+    }
+}
+
+/// Sandboxed permission override injected via [`ManagedSettings`].
+/// Other sandbox settings are not accepted through this injection contract.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ManagedSettingsSandbox {
+    /// Permission override applied to sandboxed execution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<ManagedSettingsSandboxPermissions>,
+}
+
+impl ManagedSettingsSandbox {
+    /// Sets the sandboxed permission override.
+    pub fn with_permissions(mut self, permissions: ManagedSettingsSandboxPermissions) -> Self {
+        self.permissions = Some(permissions);
+        self
+    }
+}
+
+/// Managed-settings layer injected at session startup, including the narrow
+/// sandboxed permission override.
 ///
 /// This layer is startup-only and is not persisted with the session. It must be
 /// re-supplied on resume to remain in effect; omitting it on resume clears the
 /// previously injected layer. It can be combined with
-/// [`SessionConfig::enable_managed_settings`]. Older runtimes may ignore this
+/// [`SessionGitHubOptions::fetch_managed_settings`]. Older runtimes may ignore this
 /// additive field, so hosts must not rely on injected policy until they ship a
 /// compatible runtime.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1846,6 +2668,9 @@ pub struct ManagedSettings {
     /// Permission rules for this managed-settings layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permissions: Option<ManagedSettingsPermissions>,
+    /// Sandboxed permission override. Does not configure or enable the sandbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<ManagedSettingsSandbox>,
 }
 
 impl ManagedSettings {
@@ -1854,1383 +2679,44 @@ impl ManagedSettings {
         self.permissions = Some(permissions);
         self
     }
+
+    /// Sets the sandboxed permission override.
+    pub fn with_sandbox(mut self, sandbox: ManagedSettingsSandbox) -> Self {
+        self.sandbox = Some(sandbox);
+        self
+    }
 }
 
-/// Configuration for creating a new session via the `session.create` RPC.
-///
-/// All fields are optional — the CLI applies sensible defaults.
-///
-/// # Construction
-///
-/// Two equivalent shapes are supported:
-///
-/// 1. **Chained builder** (preferred for compile-time-known values):
-///
-///    ```
-///    # use github_copilot_sdk::types::SessionConfig;
-///    let cfg = SessionConfig::default()
-///        .with_client_name("my-app")
-///        .with_streaming(true)
-///        .with_enable_config_discovery(true);
-///    ```
-///
-/// 2. **Direct field assignment** (preferred when forwarding `Option<T>`
-///    from upstream code, since `with_<field>` setters take the inner
-///    `T`, not `Option<T>`):
-///
-///    ```
-///    # use github_copilot_sdk::types::SessionConfig;
-///    # let upstream_model: Option<String> = None;
-///    # let upstream_system_message: Option<github_copilot_sdk::types::SystemMessageConfig> = None;
-///    let mut cfg = SessionConfig::default()
-///        .with_client_name("my-app")
-///        .with_streaming(true);
-///    cfg.model = upstream_model;
-///    cfg.system_message = upstream_system_message;
-///    ```
-///
-///    Mixing the two is fine: chain the fields you know at compile time,
-///    then assign the `Option<T>` pass-through fields directly. All
-///    fields on this struct are `pub`. This pattern matches the
-///    `http::request::Parts` / `hyper::Body::Builder` convention in the
-///    wider Rust ecosystem.
-///
-/// # Field naming across SDKs
-///
-/// Rust field names are snake_case (`available_tools`, `system_message`);
-/// the wire protocol uses camelCase (`availableTools`, `systemMessage`).
-/// The mapping happens inside `SessionConfig::into_wire` (crate-private),
-/// which builds a separate `SessionCreateWire` payload. This config
-/// struct is no longer itself serializable — the trait-object handler
-/// fields (e.g. [`permission_handler`](Self::permission_handler)) could
-/// never round-trip through serde, so the only legitimate serialization
-/// path is now `into_wire`. When porting code from the TypeScript, Go,
-/// Python, or .NET SDKs — or reading the raw JSON-RPC traces — fields
-/// appear as `availableTools`, `systemMessage`, etc.
-#[derive(Clone)]
+/// Selects the model-facing shape of the built-in `ask_user` tool.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 #[non_exhaustive]
-pub struct SessionConfig {
-    /// Custom session ID. When unset, the CLI generates one.
-    pub session_id: Option<SessionId>,
-    /// Model to use (e.g. `"gpt-4"`, `"claude-sonnet-4"`).
-    pub model: Option<String>,
-    /// Application name sent as `User-Agent` context.
-    pub client_name: Option<String>,
-    /// Reasoning effort level (e.g. `"low"`, `"medium"`, `"high"`).
-    pub reasoning_effort: Option<String>,
-    /// Reasoning summary mode for models that support configurable
-    /// reasoning summaries. Use [`ReasoningSummary::None`] to suppress
-    /// summary output regardless of whether reasoning is enabled.
-    pub reasoning_summary: Option<ReasoningSummary>,
-    /// Context window tier for models that support it. Use `"long_context"`
-    /// to pin the session to the long-context tier.
-    pub context_tier: Option<String>,
-    /// Enable streaming token deltas via `assistant.message_delta` events.
-    pub streaming: Option<bool>,
-    /// Custom system message configuration.
-    pub system_message: Option<SystemMessageConfig>,
-    /// Client-defined tool declarations to expose to the agent.
-    pub tools: Option<Vec<Tool>>,
-    /// Canvas declarations this connection provides to the runtime.
-    pub canvases: Option<Vec<CanvasDeclaration>>,
-    /// Provider-side canvas lifecycle handler. The SDK routes inbound
-    /// `canvas.open` / `canvas.close` / `canvas.action.invoke` requests to
-    /// this handler. Use [`with_canvas_handler`](Self::with_canvas_handler)
-    /// to install one.
-    pub canvas_handler: Option<Arc<dyn CanvasHandler>>,
-    /// Request canvas renderer tools for this connection.
-    pub request_canvas_renderer: Option<bool>,
-    /// Request extension tools and dispatch for this connection.
-    pub request_extensions: Option<bool>,
-    /// Optional override path to a `copilot-sdk/` folder to inject into
-    /// extension subprocesses for this session. Invalid paths fall back
-    /// to the bundled SDK; takes precedence over the host's default.
-    pub extension_sdk_path: Option<String>,
-    /// Stable extension identity for canvas/tool providers on this connection.
-    pub extension_info: Option<ExtensionInfo>,
-    /// Stable identity for a host/SDK connection that supplies built-in
-    /// canvases, so they survive reconnect and CLI restart.
-    pub canvas_provider: Option<CanvasProviderIdentity>,
-    /// Allowlist of built-in tool names the agent may use.
-    pub available_tools: Option<Vec<String>>,
-    /// Blocklist of built-in tool names the agent must not use.
-    pub excluded_tools: Option<Vec<String>>,
-    /// Names of built-in agents to exclude from the session.
-    ///
-    /// Excluded built-in agents are hidden from discovery and cannot be
-    /// selected or invoked unless a custom agent with the same name is
-    /// configured.
-    pub excluded_builtin_agents: Option<Vec<String>>,
-    /// MCP server configurations passed through to the CLI.
-    pub mcp_servers: Option<IndexMap<String, McpServerConfig>>,
-    /// Controls how MCP OAuth tokens are stored for this session.
-    ///
-    /// - `"persistent"` — tokens are stored in the OS keychain (shared across sessions).
-    /// - `"in-memory"` — tokens are stored in memory and discarded when the session ends.
-    ///
-    /// Defaults to `"in-memory"` when the client is in [`crate::ClientMode::Empty`],
-    /// applied automatically at session creation/resume time. `None` means no
-    /// explicit value is set and the runtime default takes effect.
-    pub mcp_oauth_token_storage: Option<String>,
-    /// Enables runtime discovery of supported configuration. Explicitly supplied
-    /// configuration takes precedence over discovered values.
-    pub enable_config_discovery: Option<bool>,
-    /// When true, skips embedding retrieval for this session.
-    pub skip_embedding_retrieval: Option<bool>,
-    /// Controls how the embedding cache is stored for this session.
-    /// `"persistent"` caches on disk; `"in-memory"` discards when session ends.
-    pub embedding_cache_storage: Option<String>,
-    /// Organization-level custom instructions to apply to this session.
-    pub organization_custom_instructions: Option<String>,
-    /// When true, enables on-demand instruction discovery for this session.
-    pub enable_on_demand_instruction_discovery: Option<bool>,
-    /// When true, enables file hooks for this session.
-    pub enable_file_hooks: Option<bool>,
-    /// When true, allows host Git operations for this session.
-    pub enable_host_git_operations: Option<bool>,
-    /// When true, enables the session store for this session.
-    pub enable_session_store: Option<bool>,
-    /// When true, enables skills for this session.
-    pub enable_skills: Option<bool>,
-    /// **Experimental.** This option is part of an experimental wire-protocol
-    /// surface (SEP-1865) and may change or be removed in a future release.
-    ///
-    /// Enable MCP Apps (SEP-1865) UI passthrough on this session.
-    ///
-    /// When `true` **and** the runtime has MCP Apps enabled (via the
-    /// `MCP_APPS` feature flag or `COPILOT_MCP_APPS=true` environment
-    /// override), the runtime adds the `mcp-apps` capability to the
-    /// session, which causes it to advertise the
-    /// `extensions.io.modelcontextprotocol/ui` extension to MCP servers (so
-    /// they expose `_meta.ui.resourceUri` on tools) and to expose the
-    /// `session.rpc.mcp.apps.{listTools,callTool,readResource,setHostContext,
-    /// getHostContext,diagnose}` JSON-RPC methods.
-    ///
-    /// If the runtime gate is off, the opt-in is silently dropped
-    /// server-side (the runtime logs a warning); the session is created
-    /// normally but the MCP Apps surface is unavailable. Inspect the
-    /// runtime's `capabilities.ui.mcpApps` on the create/resume response to
-    /// detect this.
-    ///
-    /// SDK consumers MUST set this to `true` only when they have an iframe
-    /// renderer that can display `ui://` MCP App bundles. Setting it
-    /// without a renderer will cause MCP servers to register UI-enabled
-    /// tool variants the consumer cannot display.
-    ///
-    /// Defaults to `None` (treated as `false`).
-    pub enable_mcp_apps: Option<bool>,
-    /// Configuration for the built-in GitHub MCP server.
-    ///
-    /// `disable_form_deferral` only applies to that server and only has an
-    /// effect when MCP Apps and form-backed GitHub tools are enabled.
-    pub github_mcp_tool_config: Option<GitHubMcpToolConfig>,
-    /// Skill directory paths passed through to the GitHub Copilot CLI.
-    pub skill_directories: Option<Vec<PathBuf>>,
-    /// Additional directories to search for custom instruction files.
-    /// Forwarded to the CLI; not the same as [`skill_directories`](Self::skill_directories).
-    pub instruction_directories: Option<Vec<PathBuf>>,
-    /// Open Plugin directory paths passed through to the CLI.
-    pub plugin_directories: Option<Vec<PathBuf>>,
-    /// Configuration for large tool output handling, forwarded to the CLI.
-    pub large_output: Option<LargeToolOutputConfig>,
-    /// Overrides the runtime's built-in tool-search behavior, which defers
-    /// rarely used tools behind a searchable index. When unset, the runtime
-    /// default applies.
-    pub tool_search: Option<ToolSearchConfig>,
-    /// Skill names to disable. Skills in this set will not be available
-    /// even if found in skill directories.
-    pub disabled_skills: Option<Vec<String>>,
-    /// Exact MCP server names to disable for this session. Disabled servers are
-    /// not started or authenticated on create or cold resume; a resident resume
-    /// cannot stop servers that are already running.
-    pub disabled_mcp_servers: Option<Vec<String>>,
-    /// Enable session hooks. When `true`, the CLI sends `hooks.invoke`
-    /// RPC requests at key lifecycle points (pre/post tool use, prompt
-    /// submission, session start/end, errors).
-    pub hooks: Option<bool>,
-    /// Custom agents (sub-agents) configured for this session.
-    pub custom_agents: Option<Vec<CustomAgentConfig>>,
-    /// Configures the built-in default agent. Use `excluded_tools` to
-    /// hide tools from the default agent while keeping them available
-    /// to custom sub-agents that reference them in their `tools` list.
-    pub default_agent: Option<DefaultAgentConfig>,
-    /// Name of the custom agent to activate when the session starts.
-    /// Must match the `name` of one of the agents in [`Self::custom_agents`].
-    pub agent: Option<String>,
-    /// Configures infinite sessions: persistent workspace + automatic
-    /// context-window compaction. Enabled by default on the CLI.
-    pub infinite_sessions: Option<InfiniteSessionConfig>,
-    /// Custom model provider (BYOK). When set, the session routes
-    /// requests through this provider instead of the default Copilot
-    /// routing.
-    pub provider: Option<ProviderConfig>,
-    /// Provider-scoped CAPI session options.
-    ///
-    /// Use this to opt out of the default WebSocket transport for CAPI
-    /// Responses API calls, equivalent to setting
-    /// `COPILOT_CLI_DISABLE_WEBSOCKET_RESPONSES`.
-    pub capi: Option<CapiSessionOptions>,
-    /// **Experimental.** This field is part of an experimental multi-provider
-    /// BYOK surface and may change or be removed in a future release.
-    ///
-    /// Named BYOK provider connections. Additive to the default Copilot
-    /// routing — unlike [`provider`](Self::provider), these do not switch
-    /// the whole session to BYOK. Referenced by [`models`](Self::models).
-    pub providers: Option<Vec<NamedProviderConfig>>,
-    /// **Experimental.** This field is part of an experimental multi-provider
-    /// BYOK surface and may change or be removed in a future release.
-    ///
-    /// BYOK model definitions, each referencing a [`providers`](Self::providers)
-    /// entry by name. Selectable under the id `provider/id`.
-    pub models: Option<Vec<ProviderModelConfig>>,
-    /// Enables or disables internal session telemetry for this session.
-    ///
-    /// When `Some(false)`, disables session telemetry. When `None` or
-    /// `Some(true)`, telemetry is enabled for GitHub-authenticated sessions.
-    /// When a custom [`provider`](Self::provider) is configured, session
-    /// telemetry is always disabled regardless of this setting. This is
-    /// independent of [`ClientOptions::telemetry`](crate::ClientOptions::telemetry).
-    pub enable_session_telemetry: Option<bool>,
-    /// **Experimental.** Enables native model citations for supported providers.
-    pub enable_citations: Option<bool>,
-    /// **Experimental.** Limits applied to this session's current accounting window.
-    pub session_limits: Option<SessionLimitsConfig>,
-    /// Per-property overrides for model capabilities, deep-merged over
-    /// runtime defaults.
-    pub model_capabilities: Option<crate::generated::api_types::ModelCapabilitiesOverride>,
-    /// Per-session configuration for the runtime memory feature.
-    pub memory: Option<MemoryConfiguration>,
-    /// Override the default configuration directory location. When set,
-    /// the session uses this directory for storing config and state.
-    pub config_directory: Option<PathBuf>,
-    /// Working directory for the session. Tool operations resolve
-    /// relative paths against this directory.
-    pub working_directory: Option<PathBuf>,
-    /// Additional directories the agent may access beyond the working directory.
-    /// Relative paths resolve against the session working directory. Re-supply
-    /// them when resuming a session.
-    pub additional_directories: Option<Vec<PathBuf>>,
-    /// Per-session GitHub token. Distinct from
-    /// [`ClientOptions::github_token`](crate::ClientOptions::github_token),
-    /// which authenticates the CLI process itself; this token determines
-    /// the GitHub identity used for content exclusion, model routing, and
-    /// quota checks for *this session*.
-    pub github_token: Option<String>,
-    /// Per-session remote behavior control:
-    /// - `Off` — local only, no remote export (default)
-    /// - `Export` — export session events to GitHub without
-    ///   enabling remote steering
-    /// - `On` — export to GitHub AND enable remote steering
-    pub remote_session: Option<crate::generated::api_types::RemoteSessionMode>,
-    /// Creates a remote session in the cloud instead of a local session.
-    /// The optional repository is associated with the cloud session.
-    pub cloud: Option<CloudSessionOptions>,
-    /// Forward sub-agent streaming events to this connection. When false,
-    /// only non-streaming sub-agent events and `subagent.*` lifecycle events
-    /// are delivered. Defaults to true on the CLI.
-    pub include_sub_agent_streaming_events: Option<bool>,
-    /// Slash commands registered for this session. When the CLI has a TUI,
-    /// each command appears as `/name` for the user to invoke and the
-    /// associated [`CommandHandler`] is called when executed.
-    pub commands: Option<Vec<CommandDefinition>>,
-    /// ExP assignment ("flight") data injected by a trusted integrator, in
-    /// the same JSON shape the Copilot CLI fetches from the experimentation
-    /// service (`CopilotExpAssignmentResponse`). When supplied, the runtime
-    /// feeds it into the same feature-flag path as CLI-fetched assignments.
-    /// When absent, the session does not block on ExP. Set via
-    /// [`with_exp_assignments`](Self::with_exp_assignments).
-    #[doc(hidden)]
-    pub exp_assignments: Option<CopilotExpAssignmentResponse>,
-    /// Opt-in: when `Some(true)`, the runtime self-fetches enterprise managed
-    /// settings (bypass-permissions policy) at session bootstrap using the
-    /// session's [`github_token`](Self::github_token). Requires `github_token`
-    /// to be set; if omitted, the runtime is expected to reject session creation
-    /// (fail-closed). When `None`, behaves exactly as before. Set via
-    /// [`with_enable_managed_settings`](Self::with_enable_managed_settings).
-    pub enable_managed_settings: Option<bool>,
-    /// Optional managed-settings layer injected at session bootstrap. Currently
-    /// carries a [`permissions`](ManagedSettingsPermissions) object that composes
-    /// restrictively with any server- or device-level managed settings. This
-    /// layer is startup-only and is not persisted: it must be re-supplied on
-    /// resume to remain in effect. Can be combined with
-    /// [`enable_managed_settings`](Self::enable_managed_settings). Serialized on
-    /// the wire as `managedSettings`. Set via
-    /// [`with_managed_settings`](Self::with_managed_settings).
-    pub managed_settings: Option<ManagedSettings>,
-    /// Custom session filesystem provider for this session. Required when
-    /// the [`Client`](crate::Client) was started with
-    /// [`ClientOptions::session_fs`](crate::ClientOptions::session_fs) set.
-    /// See [`SessionFsProvider`].
-    pub session_fs_provider: Option<Arc<dyn SessionFsProvider>>,
-    /// Optional permission-request handler. When `None`, the SDK sends
-    /// `requestPermission: false` on the wire so the runtime does not
-    /// emit `permission.requested` broadcasts to this client.
-    pub permission_handler: Option<Arc<dyn PermissionHandler>>,
-    /// Optional elicitation-request handler. When `None`,
-    /// `requestElicitation: false` goes on the wire.
-    pub elicitation_handler: Option<Arc<dyn ElicitationHandler>>,
-    /// Optional MCP OAuth request handler. When set, the SDK can satisfy MCP
-    /// server OAuth requests with host-acquired token data or cancellation.
-    pub mcp_auth_handler: Option<Arc<dyn McpAuthHandler>>,
-    /// Optional user-input handler. When `None`,
-    /// `requestUserInput: false` goes on the wire and the `ask_user`
-    /// tool is disabled.
-    pub user_input_handler: Option<Arc<dyn UserInputHandler>>,
-    /// Optional exit-plan-mode handler. When `None`,
-    /// `requestExitPlanMode: false` goes on the wire.
-    pub exit_plan_mode_handler: Option<Arc<dyn ExitPlanModeHandler>>,
-    /// Optional auto-mode-switch handler. When `None`,
-    /// `requestAutoModeSwitch: false` goes on the wire.
-    pub auto_mode_switch_handler: Option<Arc<dyn AutoModeSwitchHandler>>,
-    /// Session lifecycle hook handler (pre/post tool use, session
-    /// start/end, etc.). When set, the SDK auto-enables the wire-level
-    /// `hooks` flag. Use [`with_hooks`](Self::with_hooks) to install one.
-    pub hooks_handler: Option<Arc<dyn SessionHooks>>,
-    /// Permission policy applied to the handler. Stored separately from
-    /// `permission_handler` so the order of `with_permission_handler` and
-    /// `approve_all_permissions` (and friends) is irrelevant.
-    pub(crate) permission_policy: Option<crate::permission::Policy>,
-    /// System-message transform. When set, the SDK injects the matching
-    /// `action: "transform"` sections into the system message and routes
-    /// `systemMessage.transform` RPC callbacks to it during the session.
-    /// Use [`with_system_message_transform`](Self::with_system_message_transform) to install one.
-    pub system_message_transform: Option<Arc<dyn SystemMessageTransform>>,
-    /// Whether to skip loading custom-instruction sources for this session.
-    /// Applied via `session.options.update` after create/resume. Defaults to
-    /// `true` in [`crate::ClientMode::Empty`] when unset.
-    pub skip_custom_instructions: Option<bool>,
-    /// Whether to constrain custom agents to local-only execution. Sent with
-    /// the initial create request and maintained via `session.options.update`.
-    /// Defaults to `true` in [`crate::ClientMode::Empty`] when unset.
-    pub custom_agents_local_only: Option<bool>,
-    /// Controls whether the session enables experimental features.
-    ///
-    /// Defaults to `false` in [`crate::ClientMode::Empty`] when unset;
-    /// in `copilot-cli` mode, leaving this unset lets the runtime decide.
-    pub enable_experimental_mode: Option<bool>,
-    /// Whether to include the `Co-authored-by` trailer in commit messages.
-    /// Applied via `session.options.update` after create/resume. Defaults to
-    /// `false` in [`crate::ClientMode::Empty`] when unset.
-    pub coauthor_enabled: Option<bool>,
-    /// Whether to expose the `manage_schedule` tool. Applied via
-    /// `session.options.update` after create/resume. Defaults to `false` in
-    /// [`crate::ClientMode::Empty`] when unset.
-    pub manage_schedule_enabled: Option<bool>,
+pub enum AskUserVariant {
+    /// Use the legacy user-input request flow.
+    #[default]
+    Legacy,
+    /// Use the elicitation request flow.
+    Elicitation,
 }
 
-impl std::fmt::Debug for SessionConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SessionConfig")
-            .field("session_id", &self.session_id)
-            .field("model", &self.model)
-            .field("client_name", &self.client_name)
-            .field("reasoning_effort", &self.reasoning_effort)
-            .field("reasoning_summary", &self.reasoning_summary)
-            .field("context_tier", &self.context_tier)
-            .field("streaming", &self.streaming)
-            .field("system_message", &self.system_message)
-            .field("tools", &self.tools)
-            .field("canvases", &self.canvases)
-            .field(
-                "canvas_handler",
-                &self.canvas_handler.as_ref().map(|_| "<set>"),
-            )
-            .field("request_canvas_renderer", &self.request_canvas_renderer)
-            .field("request_extensions", &self.request_extensions)
-            .field("extension_sdk_path", &self.extension_sdk_path)
-            .field("extension_info", &self.extension_info)
-            .field("canvas_provider", &self.canvas_provider)
-            .field("available_tools", &self.available_tools)
-            .field("excluded_tools", &self.excluded_tools)
-            .field("excluded_builtin_agents", &self.excluded_builtin_agents)
-            .field("mcp_servers", &self.mcp_servers)
-            .field("mcp_oauth_token_storage", &self.mcp_oauth_token_storage)
-            .field("embedding_cache_storage", &self.embedding_cache_storage)
-            .field("enable_config_discovery", &self.enable_config_discovery)
-            .field("skip_embedding_retrieval", &self.skip_embedding_retrieval)
-            .field(
-                "organization_custom_instructions",
-                &self
-                    .organization_custom_instructions
-                    .as_ref()
-                    .map(|_| "<redacted>"),
-            )
-            .field(
-                "enable_on_demand_instruction_discovery",
-                &self.enable_on_demand_instruction_discovery,
-            )
-            .field("enable_file_hooks", &self.enable_file_hooks)
-            .field(
-                "enable_host_git_operations",
-                &self.enable_host_git_operations,
-            )
-            .field("enable_session_store", &self.enable_session_store)
-            .field("enable_skills", &self.enable_skills)
-            .field("enable_mcp_apps", &self.enable_mcp_apps)
-            .field("skill_directories", &self.skill_directories)
-            .field("instruction_directories", &self.instruction_directories)
-            .field("plugin_directories", &self.plugin_directories)
-            .field("large_output", &self.large_output)
-            .field("tool_search", &self.tool_search)
-            .field("disabled_skills", &self.disabled_skills)
-            .field("disabled_mcp_servers", &self.disabled_mcp_servers)
-            .field("hooks", &self.hooks)
-            .field("custom_agents", &self.custom_agents)
-            .field("default_agent", &self.default_agent)
-            .field("agent", &self.agent)
-            .field("infinite_sessions", &self.infinite_sessions)
-            .field("provider", &self.provider)
-            .field("capi", &self.capi)
-            .field("enable_session_telemetry", &self.enable_session_telemetry)
-            .field("enable_citations", &self.enable_citations)
-            .field("session_limits", &self.session_limits)
-            .field("model_capabilities", &self.model_capabilities)
-            .field("memory", &self.memory)
-            .field("config_directory", &self.config_directory)
-            .field("working_directory", &self.working_directory)
-            .field("additional_directories", &self.additional_directories)
-            .field(
-                "github_token",
-                &self.github_token.as_ref().map(|_| "<redacted>"),
-            )
-            .field("remote_session", &self.remote_session)
-            .field("cloud", &self.cloud)
-            .field(
-                "include_sub_agent_streaming_events",
-                &self.include_sub_agent_streaming_events,
-            )
-            .field("commands", &self.commands)
-            .field("exp_assignments", &self.exp_assignments)
-            .field("enable_managed_settings", &self.enable_managed_settings)
-            .field("enable_experimental_mode", &self.enable_experimental_mode)
-            .field("managed_settings", &self.managed_settings)
-            .field(
-                "session_fs_provider",
-                &self.session_fs_provider.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "permission_handler",
-                &self.permission_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "elicitation_handler",
-                &self.elicitation_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "mcp_auth_handler",
-                &self.mcp_auth_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "user_input_handler",
-                &self.user_input_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "exit_plan_mode_handler",
-                &self.exit_plan_mode_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "auto_mode_switch_handler",
-                &self.auto_mode_switch_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "hooks_handler",
-                &self.hooks_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "system_message_transform",
-                &self.system_message_transform.as_ref().map(|_| "<set>"),
-            )
-            .finish()
-    }
+/// Scope of a working-directory trust grant made during session creation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkingDirectoryTrust {
+    /// Trust the directory for this session only.
+    Session,
+    /// Persist trust in the user's profile.
+    User,
 }
 
-impl Default for SessionConfig {
-    /// All wire-level "request" flags and handler fields start unset.
-    /// Install a [`PermissionHandler`] via
-    /// [`with_permission_handler`](Self::with_permission_handler) and
-    /// the SDK derives `requestPermission: true` on the wire at
-    /// [`Client::create_session`](crate::Client::create_session) time.
-    fn default() -> Self {
-        Self {
-            session_id: None,
-            model: None,
-            client_name: None,
-            reasoning_effort: None,
-            reasoning_summary: None,
-            context_tier: None,
-            streaming: None,
-            system_message: None,
-            tools: None,
-            canvases: None,
-            canvas_handler: None,
-            request_canvas_renderer: None,
-            request_extensions: None,
-            extension_sdk_path: None,
-            extension_info: None,
-            canvas_provider: None,
-            available_tools: None,
-            excluded_tools: None,
-            excluded_builtin_agents: None,
-            mcp_servers: None,
-            mcp_oauth_token_storage: None,
-            enable_config_discovery: None,
-            skip_embedding_retrieval: None,
-            organization_custom_instructions: None,
-            enable_on_demand_instruction_discovery: None,
-            enable_file_hooks: None,
-            enable_host_git_operations: None,
-            enable_session_store: None,
-            enable_skills: None,
-            embedding_cache_storage: None,
-            enable_mcp_apps: None,
-            github_mcp_tool_config: None,
-            skill_directories: None,
-            instruction_directories: None,
-            plugin_directories: None,
-            large_output: None,
-            tool_search: None,
-            disabled_skills: None,
-            disabled_mcp_servers: None,
-            hooks: None,
-            custom_agents: None,
-            default_agent: None,
-            agent: None,
-            infinite_sessions: None,
-            provider: None,
-            capi: None,
-            providers: None,
-            models: None,
-            enable_session_telemetry: None,
-            enable_citations: None,
-            session_limits: None,
-            model_capabilities: None,
-            memory: None,
-            config_directory: None,
-            working_directory: None,
-            additional_directories: None,
-            github_token: None,
-            remote_session: None,
-            cloud: None,
-            include_sub_agent_streaming_events: None,
-            commands: None,
-            exp_assignments: None,
-            enable_managed_settings: None,
-            managed_settings: None,
-            session_fs_provider: None,
-            permission_handler: None,
-            elicitation_handler: None,
-            mcp_auth_handler: None,
-            user_input_handler: None,
-            exit_plan_mode_handler: None,
-            auto_mode_switch_handler: None,
-            hooks_handler: None,
-            permission_policy: None,
-            system_message_transform: None,
-            skip_custom_instructions: None,
-            custom_agents_local_only: None,
-            enable_experimental_mode: None,
-            coauthor_enabled: None,
-            manage_schedule_enabled: None,
-        }
-    }
-}
-
-/// Runtime-only bundle drained out of a [`SessionConfig`] or
-/// [`ResumeSessionConfig`] by [`SessionConfig::into_wire`] /
-/// [`ResumeSessionConfig::into_wire`]. Holds the trait-object handlers,
-/// session-fs provider, and slash commands so the wire payload struct
-/// stays a pure data shape.
-pub(crate) struct SessionConfigRuntime {
-    pub permission_handler: Option<Arc<dyn PermissionHandler>>,
-    pub permission_policy: Option<crate::permission::Policy>,
-    pub elicitation_handler: Option<Arc<dyn ElicitationHandler>>,
-    pub mcp_auth_handler: Option<Arc<dyn McpAuthHandler>>,
-    pub user_input_handler: Option<Arc<dyn UserInputHandler>>,
-    pub exit_plan_mode_handler: Option<Arc<dyn ExitPlanModeHandler>>,
-    pub auto_mode_switch_handler: Option<Arc<dyn AutoModeSwitchHandler>>,
-    pub hooks_handler: Option<Arc<dyn SessionHooks>>,
-    pub system_message_transform: Option<Arc<dyn SystemMessageTransform>>,
-    pub tool_handlers: HashMap<String, Arc<dyn crate::tool::ToolHandler>>,
-    pub canvas_handler: Option<Arc<dyn CanvasHandler>>,
-    pub session_fs_provider: Option<Arc<dyn SessionFsProvider>>,
-    pub bearer_token_providers: HashMap<String, Arc<dyn BearerTokenProvider>>,
-    pub commands: Option<Vec<CommandDefinition>>,
-}
-
-impl SessionConfig {
-    /// Consume this config to produce the [`SessionCreateWire`] payload
-    /// for `session.create` and a [`SessionConfigRuntime`] bundle holding
-    /// the runtime-only fields (handlers, transforms, providers).
-    ///
-    /// Wire-format flags are derived from handler presence and the policy
-    /// field; runtime fields are moved out into the returned runtime so
-    /// the deep `Vec<Tool>` / `IndexMap<String, Value>` clones the previous
-    /// `&self`-based shape required are eliminated, and the order of
-    /// reading-vs-moving is enforced at compile time.
-    ///
-    /// [`SessionCreateWire`]: crate::wire::SessionCreateWire
-    pub(crate) fn into_wire(
-        mut self,
-        session_id: Option<SessionId>,
-    ) -> Result<(crate::wire::SessionCreateWire, SessionConfigRuntime), crate::Error> {
-        let permission_active =
-            self.permission_handler.is_some() || self.permission_policy.is_some();
-        let request_user_input = self.user_input_handler.is_some();
-        let request_exit_plan_mode = self.exit_plan_mode_handler.is_some();
-        let request_auto_mode_switch = self.auto_mode_switch_handler.is_some();
-        let request_elicitation = self.elicitation_handler.is_some();
-        let hooks_flag = self.hooks_handler.is_some();
-
-        let mut tool_handlers: HashMap<String, Arc<dyn crate::tool::ToolHandler>> = HashMap::new();
-        if let Some(tools) = self.tools.as_mut() {
-            for tool in tools.iter_mut() {
-                if let Some(handler) = tool.handler.take()
-                    && tool_handlers.insert(tool.name.clone(), handler).is_some()
-                {
-                    return Err(crate::Error::with_message(
-                        crate::ErrorKind::InvalidConfig,
-                        format!("duplicate tool handler registered for name {:?}", tool.name),
-                    ));
-                }
-            }
-        }
-
-        let wire_commands = self.commands.as_ref().map(|cmds| {
-            cmds.iter()
-                .map(|c| crate::wire::CommandWireDefinition {
-                    name: c.name.clone(),
-                    description: c.description.clone(),
-                })
-                .collect()
-        });
-        let wire_canvases = self.canvases.clone();
-        let canvas_handler = self.canvas_handler.clone();
-        let bearer_token_providers =
-            prepare_bearer_token_providers(&mut self.provider, &mut self.providers);
-
-        let wire = crate::wire::SessionCreateWire {
-            session_id,
-            model: self.model,
-            client_name: self.client_name,
-            reasoning_effort: self.reasoning_effort,
-            reasoning_summary: self.reasoning_summary,
-            context_tier: self.context_tier,
-            streaming: self.streaming,
-            system_message: self.system_message,
-            tools: self.tools,
-            canvases: wire_canvases,
-            request_canvas_renderer: self.request_canvas_renderer,
-            request_extensions: self.request_extensions,
-            extension_sdk_path: self.extension_sdk_path,
-            extension_info: self.extension_info,
-            canvas_provider: self.canvas_provider,
-            available_tools: self.available_tools,
-            excluded_tools: self.excluded_tools,
-            excluded_builtin_agents: self.excluded_builtin_agents,
-            tool_filter_precedence: "excluded",
-            mcp_servers: self.mcp_servers,
-            mcp_oauth_token_storage: self.mcp_oauth_token_storage,
-            embedding_cache_storage: self.embedding_cache_storage,
-            env_value_mode: "direct",
-            enable_config_discovery: self.enable_config_discovery,
-            skip_embedding_retrieval: self.skip_embedding_retrieval,
-            organization_custom_instructions: self.organization_custom_instructions,
-            enable_on_demand_instruction_discovery: self.enable_on_demand_instruction_discovery,
-            enable_file_hooks: self.enable_file_hooks,
-            enable_host_git_operations: self.enable_host_git_operations,
-            enable_session_store: self.enable_session_store,
-            enable_skills: self.enable_skills,
-            request_user_input,
-            request_permission: permission_active,
-            request_exit_plan_mode,
-            request_auto_mode_switch,
-            request_elicitation,
-            request_mcp_apps: self.enable_mcp_apps.unwrap_or(false),
-            github_mcp_tool_config: self.github_mcp_tool_config,
-            hooks: hooks_flag,
-            skill_directories: self.skill_directories,
-            instruction_directories: self.instruction_directories,
-            plugin_directories: self.plugin_directories,
-            large_output: self.large_output,
-            tool_search: self.tool_search,
-            disabled_skills: self.disabled_skills,
-            disabled_mcp_servers: self.disabled_mcp_servers,
-            custom_agents: self.custom_agents,
-            custom_agents_local_only: self.custom_agents_local_only,
-            default_agent: self.default_agent,
-            agent: self.agent,
-            infinite_sessions: self.infinite_sessions,
-            provider: self.provider,
-            capi: self.capi,
-            providers: self.providers,
-            models: self.models,
-            enable_session_telemetry: self.enable_session_telemetry,
-            enable_citations: self.enable_citations,
-            session_limits: self.session_limits,
-            model_capabilities: self.model_capabilities,
-            memory: self.memory,
-            config_dir: self.config_directory,
-            working_directory: self.working_directory,
-            additional_directories: self.additional_directories,
-            github_token: self.github_token,
-            remote_session: self.remote_session,
-            cloud: self.cloud,
-            include_sub_agent_streaming_events: self.include_sub_agent_streaming_events,
-            enable_github_telemetry_forwarding: None,
-            commands: wire_commands,
-            exp_assignments: self.exp_assignments,
-            enable_managed_settings: self.enable_managed_settings,
-            is_experimental_mode: self.enable_experimental_mode,
-            managed_settings: self.managed_settings,
-        };
-
-        let runtime = SessionConfigRuntime {
-            permission_handler: self.permission_handler,
-            permission_policy: self.permission_policy,
-            elicitation_handler: self.elicitation_handler,
-            mcp_auth_handler: self.mcp_auth_handler,
-            user_input_handler: self.user_input_handler,
-            exit_plan_mode_handler: self.exit_plan_mode_handler,
-            auto_mode_switch_handler: self.auto_mode_switch_handler,
-            hooks_handler: self.hooks_handler,
-            system_message_transform: self.system_message_transform,
-            tool_handlers,
-            canvas_handler,
-            session_fs_provider: self.session_fs_provider,
-            bearer_token_providers,
-            commands: self.commands,
-        };
-
-        Ok((wire, runtime))
-    }
-
-    /// Install a [`PermissionHandler`] for this session. When omitted, the
-    /// SDK sends `requestPermission: false` on the wire and the runtime
-    /// short-circuits permission prompts for this client.
-    pub fn with_permission_handler(mut self, handler: Arc<dyn PermissionHandler>) -> Self {
-        self.permission_handler = Some(handler);
-        self
-    }
-
-    /// Install an [`ElicitationHandler`]. When omitted, the SDK sends
-    /// `requestElicitation: false` on the wire.
-    pub fn with_elicitation_handler(mut self, handler: Arc<dyn ElicitationHandler>) -> Self {
-        self.elicitation_handler = Some(handler);
-        self
-    }
-
-    /// Install an [`McpAuthHandler`] for host-provided MCP OAuth tokens.
-    pub fn with_mcp_auth_handler(mut self, handler: Arc<dyn McpAuthHandler>) -> Self {
-        self.mcp_auth_handler = Some(handler);
-        self
-    }
-
-    /// Install a [`UserInputHandler`]. Required for the `ask_user` tool
-    /// to be enabled.
-    pub fn with_user_input_handler(mut self, handler: Arc<dyn UserInputHandler>) -> Self {
-        self.user_input_handler = Some(handler);
-        self
-    }
-
-    /// Install an [`ExitPlanModeHandler`].
-    pub fn with_exit_plan_mode_handler(mut self, handler: Arc<dyn ExitPlanModeHandler>) -> Self {
-        self.exit_plan_mode_handler = Some(handler);
-        self
-    }
-
-    /// Install an [`AutoModeSwitchHandler`].
-    pub fn with_auto_mode_switch_handler(
-        mut self,
-        handler: Arc<dyn AutoModeSwitchHandler>,
-    ) -> Self {
-        self.auto_mode_switch_handler = Some(handler);
-        self
-    }
-
-    /// Register slash commands for this session. Each command appears as
-    /// `/name` in the CLI's TUI; the handler is invoked when the user
-    /// executes the command. Replaces any commands previously set on this
-    /// config. See [`CommandDefinition`].
-    pub fn with_commands(mut self, commands: Vec<CommandDefinition>) -> Self {
-        self.commands = Some(commands);
-        self
-    }
-
-    /// Install a [`SessionFsProvider`] backing the session's filesystem.
-    /// Required when the [`Client`](crate::Client) was started with
-    /// [`ClientOptions::session_fs`](crate::ClientOptions::session_fs).
-    pub fn with_session_fs_provider(mut self, provider: Arc<dyn SessionFsProvider>) -> Self {
-        self.session_fs_provider = Some(provider);
-        self
-    }
-
-    /// Install a [`SessionHooks`] handler. Automatically enables the
-    /// wire-level `hooks` flag on session creation.
-    pub fn with_hooks(mut self, hooks: Arc<dyn SessionHooks>) -> Self {
-        self.hooks_handler = Some(hooks);
-        self
-    }
-
-    /// Install a [`SystemMessageTransform`]. The SDK injects the matching
-    /// `action: "transform"` sections into the system message and routes
-    /// `systemMessage.transform` RPC callbacks to it during the session.
-    pub fn with_system_message_transform(
-        mut self,
-        transform: Arc<dyn SystemMessageTransform>,
-    ) -> Self {
-        self.system_message_transform = Some(transform);
-        self
-    }
-
-    /// Auto-approve every permission request on this session. Stored as a
-    /// policy that's applied at
-    /// [`Client::create_session`](crate::Client::create_session) time, so
-    /// order with [`with_permission_handler`](Self::with_permission_handler)
-    /// is irrelevant.
-    pub fn approve_all_permissions(mut self) -> Self {
-        self.permission_policy = Some(crate::permission::Policy::ApproveAll);
-        self
-    }
-
-    /// Auto-deny every permission request on this session. See
-    /// [`approve_all_permissions`](Self::approve_all_permissions).
-    pub fn deny_all_permissions(mut self) -> Self {
-        self.permission_policy = Some(crate::permission::Policy::DenyAll);
-        self
-    }
-
-    /// Apply a closure-based permission policy: `predicate` returns `true`
-    /// to approve, `false` to deny. See
-    /// [`approve_all_permissions`](Self::approve_all_permissions) for
-    /// ordering semantics.
-    pub fn approve_permissions_if<F>(mut self, predicate: F) -> Self
-    where
-        F: Fn(&crate::types::PermissionRequestData) -> bool + Send + Sync + 'static,
-    {
-        self.permission_policy = Some(crate::permission::Policy::Predicate(Arc::new(predicate)));
-        self
-    }
-
-    /// Set a custom session ID (when unset, the CLI generates one).
-    pub fn with_session_id(mut self, id: impl Into<SessionId>) -> Self {
-        self.session_id = Some(id.into());
-        self
-    }
-
-    /// Set the model identifier (e.g. `"claude-sonnet-4"`).
-    pub fn with_model(mut self, model: impl Into<String>) -> Self {
-        self.model = Some(model.into());
-        self
-    }
-
-    /// Set the application name sent as `User-Agent` context.
-    pub fn with_client_name(mut self, name: impl Into<String>) -> Self {
-        self.client_name = Some(name.into());
-        self
-    }
-
-    /// Set the reasoning effort level (e.g. `"low"`, `"medium"`, `"high"`).
-    pub fn with_reasoning_effort(mut self, effort: impl Into<String>) -> Self {
-        self.reasoning_effort = Some(effort.into());
-        self
-    }
-
-    /// Set [`reasoning_summary`](Self::reasoning_summary).
-    pub fn with_reasoning_summary(mut self, summary: ReasoningSummary) -> Self {
-        self.reasoning_summary = Some(summary);
-        self
-    }
-
-    /// Set the context window tier (e.g. `"default"`, `"long_context"`).
-    pub fn with_context_tier(mut self, tier: impl Into<String>) -> Self {
-        self.context_tier = Some(tier.into());
-        self
-    }
-
-    /// Enable streaming token deltas via `assistant.message_delta` events.
-    pub fn with_streaming(mut self, streaming: bool) -> Self {
-        self.streaming = Some(streaming);
-        self
-    }
-
-    /// Set a custom system message configuration.
-    pub fn with_system_message(mut self, system_message: SystemMessageConfig) -> Self {
-        self.system_message = Some(system_message);
-        self
-    }
-
-    /// Set the client-defined tools to expose to the agent.
-    pub fn with_tools<I: IntoIterator<Item = Tool>>(mut self, tools: I) -> Self {
-        self.tools = Some(tools.into_iter().collect());
-        self
-    }
-
-    /// Set canvas declarations for this connection. The runtime advertises
-    /// these to the agent; install a [`CanvasHandler`] via
-    /// [`with_canvas_handler`](Self::with_canvas_handler) to receive the
-    /// resulting provider callbacks.
-    pub fn with_canvases<I: IntoIterator<Item = CanvasDeclaration>>(mut self, canvases: I) -> Self {
-        self.canvases = Some(canvases.into_iter().collect());
-        self
-    }
-
-    /// Install the provider-side [`CanvasHandler`] for this session.
-    pub fn with_canvas_handler(mut self, handler: Arc<dyn CanvasHandler>) -> Self {
-        self.canvas_handler = Some(handler);
-        self
-    }
-
-    /// Request host canvas renderer tools for this connection.
-    pub fn with_request_canvas_renderer(mut self, request: bool) -> Self {
-        self.request_canvas_renderer = Some(request);
-        self
-    }
-
-    /// Request extension tools and dispatch for this connection.
-    pub fn with_request_extensions(mut self, request: bool) -> Self {
-        self.request_extensions = Some(request);
-        self
-    }
-
-    /// Override the bundled `@github/copilot-sdk` drop injected into extension
-    /// subprocesses for this session. Invalid paths fall back to the bundled
-    /// SDK silently.
-    pub fn with_extension_sdk_path(mut self, path: impl Into<String>) -> Self {
-        self.extension_sdk_path = Some(path.into());
-        self
-    }
-
-    /// Set stable extension identity metadata for this connection.
-    pub fn with_extension_info(mut self, extension_info: ExtensionInfo) -> Self {
-        self.extension_info = Some(extension_info);
-        self
-    }
-
-    /// Set the canvas provider identity for this connection so host-supplied
-    /// canvases survive reconnect and CLI restart.
-    pub fn with_canvas_provider(mut self, canvas_provider: CanvasProviderIdentity) -> Self {
-        self.canvas_provider = Some(canvas_provider);
-        self
-    }
-
-    /// Set the allowlist of built-in tool names the agent may use.
-    pub fn with_available_tools<I, S>(mut self, tools: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.available_tools = Some(tools.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set the blocklist of built-in tool names the agent must not use.
-    pub fn with_excluded_tools<I, S>(mut self, tools: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.excluded_tools = Some(tools.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set the built-in agent names to exclude from the session.
-    pub fn with_excluded_builtin_agents<I, S>(mut self, agents: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.excluded_builtin_agents = Some(agents.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set MCP server configurations passed through to the CLI.
-    pub fn with_mcp_servers(mut self, servers: IndexMap<String, McpServerConfig>) -> Self {
-        self.mcp_servers = Some(servers);
-        self
-    }
-
-    /// Set MCP OAuth token storage mode.
-    ///
-    /// - `"persistent"` — tokens stored in the OS keychain.
-    /// - `"in-memory"` — tokens discarded when the session ends.
-    ///
-    /// Defaults to `"in-memory"` when the client is in [`crate::ClientMode::Empty`],
-    /// applied automatically at session creation/resume time.
-    pub fn with_mcp_oauth_token_storage(mut self, mode: impl Into<String>) -> Self {
-        self.mcp_oauth_token_storage = Some(mode.into());
-        self
-    }
-
-    /// Set embedding cache storage mode.
-    pub fn with_embedding_cache_storage(
-        mut self,
-        embedding_cache_storage: impl Into<String>,
-    ) -> Self {
-        self.embedding_cache_storage = Some(embedding_cache_storage.into());
-        self
-    }
-
-    /// Enables runtime discovery of supported configuration. Explicitly supplied
-    /// configuration takes precedence over discovered values.
-    pub fn with_enable_config_discovery(mut self, enable: bool) -> Self {
-        self.enable_config_discovery = Some(enable);
-        self
-    }
-
-    /// Set [`Self::skip_embedding_retrieval`].
-    pub fn with_skip_embedding_retrieval(mut self, value: bool) -> Self {
-        self.skip_embedding_retrieval = Some(value);
-        self
-    }
-
-    /// Set [`Self::organization_custom_instructions`].
-    pub fn with_organization_custom_instructions(
-        mut self,
-        instructions: impl Into<String>,
-    ) -> Self {
-        self.organization_custom_instructions = Some(instructions.into());
-        self
-    }
-
-    /// Set [`Self::enable_on_demand_instruction_discovery`].
-    pub fn with_enable_on_demand_instruction_discovery(mut self, value: bool) -> Self {
-        self.enable_on_demand_instruction_discovery = Some(value);
-        self
-    }
-
-    /// Set [`Self::enable_file_hooks`].
-    pub fn with_enable_file_hooks(mut self, value: bool) -> Self {
-        self.enable_file_hooks = Some(value);
-        self
-    }
-
-    /// Set [`Self::enable_host_git_operations`].
-    pub fn with_enable_host_git_operations(mut self, value: bool) -> Self {
-        self.enable_host_git_operations = Some(value);
-        self
-    }
-
-    /// Set [`Self::enable_session_store`].
-    pub fn with_enable_session_store(mut self, value: bool) -> Self {
-        self.enable_session_store = Some(value);
-        self
-    }
-
-    /// Set [`Self::enable_skills`].
-    pub fn with_enable_skills(mut self, value: bool) -> Self {
-        self.enable_skills = Some(value);
-        self
-    }
-
-    /// **Experimental.** This method is part of an experimental wire-protocol
-    /// surface (SEP-1865) and may change or be removed in a future release.
-    ///
-    /// Enable MCP Apps (SEP-1865) UI passthrough on this session. Defaults
-    /// to `None` (treated as `false`). See [`SessionConfig::enable_mcp_apps`].
-    pub fn with_enable_mcp_apps(mut self, enable: bool) -> Self {
-        self.enable_mcp_apps = Some(enable);
-        self
-    }
-
-    /// Set the built-in GitHub MCP server configuration.
-    pub fn with_github_mcp_tool_config(mut self, config: GitHubMcpToolConfig) -> Self {
-        self.github_mcp_tool_config = Some(config);
-        self
-    }
-
-    /// Set skill directory paths passed through to the CLI.
-    pub fn with_skill_directories<I, P>(mut self, paths: I) -> Self
-    where
-        I: IntoIterator<Item = P>,
-        P: Into<PathBuf>,
-    {
-        self.skill_directories = Some(paths.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set additional directories to search for custom instruction files.
-    /// Forwarded to the CLI on session create; not the same as
-    /// [`with_skill_directories`](Self::with_skill_directories).
-    pub fn with_instruction_directories<I, P>(mut self, paths: I) -> Self
-    where
-        I: IntoIterator<Item = P>,
-        P: Into<PathBuf>,
-    {
-        self.instruction_directories = Some(paths.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set Open Plugin directory paths passed through to the CLI on session create.
-    pub fn with_plugin_directories<I, P>(mut self, paths: I) -> Self
-    where
-        I: IntoIterator<Item = P>,
-        P: Into<PathBuf>,
-    {
-        self.plugin_directories = Some(paths.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set the [`LargeToolOutputConfig`] forwarded to the CLI on session create.
-    pub fn with_large_output(mut self, config: LargeToolOutputConfig) -> Self {
-        self.large_output = Some(config);
-        self
-    }
-
-    /// Set the [`ToolSearchConfig`] overriding the runtime's built-in
-    /// tool-search behavior on session create.
-    pub fn with_tool_search(mut self, config: ToolSearchConfig) -> Self {
-        self.tool_search = Some(config);
-        self
-    }
-
-    /// Set the names of skills to disable (overrides skill discovery).
-    pub fn with_disabled_skills<I, S>(mut self, names: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.disabled_skills = Some(names.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set exact MCP server names to disable for this session.
-    pub fn with_disabled_mcp_servers<I, S>(mut self, names: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.disabled_mcp_servers = Some(names.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set the custom agents (sub-agents) configured for this session.
-    pub fn with_custom_agents<I: IntoIterator<Item = CustomAgentConfig>>(
-        mut self,
-        agents: I,
-    ) -> Self {
-        self.custom_agents = Some(agents.into_iter().collect());
-        self
-    }
-
-    /// Configure the built-in default agent.
-    pub fn with_default_agent(mut self, agent: DefaultAgentConfig) -> Self {
-        self.default_agent = Some(agent);
-        self
-    }
-
-    /// Activate a named custom agent on session start. Must match the
-    /// `name` of one of the agents in [`Self::custom_agents`].
-    pub fn with_agent(mut self, name: impl Into<String>) -> Self {
-        self.agent = Some(name.into());
-        self
-    }
-
-    /// Configure infinite sessions (persistent workspace + automatic
-    /// context-window compaction).
-    pub fn with_infinite_sessions(mut self, config: InfiniteSessionConfig) -> Self {
-        self.infinite_sessions = Some(config);
-        self
-    }
-
-    /// Configure a custom model provider (BYOK).
-    pub fn with_provider(mut self, provider: ProviderConfig) -> Self {
-        self.provider = Some(provider);
-        self
-    }
-
-    /// Configure provider-scoped CAPI session options.
-    pub fn with_capi(mut self, capi: CapiSessionOptions) -> Self {
-        self.capi = Some(capi);
-        self
-    }
-
-    /// **Experimental.** This method is part of an experimental multi-provider
-    /// BYOK surface and may change or be removed in a future release.
-    ///
-    /// Set the named BYOK provider connections (additive multi-provider
-    /// registry). Attach models referencing these with [`Self::with_models`].
-    pub fn with_providers(mut self, providers: Vec<NamedProviderConfig>) -> Self {
-        self.providers = Some(providers);
-        self
-    }
-
-    /// **Experimental.** This method is part of an experimental multi-provider
-    /// BYOK surface and may change or be removed in a future release.
-    ///
-    /// Set the BYOK model definitions, each referencing a named provider
-    /// supplied via [`Self::with_providers`].
-    pub fn with_models(mut self, models: Vec<ProviderModelConfig>) -> Self {
-        self.models = Some(models);
-        self
-    }
-
-    /// Enable or disable internal session telemetry.
-    ///
-    /// See [`Self::enable_session_telemetry`] for default and BYOK behavior.
-    pub fn with_enable_session_telemetry(mut self, enable: bool) -> Self {
-        self.enable_session_telemetry = Some(enable);
-        self
-    }
-
-    /// **Experimental.** Enable native model citations for supported providers.
-    pub fn with_enable_citations(mut self, enable: bool) -> Self {
-        self.enable_citations = Some(enable);
-        self
-    }
-
-    /// **Experimental.** Set limits for this session's current accounting window.
-    pub fn with_session_limits(mut self, limits: SessionLimitsConfig) -> Self {
-        self.session_limits = Some(limits);
-        self
-    }
-
-    /// Set per-property overrides for model capabilities.
-    pub fn with_model_capabilities(
-        mut self,
-        capabilities: crate::generated::api_types::ModelCapabilitiesOverride,
-    ) -> Self {
-        self.model_capabilities = Some(capabilities);
-        self
-    }
-
-    /// Configure the runtime memory feature for this session.
-    pub fn with_memory(mut self, memory: MemoryConfiguration) -> Self {
-        self.memory = Some(memory);
-        self
-    }
-
-    /// Override the default configuration directory location.
-    pub fn with_config_directory(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.config_directory = Some(dir.into());
-        self
-    }
-
-    /// Set the per-session working directory. Tool operations resolve
-    /// relative paths against this directory.
-    pub fn with_working_directory(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.working_directory = Some(dir.into());
-        self
-    }
-
-    /// Set directories the agent may access beyond the working directory.
-    pub fn with_additional_directories<I, P>(mut self, paths: I) -> Self
-    where
-        I: IntoIterator<Item = P>,
-        P: Into<PathBuf>,
-    {
-        self.additional_directories = Some(paths.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set the per-session GitHub token. Distinct from
-    /// [`ClientOptions::github_token`](crate::ClientOptions::github_token);
-    /// this token determines the GitHub identity used for content exclusion,
-    /// model routing, and quota checks for this session only.
-    pub fn with_github_token(mut self, token: impl Into<String>) -> Self {
-        self.github_token = Some(token.into());
-        self
-    }
-
-    /// Forward sub-agent streaming events to this connection. Defaults
-    /// to true on the CLI when unset.
-    pub fn with_include_sub_agent_streaming_events(mut self, include: bool) -> Self {
-        self.include_sub_agent_streaming_events = Some(include);
-        self
-    }
-
-    /// Set per-session remote behavior.
-    pub fn with_remote_session(
-        mut self,
-        mode: crate::generated::api_types::RemoteSessionMode,
-    ) -> Self {
-        self.remote_session = Some(mode);
-        self
-    }
-
-    /// Create a remote session in the cloud instead of a local session.
-    pub fn with_cloud(mut self, cloud: CloudSessionOptions) -> Self {
-        self.cloud = Some(cloud);
-        self
-    }
-
-    /// Set [`Self::skip_custom_instructions`].
-    pub fn with_skip_custom_instructions(mut self, value: bool) -> Self {
-        self.skip_custom_instructions = Some(value);
-        self
-    }
-
-    /// Set [`Self::custom_agents_local_only`].
-    pub fn with_custom_agents_local_only(mut self, value: bool) -> Self {
-        self.custom_agents_local_only = Some(value);
-        self
-    }
-
-    /// Set [`enable_experimental_mode`](Self::enable_experimental_mode).
-    pub fn with_enable_experimental_mode(mut self, enable_experimental_mode: bool) -> Self {
-        self.enable_experimental_mode = Some(enable_experimental_mode);
-        self
-    }
-
-    /// Set [`Self::coauthor_enabled`].
-    pub fn with_coauthor_enabled(mut self, value: bool) -> Self {
-        self.coauthor_enabled = Some(value);
-        self
-    }
-
-    /// Set [`Self::manage_schedule_enabled`].
-    pub fn with_manage_schedule_enabled(mut self, value: bool) -> Self {
-        self.manage_schedule_enabled = Some(value);
-        self
-    }
-
-    /// Inject ExP assignment ("flight") data for this session, in the same
-    /// JSON shape the Copilot CLI fetches from the experimentation service
-    /// (`CopilotExpAssignmentResponse`). The runtime feeds it into the same
-    /// feature-flag path as CLI-fetched assignments and stamps it onto
-    /// telemetry and the CAPI request header. Intended for trusted
-    /// integrators that fetch ExP data out of process; malformed payloads
-    /// are dropped by the runtime (fail-open).
-    #[doc(hidden)]
-    pub fn with_exp_assignments(mut self, assignments: CopilotExpAssignmentResponse) -> Self {
-        self.exp_assignments = Some(assignments);
-        self
-    }
-
-    /// Opt the runtime into self-fetching enterprise managed settings
-    /// (bypass-permissions policy) at session bootstrap using the session's
-    /// [`github_token`](Self::github_token). Requires `github_token` to be set;
-    /// if omitted, the runtime is expected to reject session creation
-    /// (fail-closed).
-    pub fn with_enable_managed_settings(mut self, enabled: bool) -> Self {
-        self.enable_managed_settings = Some(enabled);
-        self
-    }
-
-    /// Inject a managed-settings layer (currently permission rules) at session
-    /// bootstrap. This layer is startup-only and is not persisted, so it must be
-    /// re-supplied on resume to remain in effect. Can be combined with
-    /// [`with_enable_managed_settings`](Self::with_enable_managed_settings).
-    pub fn with_managed_settings(mut self, managed_settings: ManagedSettings) -> Self {
-        self.managed_settings = Some(managed_settings);
-        self
-    }
-}
-///
-/// See [`SessionConfig`] for the construction patterns (chained `with_*`
-/// builder vs. direct field assignment for `Option<T>` pass-through) and
-/// the note on snake_case vs. camelCase field naming. This config is not
-/// itself serializable — call `ResumeSessionConfig::into_wire`
-/// (crate-private) to produce the wire payload.
-#[derive(Clone)]
+/// Model tuning and provider catalog. The selected model stays on the session options.
+#[derive(Clone, Default)]
 #[non_exhaustive]
-pub struct ResumeSessionConfig {
-    /// ID of the session to resume.
-    pub session_id: SessionId,
-    /// Model to use for this session (e.g. `"gpt-4"`, `"claude-sonnet-4"`).
-    /// Can change the model when resuming.
-    pub model: Option<String>,
-    /// Application name sent as User-Agent context.
-    pub client_name: Option<String>,
+pub struct SessionInferenceOptions {
+    /// Whether the model may request multiple tool calls per response (default true).
+    /// False is a provider hint, not an execution guarantee: all returned calls
+    /// are handled and handlers may run concurrently. Re-supply on cold resume.
+    pub allow_multiple_tool_calls: Option<bool>,
     /// Desired reasoning effort to apply after resuming the session.
     pub reasoning_effort: Option<String>,
     /// Reasoning summary mode to apply after resuming the session. Use
@@ -3240,113 +2726,18 @@ pub struct ResumeSessionConfig {
     /// Context window tier to apply after resuming the session. Use
     /// `"long_context"` to pin the session to the long-context tier.
     pub context_tier: Option<String>,
-    /// Enable streaming token deltas.
-    pub streaming: Option<bool>,
-    /// Re-supply the system message so the agent retains workspace context
-    /// across CLI process restarts.
-    pub system_message: Option<SystemMessageConfig>,
-    /// Client-defined tool declarations to re-supply on resume.
-    pub tools: Option<Vec<Tool>>,
-    /// Canvas declarations this connection provides to the runtime.
-    pub canvases: Option<Vec<CanvasDeclaration>>,
-    /// Provider-side canvas lifecycle handler. See
-    /// [`SessionConfig::canvas_handler`].
-    pub canvas_handler: Option<Arc<dyn CanvasHandler>>,
-    /// Open canvas instances the caller knows were open before this resume.
-    pub open_canvases: Option<Vec<OpenCanvasInstance>>,
-    /// Request canvas renderer tools for this connection.
-    pub request_canvas_renderer: Option<bool>,
-    /// Request extension tools and dispatch for this connection.
-    pub request_extensions: Option<bool>,
-    /// Optional override path to a `copilot-sdk/` folder to inject into
-    /// extension subprocesses for this session on resume. See
-    /// `SessionConfig::extension_sdk_path`.
-    pub extension_sdk_path: Option<String>,
-    /// Stable extension identity for canvas/tool providers on this connection.
-    pub extension_info: Option<ExtensionInfo>,
-    /// Stable identity for a host/SDK connection that supplies built-in
-    /// canvases, so they rehydrate against a stable extension id on resume.
-    pub canvas_provider: Option<CanvasProviderIdentity>,
-    /// Allowlist of tool names the agent may use.
-    pub available_tools: Option<Vec<String>>,
-    /// Blocklist of built-in tool names.
-    pub excluded_tools: Option<Vec<String>>,
-    /// Names of built-in agents to exclude from the resumed session.
-    ///
-    /// Excluded built-in agents are hidden from discovery and cannot be
-    /// selected or invoked unless a custom agent with the same name is
-    /// configured.
-    pub excluded_builtin_agents: Option<Vec<String>>,
-    /// Re-supply MCP servers so they remain available after app restart.
-    pub mcp_servers: Option<IndexMap<String, McpServerConfig>>,
-    /// Controls how MCP OAuth tokens are stored for this session.
-    /// See [`SessionConfig::mcp_oauth_token_storage`] for details.
-    pub mcp_oauth_token_storage: Option<String>,
-    /// Enables runtime discovery of supported configuration. Explicitly supplied
-    /// configuration takes precedence over discovered values.
-    pub enable_config_discovery: Option<bool>,
-    /// When true, skips embedding retrieval on resume.
-    pub skip_embedding_retrieval: Option<bool>,
-    /// Controls how the embedding cache is stored for this session.
-    pub embedding_cache_storage: Option<String>,
-    /// Organization-level custom instructions to apply on resume.
-    pub organization_custom_instructions: Option<String>,
-    /// When true, enables on-demand instruction discovery on resume.
-    pub enable_on_demand_instruction_discovery: Option<bool>,
-    /// When true, enables file hooks on resume.
-    pub enable_file_hooks: Option<bool>,
-    /// When true, allows host Git operations on resume.
-    pub enable_host_git_operations: Option<bool>,
-    /// When true, enables the session store on resume.
-    pub enable_session_store: Option<bool>,
-    /// When true, enables skills on resume.
-    pub enable_skills: Option<bool>,
-    /// **Experimental.** This option is part of an experimental wire-protocol
-    /// surface (SEP-1865) and may change or be removed in a future release.
-    ///
-    /// Enable MCP Apps (SEP-1865) UI passthrough on resume. See
-    /// [`SessionConfig::enable_mcp_apps`]. Defaults to `None` (treated as `false`).
-    pub enable_mcp_apps: Option<bool>,
-    /// Configuration for the built-in GitHub MCP server.
-    ///
-    /// `disable_form_deferral` only applies to that server and only has an
-    /// effect when MCP Apps and form-backed GitHub tools are enabled.
-    pub github_mcp_tool_config: Option<GitHubMcpToolConfig>,
-    /// Skill directory paths passed through to the GitHub Copilot CLI on resume.
-    pub skill_directories: Option<Vec<PathBuf>>,
-    /// Additional directories to search for custom instruction files on
-    /// resume. Forwarded to the CLI; not the same as [`skill_directories`](Self::skill_directories).
-    pub instruction_directories: Option<Vec<PathBuf>>,
-    /// Open Plugin directory paths passed through to the CLI on resume.
-    pub plugin_directories: Option<Vec<PathBuf>>,
-    /// Configuration for large tool output handling, forwarded to the CLI on resume.
-    pub large_output: Option<LargeToolOutputConfig>,
-    /// Overrides the runtime's built-in tool-search behavior on resume. When
-    /// unset, the runtime default applies.
-    pub tool_search: Option<ToolSearchConfig>,
-    /// Skill names to disable on resume.
-    pub disabled_skills: Option<Vec<String>>,
-    /// Exact MCP server names to disable on resume. This prevents startup and
-    /// authentication during a cold resume, but cannot stop resident servers.
-    pub disabled_mcp_servers: Option<Vec<String>>,
-    /// Enable session hooks on resume.
-    pub hooks: Option<bool>,
-    /// Custom agents to re-supply on resume.
-    pub custom_agents: Option<Vec<CustomAgentConfig>>,
-    /// Configures the built-in default agent on resume.
-    pub default_agent: Option<DefaultAgentConfig>,
-    /// Name of the custom agent to activate.
-    pub agent: Option<String>,
-    /// Re-supply infinite session configuration on resume.
-    pub infinite_sessions: Option<InfiniteSessionConfig>,
-    /// Re-supply BYOK provider configuration on resume.
-    pub provider: Option<ProviderConfig>,
-    /// Re-supply provider-scoped CAPI session options on resume.
-    ///
-    /// Use this to opt out of the default WebSocket transport for CAPI
-    /// Responses API calls, equivalent to setting
-    /// `COPILOT_CLI_DISABLE_WEBSOCKET_RESPONSES`.
-    pub capi: Option<CapiSessionOptions>,
+    /// **Experimental.** Service tier preference for the session's model
+    /// requests. `None` omits the option, keeping the session's current
+    /// preference on resume. Flex applies only to requests whose resolved
+    /// model lists `"flex"` in `supported_service_tiers`; other requests use
+    /// the standard tier.
+    pub service_tier: Option<ServiceTierOptions>,
+    /// Named connection for unqualified BYOK selections. Requires
+    /// `github.capi.enabled=false`. `None` creates no default and preserves it on
+    /// resume; `Some(None)` clears it. Does not select the initial model.
+    /// Pass-through uses inferred metadata and session processing, without
+    /// provider-wide model defaults.
+    pub default_provider: Option<Option<String>>,
     /// **Experimental.** This field is part of an experimental multi-provider
     /// BYOK surface and may change or be removed in a future release.
     ///
@@ -3359,574 +2750,57 @@ pub struct ResumeSessionConfig {
     /// Re-supply BYOK model definitions on resume, each referencing a
     /// [`providers`](Self::providers) entry by name.
     pub models: Option<Vec<ProviderModelConfig>>,
-    /// Enables or disables internal session telemetry for this session.
-    ///
-    /// When `Some(false)`, disables session telemetry. When `None` or
-    /// `Some(true)`, telemetry is enabled for GitHub-authenticated sessions.
-    /// When a custom [`provider`](Self::provider) is configured, session
-    /// telemetry is always disabled regardless of this setting. This is
-    /// independent of [`ClientOptions::telemetry`](crate::ClientOptions::telemetry).
-    pub enable_session_telemetry: Option<bool>,
     /// **Experimental.** Enables native model citations for supported providers.
     pub enable_citations: Option<bool>,
-    /// **Experimental.** Limits applied to this session's current accounting window.
-    pub session_limits: Option<SessionLimitsConfig>,
     /// Per-property model capability overrides on resume.
-    pub model_capabilities: Option<crate::generated::api_types::ModelCapabilitiesOverride>,
-    /// Per-session configuration for the runtime memory feature on resume.
-    pub memory: Option<MemoryConfiguration>,
-    /// Override the default configuration directory location on resume.
-    pub config_directory: Option<PathBuf>,
-    /// Per-session working directory on resume.
-    pub working_directory: Option<PathBuf>,
-    /// Additional directories the agent may access on resume. Relative paths
-    /// resolve against the session working directory.
-    pub additional_directories: Option<Vec<PathBuf>>,
-    /// Per-session GitHub token on resume. See
-    /// [`SessionConfig::github_token`].
-    pub github_token: Option<String>,
-    /// Per-session remote behavior control on resume. See
-    /// [`SessionConfig::remote_session`].
-    pub remote_session: Option<crate::generated::api_types::RemoteSessionMode>,
-    /// Forward sub-agent streaming events to this connection on resume.
-    pub include_sub_agent_streaming_events: Option<bool>,
-    /// Slash commands registered for this session on resume. See
-    /// [`SessionConfig::commands`] — commands are not persisted server-side,
-    /// so the resume payload re-supplies the registration.
-    pub commands: Option<Vec<CommandDefinition>>,
-    /// ExP assignment ("flight") data injected on resume. See
-    /// [`SessionConfig::exp_assignments`]. Re-supply on resume so the runtime
-    /// re-applies the assignments after a CLI process restart. Set via
-    /// [`with_exp_assignments`](Self::with_exp_assignments).
-    #[doc(hidden)]
-    pub exp_assignments: Option<CopilotExpAssignmentResponse>,
-    /// Opt-in flag injected on resume. See
-    /// [`SessionConfig::enable_managed_settings`]. Re-supply on resume so
-    /// the runtime re-applies the managed-settings self-fetch after a CLI
-    /// process restart. Set via
-    /// [`with_enable_managed_settings`](Self::with_enable_managed_settings).
-    pub enable_managed_settings: Option<bool>,
-    /// Optional managed-settings layer injected on resume. See
-    /// [`SessionConfig::managed_settings`]. This layer is not persisted, so it
-    /// must be re-supplied on resume to remain in effect; omitting it clears the
-    /// previously injected layer. Serialized on the wire as `managedSettings`.
-    /// Set via [`with_managed_settings`](Self::with_managed_settings).
-    pub managed_settings: Option<ManagedSettings>,
-    /// Custom session filesystem provider. Required on resume when the
-    /// [`Client`](crate::Client) was started with
-    /// [`ClientOptions::session_fs`](crate::ClientOptions::session_fs).
-    /// See [`SessionConfig::session_fs_provider`].
-    pub session_fs_provider: Option<Arc<dyn SessionFsProvider>>,
-    /// Force-fail resume if the session does not exist on disk, instead of
-    /// silently starting a new session. Wire field name stays `disableResume`.
-    pub suppress_resume_event: Option<bool>,
-    /// When `true`, instructs the runtime to continue any tool calls or
-    /// permission requests that were pending when the previous connection
-    /// was dropped. Use this together with [`Client::force_stop`] to hand
-    /// off a session from one process to another without losing in-flight
-    /// work.
-    ///
-    /// [`Client::force_stop`]: crate::Client::force_stop
-    pub continue_pending_work: Option<bool>,
-    /// Optional permission-request handler. See
-    /// [`SessionConfig::permission_handler`].
-    pub permission_handler: Option<Arc<dyn PermissionHandler>>,
-    /// Optional elicitation handler. See
-    /// [`SessionConfig::elicitation_handler`].
-    pub elicitation_handler: Option<Arc<dyn ElicitationHandler>>,
-    /// Optional MCP OAuth handler. See [`SessionConfig::mcp_auth_handler`].
-    pub mcp_auth_handler: Option<Arc<dyn McpAuthHandler>>,
-    /// Optional user-input handler. See
-    /// [`SessionConfig::user_input_handler`].
-    pub user_input_handler: Option<Arc<dyn UserInputHandler>>,
-    /// Optional exit-plan-mode handler. See
-    /// [`SessionConfig::exit_plan_mode_handler`].
-    pub exit_plan_mode_handler: Option<Arc<dyn ExitPlanModeHandler>>,
-    /// Optional auto-mode-switch handler. See
-    /// [`SessionConfig::auto_mode_switch_handler`].
-    pub auto_mode_switch_handler: Option<Arc<dyn AutoModeSwitchHandler>>,
-    /// Session hook handler. See [`SessionConfig::hooks_handler`].
-    pub hooks_handler: Option<Arc<dyn SessionHooks>>,
-    /// Permission policy. See `SessionConfig::permission_policy`.
-    pub(crate) permission_policy: Option<crate::permission::Policy>,
-    /// System-message transform. See [`SessionConfig::system_message_transform`].
-    pub system_message_transform: Option<Arc<dyn SystemMessageTransform>>,
-    /// See [`SessionConfig::skip_custom_instructions`].
-    pub skip_custom_instructions: Option<bool>,
-    /// See [`SessionConfig::custom_agents_local_only`].
-    pub custom_agents_local_only: Option<bool>,
-    /// Controls whether the session enables experimental features.
-    ///
-    /// Defaults to `false` in [`crate::ClientMode::Empty`] when unset;
-    /// in `copilot-cli` mode, leaving this unset lets the runtime decide.
-    pub enable_experimental_mode: Option<bool>,
-    /// See [`SessionConfig::coauthor_enabled`].
-    pub coauthor_enabled: Option<bool>,
-    /// See [`SessionConfig::manage_schedule_enabled`].
-    pub manage_schedule_enabled: Option<bool>,
+    pub capabilities: Option<crate::generated::api_types::ModelCapabilitiesOverride>,
 }
-
-impl std::fmt::Debug for ResumeSessionConfig {
+impl std::fmt::Debug for SessionInferenceOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ResumeSessionConfig")
-            .field("session_id", &self.session_id)
-            .field("model", &self.model)
-            .field("client_name", &self.client_name)
-            .field("reasoning_effort", &self.reasoning_effort)
-            .field("reasoning_summary", &self.reasoning_summary)
-            .field("context_tier", &self.context_tier)
-            .field("streaming", &self.streaming)
-            .field("system_message", &self.system_message)
-            .field("tools", &self.tools)
-            .field("canvases", &self.canvases)
-            .field(
-                "canvas_handler",
-                &self.canvas_handler.as_ref().map(|_| "<set>"),
-            )
-            .field("open_canvases", &self.open_canvases)
-            .field("request_canvas_renderer", &self.request_canvas_renderer)
-            .field("request_extensions", &self.request_extensions)
-            .field("extension_sdk_path", &self.extension_sdk_path)
-            .field("extension_info", &self.extension_info)
-            .field("canvas_provider", &self.canvas_provider)
-            .field("available_tools", &self.available_tools)
-            .field("excluded_tools", &self.excluded_tools)
-            .field("excluded_builtin_agents", &self.excluded_builtin_agents)
-            .field("mcp_servers", &self.mcp_servers)
-            .field("mcp_oauth_token_storage", &self.mcp_oauth_token_storage)
-            .field("embedding_cache_storage", &self.embedding_cache_storage)
-            .field("enable_config_discovery", &self.enable_config_discovery)
-            .field("skip_embedding_retrieval", &self.skip_embedding_retrieval)
-            .field(
-                "organization_custom_instructions",
-                &self
-                    .organization_custom_instructions
-                    .as_ref()
-                    .map(|_| "<redacted>"),
-            )
-            .field(
-                "enable_on_demand_instruction_discovery",
-                &self.enable_on_demand_instruction_discovery,
-            )
-            .field("enable_file_hooks", &self.enable_file_hooks)
-            .field(
-                "enable_host_git_operations",
-                &self.enable_host_git_operations,
-            )
-            .field("enable_session_store", &self.enable_session_store)
-            .field("enable_skills", &self.enable_skills)
-            .field("enable_mcp_apps", &self.enable_mcp_apps)
-            .field("skill_directories", &self.skill_directories)
-            .field("instruction_directories", &self.instruction_directories)
-            .field("plugin_directories", &self.plugin_directories)
-            .field("large_output", &self.large_output)
-            .field("tool_search", &self.tool_search)
-            .field("disabled_skills", &self.disabled_skills)
-            .field("disabled_mcp_servers", &self.disabled_mcp_servers)
-            .field("hooks", &self.hooks)
-            .field("custom_agents", &self.custom_agents)
-            .field("default_agent", &self.default_agent)
-            .field("agent", &self.agent)
-            .field("infinite_sessions", &self.infinite_sessions)
-            .field("provider", &self.provider)
-            .field("capi", &self.capi)
-            .field("enable_session_telemetry", &self.enable_session_telemetry)
-            .field("enable_citations", &self.enable_citations)
-            .field("session_limits", &self.session_limits)
-            .field("model_capabilities", &self.model_capabilities)
-            .field("memory", &self.memory)
-            .field("config_directory", &self.config_directory)
-            .field("working_directory", &self.working_directory)
-            .field("additional_directories", &self.additional_directories)
-            .field(
-                "github_token",
-                &self.github_token.as_ref().map(|_| "<redacted>"),
-            )
-            .field("remote_session", &self.remote_session)
-            .field(
-                "include_sub_agent_streaming_events",
-                &self.include_sub_agent_streaming_events,
-            )
-            .field("commands", &self.commands)
-            .field("exp_assignments", &self.exp_assignments)
-            .field("enable_managed_settings", &self.enable_managed_settings)
-            .field("enable_experimental_mode", &self.enable_experimental_mode)
-            .field("managed_settings", &self.managed_settings)
-            .field(
-                "session_fs_provider",
-                &self.session_fs_provider.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "permission_handler",
-                &self.permission_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "elicitation_handler",
-                &self.elicitation_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "user_input_handler",
-                &self.user_input_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "exit_plan_mode_handler",
-                &self.exit_plan_mode_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "auto_mode_switch_handler",
-                &self.auto_mode_switch_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "hooks_handler",
-                &self.hooks_handler.as_ref().map(|_| "<set>"),
-            )
-            .field(
-                "system_message_transform",
-                &self.system_message_transform.as_ref().map(|_| "<set>"),
-            )
-            .field("suppress_resume_event", &self.suppress_resume_event)
-            .field("continue_pending_work", &self.continue_pending_work)
-            .finish()
+        f.debug_struct("SessionInferenceOptions")
+            .finish_non_exhaustive()
     }
 }
-
-impl ResumeSessionConfig {
-    /// Consume this config to produce the [`SessionResumeWire`] payload
-    /// for `session.resume` and a [`SessionConfigRuntime`] bundle holding
-    /// the runtime-only fields (handlers, transforms, providers).
-    ///
-    /// See [`SessionConfig::into_wire`] for the design rationale.
-    ///
-    /// [`SessionResumeWire`]: crate::wire::SessionResumeWire
-    pub(crate) fn into_wire(
+impl SessionInferenceOptions {
+    fn into_wire(
         mut self,
-    ) -> Result<(crate::wire::SessionResumeWire, SessionConfigRuntime), crate::Error> {
-        let permission_active =
-            self.permission_handler.is_some() || self.permission_policy.is_some();
-        let request_user_input = self.user_input_handler.is_some();
-        let request_exit_plan_mode = self.exit_plan_mode_handler.is_some();
-        let request_auto_mode_switch = self.auto_mode_switch_handler.is_some();
-        let request_elicitation = self.elicitation_handler.is_some();
-        let hooks_flag = self.hooks_handler.is_some();
-
-        let mut tool_handlers: HashMap<String, Arc<dyn crate::tool::ToolHandler>> = HashMap::new();
-        if let Some(tools) = self.tools.as_mut() {
-            for tool in tools.iter_mut() {
-                if let Some(handler) = tool.handler.take()
-                    && tool_handlers.insert(tool.name.clone(), handler).is_some()
-                {
-                    return Err(crate::Error::with_message(
-                        crate::ErrorKind::InvalidConfig,
-                        format!("duplicate tool handler registered for name {:?}", tool.name),
-                    ));
+    ) -> (
+        crate::wire::SessionInferenceWire,
+        HashMap<String, Arc<dyn BearerTokenProvider>>,
+    ) {
+        let mut bearer_token_providers = HashMap::new();
+        if let Some(providers) = &mut self.providers {
+            for provider in providers {
+                if let Some(token_provider) = provider.bearer_token_provider.take() {
+                    provider.has_bearer_token_provider = Some(true);
+                    bearer_token_providers.insert(provider.name.clone(), token_provider);
                 }
             }
         }
 
-        let wire_commands = self.commands.as_ref().map(|cmds| {
-            cmds.iter()
-                .map(|c| crate::wire::CommandWireDefinition {
-                    name: c.name.clone(),
-                    description: c.description.clone(),
-                })
-                .collect()
-        });
-        let wire_canvases = self.canvases.clone();
-        let canvas_handler = self.canvas_handler.clone();
-        let bearer_token_providers =
-            prepare_bearer_token_providers(&mut self.provider, &mut self.providers);
-
-        let wire = crate::wire::SessionResumeWire {
-            session_id: self.session_id,
-            model: self.model,
-            client_name: self.client_name,
+        let wire = crate::wire::SessionInferenceWire {
+            allow_multiple_tool_calls: self.allow_multiple_tool_calls,
             reasoning_effort: self.reasoning_effort,
             reasoning_summary: self.reasoning_summary,
             context_tier: self.context_tier,
-            streaming: self.streaming,
-            system_message: self.system_message,
-            tools: self.tools,
-            canvases: wire_canvases,
-            open_canvases: self.open_canvases,
-            request_canvas_renderer: self.request_canvas_renderer,
-            request_extensions: self.request_extensions,
-            extension_sdk_path: self.extension_sdk_path,
-            extension_info: self.extension_info,
-            canvas_provider: self.canvas_provider,
-            available_tools: self.available_tools,
-            excluded_tools: self.excluded_tools,
-            excluded_builtin_agents: self.excluded_builtin_agents,
-            tool_filter_precedence: "excluded",
-            mcp_servers: self.mcp_servers,
-            mcp_oauth_token_storage: self.mcp_oauth_token_storage,
-            embedding_cache_storage: self.embedding_cache_storage,
-            env_value_mode: "direct",
-            enable_config_discovery: self.enable_config_discovery,
-            skip_embedding_retrieval: self.skip_embedding_retrieval,
-            organization_custom_instructions: self.organization_custom_instructions,
-            enable_on_demand_instruction_discovery: self.enable_on_demand_instruction_discovery,
-            enable_file_hooks: self.enable_file_hooks,
-            enable_host_git_operations: self.enable_host_git_operations,
-            enable_session_store: self.enable_session_store,
-            enable_skills: self.enable_skills,
-            request_user_input,
-            request_permission: permission_active,
-            request_exit_plan_mode,
-            request_auto_mode_switch,
-            request_elicitation,
-            request_mcp_apps: self.enable_mcp_apps.unwrap_or(false),
-            github_mcp_tool_config: self.github_mcp_tool_config,
-            hooks: hooks_flag,
-            skill_directories: self.skill_directories,
-            instruction_directories: self.instruction_directories,
-            plugin_directories: self.plugin_directories,
-            large_output: self.large_output,
-            tool_search: self.tool_search,
-            disabled_skills: self.disabled_skills,
-            disabled_mcp_servers: self.disabled_mcp_servers,
-            custom_agents: self.custom_agents,
-            custom_agents_local_only: self.custom_agents_local_only,
-            default_agent: self.default_agent,
-            agent: self.agent,
-            infinite_sessions: self.infinite_sessions,
-            provider: self.provider,
-            capi: self.capi,
+            service_tier: self.service_tier,
+            default_provider: self.default_provider,
             providers: self.providers,
             models: self.models,
-            enable_session_telemetry: self.enable_session_telemetry,
             enable_citations: self.enable_citations,
-            session_limits: self.session_limits,
-            model_capabilities: self.model_capabilities,
-            memory: self.memory,
-            config_dir: self.config_directory,
-            working_directory: self.working_directory,
-            additional_directories: self.additional_directories,
-            github_token: self.github_token,
-            remote_session: self.remote_session,
-            include_sub_agent_streaming_events: self.include_sub_agent_streaming_events,
-            enable_github_telemetry_forwarding: None,
-            commands: wire_commands,
-            exp_assignments: self.exp_assignments,
-            enable_managed_settings: self.enable_managed_settings,
-            is_experimental_mode: self.enable_experimental_mode,
-            managed_settings: self.managed_settings,
-            suppress_resume_event: self.suppress_resume_event,
-            continue_pending_work: self.continue_pending_work,
+            capabilities: self.capabilities,
         };
-
-        let runtime = SessionConfigRuntime {
-            permission_handler: self.permission_handler,
-            permission_policy: self.permission_policy,
-            elicitation_handler: self.elicitation_handler,
-            mcp_auth_handler: self.mcp_auth_handler,
-            user_input_handler: self.user_input_handler,
-            exit_plan_mode_handler: self.exit_plan_mode_handler,
-            auto_mode_switch_handler: self.auto_mode_switch_handler,
-            hooks_handler: self.hooks_handler,
-            system_message_transform: self.system_message_transform,
-            tool_handlers,
-            canvas_handler,
-            session_fs_provider: self.session_fs_provider,
-            bearer_token_providers,
-            commands: self.commands,
-        };
-
-        Ok((wire, runtime))
+        (wire, bearer_token_providers)
     }
 
-    /// Construct a `ResumeSessionConfig` with the given session ID and all
-    /// other fields left unset. Combine with `.with_*` builders or struct
-    /// update syntax (`..ResumeSessionConfig::new(id)`) to populate the
-    /// fields you need.
-    pub fn new(session_id: SessionId) -> Self {
-        Self {
-            session_id,
-            model: None,
-            client_name: None,
-            reasoning_effort: None,
-            reasoning_summary: None,
-            context_tier: None,
-            streaming: None,
-            system_message: None,
-            tools: None,
-            canvases: None,
-            canvas_handler: None,
-            open_canvases: None,
-            request_canvas_renderer: None,
-            request_extensions: None,
-            extension_sdk_path: None,
-            extension_info: None,
-            canvas_provider: None,
-            available_tools: None,
-            excluded_tools: None,
-            excluded_builtin_agents: None,
-            mcp_servers: None,
-            mcp_oauth_token_storage: None,
-            enable_config_discovery: None,
-            skip_embedding_retrieval: None,
-            organization_custom_instructions: None,
-            enable_on_demand_instruction_discovery: None,
-            enable_file_hooks: None,
-            enable_host_git_operations: None,
-            enable_session_store: None,
-            enable_skills: None,
-            embedding_cache_storage: None,
-            enable_mcp_apps: None,
-            github_mcp_tool_config: None,
-            skill_directories: None,
-            instruction_directories: None,
-            plugin_directories: None,
-            large_output: None,
-            tool_search: None,
-            disabled_skills: None,
-            disabled_mcp_servers: None,
-            hooks: None,
-            custom_agents: None,
-            default_agent: None,
-            agent: None,
-            infinite_sessions: None,
-            provider: None,
-            capi: None,
-            providers: None,
-            models: None,
-            enable_session_telemetry: None,
-            enable_citations: None,
-            session_limits: None,
-            model_capabilities: None,
-            memory: None,
-            config_directory: None,
-            working_directory: None,
-            additional_directories: None,
-            github_token: None,
-            remote_session: None,
-            include_sub_agent_streaming_events: None,
-            commands: None,
-            exp_assignments: None,
-            enable_managed_settings: None,
-            managed_settings: None,
-            session_fs_provider: None,
-            suppress_resume_event: None,
-            continue_pending_work: None,
-            permission_handler: None,
-            elicitation_handler: None,
-            mcp_auth_handler: None,
-            user_input_handler: None,
-            exit_plan_mode_handler: None,
-            auto_mode_switch_handler: None,
-            hooks_handler: None,
-            permission_policy: None,
-            system_message_transform: None,
-            skip_custom_instructions: None,
-            custom_agents_local_only: None,
-            enable_experimental_mode: None,
-            coauthor_enabled: None,
-            manage_schedule_enabled: None,
-        }
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    /// Install a [`PermissionHandler`] for the resumed session.
-    pub fn with_permission_handler(mut self, handler: Arc<dyn PermissionHandler>) -> Self {
-        self.permission_handler = Some(handler);
-        self
-    }
-
-    /// Install an [`ElicitationHandler`] for the resumed session.
-    pub fn with_elicitation_handler(mut self, handler: Arc<dyn ElicitationHandler>) -> Self {
-        self.elicitation_handler = Some(handler);
-        self
-    }
-
-    /// Install an [`McpAuthHandler`] for host-provided MCP OAuth tokens.
-    pub fn with_mcp_auth_handler(mut self, handler: Arc<dyn McpAuthHandler>) -> Self {
-        self.mcp_auth_handler = Some(handler);
-        self
-    }
-
-    /// Install a [`UserInputHandler`] for the resumed session.
-    pub fn with_user_input_handler(mut self, handler: Arc<dyn UserInputHandler>) -> Self {
-        self.user_input_handler = Some(handler);
-        self
-    }
-
-    /// Install an [`ExitPlanModeHandler`] for the resumed session.
-    pub fn with_exit_plan_mode_handler(mut self, handler: Arc<dyn ExitPlanModeHandler>) -> Self {
-        self.exit_plan_mode_handler = Some(handler);
-        self
-    }
-
-    /// Install an [`AutoModeSwitchHandler`] for the resumed session.
-    pub fn with_auto_mode_switch_handler(
-        mut self,
-        handler: Arc<dyn AutoModeSwitchHandler>,
-    ) -> Self {
-        self.auto_mode_switch_handler = Some(handler);
-        self
-    }
-
-    /// Install a [`SessionHooks`] handler. Automatically enables the
-    /// wire-level `hooks` flag on session resumption.
-    pub fn with_hooks(mut self, hooks: Arc<dyn SessionHooks>) -> Self {
-        self.hooks_handler = Some(hooks);
-        self
-    }
-
-    /// Install a [`SystemMessageTransform`].
-    pub fn with_system_message_transform(
-        mut self,
-        transform: Arc<dyn SystemMessageTransform>,
-    ) -> Self {
-        self.system_message_transform = Some(transform);
-        self
-    }
-
-    /// Register slash commands for the resumed session. See
-    /// [`SessionConfig::with_commands`] — commands are not persisted
-    /// server-side, so the resume payload re-supplies the registration.
-    pub fn with_commands(mut self, commands: Vec<CommandDefinition>) -> Self {
-        self.commands = Some(commands);
-        self
-    }
-
-    /// Install a [`SessionFsProvider`] backing the resumed session's
-    /// filesystem. See [`SessionConfig::with_session_fs_provider`].
-    pub fn with_session_fs_provider(mut self, provider: Arc<dyn SessionFsProvider>) -> Self {
-        self.session_fs_provider = Some(provider);
-        self
-    }
-
-    /// Auto-approve every permission request on the resumed session. See
-    /// [`SessionConfig::approve_all_permissions`].
-    pub fn approve_all_permissions(mut self) -> Self {
-        self.permission_policy = Some(crate::permission::Policy::ApproveAll);
-        self
-    }
-
-    /// Auto-deny every permission request on the resumed session. See
-    /// [`SessionConfig::deny_all_permissions`].
-    pub fn deny_all_permissions(mut self) -> Self {
-        self.permission_policy = Some(crate::permission::Policy::DenyAll);
-        self
-    }
-
-    /// Apply a closure-based permission policy on the resumed session.
-    /// See [`SessionConfig::approve_permissions_if`].
-    pub fn approve_permissions_if<F>(mut self, predicate: F) -> Self
-    where
-        F: Fn(&crate::types::PermissionRequestData) -> bool + Send + Sync + 'static,
-    {
-        self.permission_policy = Some(crate::permission::Policy::Predicate(Arc::new(predicate)));
-        self
-    }
-
-    /// Set the model identifier to switch to on resume (e.g. `"claude-sonnet-4"`).
-    pub fn with_model(mut self, model: impl Into<String>) -> Self {
-        self.model = Some(model.into());
-        self
-    }
-
-    /// Set the application name sent as `User-Agent` context.
-    pub fn with_client_name(mut self, name: impl Into<String>) -> Self {
-        self.client_name = Some(name.into());
+    /// Set [`allow_multiple_tool_calls`](Self::allow_multiple_tool_calls).
+    pub fn with_allow_multiple_tool_calls(mut self, allowed: bool) -> Self {
+        self.allow_multiple_tool_calls = Some(allowed);
         self
     }
 
@@ -3949,300 +2823,21 @@ impl ResumeSessionConfig {
         self
     }
 
-    /// Enable streaming token deltas via `assistant.message_delta` events.
-    pub fn with_streaming(mut self, streaming: bool) -> Self {
-        self.streaming = Some(streaming);
+    /// **Experimental.** Set [`service_tier`](Self::service_tier).
+    pub fn with_service_tier(mut self, service_tier: ServiceTierOptions) -> Self {
+        self.service_tier = Some(service_tier);
         self
     }
 
-    /// Re-supply the system message so the agent retains workspace context
-    /// across CLI process restarts.
-    pub fn with_system_message(mut self, system_message: SystemMessageConfig) -> Self {
-        self.system_message = Some(system_message);
+    /// Set the named connection for unqualified BYOK selections.
+    pub fn with_default_provider(mut self, name: impl Into<String>) -> Self {
+        self.default_provider = Some(Some(name.into()));
         self
     }
 
-    /// Re-supply client-defined tools on resume.
-    pub fn with_tools<I: IntoIterator<Item = Tool>>(mut self, tools: I) -> Self {
-        self.tools = Some(tools.into_iter().collect());
-        self
-    }
-
-    /// Re-supply canvas declarations on resume.
-    pub fn with_canvases<I: IntoIterator<Item = CanvasDeclaration>>(mut self, canvases: I) -> Self {
-        self.canvases = Some(canvases.into_iter().collect());
-        self
-    }
-
-    /// Install the provider-side [`CanvasHandler`] for the resumed session.
-    pub fn with_canvas_handler(mut self, handler: Arc<dyn CanvasHandler>) -> Self {
-        self.canvas_handler = Some(handler);
-        self
-    }
-
-    /// Seed open canvas instances that were visible before resuming.
-    pub fn with_open_canvases<I: IntoIterator<Item = OpenCanvasInstance>>(
-        mut self,
-        open_canvases: I,
-    ) -> Self {
-        self.open_canvases = Some(open_canvases.into_iter().collect());
-        self
-    }
-
-    /// Request host canvas renderer tools for this connection on resume.
-    pub fn with_request_canvas_renderer(mut self, request: bool) -> Self {
-        self.request_canvas_renderer = Some(request);
-        self
-    }
-
-    /// Request extension tools and dispatch for this connection on resume.
-    pub fn with_request_extensions(mut self, request: bool) -> Self {
-        self.request_extensions = Some(request);
-        self
-    }
-
-    /// Override the bundled `@github/copilot-sdk` drop injected into extension
-    /// subprocesses for this resumed session. Invalid paths fall back to the
-    /// bundled SDK silently.
-    pub fn with_extension_sdk_path(mut self, path: impl Into<String>) -> Self {
-        self.extension_sdk_path = Some(path.into());
-        self
-    }
-
-    /// Set stable extension identity metadata for this connection on resume.
-    pub fn with_extension_info(mut self, extension_info: ExtensionInfo) -> Self {
-        self.extension_info = Some(extension_info);
-        self
-    }
-
-    /// Set the canvas provider identity for this connection on resume so
-    /// host-supplied canvases rehydrate against a stable extension id.
-    pub fn with_canvas_provider(mut self, canvas_provider: CanvasProviderIdentity) -> Self {
-        self.canvas_provider = Some(canvas_provider);
-        self
-    }
-
-    /// Set the allowlist of tool names the agent may use.
-    pub fn with_available_tools<I, S>(mut self, tools: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.available_tools = Some(tools.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set the blocklist of built-in tool names the agent must not use.
-    pub fn with_excluded_tools<I, S>(mut self, tools: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.excluded_tools = Some(tools.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set the built-in agent names to exclude from the resumed session.
-    pub fn with_excluded_builtin_agents<I, S>(mut self, agents: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.excluded_builtin_agents = Some(agents.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Re-supply MCP server configurations on resume.
-    pub fn with_mcp_servers(mut self, servers: IndexMap<String, McpServerConfig>) -> Self {
-        self.mcp_servers = Some(servers);
-        self
-    }
-
-    /// Set MCP OAuth token storage mode on resume.
-    /// See [`SessionConfig::with_mcp_oauth_token_storage`] for details.
-    pub fn with_mcp_oauth_token_storage(mut self, mode: impl Into<String>) -> Self {
-        self.mcp_oauth_token_storage = Some(mode.into());
-        self
-    }
-
-    /// Set embedding cache storage mode on resume.
-    pub fn with_embedding_cache_storage(
-        mut self,
-        embedding_cache_storage: impl Into<String>,
-    ) -> Self {
-        self.embedding_cache_storage = Some(embedding_cache_storage.into());
-        self
-    }
-
-    /// Enables runtime discovery of supported configuration. Explicitly supplied
-    /// configuration takes precedence over discovered values.
-    pub fn with_enable_config_discovery(mut self, enable: bool) -> Self {
-        self.enable_config_discovery = Some(enable);
-        self
-    }
-
-    /// Set [`Self::skip_embedding_retrieval`].
-    pub fn with_skip_embedding_retrieval(mut self, value: bool) -> Self {
-        self.skip_embedding_retrieval = Some(value);
-        self
-    }
-
-    /// Set [`Self::organization_custom_instructions`].
-    pub fn with_organization_custom_instructions(
-        mut self,
-        instructions: impl Into<String>,
-    ) -> Self {
-        self.organization_custom_instructions = Some(instructions.into());
-        self
-    }
-
-    /// Set [`Self::enable_on_demand_instruction_discovery`].
-    pub fn with_enable_on_demand_instruction_discovery(mut self, value: bool) -> Self {
-        self.enable_on_demand_instruction_discovery = Some(value);
-        self
-    }
-
-    /// Set [`Self::enable_file_hooks`].
-    pub fn with_enable_file_hooks(mut self, value: bool) -> Self {
-        self.enable_file_hooks = Some(value);
-        self
-    }
-
-    /// Set [`Self::enable_host_git_operations`].
-    pub fn with_enable_host_git_operations(mut self, value: bool) -> Self {
-        self.enable_host_git_operations = Some(value);
-        self
-    }
-
-    /// Set [`Self::enable_session_store`].
-    pub fn with_enable_session_store(mut self, value: bool) -> Self {
-        self.enable_session_store = Some(value);
-        self
-    }
-
-    /// Set [`Self::enable_skills`].
-    pub fn with_enable_skills(mut self, value: bool) -> Self {
-        self.enable_skills = Some(value);
-        self
-    }
-
-    /// **Experimental.** This method is part of an experimental wire-protocol
-    /// surface (SEP-1865) and may change or be removed in a future release.
-    ///
-    /// Enable MCP Apps (SEP-1865) UI passthrough on resume. Defaults to
-    /// `None` (treated as `false`). See [`SessionConfig::enable_mcp_apps`].
-    pub fn with_enable_mcp_apps(mut self, enable: bool) -> Self {
-        self.enable_mcp_apps = Some(enable);
-        self
-    }
-
-    /// Set the built-in GitHub MCP server configuration.
-    pub fn with_github_mcp_tool_config(mut self, config: GitHubMcpToolConfig) -> Self {
-        self.github_mcp_tool_config = Some(config);
-        self
-    }
-
-    /// Set skill directory paths passed through to the CLI on resume.
-    pub fn with_skill_directories<I, P>(mut self, paths: I) -> Self
-    where
-        I: IntoIterator<Item = P>,
-        P: Into<PathBuf>,
-    {
-        self.skill_directories = Some(paths.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set additional directories to search for custom instruction files
-    /// on resume. Forwarded to the CLI; not the same as
-    /// [`with_skill_directories`](Self::with_skill_directories).
-    pub fn with_instruction_directories<I, P>(mut self, paths: I) -> Self
-    where
-        I: IntoIterator<Item = P>,
-        P: Into<PathBuf>,
-    {
-        self.instruction_directories = Some(paths.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set Open Plugin directory paths passed through to the CLI on resume.
-    pub fn with_plugin_directories<I, P>(mut self, paths: I) -> Self
-    where
-        I: IntoIterator<Item = P>,
-        P: Into<PathBuf>,
-    {
-        self.plugin_directories = Some(paths.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set the [`LargeToolOutputConfig`] forwarded to the CLI on resume.
-    pub fn with_large_output(mut self, config: LargeToolOutputConfig) -> Self {
-        self.large_output = Some(config);
-        self
-    }
-
-    /// Set the [`ToolSearchConfig`] overriding the runtime's built-in
-    /// tool-search behavior on resume.
-    pub fn with_tool_search(mut self, config: ToolSearchConfig) -> Self {
-        self.tool_search = Some(config);
-        self
-    }
-
-    /// Set the names of skills to disable on resume.
-    pub fn with_disabled_skills<I, S>(mut self, names: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.disabled_skills = Some(names.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Set exact MCP server names to disable for this session.
-    pub fn with_disabled_mcp_servers<I, S>(mut self, names: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.disabled_mcp_servers = Some(names.into_iter().map(Into::into).collect());
-        self
-    }
-
-    /// Re-supply custom agents on resume.
-    pub fn with_custom_agents<I: IntoIterator<Item = CustomAgentConfig>>(
-        mut self,
-        agents: I,
-    ) -> Self {
-        self.custom_agents = Some(agents.into_iter().collect());
-        self
-    }
-
-    /// Configure the built-in default agent on resume.
-    pub fn with_default_agent(mut self, agent: DefaultAgentConfig) -> Self {
-        self.default_agent = Some(agent);
-        self
-    }
-
-    /// Activate a named custom agent on resume.
-    pub fn with_agent(mut self, name: impl Into<String>) -> Self {
-        self.agent = Some(name.into());
-        self
-    }
-
-    /// Re-supply infinite session configuration on resume.
-    pub fn with_infinite_sessions(mut self, config: InfiniteSessionConfig) -> Self {
-        self.infinite_sessions = Some(config);
-        self
-    }
-
-    /// Re-supply BYOK provider configuration on resume.
-    pub fn with_provider(mut self, provider: ProviderConfig) -> Self {
-        self.provider = Some(provider);
-        self
-    }
-
-    /// Re-supply provider-scoped CAPI session options on resume.
-    pub fn with_capi(mut self, capi: CapiSessionOptions) -> Self {
-        self.capi = Some(capi);
+    /// Explicitly clear the default connection, including on resume.
+    pub fn clear_default_provider(mut self) -> Self {
+        self.default_provider = Some(None);
         self
     }
 
@@ -4266,32 +2861,886 @@ impl ResumeSessionConfig {
         self
     }
 
-    /// Enable or disable internal session telemetry on resume.
-    ///
-    /// See [`Self::enable_session_telemetry`] for default and BYOK behavior.
-    pub fn with_enable_session_telemetry(mut self, enable: bool) -> Self {
-        self.enable_session_telemetry = Some(enable);
-        self
-    }
-
     /// **Experimental.** Enable native model citations for supported providers on resume.
     pub fn with_enable_citations(mut self, enable: bool) -> Self {
         self.enable_citations = Some(enable);
         self
     }
 
-    /// **Experimental.** Set limits for this session's current accounting window.
-    pub fn with_session_limits(mut self, limits: SessionLimitsConfig) -> Self {
-        self.session_limits = Some(limits);
-        self
-    }
-
     /// Set per-property model capability overrides on resume.
-    pub fn with_model_capabilities(
+    pub fn with_capabilities(
         mut self,
         capabilities: crate::generated::api_types::ModelCapabilitiesOverride,
     ) -> Self {
-        self.model_capabilities = Some(capabilities);
+        self.capabilities = Some(capabilities);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionPolicyOptions {
+    /// Exact model IDs the resumed session may use. When unset, the host
+    /// imposes no model restriction. The runtime validates configured IDs,
+    /// rejects an explicit empty list, and intersects the list with applicable
+    /// model policies.
+    pub allowed_models: Option<Vec<String>>,
+    /// Exact dotted setting paths to exclude, as on [`CreateSessionOptions`].
+    /// Omitting restores full enforcement on warm and cold resume.
+    pub excluded_managed_settings: Option<Vec<String>>,
+    /// Re-applies managed model lock enforcement on resume. See
+    /// [`SessionPolicyOptions::enforce_managed_model_defaults`].
+    pub enforce_managed_model_defaults: Option<bool>,
+    /// Optional managed-settings layer injected on resume. See
+    /// [`SessionPolicyOptions::managed_settings`]. This layer is not persisted, so it
+    /// must be re-supplied on resume to remain in effect; omitting it clears the
+    /// previously injected layer. Serialized on the wire as `managedSettings`.
+    /// Set via [`with_managed_settings`](Self::with_managed_settings).
+    pub managed_settings: Option<ManagedSettings>,
+}
+impl std::fmt::Debug for SessionPolicyOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionPolicyOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionPolicyOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Restrict the resumed session to the provided exact model IDs.
+    ///
+    /// Passing an empty iterator sends an explicit empty list, which the
+    /// runtime rejects.
+    pub fn with_allowed_models<I, S>(mut self, models: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.allowed_models = Some(models.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Exclude exact managed-setting paths on resume, as on [`CreateSessionOptions`].
+    pub fn with_excluded_managed_settings<I, S>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.excluded_managed_settings = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Enforce locked managed model controls after resume.
+    pub fn with_enforce_managed_model_defaults(mut self, enforce: bool) -> Self {
+        self.enforce_managed_model_defaults = Some(enforce);
+        self
+    }
+
+    /// Inject a managed-settings layer (currently permission rules) on resume.
+    /// See [`SessionPolicyOptions::with_managed_settings`]. Must be re-supplied on
+    /// resume; omitting it clears the previously injected layer.
+    pub fn with_managed_settings(mut self, managed_settings: ManagedSettings) -> Self {
+        self.managed_settings = Some(managed_settings);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionEventOptions {
+    /// Enable streaming token deltas.
+    pub streaming: Option<bool>,
+    /// Forward sub-agent streaming events to this connection on resume.
+    pub include_sub_agent_streaming_events: Option<bool>,
+    /// Retained for compatibility; it no longer limits anything.
+    ///
+    /// The queues behind
+    /// [`Session::subscribe`](crate::session::Session::subscribe) and
+    /// [`PreparedSession::subscribe`](crate::session::PreparedSession::subscribe)
+    /// are unbounded: each subscriber receives every event in order, and one
+    /// that stops reading keeps its backlog in memory until it is dropped.
+    ///
+    /// Runtime-only — never sent on the wire. `Some(0)` is still rejected with
+    /// [`ErrorKind::InvalidConfig`](crate::ErrorKind::InvalidConfig) by
+    /// [`Client::prepare_session`](crate::Client::prepare_session).
+    pub buffer_capacity: Option<usize>,
+}
+impl std::fmt::Debug for SessionEventOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionEventOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionEventOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Enable streaming token deltas via `assistant.message_delta` events.
+    pub fn with_streaming(mut self, streaming: bool) -> Self {
+        self.streaming = Some(streaming);
+        self
+    }
+
+    /// Forward sub-agent streaming events to this connection on resume.
+    pub fn with_include_sub_agent_streaming_events(mut self, include: bool) -> Self {
+        self.include_sub_agent_streaming_events = Some(include);
+        self
+    }
+
+    /// Set [`Self::buffer_capacity`].
+    ///
+    /// A capacity of `0` is rejected with
+    /// [`ErrorKind::InvalidConfig`](crate::ErrorKind::InvalidConfig) by
+    /// [`Client::prepare_resume_session`](crate::Client::prepare_resume_session)
+    /// and [`Client::resume_session`](crate::Client::resume_session); the
+    /// value is never clamped.
+    pub fn with_buffer_capacity(mut self, capacity: usize) -> Self {
+        self.buffer_capacity = Some(capacity);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionInteractionOptions {
+    /// Selects the model-facing shape of the built-in `ask_user` tool on a cold resume.
+    ///
+    /// When omitted, the runtime uses [`AskUserVariant::Legacy`]. To use
+    /// [`AskUserVariant::Elicitation`], also install an [`ElicitationHandler`].
+    pub ask_user_variant: Option<AskUserVariant>,
+    /// Slash commands registered for this session on resume. See
+    /// [`SessionInteractionOptions::commands`] — commands are not persisted server-side,
+    /// so the resume payload re-supplies the registration.
+    pub commands: Option<Vec<CommandDefinition>>,
+    /// Optional elicitation handler. See
+    /// [`SessionInteractionOptions::on_elicitation_request`].
+    pub on_elicitation_request: Option<Arc<dyn ElicitationHandler>>,
+    /// Optional user-input handler. See
+    /// [`SessionInteractionOptions::on_user_input_request`].
+    pub on_user_input_request: Option<Arc<dyn UserInputHandler>>,
+    /// Optional exit-plan-mode handler. See
+    /// [`SessionInteractionOptions::on_exit_plan_mode_request`].
+    pub on_exit_plan_mode_request: Option<Arc<dyn ExitPlanModeHandler>>,
+    /// Optional auto-mode-switch handler. See
+    /// [`SessionInteractionOptions::on_auto_mode_switch_request`].
+    pub on_auto_mode_switch_request: Option<Arc<dyn AutoModeSwitchHandler>>,
+    /// Optional shell-authentication handler. See
+    /// [`SessionInteractionOptions::on_shell_authentication_request`].
+    pub on_shell_authentication_request: Option<Arc<dyn ShellAuthenticationHandler>>,
+    /// Re-enroll in retained-request recovery. Requires an auto-mode-switch handler.
+    pub auto_mode_recovery: bool,
+}
+impl std::fmt::Debug for SessionInteractionOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionInteractionOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionInteractionOptions {
+    fn validate_auto_mode_recovery(&self) -> Result<(), crate::Error> {
+        if self.auto_mode_recovery && self.on_auto_mode_switch_request.is_none() {
+            return Err(crate::Error::with_message(
+                crate::ErrorKind::InvalidConfig,
+                "auto_mode_recovery requires auto_mode_switch_handler",
+            ));
+        }
+        Ok(())
+    }
+
+    fn to_wire(&self) -> crate::wire::SessionInteractionWire {
+        crate::wire::SessionInteractionWire {
+            ask_user_variant: self.ask_user_variant,
+            request_user_input: self.on_user_input_request.is_some(),
+            request_exit_plan_mode: self.on_exit_plan_mode_request.is_some(),
+            request_auto_mode_switch: self.on_auto_mode_switch_request.is_some(),
+            request_auto_mode_recovery: self.auto_mode_recovery.then_some(true),
+            request_elicitation: self.on_elicitation_request.is_some(),
+            request_shell_authentication: self
+                .on_shell_authentication_request
+                .is_some()
+                .then_some(true),
+            commands: self.commands.as_ref().map(|commands| {
+                commands
+                    .iter()
+                    .map(|command| crate::wire::CommandWireDefinition {
+                        name: command.name.clone(),
+                        description: command.description.clone().unwrap_or_default(),
+                    })
+                    .collect()
+            }),
+        }
+    }
+
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Install an [`ElicitationHandler`] for the resumed session.
+    pub fn with_on_elicitation_request(mut self, handler: Arc<dyn ElicitationHandler>) -> Self {
+        self.on_elicitation_request = Some(handler);
+        self
+    }
+
+    /// Install a [`UserInputHandler`] for the resumed session.
+    pub fn with_on_user_input_request(mut self, handler: Arc<dyn UserInputHandler>) -> Self {
+        self.on_user_input_request = Some(handler);
+        self
+    }
+
+    /// Select the model-facing shape of the built-in `ask_user` tool on resume.
+    pub fn with_ask_user_variant(mut self, variant: AskUserVariant) -> Self {
+        self.ask_user_variant = Some(variant);
+        self
+    }
+
+    /// Install an [`ExitPlanModeHandler`] for the resumed session.
+    pub fn with_on_exit_plan_mode_request(mut self, handler: Arc<dyn ExitPlanModeHandler>) -> Self {
+        self.on_exit_plan_mode_request = Some(handler);
+        self
+    }
+
+    /// Install an [`AutoModeSwitchHandler`] for the resumed session.
+    pub fn with_on_auto_mode_switch_request(
+        mut self,
+        handler: Arc<dyn AutoModeSwitchHandler>,
+    ) -> Self {
+        self.on_auto_mode_switch_request = Some(handler);
+        self
+    }
+
+    /// Install a [`ShellAuthenticationHandler`] for the resumed session.
+    pub fn with_on_shell_authentication_request(
+        mut self,
+        handler: Arc<dyn ShellAuthenticationHandler>,
+    ) -> Self {
+        self.on_shell_authentication_request = Some(handler);
+        self
+    }
+
+    /// Re-enroll the resumed session in runtime-owned Auto recovery.
+    /// Requires [`Self::on_auto_mode_switch_request`] and runtime acknowledgment.
+    pub fn with_auto_mode_recovery(mut self, enabled: bool) -> Self {
+        self.auto_mode_recovery = enabled;
+        self
+    }
+
+    /// Register slash commands for the resumed session. See
+    /// [`SessionInteractionOptions::with_commands`] — commands are not persisted
+    /// server-side, so the resume payload re-supplies the registration.
+    pub fn with_commands(mut self, commands: Vec<CommandDefinition>) -> Self {
+        self.commands = Some(commands);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionToolOptions {
+    /// Client-defined tool declarations to re-supply on resume.
+    pub definitions: Option<Vec<Tool>>,
+    /// Allowlist of tool names the agent may use.
+    pub available_tools: Option<Vec<String>>,
+    /// Blocklist of built-in tool names.
+    pub excluded_tools: Option<Vec<String>>,
+    /// Configuration for large tool output handling, forwarded to the CLI on resume.
+    pub large_output: Option<LargeToolOutputConfig>,
+    /// Overrides the runtime's built-in tool-search behavior on resume. When
+    /// unset, the runtime default applies.
+    pub search: Option<ToolSearchConfig>,
+    /// Non-persisted image generation opt-in. Re-supply after runtime restart.
+    pub image_generation: Option<ImageGenerationConfig>,
+    /// Opt in to programmatic tool calling, which exposes the `run_program` tool so the model
+    /// can call tools from a short program. Off by default. Re-supply after runtime restart.
+    pub programmatic_tool_calling: Option<ProgrammaticToolCallingConfig>,
+    /// Enable or disable the scheduling tool.
+    pub manage_schedule_enabled: Option<bool>,
+}
+impl std::fmt::Debug for SessionToolOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionToolOptions").finish_non_exhaustive()
+    }
+}
+impl SessionToolOptions {
+    fn into_wire(self) -> Result<(crate::wire::SessionToolWire, ToolHandlerMap), crate::Error> {
+        let tool_handlers = collect_tool_handlers(self.definitions.as_deref().unwrap_or_default())?;
+        let wire = crate::wire::SessionToolWire {
+            definitions: self.definitions,
+            available_tools: self.available_tools,
+            excluded_tools: self.excluded_tools,
+            large_output: self.large_output,
+            search: self.search,
+            image_generation: self.image_generation,
+            programmatic_tool_calling: self.programmatic_tool_calling,
+        };
+        Ok((wire, tool_handlers))
+    }
+
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Re-supply client-defined tools on resume.
+    pub fn with_definitions<I: IntoIterator<Item = Tool>>(mut self, tools: I) -> Self {
+        self.definitions = Some(tools.into_iter().collect());
+        self
+    }
+
+    /// Set the allowlist of tool names the agent may use.
+    pub fn with_available_tools<I, S>(mut self, tools: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.available_tools = Some(tools.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Set the blocklist of built-in tool names the agent must not use.
+    pub fn with_excluded_tools<I, S>(mut self, tools: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.excluded_tools = Some(tools.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Set the [`LargeToolOutputConfig`] forwarded to the CLI on resume.
+    pub fn with_large_output(mut self, config: LargeToolOutputConfig) -> Self {
+        self.large_output = Some(config);
+        self
+    }
+
+    /// Set the [`ToolSearchConfig`] overriding the runtime's built-in
+    /// tool-search behavior on resume.
+    pub fn with_search(mut self, config: ToolSearchConfig) -> Self {
+        self.search = Some(config);
+        self
+    }
+
+    /// Set the image generation opt-in on resume, including after runtime restart.
+    pub fn with_image_generation(mut self, config: ImageGenerationConfig) -> Self {
+        self.image_generation = Some(config);
+        self
+    }
+
+    /// Set the programmatic tool calling opt-in. Re-supply after runtime restart.
+    pub fn with_programmatic_tool_calling(mut self, config: ProgrammaticToolCallingConfig) -> Self {
+        self.programmatic_tool_calling = Some(config);
+        self
+    }
+
+    /// Set [`Self::manage_schedule_enabled`].
+    pub fn with_manage_schedule_enabled(mut self, value: bool) -> Self {
+        self.manage_schedule_enabled = Some(value);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionCanvasOptions {
+    /// Canvas declarations this connection provides to the runtime.
+    pub definitions: Option<Vec<CanvasDeclaration>>,
+    /// Provider-side canvas lifecycle handler. The SDK routes inbound
+    /// `canvas.open` / `canvas.close` / `canvas.action.invoke` requests to
+    /// this handler. Use [`with_canvas_handler`](Self::with_handler)
+    /// to install one.
+    pub handler: Option<Arc<dyn CanvasHandler>>,
+    /// Request canvas renderer tools for this connection.
+    pub request_renderer: Option<bool>,
+    /// Stable identity for a host/SDK connection that supplies built-in
+    /// canvases, so they survive reconnect and CLI restart.
+    pub provider: Option<CanvasProviderIdentity>,
+}
+impl std::fmt::Debug for SessionCanvasOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionCanvasOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionCanvasOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set canvas declarations for this connection. The runtime advertises
+    /// these to the agent; install a [`CanvasHandler`] via
+    /// [`with_canvas_handler`](Self::with_handler) to receive the
+    /// resulting provider callbacks.
+    pub fn with_definitions<I: IntoIterator<Item = CanvasDeclaration>>(
+        mut self,
+        canvases: I,
+    ) -> Self {
+        self.definitions = Some(canvases.into_iter().collect());
+        self
+    }
+
+    /// Install the provider-side [`CanvasHandler`] for this session.
+    pub fn with_handler(mut self, handler: Arc<dyn CanvasHandler>) -> Self {
+        self.handler = Some(handler);
+        self
+    }
+
+    /// Request host canvas renderer tools for this connection.
+    pub fn with_request_renderer(mut self, request: bool) -> Self {
+        self.request_renderer = Some(request);
+        self
+    }
+
+    /// Set the canvas provider identity for this connection so host-supplied
+    /// canvases survive reconnect and CLI restart.
+    pub fn with_provider(mut self, canvas_provider: CanvasProviderIdentity) -> Self {
+        self.provider = Some(canvas_provider);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionExtensionOptions {
+    /// Request extension tools and dispatch for this connection.
+    pub enabled: Option<bool>,
+    /// Optional override path to a `copilot-sdk/` folder to inject into
+    /// extension subprocesses for this session on resume. See
+    /// `SessionExtensionOptions::sdk_path`.
+    pub sdk_path: Option<String>,
+    /// Stable extension identity for canvas/tool providers on this connection.
+    pub identity: Option<ExtensionInfo>,
+}
+impl std::fmt::Debug for SessionExtensionOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionExtensionOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionExtensionOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Request extension tools and dispatch for this connection on resume.
+    pub fn with_enabled(mut self, request: bool) -> Self {
+        self.enabled = Some(request);
+        self
+    }
+
+    /// Override the bundled `@microsoft/copilot-sdk` drop injected into extension
+    /// subprocesses for this resumed session. Invalid paths fall back to the
+    /// bundled SDK silently.
+    pub fn with_sdk_path(mut self, path: impl Into<String>) -> Self {
+        self.sdk_path = Some(path.into());
+        self
+    }
+
+    /// Set stable extension identity metadata for this connection on resume.
+    pub fn with_identity(mut self, extension_info: ExtensionInfo) -> Self {
+        self.identity = Some(extension_info);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionAgentOptions {
+    /// Names of built-in agents to exclude from the resumed session.
+    ///
+    /// Excluded built-in agents are hidden from discovery and cannot be
+    /// selected or invoked unless a custom agent with the same name is
+    /// configured.
+    pub excluded_builtin_agents: Option<Vec<String>>,
+    /// Built-in subagent names to allow, subject to availability and exclusions.
+    /// `Some(vec![])` disables all built-in subagents; custom agents remain
+    /// available, including same-name agents. `None` uses defaults on cold
+    /// resume and preserves the current allowlist on warm resume.
+    /// Not persisted; re-supply on resume after restart.
+    pub included_builtin_agents: Option<Vec<String>>,
+    /// Explicit discovery-only agent roots, separate from `custom_agents` objects.
+    /// No general filesystem grant. Available without `enable_config_discovery`,
+    /// subject to source/managed disables. Relative paths resolve once when supplied
+    /// against the request's effective `working_directory`; retained roots do not move.
+    /// `None` and omission are equivalent; an empty list clears only the explicit SDK contribution.
+    pub directories: Option<Vec<PathBuf>>,
+    /// Custom agents to re-supply on resume.
+    pub definitions: Option<Vec<CustomAgentConfig>>,
+    /// Configures the built-in default agent on resume.
+    pub default: Option<DefaultAgentConfig>,
+    /// Name of the custom agent to activate.
+    pub selected: Option<String>,
+    /// Limit custom-agent discovery to local sources.
+    pub local_discovery_only: Option<bool>,
+}
+impl std::fmt::Debug for SessionAgentOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionAgentOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionAgentOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set the built-in agent names to exclude from the resumed session.
+    pub fn with_excluded_builtin_agents<I, S>(mut self, agents: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.excluded_builtin_agents = Some(agents.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Set the built-in subagent allowlist. An empty iterator disables all
+    /// built-in subagents without restricting custom agents.
+    pub fn with_included_builtin_agents<I, S>(mut self, agents: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.included_builtin_agents = Some(agents.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Set explicit discovery-only agent roots. See [`Self::directories`].
+    pub fn with_directories<I, P>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<PathBuf>,
+    {
+        self.directories = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Re-supply custom agents on resume.
+    pub fn with_definitions<I: IntoIterator<Item = CustomAgentConfig>>(
+        mut self,
+        agents: I,
+    ) -> Self {
+        self.definitions = Some(agents.into_iter().collect());
+        self
+    }
+
+    /// Configure the built-in default agent on resume.
+    pub fn with_default(mut self, agent: DefaultAgentConfig) -> Self {
+        self.default = Some(agent);
+        self
+    }
+
+    /// Activate a named custom agent on resume.
+    pub fn with_selected(mut self, name: impl Into<String>) -> Self {
+        self.selected = Some(name.into());
+        self
+    }
+
+    /// Set [`Self::local_discovery_only`].
+    pub fn with_local_discovery_only(mut self, value: bool) -> Self {
+        self.local_discovery_only = Some(value);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionSkillOptions {
+    /// Built-in skill names to include in the resumed session. In
+    /// [`ClientMode::Empty`](crate::ClientMode::Empty), `None` excludes all
+    /// runtime-bundled skills; `Some` opts the named built-ins back in.
+    pub included_builtin_skills: Option<Vec<String>>,
+    /// When true, enables skills on resume.
+    pub enabled: Option<bool>,
+    /// **Experimental.** Supplies session-scoped skills from the SDK host.
+    ///
+    /// The provider is runtime-only and is not serialized. Re-supply it on
+    /// each resume because providers are not persisted by the runtime.
+    pub provider: Option<Arc<dyn SkillProvider>>,
+    /// Explicit discovery-only skill roots, not general filesystem grants.
+    /// Available without `enable_config_discovery`, subject to skill/managed disables.
+    /// Relative paths resolve once when supplied against the request's effective
+    /// `working_directory`; retained roots do not move on cwd changes.
+    /// `None` and omission are equivalent; an empty list clears only the explicit SDK contribution.
+    pub directories: Option<Vec<PathBuf>>,
+    /// Skill names to disable on resume.
+    pub disabled_skills: Option<Vec<String>>,
+}
+impl std::fmt::Debug for SessionSkillOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionSkillOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionSkillOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set [`Self::enabled`].
+    pub fn with_enabled(mut self, value: bool) -> Self {
+        self.enabled = Some(value);
+        self
+    }
+
+    /// Install an experimental session-scoped [`SkillProvider`].
+    ///
+    /// The provider is not persisted and must be re-supplied on each resume.
+    pub fn with_provider(mut self, provider: Arc<dyn SkillProvider>) -> Self {
+        self.provider = Some(provider);
+        self
+    }
+
+    /// Set skill directory paths passed through to the CLI on resume.
+    pub fn with_directories<I, P>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<PathBuf>,
+    {
+        self.directories = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Set the runtime-bundled skill allowlist on resume.
+    pub fn with_included_builtin_skills<I, S>(mut self, names: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.included_builtin_skills = Some(names.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Set the names of skills to disable on resume.
+    pub fn with_disabled_skills<I, S>(mut self, names: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.disabled_skills = Some(names.into_iter().map(Into::into).collect());
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionMcpOptions {
+    /// Re-supply MCP servers so they remain available after app restart.
+    pub servers: Option<IndexMap<String, McpServerConfig>>,
+    /// Re-supply the host OAuth client metadata document URL on resume.
+    ///
+    /// Set this to the same host identity used when the session was created.
+    /// When unset, the SDK does not supply a first-party host identity.
+    /// OAuth client metadata URL used for MCP authentication.
+    pub auth_client_id_metadata_url: Option<String>,
+    /// **Experimental.** This option is part of an experimental wire-protocol
+    /// surface (SEP-1865) and may change or be removed in a future release.
+    ///
+    /// Enable MCP Apps (SEP-1865) UI passthrough on resume. See
+    /// Defaults to `None` (treated as `false`).
+    pub enable_apps: Option<bool>,
+    /// Exact MCP server names to disable on resume. This prevents startup and
+    /// authentication during a cold resume, but cannot stop resident servers.
+    pub disabled_servers: Option<Vec<String>>,
+    /// Optional MCP OAuth handler.
+    pub on_auth_request: Option<Arc<dyn McpAuthHandler>>,
+    /// Controls how MCP OAuth tokens are stored for this session.
+    /// Omitted storage defaults to in-memory in empty mode. Other modes preserve
+    /// resident storage on resume and otherwise use persistent storage.
+    pub oauth_token_storage: Option<String>,
+}
+impl std::fmt::Debug for SessionMcpOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionMcpOptions").finish_non_exhaustive()
+    }
+}
+impl SessionMcpOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Install an [`McpAuthHandler`] for host-provided MCP OAuth tokens.
+    pub fn with_on_auth_request(mut self, handler: Arc<dyn McpAuthHandler>) -> Self {
+        self.on_auth_request = Some(handler);
+        self
+    }
+
+    /// Re-supply MCP server configurations on resume.
+    pub fn with_servers(mut self, servers: IndexMap<String, McpServerConfig>) -> Self {
+        self.servers = Some(servers);
+        self
+    }
+
+    /// Set the host OAuth client metadata document URL on resume.
+    pub fn with_auth_client_id_metadata_url(mut self, url: impl Into<String>) -> Self {
+        self.auth_client_id_metadata_url = Some(url.into());
+        self
+    }
+
+    /// **Experimental.** This method is part of an experimental wire-protocol
+    /// surface (SEP-1865) and may change or be removed in a future release.
+    ///
+    /// Enable MCP Apps (SEP-1865) UI passthrough on resume. Defaults to
+    /// `None` (treated as `false`). See [`Self::enable_apps`].
+    pub fn with_enable_apps(mut self, enable: bool) -> Self {
+        self.enable_apps = Some(enable);
+        self
+    }
+
+    /// Set exact MCP server names to disable for this session.
+    pub fn with_disabled_servers<I, S>(mut self, names: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.disabled_servers = Some(names.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Set MCP OAuth token storage to `"persistent"` (OS keychain) or
+    /// `"in-memory"` (discarded when the session ends).
+    /// Empty mode defaults to `"in-memory"` at session creation/resume time.
+    pub fn with_oauth_token_storage(mut self, mode: impl Into<String>) -> Self {
+        self.oauth_token_storage = Some(mode.into());
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct CreateSessionFilesystemOptions {
+    /// Trust the working directory for this session (`"session"`) or persistently
+    /// for the user (`"user"`). `None` leaves existing folder trust unchanged.
+    pub trust_working_directory: Option<WorkingDirectoryTrust>,
+    /// Opts in to capturing file changes from the first turn for session rewind
+    /// and cumulative session diff.
+    pub track_file_changes: Option<bool>,
+    /// Additional directories the agent may access beyond the working directory.
+    /// Relative paths resolve against the session working directory. Re-supply
+    /// them when resuming a session.
+    pub additional_directories: Option<Vec<PathBuf>>,
+}
+impl std::fmt::Debug for CreateSessionFilesystemOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateSessionFilesystemOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl CreateSessionFilesystemOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Trust the working directory for this session (`"session"`) or user (`"user"`).
+    pub fn with_trust_working_directory(mut self, trust: WorkingDirectoryTrust) -> Self {
+        self.trust_working_directory = Some(trust);
+        self
+    }
+
+    /// Opt in to capturing file changes from the first turn for session rewind
+    /// and cumulative session diff.
+    pub fn with_track_file_changes(mut self, enable: bool) -> Self {
+        self.track_file_changes = Some(enable);
+        self
+    }
+
+    /// Set directories the agent may access beyond the working directory.
+    pub fn with_additional_directories<I, P>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<PathBuf>,
+    {
+        self.additional_directories = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionStateOptions {
+    /// When true, skips embedding retrieval on resume.
+    pub skip_embedding_retrieval: Option<bool>,
+    /// Controls how the embedding cache is stored for this session.
+    pub embedding_cache_storage: Option<String>,
+    /// When true, enables the session store on resume.
+    pub enable_cross_session_store: Option<bool>,
+    /// Re-supply infinite session configuration on resume.
+    pub infinite_sessions: Option<InfiniteSessionConfig>,
+    /// Per-session configuration for the runtime memory feature on resume.
+    pub memory: Option<MemoryConfiguration>,
+    /// **Experimental.** Stores memories in the app instead of the built-in
+    /// memory backends. Used only when [`memory`](Self::memory) is enabled.
+    ///
+    /// The store is not persisted and must be re-supplied on each resume.
+    pub memory_store: Option<Arc<dyn MemoryStore>>,
+    /// Custom session filesystem provider. Required on resume when the
+    /// [`Client`](crate::Client) was started with
+    /// [`ClientOptions::session_fs`](crate::ClientOptions::session_fs).
+    /// Session-scoped filesystem provider; re-supply on resume.
+    pub session_fs_provider: Option<Arc<dyn SessionFsProvider>>,
+}
+impl std::fmt::Debug for SessionStateOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionStateOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionStateOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Install a [`SessionFsProvider`] backing the resumed session's
+    /// filesystem. See [`Self::session_fs_provider`].
+    pub fn with_session_fs_provider(mut self, provider: Arc<dyn SessionFsProvider>) -> Self {
+        self.session_fs_provider = Some(provider);
+        self
+    }
+
+    /// Set embedding cache storage mode on resume.
+    pub fn with_embedding_cache_storage(
+        mut self,
+        embedding_cache_storage: impl Into<String>,
+    ) -> Self {
+        self.embedding_cache_storage = Some(embedding_cache_storage.into());
+        self
+    }
+
+    /// Set [`Self::skip_embedding_retrieval`].
+    pub fn with_skip_embedding_retrieval(mut self, value: bool) -> Self {
+        self.skip_embedding_retrieval = Some(value);
+        self
+    }
+
+    /// Set [`Self::enable_cross_session_store`].
+    pub fn with_enable_cross_session_store(mut self, value: bool) -> Self {
+        self.enable_cross_session_store = Some(value);
+        self
+    }
+
+    /// Re-supply infinite session configuration on resume.
+    pub fn with_infinite_sessions(mut self, config: InfiniteSessionConfig) -> Self {
+        self.infinite_sessions = Some(config);
+        self
+    }
+
+    /// Install an experimental [`MemoryStore`] on resume; it is not persisted and must be re-supplied on each resume.
+    ///
+    /// Requires memory enabled with [`Self::with_memory`]; otherwise session setup
+    /// fails before any request is sent. Not supported for cloud sessions.
+    pub fn with_memory_store(mut self, store: Arc<dyn MemoryStore>) -> Self {
+        self.memory_store = Some(store);
         self
     }
 
@@ -4300,16 +3749,667 @@ impl ResumeSessionConfig {
         self.memory = Some(memory);
         self
     }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct CreateSessionInstructionOptions {
+    /// Organization-level custom instructions to apply to this session.
+    pub organization_text: Option<String>,
+    /// Invalidate the runtime process-wide instruction discovery cache before
+    /// constructing this new session. `None` or `Some(false)` retains cache reuse.
+    ///
+    /// Available only on creation configs, not resume configs. Sessions already
+    /// running in this runtime keep the instructions they resolved from the
+    /// shared discovery cache until they reload them, even when resumed while
+    /// still running; instruction discovery may report the updated files. This
+    /// does not watch files or override instruction-loading policy.
+    pub refresh_custom_instructions: Option<bool>,
+    /// When true, enables on-demand instruction discovery for this session.
+    pub on_demand_discovery: Option<bool>,
+    /// Explicit discovery-only instruction roots using existing SDK formats.
+    /// No general filesystem grant. Available without `enable_config_discovery`,
+    /// subject to instruction/managed disables. Relative paths resolve once when supplied
+    /// against the request's effective `working_directory`; retained roots do not move.
+    /// `None` and omission are equivalent; an empty list clears only the explicit SDK contribution.
+    pub directories: Option<Vec<PathBuf>>,
+    /// Whether to skip loading custom-instruction sources for this session.
+    /// Applied via `session.options.update` after create/resume. Defaults to
+    /// `true` in [`crate::ClientMode::Empty`] when unset.
+    pub skip_custom_instructions: Option<bool>,
+}
+impl std::fmt::Debug for CreateSessionInstructionOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateSessionInstructionOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl CreateSessionInstructionOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
 
-    /// Override the default configuration directory location on resume.
-    pub fn with_config_directory(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.config_directory = Some(dir.into());
+    /// Set [`Self::organization_text`].
+    pub fn with_organization_text(mut self, instructions: impl Into<String>) -> Self {
+        self.organization_text = Some(instructions.into());
         self
     }
 
-    /// Set the per-session working directory on resume.
-    pub fn with_working_directory(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.working_directory = Some(dir.into());
+    /// Set [`Self::refresh_custom_instructions`] for this new session.
+    pub fn with_refresh_custom_instructions(mut self, refresh: bool) -> Self {
+        self.refresh_custom_instructions = Some(refresh);
+        self
+    }
+
+    /// Set [`Self::on_demand_discovery`].
+    pub fn with_on_demand_discovery(mut self, value: bool) -> Self {
+        self.on_demand_discovery = Some(value);
+        self
+    }
+
+    /// Set additional directories to search for custom instruction files.
+    /// Forwarded to the CLI on session create; not the same as
+    /// [`with_skill_directories`](SessionSkillOptions::with_directories).
+    pub fn with_directories<I, P>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<PathBuf>,
+    {
+        self.directories = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Set [`Self::skip_custom_instructions`].
+    pub fn with_skip_custom_instructions(mut self, value: bool) -> Self {
+        self.skip_custom_instructions = Some(value);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionHookOptions {
+    /// Enables repository-origin file hooks from `.github/hooks/` and trusted
+    /// repository-configured roots, not explicit `hook_directories` or callback hooks.
+    pub enable_repository_hooks: Option<bool>,
+    /// When `false`, stops user hooks (`$COPILOT_HOME/hooks/*.json` and `hooks` in
+    /// `$COPILOT_HOME/settings.json`) and plugin hooks, including their startup prompts and
+    /// hooks in discovered user and plugin custom agents. Managed-policy hooks, callback
+    /// hooks, explicit `directories`, and repository hooks keep running. Defaults to `true`.
+    pub enable_host_hooks: Option<bool>,
+    /// Explicit discovery-only file-hook roots, separate from callback `hooks`.
+    /// No general filesystem grant. Available without `enable_config_discovery` or
+    /// `enable_file_hooks` (repository-origin hooks only), subject to hook/managed disables.
+    /// Relative paths resolve once when supplied against the request's effective
+    /// `working_directory`; retained roots do not move on cwd changes.
+    /// `None` and omission are equivalent; an empty list clears only the explicit SDK contribution.
+    pub directories: Option<Vec<PathBuf>>,
+    /// Enable session hooks on resume.
+    pub has_handlers: Option<bool>,
+    /// Session hook handler. Re-supply on resume.
+    pub handlers: Option<Arc<dyn SessionHooks>>,
+}
+impl std::fmt::Debug for SessionHookOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionHookOptions").finish_non_exhaustive()
+    }
+}
+impl SessionHookOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Install a [`SessionHooks`] handler. Automatically enables the
+    /// wire-level `hooks` flag on session resumption.
+    pub fn with_handlers(mut self, hooks: Arc<dyn SessionHooks>) -> Self {
+        self.handlers = Some(hooks);
+        self
+    }
+
+    /// Set [`Self::enable_repository_hooks`].
+    pub fn with_enable_repository_hooks(mut self, value: bool) -> Self {
+        self.enable_repository_hooks = Some(value);
+        self
+    }
+
+    /// Set [`Self::enable_host_hooks`].
+    pub fn with_enable_host_hooks(mut self, value: bool) -> Self {
+        self.enable_host_hooks = Some(value);
+        self
+    }
+
+    /// Set explicit discovery-only file-hook roots. See [`Self::directories`].
+    pub fn with_directories<I, P>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<PathBuf>,
+    {
+        self.directories = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionGitOptions {
+    /// Enables runtime Git operations on the host repository. When false, the
+    /// session omits Git context from its prompt. Shell commands can still use
+    /// Git, and organization policy lookups can still identify the repository.
+    pub enable_host_git_operations: Option<bool>,
+    /// Enable or disable Git coauthor trailers.
+    pub coauthor_enabled: Option<bool>,
+}
+impl std::fmt::Debug for SessionGitOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionGitOptions").finish_non_exhaustive()
+    }
+}
+impl SessionGitOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set [`Self::enable_host_git_operations`].
+    pub fn with_enable_host_git_operations(mut self, value: bool) -> Self {
+        self.enable_host_git_operations = Some(value);
+        self
+    }
+
+    /// Set [`Self::coauthor_enabled`].
+    pub fn with_coauthor_enabled(mut self, value: bool) -> Self {
+        self.coauthor_enabled = Some(value);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionGitHubOptions {
+    /// Configuration for the built-in GitHub MCP server.
+    ///
+    /// `disable_form_deferral` only applies to that server and only has an
+    /// effect when MCP Apps and form-backed GitHub tools are enabled.
+    pub mcp: Option<GitHubMcpToolConfig>,
+    /// Re-supply provider-scoped CAPI session options on resume.
+    ///
+    /// Use this to opt out of the default WebSocket transport for CAPI
+    /// Responses API calls, equivalent to setting
+    /// `COPILOT_CLI_DISABLE_WEBSOCKET_RESPONSES`.
+    pub capi: Option<CapiSessionOptions>,
+    /// Enables or disables internal session telemetry for this session.
+    ///
+    /// When `Some(false)`, disables session telemetry. `Some(true)` enables it
+    /// for eligible GitHub-authenticated sessions, including BYOK.
+    /// `None` preserves a resident session's choice; otherwise defaults to enabled.
+    /// Host and account policies still control uploads. This is
+    /// independent of [`ClientObservabilityOptions::telemetry`](crate::ClientObservabilityOptions::telemetry).
+    pub telemetry_enabled: Option<bool>,
+    /// Per-session GitHub token on resume. See
+    /// [`SessionGitHubOptions::token`].
+    pub token: Option<String>,
+    /// Rotating GitHub token provider on resume. See
+    /// [`SessionGitHubOptions::token_provider`].
+    pub token_provider: Option<Arc<dyn GitHubTokenProvider>>,
+    /// Opt-in flag injected on resume. See
+    /// [`SessionGitHubOptions::fetch_managed_settings`]. Re-supply on resume so
+    /// the runtime re-applies the managed-settings self-fetch after a CLI
+    /// process restart. Set via
+    /// [`with_enable_managed_settings`](Self::with_fetch_managed_settings).
+    pub fetch_managed_settings: Option<bool>,
+    /// Re-supplies that a human drives this session so a session loaded from
+    /// storage keeps the declaration. It is not persisted and is ignored if the
+    /// session is already active in the runtime. Set via
+    /// [`with_interactive_user`](Self::with_interactive_user).
+    pub interactive_user: Option<bool>,
+}
+impl std::fmt::Debug for SessionGitHubOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionGitHubOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionGitHubOptions {
+    fn into_wire(
+        self,
+    ) -> Result<
+        (
+            crate::wire::SessionGitHubWire,
+            Option<Arc<dyn GitHubTokenProvider>>,
+        ),
+        crate::Error,
+    > {
+        if self.token.is_some() && self.token_provider.is_some() {
+            return Err(crate::Error::with_message(
+                crate::ErrorKind::InvalidConfig,
+                "github.token and github.token_provider are mutually exclusive",
+            ));
+        }
+        let wire = crate::wire::SessionGitHubWire {
+            telemetry_forwarding: None,
+            mcp: self.mcp,
+            capi: self.capi,
+            telemetry_enabled: self.telemetry_enabled,
+            token: self.token,
+            token_provider_registration_id: None,
+            fetch_managed_settings: self.fetch_managed_settings,
+            interactive_user: self.interactive_user,
+        };
+        Ok((wire, self.token_provider))
+    }
+
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set the built-in GitHub MCP server configuration.
+    pub fn with_mcp(mut self, config: GitHubMcpToolConfig) -> Self {
+        self.mcp = Some(config);
+        self
+    }
+
+    /// Re-supply provider-scoped CAPI session options on resume.
+    pub fn with_capi(mut self, capi: CapiSessionOptions) -> Self {
+        self.capi = Some(capi);
+        self
+    }
+
+    /// Enable or disable internal session telemetry on resume.
+    ///
+    /// See [`Self::telemetry_enabled`] for default and BYOK behavior.
+    pub fn with_telemetry_enabled(mut self, enable: bool) -> Self {
+        self.telemetry_enabled = Some(enable);
+        self
+    }
+
+    /// Set the per-session GitHub token on resume. See
+    /// [`SessionGitHubOptions::token`] for distinction from the
+    /// client-level token.
+    pub fn with_token(mut self, token: impl Into<String>) -> Self {
+        self.token = Some(token.into());
+        self
+    }
+
+    /// Install a rotating GitHub token provider for the resumed session.
+    ///
+    /// The provider must return the remaining lifetime in seconds when its callback
+    /// completes. More than 3600 seconds must still remain after token validation;
+    /// validation time counts against the lifetime. Production GitHub tokens
+    /// typically last eight hours. Mutually exclusive with
+    /// [`with_github_token`](Self::with_token).
+    pub fn with_token_provider(mut self, provider: Arc<dyn GitHubTokenProvider>) -> Self {
+        self.token_provider = Some(provider);
+        self
+    }
+
+    /// Opt the runtime into self-fetching enterprise managed settings on resume.
+    /// See [`Self::fetch_managed_settings`].
+    pub fn with_fetch_managed_settings(mut self, enabled: bool) -> Self {
+        self.fetch_managed_settings = Some(enabled);
+        self
+    }
+
+    /// Re-supply that a human drives this session.
+    pub fn with_interactive_user(mut self, interactive_user: bool) -> Self {
+        self.interactive_user = Some(interactive_user);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionPluginOptions {
+    /// Open Plugin directory paths passed through to the CLI on resume.
+    pub directories: Option<Vec<PathBuf>>,
+}
+impl std::fmt::Debug for SessionPluginOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionPluginOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionPluginOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set Open Plugin directory paths passed through to the CLI on resume.
+    pub fn with_directories<I, P>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<PathBuf>,
+    {
+        self.directories = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionPermissionOptions {
+    /// Sandbox configuration applied when the session is constructed, before MCP servers start.
+    /// Same shape as the `sandboxConfig` option of session options update;
+    /// an identical later update is a no-op.
+    pub sandbox: Option<SandboxConfig>,
+    /// Permission mode applied before resumed pending work continues and
+    /// before the resume returns. If it is refused (for example by managed
+    /// policy), continued work runs under the mode
+    /// [`Session::permission_mode_result`](crate::session::Session::permission_mode_result)
+    /// reports. See [`SessionPermissionOptions::mode`]. Set via
+    /// [`with_permission_mode`](Self::with_mode).
+    pub mode: Option<PermissionMode>,
+    /// Optional permission-request handler. See
+    /// [`SessionPermissionOptions::on_request`].
+    pub on_request: Option<Arc<dyn PermissionHandler>>,
+    /// Permission policy composed with the request handler.
+    pub(crate) policy: Option<crate::permission::Policy>,
+}
+impl std::fmt::Debug for SessionPermissionOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionPermissionOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionPermissionOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Install a [`PermissionHandler`] for the resumed session.
+    pub fn with_on_request(mut self, handler: Arc<dyn PermissionHandler>) -> Self {
+        self.on_request = Some(handler);
+        self
+    }
+
+    /// Auto-approve every permission request on the resumed session. See
+    /// [`SessionPermissionOptions::approve_all_permissions`].
+    pub fn approve_all_permissions(mut self) -> Self {
+        self.policy = Some(crate::permission::Policy::ApproveAll);
+        self
+    }
+
+    /// Auto-deny every permission request on the resumed session. See
+    /// [`SessionPermissionOptions::deny_all_permissions`].
+    pub fn deny_all_permissions(mut self) -> Self {
+        self.policy = Some(crate::permission::Policy::DenyAll);
+        self
+    }
+
+    /// Apply a closure-based permission policy on the resumed session.
+    /// See [`SessionPermissionOptions::approve_permissions_if`].
+    pub fn approve_permissions_if<F>(mut self, predicate: F) -> Self
+    where
+        F: Fn(&crate::types::PermissionRequestData) -> bool + Send + Sync + 'static,
+    {
+        self.policy = Some(crate::permission::Policy::Predicate(Arc::new(predicate)));
+        self
+    }
+
+    /// Set the sandbox configuration applied during session construction, before MCP servers start.
+    pub fn with_sandbox(mut self, config: SandboxConfig) -> Self {
+        self.sandbox = Some(config);
+        self
+    }
+
+    /// Set the permission mode applied before resumed work continues.
+    pub fn with_mode(mut self, permission_mode: PermissionMode) -> Self {
+        self.mode = Some(permission_mode);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionExecutionOptions {
+    /// Default maximum logical model turns per request. Zero prevents any primary model call.
+    pub max_tool_turns: Option<u32>,
+    /// **Experimental.** Limits applied to this session's current accounting window.
+    pub limits: Option<SessionLimitsConfig>,
+    /// **Experimental.** Patch resident Autopilot policy on warm resume.
+    /// Omitted fields preserve resident values. Re-supply on cold resume.
+    pub autopilot: Option<AutopilotOptions>,
+}
+impl std::fmt::Debug for SessionExecutionOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionExecutionOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionExecutionOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set the default maximum logical model turns per request.
+    pub fn with_max_tool_turns(mut self, limit: u32) -> Self {
+        self.max_tool_turns = Some(limit);
+        self
+    }
+
+    /// **Experimental.** Set limits for this session's current accounting window.
+    pub fn with_limits(mut self, limits: SessionLimitsConfig) -> Self {
+        self.limits = Some(limits);
+        self
+    }
+
+    /// **Experimental.** Patch Autopilot policy without changing the session mode.
+    pub fn with_autopilot(mut self, options: AutopilotOptions) -> Self {
+        self.autopilot = Some(options);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionExperimentOptions {
+    /// Feature-flag values resolved by the host to apply on resume.
+    ///
+    /// Explicit feature flags.
+    pub flags: Option<HashMap<String, bool>>,
+    /// ExP assignment ("flight") data injected on resume. See
+    /// [`SessionExperimentOptions::assignments`]. Re-supply on resume so the runtime
+    /// re-applies the assignments after a CLI process restart. Set via
+    /// [`with_exp_assignments`](Self::with_assignments).
+    #[doc(hidden)]
+    pub assignments: Option<CopilotExpAssignmentResponse>,
+    /// Controls whether the session enables experimental features.
+    ///
+    /// Defaults to `false` in [`crate::ClientMode::Empty`] when unset;
+    /// in `copilot-cli` mode, leaving this unset lets the runtime decide.
+    pub enable_experimental_mode: Option<bool>,
+}
+impl std::fmt::Debug for SessionExperimentOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionExperimentOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionExperimentOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set [`enable_experimental_mode`](Self::enable_experimental_mode).
+    pub fn with_enable_experimental_mode(mut self, enable_experimental_mode: bool) -> Self {
+        self.enable_experimental_mode = Some(enable_experimental_mode);
+        self
+    }
+
+    /// Re-supply feature-flag values resolved by the host on resume.
+    pub fn with_flags(mut self, feature_flags: HashMap<String, bool>) -> Self {
+        self.flags = Some(feature_flags);
+        self
+    }
+
+    /// Inject ExP assignment ("flight") data on resume. See
+    /// [`SessionExperimentOptions::with_assignments`]. Re-supply the assignments on
+    /// resume so the runtime re-applies them after a CLI process restart.
+    #[doc(hidden)]
+    pub fn with_assignments(mut self, assignments: CopilotExpAssignmentResponse) -> Self {
+        self.assignments = Some(assignments);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct ResumeSessionCanvasOptions {
+    /// Canvas declarations this connection provides to the runtime.
+    pub definitions: Option<Vec<CanvasDeclaration>>,
+    /// Provider-side canvas lifecycle handler. See
+    /// [`SessionCanvasOptions::handler`].
+    pub handler: Option<Arc<dyn CanvasHandler>>,
+    /// Open canvas instances the caller knows were open before this resume.
+    pub open: Option<Vec<OpenCanvasInstance>>,
+    /// Request canvas renderer tools for this connection.
+    pub request_renderer: Option<bool>,
+    /// Stable identity for a host/SDK connection that supplies built-in
+    /// canvases, so they rehydrate against a stable extension id on resume.
+    pub provider: Option<CanvasProviderIdentity>,
+}
+impl std::fmt::Debug for ResumeSessionCanvasOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResumeSessionCanvasOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl ResumeSessionCanvasOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Re-supply canvas declarations on resume.
+    pub fn with_definitions<I: IntoIterator<Item = CanvasDeclaration>>(
+        mut self,
+        canvases: I,
+    ) -> Self {
+        self.definitions = Some(canvases.into_iter().collect());
+        self
+    }
+
+    /// Install the provider-side [`CanvasHandler`] for the resumed session.
+    pub fn with_handler(mut self, handler: Arc<dyn CanvasHandler>) -> Self {
+        self.handler = Some(handler);
+        self
+    }
+
+    /// Seed open canvas instances that were visible before resuming.
+    pub fn with_open<I: IntoIterator<Item = OpenCanvasInstance>>(
+        mut self,
+        open_canvases: I,
+    ) -> Self {
+        self.open = Some(open_canvases.into_iter().collect());
+        self
+    }
+
+    /// Request host canvas renderer tools for this connection on resume.
+    pub fn with_request_renderer(mut self, request: bool) -> Self {
+        self.request_renderer = Some(request);
+        self
+    }
+
+    /// Set the canvas provider identity for this connection on resume so
+    /// host-supplied canvases rehydrate against a stable extension id.
+    pub fn with_provider(mut self, canvas_provider: CanvasProviderIdentity) -> Self {
+        self.provider = Some(canvas_provider);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionInstructionOptions {
+    /// Organization-level custom instructions to apply on resume.
+    pub organization_text: Option<String>,
+    /// When true, enables on-demand instruction discovery on resume.
+    pub on_demand_discovery: Option<bool>,
+    /// Explicit discovery-only instruction roots using existing SDK formats.
+    /// No general filesystem grant. Available without `enable_config_discovery`,
+    /// subject to instruction/managed disables. Relative paths resolve once when supplied
+    /// against the request's effective `working_directory`; retained roots do not move.
+    /// `None` and omission are equivalent; an empty list clears only the explicit SDK contribution.
+    pub directories: Option<Vec<PathBuf>>,
+    /// Skip automatic custom instruction loading.
+    pub skip_custom_instructions: Option<bool>,
+}
+impl std::fmt::Debug for SessionInstructionOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionInstructionOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionInstructionOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set [`Self::organization_text`].
+    pub fn with_organization_text(mut self, instructions: impl Into<String>) -> Self {
+        self.organization_text = Some(instructions.into());
+        self
+    }
+
+    /// Set [`Self::on_demand_discovery`].
+    pub fn with_on_demand_discovery(mut self, value: bool) -> Self {
+        self.on_demand_discovery = Some(value);
+        self
+    }
+
+    /// Set additional directories to search for custom instruction files
+    /// on resume. Forwarded to the CLI; not the same as
+    /// [`with_skill_directories`](SessionSkillOptions::with_directories).
+    pub fn with_directories<I, P>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<PathBuf>,
+    {
+        self.directories = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Set [`Self::skip_custom_instructions`].
+    pub fn with_skip_custom_instructions(mut self, value: bool) -> Self {
+        self.skip_custom_instructions = Some(value);
+        self
+    }
+}
+/// Grouped session settings. Unset values retain runtime defaults.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct SessionFilesystemOptions {
+    /// Opts in to capturing file changes for session rewind and cumulative
+    /// session diff when the resumed session has a valid baseline. Earlier
+    /// untracked changes cannot be reconstructed.
+    pub track_file_changes: Option<bool>,
+    /// Additional directories the agent may access on resume. Relative paths
+    /// resolve against the session working directory.
+    pub additional_directories: Option<Vec<PathBuf>>,
+}
+impl std::fmt::Debug for SessionFilesystemOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionFilesystemOptions")
+            .finish_non_exhaustive()
+    }
+}
+impl SessionFilesystemOptions {
+    /// Construct an empty option group.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Opt in to capturing file changes for session rewind and cumulative
+    /// session diff when the resumed session has a valid baseline.
+    pub fn with_track_file_changes(mut self, enable: bool) -> Self {
+        self.track_file_changes = Some(enable);
         self
     }
 
@@ -4322,32 +4422,1017 @@ impl ResumeSessionConfig {
         self.additional_directories = Some(paths.into_iter().map(Into::into).collect());
         self
     }
+}
 
-    /// Set the per-session GitHub token on resume. See
-    /// [`SessionConfig::github_token`] for distinction from the
-    /// client-level token.
-    pub fn with_github_token(mut self, token: impl Into<String>) -> Self {
-        self.github_token = Some(token.into());
-        self
+/// Options for creating a session, grouped by the capability they configure.
+///
+/// Group setters retain existing values; direct field assignment also accepts
+/// optional values from upstream callers. Callbacks stay client-side, while
+/// serializable group fields are sent as nested protocol-v4 options.
+///
+/// ```
+/// use copilot_sdk::CreateSessionOptions;
+/// let mut options = CreateSessionOptions::default()
+///     .with_events(|events| events.with_streaming(true))
+///     .with_inference(|inference| inference.with_reasoning_effort("high"));
+/// options.enable_config_discovery = Some(false);
+/// ```
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct CreateSessionOptions {
+    /// Custom session ID. When unset, the CLI generates one.
+    pub session_id: Option<SessionId>,
+    /// Name the session at creation, as `session.name.set` would, and validated
+    /// the same way: non-empty, no leading or trailing whitespace, at most 100
+    /// UTF-16 units, no control characters, and no double quotes. A name also
+    /// makes the session persist from the start, so it can be listed and resumed
+    /// even if it never runs a turn. Local sessions only: cloud creation rejects
+    /// it.
+    pub name: Option<String>,
+    /// Model to use (e.g. `"gpt-5.4"`, `"claude-sonnet-4"`).
+    pub model: Option<String>,
+    /// Application name sent as `User-Agent` context.
+    pub client_name: Option<String>,
+    /// Custom system message configuration.
+    pub system_message: Option<SystemMessageConfig>,
+    /// Enables session-scoped MCP diagnostic capture. Diagnostics are off by
+    /// default. Debug and trace entries can contain MCP payloads, tool arguments,
+    /// paths, and server stderr, so hosts must not upload or export them
+    /// automatically.
+    pub diagnostics: Option<DiagnosticsConfiguration>,
+    /// Configures the startup-only experimental runtime lifecycle diagnostic
+    /// read and persistence surfaces.
+    pub(crate) lifecycle_diagnostics: Option<LifecycleDiagnosticsConfiguration>,
+    /// Working directory for the session. Tool operations resolve
+    /// relative paths against this directory.
+    pub working_directory: Option<PathBuf>,
+    remote_session: Option<crate::rpc::RemoteSessionMode>,
+    /// Creates a remote session in the cloud instead of a local session.
+    /// The optional repository is associated with the cloud session.
+    pub cloud: Option<CloudSessionOptions>,
+    /// System-message transform. When set, the SDK injects the matching
+    /// `action: "transform"` sections into the system message and routes
+    /// `systemMessage.transform` RPC callbacks to it during the session.
+    /// Use [`with_system_message_transform`](Self::with_system_message_transform) to install one.
+    pub system_message_transform: Option<Arc<dyn SystemMessageTransform>>,
+    /// Inference options for this session.
+    pub inference: SessionInferenceOptions,
+    /// Policy options for this session.
+    pub policy: SessionPolicyOptions,
+    /// Events options for this session.
+    pub events: SessionEventOptions,
+    /// Interaction options for this session.
+    pub interaction: SessionInteractionOptions,
+    /// Tools options for this session.
+    pub tools: SessionToolOptions,
+    /// Canvases options for this session.
+    pub canvases: SessionCanvasOptions,
+    /// Extensions options for this session.
+    pub extensions: SessionExtensionOptions,
+    /// Agents options for this session.
+    pub agents: SessionAgentOptions,
+    /// Skills options for this session.
+    pub skills: SessionSkillOptions,
+    /// Mcp options for this session.
+    pub mcp: SessionMcpOptions,
+    /// Override the default configuration directory location.
+    pub config_directory: Option<PathBuf>,
+    /// Enables runtime discovery of supported configuration. Explicitly supplied
+    /// configuration takes precedence; explicit feature roots remain independent.
+    pub enable_config_discovery: Option<bool>,
+    /// Controls local session end hooks: interactive defers them to shutdown;
+    /// per-turn runs them after each completed turn.
+    /// Omission inherits the host default, which is interactive for SDK-owned hosts.
+    /// Ignored for cloud sessions. Not persisted; supply it again on cold resume.
+    pub session_lifecycle_mode: Option<SessionLifecycleMode>,
+    /// Source overrides, not extension activation or trust grants.
+    /// Warm resumes cannot change overrides; cold omission restores defaults.
+    pub extension_sources: Option<ExtensionSources>,
+    /// Host-trusted standalone modules, resolved against this request's working directory.
+    /// Discovered entries and filesystem aliases are unsupported; exact discovered overlaps fail per entry.
+    /// Does not enable extensions or grant trust. Re-supply on owning resume.
+    pub extension_paths: Option<Vec<PathBuf>>,
+    /// Filesystem options for this session.
+    pub filesystem: CreateSessionFilesystemOptions,
+    /// State options for this session.
+    pub state: SessionStateOptions,
+    /// Instructions options for this session.
+    pub instructions: CreateSessionInstructionOptions,
+    /// Hooks options for this session.
+    pub hooks: SessionHookOptions,
+    /// Git options for this session.
+    pub git: SessionGitOptions,
+    /// GitHub options for this session.
+    pub github: SessionGitHubOptions,
+    /// Plugins options for this session.
+    pub plugins: SessionPluginOptions,
+    /// Permissions options for this session.
+    pub permissions: SessionPermissionOptions,
+    /// Execution options for this session.
+    pub execution: SessionExecutionOptions,
+    /// Experiments options for this session.
+    pub experiments: SessionExperimentOptions,
+}
+
+impl std::fmt::Debug for CreateSessionOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateSessionOptions")
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for CreateSessionOptions {
+    /// All wire-level "request" flags and handler fields start unset.
+    /// Install a [`PermissionHandler`] via
+    /// [`SessionPermissionOptions::with_on_request`] and
+    /// the SDK derives `requestPermission: true` on the wire at
+    /// [`Client::create_session`](crate::Client::create_session) time.
+    fn default() -> Self {
+        Self {
+            session_id: None,
+            name: None,
+            model: None,
+            client_name: None,
+            system_message: None,
+            diagnostics: None,
+            lifecycle_diagnostics: None,
+            working_directory: None,
+            remote_session: None,
+            cloud: None,
+            system_message_transform: None,
+            inference: Default::default(),
+            policy: Default::default(),
+            events: Default::default(),
+            interaction: Default::default(),
+            tools: Default::default(),
+            canvases: Default::default(),
+            extensions: Default::default(),
+            agents: Default::default(),
+            skills: Default::default(),
+            mcp: Default::default(),
+            config_directory: None,
+            enable_config_discovery: None,
+            session_lifecycle_mode: None,
+            extension_sources: None,
+            extension_paths: None,
+            filesystem: Default::default(),
+            state: Default::default(),
+            instructions: Default::default(),
+            hooks: Default::default(),
+            git: Default::default(),
+            github: Default::default(),
+            plugins: Default::default(),
+            permissions: Default::default(),
+            execution: Default::default(),
+            experiments: Default::default(),
+        }
+    }
+}
+
+/// Runtime-only bundle drained out of a [`CreateSessionOptions`] or
+/// [`ResumeSessionOptions`] by [`CreateSessionOptions::into_wire`] /
+/// [`ResumeSessionOptions::into_wire`]. Holds the trait-object handlers,
+/// session-fs provider, and slash commands so the wire payload struct
+/// stays a pure data shape.
+pub(crate) struct SessionOptionsRuntime {
+    pub permission_handler: Option<Arc<dyn PermissionHandler>>,
+    pub permission_policy: Option<crate::permission::Policy>,
+    pub elicitation_handler: Option<Arc<dyn ElicitationHandler>>,
+    pub mcp_auth_handler: Option<Arc<dyn McpAuthHandler>>,
+    pub user_input_handler: Option<Arc<dyn UserInputHandler>>,
+    pub exit_plan_mode_handler: Option<Arc<dyn ExitPlanModeHandler>>,
+    pub auto_mode_switch_handler: Option<Arc<dyn AutoModeSwitchHandler>>,
+    pub shell_authentication_handler: Option<Arc<dyn ShellAuthenticationHandler>>,
+    pub hooks_handler: Option<Arc<dyn SessionHooks>>,
+    pub system_message_transform: Option<Arc<dyn SystemMessageTransform>>,
+    pub tool_handlers: ToolHandlerMap,
+    pub canvas_handler: Option<Arc<dyn CanvasHandler>>,
+    pub session_fs_provider: Option<Arc<dyn SessionFsProvider>>,
+    pub skill_provider: Option<Arc<dyn SkillProvider>>,
+    pub memory_store: Option<Arc<dyn MemoryStore>>,
+    pub bearer_token_providers: HashMap<String, Arc<dyn BearerTokenProvider>>,
+    pub github_token_provider: Option<Arc<dyn GitHubTokenProvider>>,
+    pub commands: Option<Vec<CommandDefinition>>,
+}
+
+impl CreateSessionOptions {
+    /// Consume this config to produce the [`SessionCreateWire`] payload
+    /// for `session.create` and a [`SessionOptionsRuntime`] bundle holding
+    /// the runtime-only fields (handlers, transforms, providers).
+    ///
+    /// Wire-format flags are derived from handler presence and the policy
+    /// field. Tool handler Arcs are shared until wire serialization completes;
+    /// other runtime fields are moved into the returned runtime, avoiding deep
+    /// `Vec<Tool>` / `IndexMap<String, Value>` clones.
+    ///
+    /// [`SessionCreateWire`]: crate::wire::SessionCreateWire
+    pub(crate) fn into_wire(
+        self,
+        session_id: Option<SessionId>,
+    ) -> Result<(crate::wire::SessionCreateWire, SessionOptionsRuntime), crate::Error> {
+        self.interaction.validate_auto_mode_recovery()?;
+        let (github, github_token_provider) = self.github.into_wire()?;
+        let (tools, tool_handlers) = self.tools.into_wire()?;
+        let interaction = self.interaction.to_wire();
+        let (inference, bearer_token_providers) = self.inference.into_wire();
+
+        let wire = crate::wire::SessionCreateWire {
+            session_id,
+            name: self.name,
+            model: self.model,
+            client_name: self.client_name,
+            system_message: self.system_message,
+            diagnostics: self.diagnostics,
+            lifecycle_diagnostics: self.lifecycle_diagnostics,
+            working_directory: self.working_directory,
+            remote_session: self.remote_session,
+            cloud: self.cloud,
+            inference,
+            policy: crate::wire::SessionPolicyWire {
+                allowed_models: self.policy.allowed_models,
+                excluded_managed_settings: self.policy.excluded_managed_settings,
+                enforce_managed_model_defaults: self.policy.enforce_managed_model_defaults,
+                managed_settings: self.policy.managed_settings,
+            },
+            events: crate::wire::SessionEventWire {
+                streaming: self.events.streaming,
+                include_sub_agent_streaming_events: self.events.include_sub_agent_streaming_events,
+            },
+            interaction,
+            tools,
+            canvases: crate::wire::SessionCreateCanvasWire {
+                definitions: self.canvases.definitions,
+                request_renderer: self.canvases.request_renderer,
+                provider: self.canvases.provider,
+            },
+            extensions: crate::wire::SessionExtensionWire {
+                enabled: self.extensions.enabled,
+                sdk_path: self.extensions.sdk_path,
+                identity: self.extensions.identity,
+            },
+            agents: crate::wire::SessionAgentWire {
+                excluded_builtin_agents: self.agents.excluded_builtin_agents,
+                included_builtin_agents: self.agents.included_builtin_agents,
+                directories: self.agents.directories,
+                definitions: self.agents.definitions,
+                local_discovery_only: self.agents.local_discovery_only,
+                default: self.agents.default,
+                selected: self.agents.selected,
+            },
+            mcp: crate::wire::SessionMcpWire {
+                oauth_token_storage: self.mcp.oauth_token_storage,
+                servers: self.mcp.servers,
+                auth_client_id_metadata_url: self.mcp.auth_client_id_metadata_url,
+                env_value_mode: "direct",
+                enable_apps: self.mcp.enable_apps.unwrap_or(false),
+                disabled_servers: self.mcp.disabled_servers,
+            },
+            state: crate::wire::SessionStateWire {
+                embedding_cache_storage: self.state.embedding_cache_storage,
+                skip_embedding_retrieval: self.state.skip_embedding_retrieval,
+                enable_cross_session_store: self.state.enable_cross_session_store,
+                has_memory_store: self.state.memory_store.is_some().then_some(true),
+                infinite_sessions: self.state.infinite_sessions,
+                memory: self.state.memory,
+            },
+            config_directory: self.config_directory,
+            enable_config_discovery: self.enable_config_discovery,
+            session_lifecycle_mode: self.session_lifecycle_mode,
+            extension_sources: self.extension_sources,
+            extension_paths: self.extension_paths,
+            filesystem: crate::wire::SessionCreateFilesystemWire {
+                trust_working_directory: self.filesystem.trust_working_directory,
+                track_file_changes: self.filesystem.track_file_changes,
+                additional_directories: self.filesystem.additional_directories,
+            },
+            instructions: crate::wire::SessionCreateInstructionWire {
+                organization_text: self.instructions.organization_text,
+                refresh_custom_instructions: self.instructions.refresh_custom_instructions,
+                on_demand_discovery: self.instructions.on_demand_discovery,
+                directories: self.instructions.directories,
+            },
+            hooks: crate::wire::SessionHookWire {
+                enable_repository_hooks: self.hooks.enable_repository_hooks,
+                enable_host_hooks: self.hooks.enable_host_hooks,
+                has_handlers: self.hooks.handlers.is_some(),
+                directories: self.hooks.directories,
+            },
+            git: crate::wire::SessionGitWire {
+                enable_host_git_operations: self.git.enable_host_git_operations,
+            },
+            skills: crate::wire::SessionSkillWire {
+                enabled: self.skills.enabled,
+                has_provider: self.skills.provider.is_some().then_some(true),
+                directories: self.skills.directories,
+                disabled_skills: self.skills.disabled_skills,
+            },
+            permissions: crate::wire::SessionPermissionWire {
+                request: self.permissions.on_request.is_some() || self.permissions.policy.is_some(),
+                sandbox: self.permissions.sandbox,
+                mode: self.permissions.mode,
+            },
+            github,
+            plugins: crate::wire::SessionPluginWire {
+                directories: self.plugins.directories,
+            },
+            execution: crate::wire::SessionExecutionWire {
+                limits: self.execution.limits,
+                max_tool_turns: self.execution.max_tool_turns,
+                autopilot: self.execution.autopilot,
+            },
+            experiments: crate::wire::SessionExperimentWire {
+                flags: self.experiments.flags,
+                assignments: self.experiments.assignments,
+                enable_experimental_mode: self.experiments.enable_experimental_mode,
+            },
+        };
+
+        let runtime = SessionOptionsRuntime {
+            permission_handler: self.permissions.on_request,
+            permission_policy: self.permissions.policy,
+            elicitation_handler: self.interaction.on_elicitation_request,
+            mcp_auth_handler: self.mcp.on_auth_request,
+            user_input_handler: self.interaction.on_user_input_request,
+            exit_plan_mode_handler: self.interaction.on_exit_plan_mode_request,
+            auto_mode_switch_handler: self.interaction.on_auto_mode_switch_request,
+            shell_authentication_handler: self.interaction.on_shell_authentication_request,
+            hooks_handler: self.hooks.handlers,
+            system_message_transform: self.system_message_transform,
+            tool_handlers,
+            canvas_handler: self.canvases.handler,
+            session_fs_provider: self.state.session_fs_provider,
+            skill_provider: self.skills.provider,
+            memory_store: self.state.memory_store,
+            bearer_token_providers,
+            github_token_provider,
+            commands: self.interaction.commands,
+        };
+
+        Ok((wire, runtime))
     }
 
-    /// Forward sub-agent streaming events to this connection on resume.
-    pub fn with_include_sub_agent_streaming_events(mut self, include: bool) -> Self {
-        self.include_sub_agent_streaming_events = Some(include);
-        self
-    }
-
-    /// Set per-session remote behavior on resume.
-    pub fn with_remote_session(
+    /// Install a [`SystemMessageTransform`]. The SDK injects the matching
+    /// `action: "transform"` sections into the system message and routes
+    /// `systemMessage.transform` RPC callbacks to it during the session.
+    pub fn with_system_message_transform(
         mut self,
-        mode: crate::generated::api_types::RemoteSessionMode,
+        transform: Arc<dyn SystemMessageTransform>,
     ) -> Self {
+        self.system_message_transform = Some(transform);
+        self
+    }
+
+    /// Set a custom session ID (when unset, the CLI generates one).
+    pub fn with_session_id(mut self, id: impl Into<SessionId>) -> Self {
+        self.session_id = Some(id.into());
+        self
+    }
+
+    /// Set [`Self::name`]. The runtime rejects a name that is empty, padded with
+    /// whitespace, longer than 100 UTF-16 units, or contains control characters
+    /// or double quotes, so `create_session` fails rather than creating an
+    /// unnamed or unrenameable session.
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Set the model identifier (e.g. `"claude-sonnet-4"`).
+    pub fn with_model(mut self, model: impl Into<String>) -> Self {
+        self.model = Some(model.into());
+        self
+    }
+
+    /// Set the application name sent as `User-Agent` context.
+    pub fn with_client_name(mut self, name: impl Into<String>) -> Self {
+        self.client_name = Some(name.into());
+        self
+    }
+
+    /// Set a custom system message configuration.
+    pub fn with_system_message(mut self, system_message: SystemMessageConfig) -> Self {
+        self.system_message = Some(system_message);
+        self
+    }
+
+    /// Set the session-scoped MCP diagnostic level.
+    pub fn with_diagnostics(mut self, diagnostics: DiagnosticsConfiguration) -> Self {
+        self.diagnostics = Some(diagnostics);
+        self
+    }
+
+    /// Set the per-session working directory. Tool operations resolve
+    /// relative paths against this directory.
+    pub fn with_working_directory(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.working_directory = Some(dir.into());
+        self
+    }
+
+    /// Set per-session remote behavior.
+    #[deprecated(
+        note = "Legacy v1 remote-control compatibility is temporary and may be removed in a future release"
+    )]
+    pub fn with_remote_session(mut self, mode: crate::rpc::RemoteSessionMode) -> Self {
         self.remote_session = Some(mode);
         self
     }
 
-    /// Force-fail resume if the session does not exist on disk, instead
-    /// of silently starting a new session.
+    /// Create a remote session in the cloud instead of a local session.
+    pub fn with_cloud(mut self, cloud: CloudSessionOptions) -> Self {
+        self.cloud = Some(cloud);
+        self
+    }
+    /// Update the inference option group.
+    pub fn with_inference(
+        mut self,
+        configure: impl FnOnce(SessionInferenceOptions) -> SessionInferenceOptions,
+    ) -> Self {
+        self.inference = configure(self.inference);
+        self
+    }
+
+    /// Update the policy option group.
+    pub fn with_policy(
+        mut self,
+        configure: impl FnOnce(SessionPolicyOptions) -> SessionPolicyOptions,
+    ) -> Self {
+        self.policy = configure(self.policy);
+        self
+    }
+
+    /// Update the events option group.
+    pub fn with_events(
+        mut self,
+        configure: impl FnOnce(SessionEventOptions) -> SessionEventOptions,
+    ) -> Self {
+        self.events = configure(self.events);
+        self
+    }
+
+    /// Update the interaction option group.
+    pub fn with_interaction(
+        mut self,
+        configure: impl FnOnce(SessionInteractionOptions) -> SessionInteractionOptions,
+    ) -> Self {
+        self.interaction = configure(self.interaction);
+        self
+    }
+
+    /// Update the tools option group.
+    pub fn with_tools(
+        mut self,
+        configure: impl FnOnce(SessionToolOptions) -> SessionToolOptions,
+    ) -> Self {
+        self.tools = configure(self.tools);
+        self
+    }
+
+    /// Update the canvases option group.
+    pub fn with_canvases(
+        mut self,
+        configure: impl FnOnce(SessionCanvasOptions) -> SessionCanvasOptions,
+    ) -> Self {
+        self.canvases = configure(self.canvases);
+        self
+    }
+
+    /// Update the extensions option group.
+    pub fn with_extensions(
+        mut self,
+        configure: impl FnOnce(SessionExtensionOptions) -> SessionExtensionOptions,
+    ) -> Self {
+        self.extensions = configure(self.extensions);
+        self
+    }
+
+    /// Update the agents option group.
+    pub fn with_agents(
+        mut self,
+        configure: impl FnOnce(SessionAgentOptions) -> SessionAgentOptions,
+    ) -> Self {
+        self.agents = configure(self.agents);
+        self
+    }
+
+    /// Update the skills option group.
+    pub fn with_skills(
+        mut self,
+        configure: impl FnOnce(SessionSkillOptions) -> SessionSkillOptions,
+    ) -> Self {
+        self.skills = configure(self.skills);
+        self
+    }
+
+    /// Update the mcp option group.
+    pub fn with_mcp(
+        mut self,
+        configure: impl FnOnce(SessionMcpOptions) -> SessionMcpOptions,
+    ) -> Self {
+        self.mcp = configure(self.mcp);
+        self
+    }
+
+    /// Override the default configuration directory location.
+    pub fn with_config_directory(mut self, directory: impl Into<PathBuf>) -> Self {
+        self.config_directory = Some(directory.into());
+        self
+    }
+
+    /// Enables runtime discovery of supported configuration. Explicitly supplied
+    /// configuration takes precedence; explicit feature roots remain independent.
+    pub fn with_enable_config_discovery(mut self, enable: bool) -> Self {
+        self.enable_config_discovery = Some(enable);
+        self
+    }
+
+    /// Set [`Self::session_lifecycle_mode`] for this new session.
+    pub fn with_session_lifecycle_mode(mut self, mode: SessionLifecycleMode) -> Self {
+        self.session_lifecycle_mode = Some(mode);
+        self
+    }
+
+    /// Select extension sources without enabling extensions. Requires a supporting runtime.
+    pub fn with_extension_sources(mut self, sources: ExtensionSources) -> Self {
+        self.extension_sources = Some(sources);
+        self
+    }
+
+    /// Add exact entry modules without enabling extensions or granting trust.
+    pub fn with_extension_paths(mut self, paths: Vec<PathBuf>) -> Self {
+        self.extension_paths = Some(paths);
+        self
+    }
+
+    /// Update the filesystem option group.
+    pub fn with_filesystem(
+        mut self,
+        configure: impl FnOnce(CreateSessionFilesystemOptions) -> CreateSessionFilesystemOptions,
+    ) -> Self {
+        self.filesystem = configure(self.filesystem);
+        self
+    }
+
+    /// Update the state option group.
+    pub fn with_state(
+        mut self,
+        configure: impl FnOnce(SessionStateOptions) -> SessionStateOptions,
+    ) -> Self {
+        self.state = configure(self.state);
+        self
+    }
+
+    /// Update the instructions option group.
+    pub fn with_instructions(
+        mut self,
+        configure: impl FnOnce(CreateSessionInstructionOptions) -> CreateSessionInstructionOptions,
+    ) -> Self {
+        self.instructions = configure(self.instructions);
+        self
+    }
+
+    /// Update the hooks option group.
+    pub fn with_hooks(
+        mut self,
+        configure: impl FnOnce(SessionHookOptions) -> SessionHookOptions,
+    ) -> Self {
+        self.hooks = configure(self.hooks);
+        self
+    }
+
+    /// Update the git option group.
+    pub fn with_git(
+        mut self,
+        configure: impl FnOnce(SessionGitOptions) -> SessionGitOptions,
+    ) -> Self {
+        self.git = configure(self.git);
+        self
+    }
+
+    /// Update the github option group.
+    pub fn with_github(
+        mut self,
+        configure: impl FnOnce(SessionGitHubOptions) -> SessionGitHubOptions,
+    ) -> Self {
+        self.github = configure(self.github);
+        self
+    }
+
+    /// Update the plugins option group.
+    pub fn with_plugins(
+        mut self,
+        configure: impl FnOnce(SessionPluginOptions) -> SessionPluginOptions,
+    ) -> Self {
+        self.plugins = configure(self.plugins);
+        self
+    }
+
+    /// Update the permissions option group.
+    pub fn with_permissions(
+        mut self,
+        configure: impl FnOnce(SessionPermissionOptions) -> SessionPermissionOptions,
+    ) -> Self {
+        self.permissions = configure(self.permissions);
+        self
+    }
+
+    /// Update the execution option group.
+    pub fn with_execution(
+        mut self,
+        configure: impl FnOnce(SessionExecutionOptions) -> SessionExecutionOptions,
+    ) -> Self {
+        self.execution = configure(self.execution);
+        self
+    }
+
+    /// Update the experiments option group.
+    pub fn with_experiments(
+        mut self,
+        configure: impl FnOnce(SessionExperimentOptions) -> SessionExperimentOptions,
+    ) -> Self {
+        self.experiments = configure(self.experiments);
+        self
+    }
+}
+///
+/// See [`CreateSessionOptions`] for the construction patterns (chained `with_*`
+/// builder vs. direct field assignment for `Option<T>` pass-through) and
+/// the note on snake_case vs. camelCase field naming. This config is not
+/// itself serializable — call `ResumeSessionOptions::into_wire`
+/// (crate-private) to produce the wire payload.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct ResumeSessionOptions {
+    /// ID of the session to resume.
+    pub session_id: SessionId,
+    /// Model to use for this session (e.g. `"gpt-5.4"`, `"claude-sonnet-4"`).
+    /// Can change the model when resuming.
+    pub model: Option<String>,
+    /// Application name sent as User-Agent context.
+    pub client_name: Option<String>,
+    /// Re-supply the system message so the agent retains workspace context
+    /// across CLI process restarts.
+    pub system_message: Option<SystemMessageConfig>,
+    /// Updates session-scoped MCP diagnostics. Leave this unset on a resident
+    /// resume to preserve the current diagnostic level.
+    pub diagnostics: Option<DiagnosticsConfiguration>,
+    /// Must be omitted on resident resume unless it equals the active startup
+    /// lifecycle diagnostics configuration.
+    pub(crate) lifecycle_diagnostics: Option<LifecycleDiagnosticsConfiguration>,
+    /// Per-session working directory on resume.
+    pub working_directory: Option<PathBuf>,
+    remote_session: Option<crate::rpc::RemoteSessionMode>,
+    /// When `true`, the runtime does not emit the `session.resume` event for
+    /// this resume. Useful for reconnecting to a session without triggering
+    /// resume-related side effects. Most callers should leave this unset
+    /// (the default, same as `false`) to receive the resume notification.
+    /// Sent directly as `suppressResumeEvent`.
+    pub suppress_resume_event: Option<bool>,
+    /// When `true`, instructs the runtime to continue any tool calls or
+    /// permission requests that were pending when the previous connection
+    /// was dropped. To hand off a session from one process to another, end
+    /// the first client with [`Client::stop`] before resuming the session
+    /// elsewhere. [`Client::force_stop`] does not wait for the runtime to
+    /// save the session, so when it terminates a runtime the client started,
+    /// pending work can be lost.
+    /// When omitted or `false` (the default), work still pending on resume
+    /// is treated as interrupted; completed tool results already recorded by
+    /// the runtime are preserved.
+    ///
+    /// When `true`, pending permission requests and external tool calls wait for
+    /// caller-supplied results via the corresponding low-level RPC methods. Resuming
+    /// does not re-emit restored permission requests or re-invoke permission handlers
+    /// or already-dispatched external tool callbacks.
+    /// If a pending call was recorded as SDK-handler-backed and resume registers a
+    /// handler for that tool, the abandoned callback is interrupted, never replayed.
+    /// Handlerless calls remain pending. To supply an abandoned callback's result
+    /// manually, resume without a handler for it. Older requests without recorded
+    /// callback ownership also remain pending.
+    ///
+    /// [`Client::stop`]: crate::Client::stop
+    /// [`Client::force_stop`]: crate::Client::force_stop
+    pub continue_pending_work: Option<bool>,
+    /// Permit recovery of a damaged transcript on resume. Defaults to `true`
+    /// in all modes when unset. Set `false` to reject recovery.
+    pub allow_transcript_recovery: Option<bool>,
+    /// System-message transform. See [`CreateSessionOptions::system_message_transform`].
+    pub system_message_transform: Option<Arc<dyn SystemMessageTransform>>,
+    /// Inference options for this session.
+    pub inference: SessionInferenceOptions,
+    /// Policy options for this session.
+    pub policy: SessionPolicyOptions,
+    /// Events options for this session.
+    pub events: SessionEventOptions,
+    /// Interaction options for this session.
+    pub interaction: SessionInteractionOptions,
+    /// Tools options for this session.
+    pub tools: SessionToolOptions,
+    /// Canvases options for this session.
+    pub canvases: ResumeSessionCanvasOptions,
+    /// Extensions options for this session.
+    pub extensions: SessionExtensionOptions,
+    /// Agents options for this session.
+    pub agents: SessionAgentOptions,
+    /// Skills options for this session.
+    pub skills: SessionSkillOptions,
+    /// Mcp options for this session.
+    pub mcp: SessionMcpOptions,
+    /// Override the default configuration directory location.
+    pub config_directory: Option<PathBuf>,
+    /// Enables runtime discovery of supported configuration. Explicitly supplied
+    /// configuration takes precedence; explicit feature roots remain independent.
+    pub enable_config_discovery: Option<bool>,
+    /// Controls local session end hooks on cold resume.
+    /// Interactive defers them to shutdown; per-turn runs them after each turn.
+    /// Omission inherits the host default, which is interactive for SDK-owned hosts.
+    /// Ignored for resident and cloud sessions. Not persisted.
+    pub session_lifecycle_mode: Option<SessionLifecycleMode>,
+    /// Must match a loaded session's overrides; cold omission restores defaults.
+    pub extension_sources: Option<ExtensionSources>,
+    /// Replaces host-trusted standalone entries. Omission or an empty list removes them.
+    /// Discovered entries and filesystem aliases are unsupported; exact discovered overlaps fail per entry.
+    pub extension_paths: Option<Vec<PathBuf>>,
+    /// State options for this session.
+    pub state: SessionStateOptions,
+    /// Instructions options for this session.
+    pub instructions: SessionInstructionOptions,
+    /// Hooks options for this session.
+    pub hooks: SessionHookOptions,
+    /// Git options for this session.
+    pub git: SessionGitOptions,
+    /// GitHub options for this session.
+    pub github: SessionGitHubOptions,
+    /// Plugins options for this session.
+    pub plugins: SessionPluginOptions,
+    /// Permissions options for this session.
+    pub permissions: SessionPermissionOptions,
+    /// Filesystem options for this session.
+    pub filesystem: SessionFilesystemOptions,
+    /// Execution options for this session.
+    pub execution: SessionExecutionOptions,
+    /// Experiments options for this session.
+    pub experiments: SessionExperimentOptions,
+}
+
+impl std::fmt::Debug for ResumeSessionOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResumeSessionOptions")
+            .finish_non_exhaustive()
+    }
+}
+
+impl ResumeSessionOptions {
+    pub(crate) fn validate_auto_mode_recovery(&self) -> Result<(), crate::Error> {
+        self.interaction.validate_auto_mode_recovery()
+    }
+
+    /// Consume this config to produce the [`SessionResumeWire`] payload
+    /// for `session.resume` and a [`SessionOptionsRuntime`] bundle holding
+    /// the runtime-only fields (handlers, transforms, providers).
+    ///
+    /// See [`CreateSessionOptions::into_wire`] for the design rationale.
+    ///
+    /// [`SessionResumeWire`]: crate::wire::SessionResumeWire
+    pub(crate) fn into_wire(
+        self,
+    ) -> Result<(crate::wire::SessionResumeWire, SessionOptionsRuntime), crate::Error> {
+        self.validate_auto_mode_recovery()?;
+        let (github, github_token_provider) = self.github.into_wire()?;
+        let (tools, tool_handlers) = self.tools.into_wire()?;
+        let interaction = self.interaction.to_wire();
+        let (inference, bearer_token_providers) = self.inference.into_wire();
+
+        let wire = crate::wire::SessionResumeWire {
+            session_id: self.session_id,
+            model: self.model,
+            client_name: self.client_name,
+            system_message: self.system_message,
+            diagnostics: self.diagnostics,
+            lifecycle_diagnostics: self.lifecycle_diagnostics,
+            working_directory: self.working_directory,
+            remote_session: self.remote_session,
+            suppress_resume_event: self.suppress_resume_event,
+            continue_pending_work: self.continue_pending_work,
+            allow_transcript_recovery: self.allow_transcript_recovery,
+            inference,
+            policy: crate::wire::SessionPolicyWire {
+                allowed_models: self.policy.allowed_models,
+                excluded_managed_settings: self.policy.excluded_managed_settings,
+                enforce_managed_model_defaults: self.policy.enforce_managed_model_defaults,
+                managed_settings: self.policy.managed_settings,
+            },
+            events: crate::wire::SessionEventWire {
+                streaming: self.events.streaming,
+                include_sub_agent_streaming_events: self.events.include_sub_agent_streaming_events,
+            },
+            interaction,
+            tools,
+            canvases: crate::wire::SessionResumeCanvasWire {
+                definitions: self.canvases.definitions,
+                open: self.canvases.open,
+                request_renderer: self.canvases.request_renderer,
+                provider: self.canvases.provider,
+            },
+            extensions: crate::wire::SessionExtensionWire {
+                enabled: self.extensions.enabled,
+                sdk_path: self.extensions.sdk_path,
+                identity: self.extensions.identity,
+            },
+            agents: crate::wire::SessionAgentWire {
+                excluded_builtin_agents: self.agents.excluded_builtin_agents,
+                included_builtin_agents: self.agents.included_builtin_agents,
+                directories: self.agents.directories,
+                definitions: self.agents.definitions,
+                local_discovery_only: self.agents.local_discovery_only,
+                default: self.agents.default,
+                selected: self.agents.selected,
+            },
+            mcp: crate::wire::SessionMcpWire {
+                oauth_token_storage: self.mcp.oauth_token_storage,
+                servers: self.mcp.servers,
+                auth_client_id_metadata_url: self.mcp.auth_client_id_metadata_url,
+                env_value_mode: "direct",
+                enable_apps: self.mcp.enable_apps.unwrap_or(false),
+                disabled_servers: self.mcp.disabled_servers,
+            },
+            state: crate::wire::SessionStateWire {
+                embedding_cache_storage: self.state.embedding_cache_storage,
+                skip_embedding_retrieval: self.state.skip_embedding_retrieval,
+                enable_cross_session_store: self.state.enable_cross_session_store,
+                has_memory_store: self.state.memory_store.is_some().then_some(true),
+                infinite_sessions: self.state.infinite_sessions,
+                memory: self.state.memory,
+            },
+            config_directory: self.config_directory,
+            enable_config_discovery: self.enable_config_discovery,
+            session_lifecycle_mode: self.session_lifecycle_mode,
+            extension_sources: self.extension_sources,
+            extension_paths: self.extension_paths,
+            instructions: crate::wire::SessionResumeInstructionWire {
+                organization_text: self.instructions.organization_text,
+                on_demand_discovery: self.instructions.on_demand_discovery,
+                directories: self.instructions.directories,
+            },
+            hooks: crate::wire::SessionHookWire {
+                enable_repository_hooks: self.hooks.enable_repository_hooks,
+                enable_host_hooks: self.hooks.enable_host_hooks,
+                has_handlers: self.hooks.handlers.is_some(),
+                directories: self.hooks.directories,
+            },
+            git: crate::wire::SessionGitWire {
+                enable_host_git_operations: self.git.enable_host_git_operations,
+            },
+            skills: crate::wire::SessionSkillWire {
+                enabled: self.skills.enabled,
+                has_provider: self.skills.provider.is_some().then_some(true),
+                directories: self.skills.directories,
+                disabled_skills: self.skills.disabled_skills,
+            },
+            permissions: crate::wire::SessionPermissionWire {
+                request: self.permissions.on_request.is_some() || self.permissions.policy.is_some(),
+                sandbox: self.permissions.sandbox,
+                mode: self.permissions.mode,
+            },
+            github,
+            plugins: crate::wire::SessionPluginWire {
+                directories: self.plugins.directories,
+            },
+            filesystem: crate::wire::SessionResumeFilesystemWire {
+                track_file_changes: self.filesystem.track_file_changes,
+                additional_directories: self.filesystem.additional_directories,
+            },
+            execution: crate::wire::SessionExecutionWire {
+                limits: self.execution.limits,
+                max_tool_turns: self.execution.max_tool_turns,
+                autopilot: self.execution.autopilot,
+            },
+            experiments: crate::wire::SessionExperimentWire {
+                flags: self.experiments.flags,
+                assignments: self.experiments.assignments,
+                enable_experimental_mode: self.experiments.enable_experimental_mode,
+            },
+        };
+
+        let runtime = SessionOptionsRuntime {
+            permission_handler: self.permissions.on_request,
+            permission_policy: self.permissions.policy,
+            elicitation_handler: self.interaction.on_elicitation_request,
+            mcp_auth_handler: self.mcp.on_auth_request,
+            user_input_handler: self.interaction.on_user_input_request,
+            exit_plan_mode_handler: self.interaction.on_exit_plan_mode_request,
+            auto_mode_switch_handler: self.interaction.on_auto_mode_switch_request,
+            shell_authentication_handler: self.interaction.on_shell_authentication_request,
+            hooks_handler: self.hooks.handlers,
+            system_message_transform: self.system_message_transform,
+            tool_handlers,
+            canvas_handler: self.canvases.handler,
+            session_fs_provider: self.state.session_fs_provider,
+            skill_provider: self.skills.provider,
+            memory_store: self.state.memory_store,
+            bearer_token_providers,
+            github_token_provider,
+            commands: self.interaction.commands,
+        };
+
+        Ok((wire, runtime))
+    }
+
+    /// Construct a `ResumeSessionOptions` with the given session ID and all
+    /// other fields left unset. Combine with `.with_*` builders or struct
+    /// update syntax (`..ResumeSessionOptions::new(id)`) to populate the
+    /// fields you need.
+    pub fn new(session_id: SessionId) -> Self {
+        Self {
+            session_id,
+            model: None,
+            client_name: None,
+            system_message: None,
+            diagnostics: None,
+            lifecycle_diagnostics: None,
+            working_directory: None,
+            remote_session: None,
+            suppress_resume_event: None,
+            continue_pending_work: None,
+            allow_transcript_recovery: None,
+            system_message_transform: None,
+            inference: Default::default(),
+            policy: Default::default(),
+            events: Default::default(),
+            interaction: Default::default(),
+            tools: Default::default(),
+            canvases: Default::default(),
+            extensions: Default::default(),
+            agents: Default::default(),
+            skills: Default::default(),
+            mcp: Default::default(),
+            config_directory: None,
+            enable_config_discovery: None,
+            session_lifecycle_mode: None,
+            extension_sources: None,
+            extension_paths: None,
+            state: Default::default(),
+            instructions: Default::default(),
+            hooks: Default::default(),
+            git: Default::default(),
+            github: Default::default(),
+            plugins: Default::default(),
+            permissions: Default::default(),
+            filesystem: Default::default(),
+            execution: Default::default(),
+            experiments: Default::default(),
+        }
+    }
+
+    /// Install a [`SystemMessageTransform`].
+    pub fn with_system_message_transform(
+        mut self,
+        transform: Arc<dyn SystemMessageTransform>,
+    ) -> Self {
+        self.system_message_transform = Some(transform);
+        self
+    }
+
+    /// Set the model identifier to switch to on resume (e.g. `"claude-sonnet-4"`).
+    pub fn with_model(mut self, model: impl Into<String>) -> Self {
+        self.model = Some(model.into());
+        self
+    }
+
+    /// Set the application name sent as `User-Agent` context.
+    pub fn with_client_name(mut self, name: impl Into<String>) -> Self {
+        self.client_name = Some(name.into());
+        self
+    }
+
+    /// Re-supply the system message so the agent retains workspace context
+    /// across CLI process restarts.
+    pub fn with_system_message(mut self, system_message: SystemMessageConfig) -> Self {
+        self.system_message = Some(system_message);
+        self
+    }
+
+    /// Set the session-scoped MCP diagnostic level on resume.
+    pub fn with_diagnostics(mut self, diagnostics: DiagnosticsConfiguration) -> Self {
+        self.diagnostics = Some(diagnostics);
+        self
+    }
+
+    /// Set the per-session working directory on resume.
+    pub fn with_working_directory(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.working_directory = Some(dir.into());
+        self
+    }
+
+    /// Set per-session remote behavior on resume.
+    #[deprecated(
+        note = "Legacy v1 remote-control compatibility is temporary and may be removed in a future release"
+    )]
+    pub fn with_remote_session(mut self, mode: crate::rpc::RemoteSessionMode) -> Self {
+        self.remote_session = Some(mode);
+        self
+    }
+
+    /// Skip the `session.resume` event for this resume when `suppress` is
+    /// `true`. See [`Self::suppress_resume_event`].
     pub fn with_suppress_resume_event(mut self, suppress: bool) -> Self {
         self.suppress_resume_event = Some(suppress);
         self
@@ -4355,65 +5440,232 @@ impl ResumeSessionConfig {
 
     /// When `true`, instructs the runtime to continue any tool calls or
     /// permission requests that were pending when the previous connection
-    /// was dropped. Use this together with
-    /// [`Client::force_stop`](crate::Client::force_stop) to hand off a
-    /// session from one process to another without losing in-flight work.
+    /// was dropped. To hand off a session from one process to another, end
+    /// the first client with [`Client::stop`](crate::Client::stop), not
+    /// [`Client::force_stop`](crate::Client::force_stop), which can lose
+    /// pending work the runtime has not saved yet.
+    /// When `false` (the default), pending work is treated as interrupted on
+    /// resume; already-recorded tool results are preserved.
+    ///
+    /// See [`Self::continue_pending_work`] for pending-request recovery requirements.
     pub fn with_continue_pending_work(mut self, continue_pending: bool) -> Self {
         self.continue_pending_work = Some(continue_pending);
         self
     }
 
-    /// Set [`Self::skip_custom_instructions`].
-    pub fn with_skip_custom_instructions(mut self, value: bool) -> Self {
-        self.skip_custom_instructions = Some(value);
+    /// Set [`Self::allow_transcript_recovery`].
+    pub fn with_allow_transcript_recovery(mut self, allow: bool) -> Self {
+        self.allow_transcript_recovery = Some(allow);
+        self
+    }
+    /// Update the inference option group.
+    pub fn with_inference(
+        mut self,
+        configure: impl FnOnce(SessionInferenceOptions) -> SessionInferenceOptions,
+    ) -> Self {
+        self.inference = configure(self.inference);
         self
     }
 
-    /// Set [`Self::custom_agents_local_only`].
-    pub fn with_custom_agents_local_only(mut self, value: bool) -> Self {
-        self.custom_agents_local_only = Some(value);
+    /// Update the policy option group.
+    pub fn with_policy(
+        mut self,
+        configure: impl FnOnce(SessionPolicyOptions) -> SessionPolicyOptions,
+    ) -> Self {
+        self.policy = configure(self.policy);
         self
     }
 
-    /// Set [`enable_experimental_mode`](Self::enable_experimental_mode).
-    pub fn with_enable_experimental_mode(mut self, enable_experimental_mode: bool) -> Self {
-        self.enable_experimental_mode = Some(enable_experimental_mode);
+    /// Update the events option group.
+    pub fn with_events(
+        mut self,
+        configure: impl FnOnce(SessionEventOptions) -> SessionEventOptions,
+    ) -> Self {
+        self.events = configure(self.events);
         self
     }
 
-    /// Set [`Self::coauthor_enabled`].
-    pub fn with_coauthor_enabled(mut self, value: bool) -> Self {
-        self.coauthor_enabled = Some(value);
+    /// Update the interaction option group.
+    pub fn with_interaction(
+        mut self,
+        configure: impl FnOnce(SessionInteractionOptions) -> SessionInteractionOptions,
+    ) -> Self {
+        self.interaction = configure(self.interaction);
         self
     }
 
-    /// Set [`Self::manage_schedule_enabled`].
-    pub fn with_manage_schedule_enabled(mut self, value: bool) -> Self {
-        self.manage_schedule_enabled = Some(value);
+    /// Update the tools option group.
+    pub fn with_tools(
+        mut self,
+        configure: impl FnOnce(SessionToolOptions) -> SessionToolOptions,
+    ) -> Self {
+        self.tools = configure(self.tools);
         self
     }
 
-    /// Inject ExP assignment ("flight") data on resume. See
-    /// [`SessionConfig::with_exp_assignments`]. Re-supply the assignments on
-    /// resume so the runtime re-applies them after a CLI process restart.
-    #[doc(hidden)]
-    pub fn with_exp_assignments(mut self, assignments: CopilotExpAssignmentResponse) -> Self {
-        self.exp_assignments = Some(assignments);
+    /// Update the canvases option group.
+    pub fn with_canvases(
+        mut self,
+        configure: impl FnOnce(ResumeSessionCanvasOptions) -> ResumeSessionCanvasOptions,
+    ) -> Self {
+        self.canvases = configure(self.canvases);
         self
     }
 
-    /// Opt the runtime into self-fetching enterprise managed settings on resume.
-    /// See [`SessionConfig::with_enable_managed_settings`].
-    pub fn with_enable_managed_settings(mut self, enabled: bool) -> Self {
-        self.enable_managed_settings = Some(enabled);
+    /// Update the extensions option group.
+    pub fn with_extensions(
+        mut self,
+        configure: impl FnOnce(SessionExtensionOptions) -> SessionExtensionOptions,
+    ) -> Self {
+        self.extensions = configure(self.extensions);
         self
     }
 
-    /// Inject a managed-settings layer (currently permission rules) on resume.
-    /// See [`SessionConfig::with_managed_settings`]. Must be re-supplied on
-    /// resume; omitting it clears the previously injected layer.
-    pub fn with_managed_settings(mut self, managed_settings: ManagedSettings) -> Self {
-        self.managed_settings = Some(managed_settings);
+    /// Update the agents option group.
+    pub fn with_agents(
+        mut self,
+        configure: impl FnOnce(SessionAgentOptions) -> SessionAgentOptions,
+    ) -> Self {
+        self.agents = configure(self.agents);
+        self
+    }
+
+    /// Update the skills option group.
+    pub fn with_skills(
+        mut self,
+        configure: impl FnOnce(SessionSkillOptions) -> SessionSkillOptions,
+    ) -> Self {
+        self.skills = configure(self.skills);
+        self
+    }
+
+    /// Update the mcp option group.
+    pub fn with_mcp(
+        mut self,
+        configure: impl FnOnce(SessionMcpOptions) -> SessionMcpOptions,
+    ) -> Self {
+        self.mcp = configure(self.mcp);
+        self
+    }
+
+    /// Override the default configuration directory location.
+    pub fn with_config_directory(mut self, directory: impl Into<PathBuf>) -> Self {
+        self.config_directory = Some(directory.into());
+        self
+    }
+
+    /// Enables runtime discovery of supported configuration. Explicitly supplied
+    /// configuration takes precedence; explicit feature roots remain independent.
+    pub fn with_enable_config_discovery(mut self, enable: bool) -> Self {
+        self.enable_config_discovery = Some(enable);
+        self
+    }
+
+    /// Set [`Self::session_lifecycle_mode`] for a cold resume.
+    pub fn with_session_lifecycle_mode(mut self, mode: SessionLifecycleMode) -> Self {
+        self.session_lifecycle_mode = Some(mode);
+        self
+    }
+
+    /// Select sources without enabling extensions. Warm resumes must match.
+    pub fn with_extension_sources(mut self, sources: ExtensionSources) -> Self {
+        self.extension_sources = Some(sources);
+        self
+    }
+
+    /// Replace exact entry modules, resolving relative paths against the resume working directory.
+    pub fn with_extension_paths(mut self, paths: Vec<PathBuf>) -> Self {
+        self.extension_paths = Some(paths);
+        self
+    }
+
+    /// Update the state option group.
+    pub fn with_state(
+        mut self,
+        configure: impl FnOnce(SessionStateOptions) -> SessionStateOptions,
+    ) -> Self {
+        self.state = configure(self.state);
+        self
+    }
+
+    /// Update the instructions option group.
+    pub fn with_instructions(
+        mut self,
+        configure: impl FnOnce(SessionInstructionOptions) -> SessionInstructionOptions,
+    ) -> Self {
+        self.instructions = configure(self.instructions);
+        self
+    }
+
+    /// Update the hooks option group.
+    pub fn with_hooks(
+        mut self,
+        configure: impl FnOnce(SessionHookOptions) -> SessionHookOptions,
+    ) -> Self {
+        self.hooks = configure(self.hooks);
+        self
+    }
+
+    /// Update the git option group.
+    pub fn with_git(
+        mut self,
+        configure: impl FnOnce(SessionGitOptions) -> SessionGitOptions,
+    ) -> Self {
+        self.git = configure(self.git);
+        self
+    }
+
+    /// Update the github option group.
+    pub fn with_github(
+        mut self,
+        configure: impl FnOnce(SessionGitHubOptions) -> SessionGitHubOptions,
+    ) -> Self {
+        self.github = configure(self.github);
+        self
+    }
+
+    /// Update the plugins option group.
+    pub fn with_plugins(
+        mut self,
+        configure: impl FnOnce(SessionPluginOptions) -> SessionPluginOptions,
+    ) -> Self {
+        self.plugins = configure(self.plugins);
+        self
+    }
+
+    /// Update the permissions option group.
+    pub fn with_permissions(
+        mut self,
+        configure: impl FnOnce(SessionPermissionOptions) -> SessionPermissionOptions,
+    ) -> Self {
+        self.permissions = configure(self.permissions);
+        self
+    }
+
+    /// Update the filesystem option group.
+    pub fn with_filesystem(
+        mut self,
+        configure: impl FnOnce(SessionFilesystemOptions) -> SessionFilesystemOptions,
+    ) -> Self {
+        self.filesystem = configure(self.filesystem);
+        self
+    }
+
+    /// Update the execution option group.
+    pub fn with_execution(
+        mut self,
+        configure: impl FnOnce(SessionExecutionOptions) -> SessionExecutionOptions,
+    ) -> Self {
+        self.execution = configure(self.execution);
+        self
+    }
+
+    /// Update the experiments option group.
+    pub fn with_experiments(
+        mut self,
+        configure: impl FnOnce(SessionExperimentOptions) -> SessionExperimentOptions,
+    ) -> Self {
+        self.experiments = configure(self.experiments);
         self
     }
 }
@@ -4498,6 +5750,21 @@ pub struct CreateSessionResult {
     /// Capabilities negotiated with the CLI for this session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<SessionCapabilities>,
+    /// Outcome of the requested [`SessionPermissionOptions::mode`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode_result: Option<PermissionsSetModeResult>,
+}
+
+/// Details of transcript repair planned during resume.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptRecovery {
+    /// Planned backup path; the backup is written on the next append.
+    pub planned_backup_path: String,
+    /// One-based physical line numbers removed from the transcript.
+    pub invalid_line_numbers: Vec<u32>,
+    /// Whether a valid session.start event was moved to the beginning.
+    pub session_start_moved: bool,
 }
 
 /// Response from `session.resume`.
@@ -4523,6 +5790,15 @@ pub(crate) struct ResumeSessionResult {
         skip_serializing_if = "Option::is_none"
     )]
     pub open_canvases: Option<Vec<OpenCanvasInstance>>,
+    /// Recovery performed in memory while loading the session.
+    #[serde(default)]
+    pub transcript_recovery: Option<TranscriptRecovery>,
+    /// Outcome of the requested [`SessionPermissionOptions::mode`].
+    #[serde(default)]
+    pub permission_mode_result: Option<PermissionsSetModeResult>,
+    /// Whether the runtime rebuilt the session from its persisted events.
+    #[serde(default)]
+    pub created_from_events: Option<bool>,
 }
 
 /// Severity level for [`Session::log`](crate::session::Session::log) messages.
@@ -4587,6 +5863,42 @@ pub struct SetModelOptions {
     /// fields set on the override are applied; the rest fall back to the
     /// runtime-resolved values for the model.
     pub model_capabilities: Option<crate::generated::api_types::ModelCapabilitiesOverride>,
+    /// Auto routing preference to stage atomically with selecting the `auto`
+    /// model.
+    ///
+    /// Leave as `None` to leave the current preference alone. The runtime
+    /// rejects this option when the model is anything other than `auto`; use
+    /// [`Session::set_auto_tier`](crate::session::Session::set_auto_tier) to
+    /// change the preference without changing the selected model.
+    ///
+    /// For Copilot Fusion, prefer [`AutoTierPreference::Fusion`]. The
+    /// `balance`, `hydrafusion` and `hydrafusion-max` identifiers it replaces
+    /// remain accepted but are deprecated.
+    pub auto_tier: Option<AutoTierPreference>,
+}
+
+/// Auto routing preference requested alongside a model switch.
+///
+/// **Experimental.** Part of an experimental Auto routing surface and may change
+/// or be removed in a future release.
+///
+/// This is a three-state choice. Leaving [`SetModelOptions::auto_tier`] as
+/// `None` leaves the current preference alone, which is different from
+/// [`AutoTierPreference::Reset`], which actively resets it.
+///
+/// New ways to choose a preference can be added as variants, so a `match` on
+/// this enum needs a wildcard arm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AutoTierPreference {
+    /// Route using a specific tier.
+    Tier(AutoTier),
+    /// Return to the provider's default Auto routing.
+    Reset,
+    /// Route using a Copilot Fusion tier, matching the CLI's `--fusion-tier`.
+    /// Valid when the model is `fusion` or `auto`; the runtime resolves the
+    /// tier to the Auto routing preference it stands for.
+    Fusion(FusionTier),
 }
 
 impl SetModelOptions {
@@ -4614,6 +5926,26 @@ impl SetModelOptions {
         caps: crate::generated::api_types::ModelCapabilitiesOverride,
     ) -> Self {
         self.model_capabilities = Some(caps);
+        self
+    }
+
+    /// Set [`auto_tier`](Self::auto_tier) to a specific routing tier.
+    pub fn with_auto_tier(mut self, tier: AutoTier) -> Self {
+        self.auto_tier = Some(AutoTierPreference::Tier(tier));
+        self
+    }
+
+    /// Set [`auto_tier`](Self::auto_tier) to return to the provider's default
+    /// Auto routing.
+    pub fn with_reset_auto_tier(mut self) -> Self {
+        self.auto_tier = Some(AutoTierPreference::Reset);
+        self
+    }
+
+    /// Set [`auto_tier`](Self::auto_tier) to a Copilot Fusion tier, matching
+    /// the CLI's `--fusion-tier`.
+    pub fn with_fusion_tier(mut self, tier: FusionTier) -> Self {
+        self.auto_tier = Some(AutoTierPreference::Fusion(tier));
         self
     }
 }
@@ -4780,6 +6112,25 @@ pub enum Attachment {
         #[serde(skip_serializing_if = "Option::is_none")]
         display_name: Option<String>,
     },
+    /// Context captured from an extension-owned canvas.
+    #[serde(rename = "extension_context")]
+    ExtensionContext {
+        /// ISO 8601 timestamp when the context was captured.
+        captured_at: String,
+        /// Extension that owns the canvas.
+        extension_id: String,
+        /// Canvas declaration identifier when the context is bound to a canvas.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        canvas_id: Option<String>,
+        /// Open canvas instance identifier when the context is bound to a canvas.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        instance_id: Option<String>,
+        /// Human-readable context title.
+        title: String,
+        /// Extension-defined structured context payload.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        payload: Option<Value>,
+    },
     /// A reference to a GitHub issue, PR, or discussion.
     #[serde(rename = "github_reference")]
     GitHubReference {
@@ -4924,7 +6275,8 @@ impl Attachment {
             | Self::GitHubTreeComparison { .. }
             | Self::GitHubUrl { .. }
             | Self::GitHubFile { .. }
-            | Self::GitHubSnippet { .. } => None,
+            | Self::GitHubSnippet { .. }
+            | Self::ExtensionContext { .. } => None,
         }
     }
 
@@ -4939,11 +6291,22 @@ impl Attachment {
         }
 
         match self {
-            Self::GitHubReference { number, title, .. } => Some(if title.trim().is_empty() {
-                format!("#{}", number)
-            } else {
-                title.trim().to_string()
-            }),
+            Self::GitHubReference { number, title, .. } => {
+                let title = title.trim();
+                Some(if title.is_empty() {
+                    format!("#{}", number)
+                } else {
+                    title.to_owned()
+                })
+            }
+            Self::ExtensionContext { title, .. } => {
+                let title = title.trim();
+                if title.is_empty() {
+                    self.derived_display_name()
+                } else {
+                    Some(title.to_owned())
+                }
+            }
             _ => self.derived_display_name(),
         }
     }
@@ -4976,7 +6339,8 @@ impl Attachment {
             | Self::GitHubTreeComparison { .. }
             | Self::GitHubUrl { .. }
             | Self::GitHubFile { .. }
-            | Self::GitHubSnippet { .. } => {}
+            | Self::GitHubSnippet { .. }
+            | Self::ExtensionContext { .. } => {}
         }
     }
 
@@ -4996,7 +6360,8 @@ impl Attachment {
             | Self::GitHubTreeComparison { .. }
             | Self::GitHubUrl { .. }
             | Self::GitHubFile { .. }
-            | Self::GitHubSnippet { .. } => None,
+            | Self::GitHubSnippet { .. }
+            | Self::ExtensionContext { .. } => None,
         }
     }
 }
@@ -5019,6 +6384,67 @@ fn attachment_name_from_path(path: &Path) -> String {
 pub fn ensure_attachment_display_names(attachments: &mut [Attachment]) {
     for attachment in attachments {
         attachment.ensure_display_name();
+    }
+}
+
+/// Provenance of a message sent through `session.send`.
+///
+/// Source is independent of delivery mode. Leaving [`MessageOptions::source`]
+/// unset omits the field and preserves the runtime's default for user messages.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MessageSource {
+    /// A message from a human user.
+    User,
+    /// An automated message from the integrating application.
+    System,
+    /// A message from the agent with this opaque sender ID.
+    Agent(String),
+    /// A turn sent on behalf of the automation with this opaque ID, such as a
+    /// recurring check-in the user configured. The turn defines the session's
+    /// task like a user message but carries no human authority. The ID must not
+    /// be empty: the runtime does not treat `automation-` alone as an
+    /// automation turn.
+    Automation(String),
+}
+
+impl std::fmt::Display for MessageSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::User => f.write_str("user"),
+            Self::System => f.write_str("system"),
+            Self::Agent(id) => write!(f, "agent-{id}"),
+            Self::Automation(id) => write!(f, "automation-{id}"),
+        }
+    }
+}
+
+impl Serialize for MessageSource {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for MessageSource {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        match value.as_str() {
+            "user" => Ok(Self::User),
+            "system" => Ok(Self::System),
+            value => value
+                .strip_prefix("agent-")
+                .map(|id| Self::Agent(id.to_owned()))
+                .or_else(|| {
+                    value
+                        .strip_prefix("automation-")
+                        .map(|id| Self::Automation(id.to_owned()))
+                })
+                .ok_or_else(|| {
+                    serde::de::Error::custom(
+                        "expected user, system, agent-<id>, or automation-<id>",
+                    )
+                }),
+        }
     }
 }
 
@@ -5067,8 +6493,8 @@ pub enum AgentMode {
 /// so:
 ///
 /// ```no_run
-/// # use github_copilot_sdk::session::Session;
-/// # async fn run(session: Session) -> Result<(), github_copilot_sdk::Error> {
+/// # use copilot_sdk::session::Session;
+/// # async fn run(session: Session) -> Result<(), copilot_sdk::Error> {
 /// session.send("hello").await?;
 /// # Ok(()) }
 /// ```
@@ -5076,17 +6502,23 @@ pub enum AgentMode {
 /// is equivalent to:
 ///
 /// ```no_run
-/// # use github_copilot_sdk::session::Session;
-/// # use github_copilot_sdk::types::MessageOptions;
-/// # async fn run(session: Session) -> Result<(), github_copilot_sdk::Error> {
+/// # use copilot_sdk::session::Session;
+/// # use copilot_sdk::types::MessageOptions;
+/// # async fn run(session: Session) -> Result<(), copilot_sdk::Error> {
 /// session.send(MessageOptions::new("hello")).await?;
 /// # Ok(()) }
 /// ```
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct MessageOptions {
+    /// Per-run JSON Schema. Independent sends and subagents do not inherit it.
+    /// Immediate steering must not specify a schema. Streaming events remain text.
+    pub response_schema: Option<Value>,
     /// The user prompt to send.
     pub prompt: String,
+    /// Optional message provenance. When `None`, the field is omitted,
+    /// preserving the runtime's default for user messages.
+    pub source: Option<MessageSource>,
     /// Optional message delivery mode for this turn.
     ///
     /// Controls whether the prompt is queued behind in-flight work
@@ -5109,7 +6541,7 @@ pub struct MessageOptions {
     /// W3C Trace Context `traceparent` header for this turn.
     ///
     /// Per-turn override that takes precedence over
-    /// [`ClientOptions::on_get_trace_context`](crate::ClientOptions::on_get_trace_context).
+    /// [`ClientObservabilityOptions::on_get_trace_context`](crate::ClientObservabilityOptions::on_get_trace_context).
     /// When `None`, the SDK falls back to the provider (if configured)
     /// before omitting the field.
     pub traceparent: Option<String>,
@@ -5119,6 +6551,30 @@ pub struct MessageOptions {
     pub tracestate: Option<String>,
     /// If provided, this is shown in the timeline instead of `prompt`.
     pub display_prompt: Option<String>,
+    /// Opaque caller-chosen ID for the turn this message starts.
+    ///
+    /// The runtime copies it unchanged into
+    /// `_meta["com.github.copilot/turnId"]` on every MCP `tools/call` made
+    /// while serving that turn, including calls from sub-agents and Autopilot
+    /// continuations. When a running turn consumes the message as steering of
+    /// any source, the value (or, for visible user steering, its absence)
+    /// replaces the turn's ID from the next model call onward. The `user.message` event for the message
+    /// echoes it as `clientTurnId` and is persisted like other events; the
+    /// value stamped on MCP calls is held in memory only and is not restored
+    /// on resume.
+    pub client_turn_id: Option<String>,
+    /// Marks a message an agent wrote that the host delivers in the user role.
+    ///
+    /// Only automatic permission decisions read the mark: they treat the text
+    /// as another agent's message, never as the user's own words. It can only
+    /// withhold human authority, never add it. `None` omits the field.
+    ///
+    /// Remote sessions, hosted by Mission Control or over AHP, do not carry
+    /// it: their transports deliver only the prompt, so there the message is
+    /// judged as it would be without the mark.
+    pub agent_authored: Option<bool>,
+    /// Overrides the session's logical model-turn limit for this request. Not supported for immediate steering.
+    pub max_tool_turns: Option<u32>,
 }
 
 impl MessageOptions {
@@ -5126,6 +6582,8 @@ impl MessageOptions {
     pub fn new(prompt: impl Into<String>) -> Self {
         Self {
             prompt: prompt.into(),
+            response_schema: None,
+            source: None,
             mode: None,
             agent_mode: None,
             attachments: None,
@@ -5134,7 +6592,28 @@ impl MessageOptions {
             traceparent: None,
             tracestate: None,
             display_prompt: None,
+            client_turn_id: None,
+            agent_authored: None,
+            max_tool_turns: None,
         }
+    }
+
+    /// Override the session's maximum logical model turns for this request.
+    pub fn with_max_tool_turns(mut self, limit: u32) -> Self {
+        self.max_tool_turns = Some(limit);
+        self
+    }
+
+    /// Set the message provenance without changing its delivery mode.
+    pub fn with_source(mut self, source: MessageSource) -> Self {
+        self.source = Some(source);
+        self
+    }
+
+    /// Request provider-native structured output for this run.
+    pub fn with_response_schema(mut self, schema: Value) -> Self {
+        self.response_schema = Some(schema);
+        self
     }
 
     /// Set the message delivery mode for this turn.
@@ -5200,6 +6679,14 @@ impl MessageOptions {
         self.display_prompt = Some(display_prompt.into());
         self
     }
+
+    /// Set the opaque caller-chosen ID for the turn this message starts.
+    ///
+    /// See [`client_turn_id`](Self::client_turn_id).
+    pub fn with_client_turn_id(mut self, client_turn_id: impl Into<String>) -> Self {
+        self.client_turn_id = Some(client_turn_id.into());
+        self
+    }
 }
 
 impl From<&str> for MessageOptions {
@@ -5229,6 +6716,9 @@ pub struct GetStatusResponse {
     pub version: String,
     /// Protocol version for SDK compatibility.
     pub protocol_version: u32,
+    /// Cached error-reporting policy, when supplied by the runtime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_diagnostics: Option<crate::rpc::HostDiagnostics>,
 }
 
 /// Response from [`Client::get_auth_status`](crate::Client::get_auth_status).
@@ -5300,6 +6790,218 @@ pub struct SessionEvent {
     pub data: Value,
 }
 
+/// An event payload with programmatic tool-call provenance.
+///
+/// Deserialize [`SessionEvent::data`] into this wrapper around
+/// [`PermissionRequestedData`](crate::session_events::PermissionRequestedData),
+/// [`ToolExecutionStartData`](crate::session_events::ToolExecutionStartData), or
+/// [`ToolExecutionCompleteData`](crate::session_events::ToolExecutionCompleteData)
+/// to retain provenance without changing those payloads' existing struct literals
+/// or exhaustive destructuring.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgrammaticToolCallData<T> {
+    /// The existing event payload.
+    #[serde(flatten)]
+    pub data: T,
+    /// Host-owned ID of the `run_program` invocation that owns this child call or permission.
+    /// Absent for ordinary tool calls and permissions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program_tool_call_id: Option<String>,
+}
+
+/// A typed session event retaining programmatic tool-call provenance.
+///
+/// Deserialize the whole wire event into this projection before converting to
+/// [`TypedSessionEvent`](crate::session_events::TypedSessionEvent), whose legacy
+/// payload structs cannot retain program ownership. Serialization restores the
+/// ownership field inside `data`, preserving the session-event wire format.
+/// Nest in [`SessionEventWithMetadata`] to also retain journal checkpoint markers.
+#[derive(Debug, Clone)]
+pub struct ProgrammaticToolCallEvent {
+    /// The existing typed event envelope and payload.
+    pub event: crate::session_events::TypedSessionEvent,
+    /// Host-owned ID of the program invocation owning this call or permission.
+    /// Absent for ordinary events.
+    pub program_tool_call_id: Option<String>,
+}
+
+impl Serialize for ProgrammaticToolCallEvent {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut wire =
+            serde_json::to_value(&self.event).map_err(<S::Error as serde::ser::Error>::custom)?;
+        if self.event.parent_id.is_none() {
+            wire["parentId"] = Value::Null;
+        }
+        if let Some(parent_id) = &self.program_tool_call_id {
+            let data = wire
+                .get_mut("data")
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| {
+                    <S::Error as serde::ser::Error>::custom(
+                        "program-owned event data must be an object",
+                    )
+                })?;
+            data.insert(
+                "programToolCallId".to_owned(),
+                Value::String(parent_id.clone()),
+            );
+        }
+        wire.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ProgrammaticToolCallEvent {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut wire = Value::deserialize(deserializer)?;
+        let program_tool_call_id = wire
+            .get_mut("data")
+            .and_then(Value::as_object_mut)
+            .and_then(|data| data.remove("programToolCallId"))
+            .map(serde_json::from_value::<Option<String>>)
+            .transpose()
+            .map_err(<D::Error as serde::de::Error>::custom)?
+            .flatten();
+        let event = serde_json::from_value(wire).map_err(<D::Error as serde::de::Error>::custom)?;
+        Ok(Self {
+            event,
+            program_tool_call_id,
+        })
+    }
+}
+
+/// An opt-in typed event that preserves both sandbox choice revisions and
+/// programmatic tool-call provenance in a mixed event stream without changing
+/// the existing typed event or payload shapes.
+#[derive(Debug, Clone)]
+pub struct SandboxChoiceEvent {
+    event: ProgrammaticToolCallEvent,
+    choice_revision: Option<i64>,
+}
+
+impl SandboxChoiceEvent {
+    /// Returns the typed event envelope and payload.
+    pub fn event(&self) -> &crate::session_events::TypedSessionEvent {
+        &self.event.event
+    }
+
+    /// Returns the revision to use for a conditional sandbox choice reset.
+    ///
+    /// Returns `None` for other event types and for events without a choice revision.
+    pub fn choice_revision(&self) -> Option<i64> {
+        self.choice_revision
+    }
+
+    /// Returns the owning program invocation ID for a tool execution or permission request.
+    ///
+    /// Returns `None` for ordinary calls and permissions and for other event types.
+    pub fn program_tool_call_id(&self) -> Option<&str> {
+        self.event.program_tool_call_id.as_deref()
+    }
+}
+
+impl Serialize for SandboxChoiceEvent {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut wire =
+            serde_json::to_value(&self.event).map_err(<S::Error as serde::ser::Error>::custom)?;
+        if let Some(revision) = self.choice_revision {
+            wire["data"]["choiceRevision"] = Value::from(revision);
+        }
+        wire.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for SandboxChoiceEvent {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = Value::deserialize(deserializer)?;
+        let choice_revision = if wire["type"] == "session.sandbox_state_changed" {
+            wire["data"]
+                .get("choiceRevision")
+                .cloned()
+                .map(serde_json::from_value::<Option<i64>>)
+                .transpose()
+                .map_err(<D::Error as serde::de::Error>::custom)?
+                .flatten()
+        } else {
+            None
+        };
+        let event = match wire["type"].as_str() {
+            Some("tool.execution_start" | "tool.execution_complete" | "permission.requested") => {
+                serde_json::from_value(wire)
+            }
+            _ => serde_json::from_value(wire).map(|event| ProgrammaticToolCallEvent {
+                event,
+                program_tool_call_id: None,
+            }),
+        }
+        .map_err(<D::Error as serde::de::Error>::custom)?;
+        Ok(Self {
+            event,
+            choice_revision,
+        })
+    }
+}
+
+/// An event-log record with optional journal replay metadata.
+///
+/// Deserialize replay-view records into this wrapper to retain their checkpoint
+/// marker without changing the construction of [`SessionEvent`] or
+/// [`TypedSessionEvent`](crate::session_events::TypedSessionEvent).
+/// `T` defaults to [`SessionEvent`] and may also be a typed event.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionEventWithMetadata<T = SessionEvent> {
+    /// The existing event envelope and payload.
+    #[serde(flatten)]
+    pub event: T,
+    /// Whether this record is synthetic replay state in a linked journal head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<bool>,
+}
+
+/// An event-log page retaining checkpoint markers on replay-view records.
+///
+/// Returned by [`read`](crate::rpc::SessionRpcEventLog::read).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventsReadResultWithMetadata {
+    /// Opaque cursor to pass unchanged to the next read in the same view.
+    pub cursor: String,
+    /// Whether the cursor was accepted or restarted at a retained boundary.
+    pub cursor_status: crate::rpc::EventsCursorStatus,
+    /// Events and their optional replay metadata, in creation order.
+    pub events: Vec<SessionEventWithMetadata>,
+    /// Whether more events remain in the selected direction.
+    pub has_more: bool,
+}
+
+impl crate::generated::api_types::TaskAnalyticsClassifyTrajectoryRequest {
+    /// Builds a trajectory classification request from recorded session
+    /// events, such as the result of [`Session::get_events`](crate::session::Session::get_events).
+    ///
+    /// Typed events can normalize or discard JSON fields. For exact archive
+    /// identity across retries, assign [`Session::get_raw_events`](crate::session::Session::get_raw_events)
+    /// directly to the request's `events` field instead.
+    ///
+    /// Other request fields use their defaults and can be set on the result.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub fn from_session_events(events: &[SessionEvent]) -> Result<Self, crate::Error> {
+        Ok(Self {
+            events: events
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<Result<_, _>>()?,
+            ..Default::default()
+        })
+    }
+}
+
 impl SessionEvent {
     /// Parse the string `event_type` into a typed [`SessionEventType`](crate::session_events::SessionEventType) enum.
     ///
@@ -5319,7 +7021,17 @@ impl SessionEvent {
     /// or schema mismatch). Prefer typed data accessors for specific
     /// event types where you need strongly-typed field access.
     pub fn typed_data<T: serde::de::DeserializeOwned>(&self) -> Option<T> {
-        serde_json::from_value(self.data.clone()).ok()
+        T::deserialize(&self.data).ok()
+    }
+
+    /// Read the UI capabilities in a `capabilities.changed` event.
+    pub fn capabilities_changed_data(
+        &self,
+    ) -> Option<crate::session_events::CapabilitiesChangedData> {
+        if self.event_type != "capabilities.changed" {
+            return None;
+        }
+        self.typed_data()
     }
 
     /// `model_call` errors are transient — the CLI agent loop continues
@@ -5333,8 +7045,8 @@ impl SessionEvent {
 
 /// A request from the CLI to invoke a client-defined tool.
 ///
-/// Received as a JSON-RPC request on the `tool.call` method. The client
-/// must respond with a [`ToolResultResponse`].
+/// Built from an `external_tool.requested` session event. The SDK sends the
+/// handler's result back with `session.tools.handlePendingToolCall`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
@@ -5366,9 +7078,89 @@ pub struct ToolInvocation {
     /// [`traceparent`](Self::traceparent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracestate: Option<String>,
+    /// **Experimental.** Sub-agent instance that issued this call (the
+    /// `agentId` of its session events). `None` for a root-agent call, and for
+    /// every call when the runtime does not attribute sub-agent tool calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    /// **Experimental.** Runtime request id of this call: the key
+    /// `session.tools.handlePendingToolCall` and `session.tools.listPendingRequests`
+    /// use. A root-agent call stays answerable after the session is resumed with
+    /// pending work continued; a sub-agent's call can be answered only while that
+    /// sub-agent is still running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<RequestId>,
+    /// Connection used by [`report_progress`](Self::report_progress). Set only
+    /// on invocations the SDK dispatches to a tool handler.
+    #[serde(skip)]
+    pub(crate) progress: Option<ToolProgressReporter>,
+}
+
+/// Connection and cancellation state that lets a dispatched tool call report
+/// progress until the call completes or its session stops.
+#[derive(Clone)]
+pub(crate) struct ToolProgressReporter {
+    /// Weak so a handler that outlives its session cannot keep the client alive.
+    pub(crate) client: std::sync::Weak<crate::ClientInner>,
+    pub(crate) cancellation: Arc<tokio_util::sync::CancellationToken>,
+    /// Captured at dispatch so later edits to the invocation's public fields
+    /// cannot redirect progress to another call.
+    pub(crate) session_id: SessionId,
+    pub(crate) request_id: RequestId,
+}
+
+impl std::fmt::Debug for ToolProgressReporter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolProgressReporter")
+            .finish_non_exhaustive()
+    }
 }
 
 impl ToolInvocation {
+    /// **Experimental.** Report progress for this call while it runs.
+    ///
+    /// The runtime emits a `tool.execution_progress` session event with this
+    /// call's [`tool_call_id`](Self::tool_call_id) and `message` verbatim.
+    /// Progress for a call that has already completed is dropped, and delivery
+    /// failures never fail the tool call. Does nothing after the handler
+    /// finishes, when the session has stopped, or when the invocation was not
+    /// dispatched by the SDK.
+    pub async fn report_progress(&self, message: impl Into<String>) {
+        let Some(progress) = &self.progress else {
+            return;
+        };
+        if progress.cancellation.is_cancelled() {
+            return;
+        }
+        let Some(client) = progress.client.upgrade().map(crate::Client::from_inner) else {
+            return;
+        };
+        let request = crate::generated::api_types::ToolsReportProgressRequest {
+            message: message.into(),
+            request_id: progress.request_id.clone(),
+        };
+        let result = async {
+            let mut params = serde_json::to_value(request)?;
+            params["sessionId"] = serde_json::Value::String(progress.session_id.to_string());
+            let _: serde::de::IgnoredAny = client
+                .call_typed(
+                    crate::generated::api_types::rpc_methods::SESSION_TOOLS_REPORTPROGRESS,
+                    Some(params),
+                )
+                .await?;
+            Ok::<(), crate::Error>(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::debug!(
+                error = %error,
+                session_id = %progress.session_id,
+                request_id = %progress.request_id,
+                "tool progress delivery failed"
+            );
+        }
+    }
+
     /// Deserialize this invocation's [`arguments`](Self::arguments) into a
     /// strongly-typed parameter struct.
     ///
@@ -5380,7 +7172,7 @@ impl ToolInvocation {
     /// # Example
     ///
     /// ```rust,no_run
-    /// # use github_copilot_sdk::{Error, types::ToolInvocation, ToolResult};
+    /// # use copilot_sdk::{Error, types::ToolInvocation, ToolResult};
     /// # use serde::Deserialize;
     /// # #[derive(Deserialize)] struct MyParams { city: String }
     /// # async fn example(inv: ToolInvocation) -> Result<ToolResult, Error> {
@@ -5390,7 +7182,7 @@ impl ToolInvocation {
     /// # }
     /// ```
     pub fn params<P: serde::de::DeserializeOwned>(&self) -> Result<P, crate::Error> {
-        serde_json::from_value(self.arguments.clone()).map_err(crate::Error::from)
+        P::deserialize(&self.arguments).map_err(crate::Error::from)
     }
 
     /// Returns the propagated [`TraceContext`] for this invocation, or
@@ -5447,6 +7239,10 @@ pub struct ToolResultExpanded {
     /// Names of tools returned by a tool-search tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_references: Option<Vec<String>>,
+    /// When true, bypasses spill-to-file processing for this result.
+    /// False or unset uses the session's normal large-output policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_large_output_processing: Option<bool>,
 }
 
 impl ToolResultExpanded {
@@ -5462,6 +7258,7 @@ impl ToolResultExpanded {
             error: None,
             tool_telemetry: None,
             tool_references: None,
+            skip_large_output_processing: None,
         }
     }
 
@@ -5486,6 +7283,12 @@ impl ToolResultExpanded {
     /// Set the tool-specific telemetry emitted with the result.
     pub fn with_tool_telemetry(mut self, telemetry: HashMap<String, Value>) -> Self {
         self.tool_telemetry = Some(telemetry);
+        self
+    }
+
+    /// Set whether to bypass spill-to-file processing for this result.
+    pub fn with_skip_large_output_processing(mut self, skip: bool) -> Self {
+        self.skip_large_output_processing = Some(skip);
         self
     }
 
@@ -5534,6 +7337,16 @@ pub struct SessionMetadata {
     pub summary: Option<String>,
     /// Whether the session is running remotely.
     pub is_remote: bool,
+    /// Name of the client that created the session (for example `github/cli`).
+    /// `None` when unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_name: Option<String>,
+    /// Name of the client that most recently ran the session: the client that
+    /// created it, or a client that resumed it and then ran it. Resuming a
+    /// session only to observe it does not change this. `None` when unknown,
+    /// such as for sessions persisted before this field existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_client_name: Option<String>,
 }
 
 /// Response from `session.list`.
@@ -5653,6 +7466,62 @@ pub struct ElicitationRequest {
     pub url: Option<String>,
 }
 
+/// An elicitation request with negotiated metadata, preserving the original request API.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ElicitationRequestWithMetadata {
+    /// The original primitive form request.
+    #[serde(flatten)]
+    pub request: ElicitationRequest,
+    /// Private extensions, including built-in ask_user image constraints.
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<std::collections::HashMap<String, Value>>,
+}
+
+impl std::fmt::Debug for ElicitationRequestWithMetadata {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ElicitationRequestWithMetadata")
+            .finish_non_exhaustive()
+    }
+}
+
+/// An elicitation answer with negotiated metadata, preserving two-field result literals.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ElicitationResultWithMetadata {
+    /// The primitive action and form values.
+    #[serde(flatten)]
+    pub result: ElicitationResult,
+    /// Private extensions. Built-in images are associated with exact form property names.
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<std::collections::HashMap<String, Value>>,
+}
+
+impl std::fmt::Debug for ElicitationResultWithMetadata {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ElicitationResultWithMetadata")
+            .finish_non_exhaustive()
+    }
+}
+
+/// Context for an offer to recover the active request using Auto.
+#[non_exhaustive]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoModeRecoveryContext {
+    /// The one-use offer identifier, not a replay token.
+    pub request_id: String,
+    /// The original explicit model selection.
+    pub original_model: String,
+    /// Whether this offer permits remembering consent.
+    /// Currently true only for per-model rate limits.
+    pub allow_always: bool,
+    /// The retained interaction identifier, when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interaction_id: Option<String>,
+    /// The original user-message identifier, when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub originating_message_id: Option<String>,
+}
+
 /// Session-level capabilities reported by the CLI after session creation.
 ///
 /// Capabilities indicate which features the CLI host supports for this session.
@@ -5677,7 +7546,7 @@ pub struct UiCapabilities {
     ///
     /// Whether the runtime has accepted the session's MCP Apps (SEP-1865)
     /// opt-in. `Some(true)` when the consumer set
-    /// [`SessionConfig::enable_mcp_apps`] / [`ResumeSessionConfig::enable_mcp_apps`]
+    /// [`SessionMcpOptions::enable_apps`]
     /// to `true` on create/resume **and** the runtime's `MCP_APPS` feature
     /// flag (or `COPILOT_MCP_APPS=true` env override) is on. Otherwise
     /// absent or `Some(false)`, indicating the runtime silently dropped the
@@ -5740,7 +7609,9 @@ pub use crate::generated::api_types::{
     Model, ModelBilling, ModelBillingTokenPrices, ModelBillingTokenPricesLongContext,
     ModelCapabilities, ModelCapabilitiesLimits, ModelCapabilitiesLimitsVision,
     ModelCapabilitiesSupports, ModelList, ModelPolicy, PermissionDecision,
-    PermissionDecisionApproveOnce, PermissionDecisionReject, PermissionDecisionUserNotAvailable,
+    PermissionDecisionApproveOnce, PermissionDecisionContext, PermissionDecisionOutcome,
+    PermissionDecisionReject, PermissionDecisionSource, PermissionDecisionSurface,
+    PermissionDecisionUserNotAvailable, PermissionResponseCapability,
 };
 
 /// Permission categories the CLI may request approval for.
@@ -5768,8 +7639,11 @@ pub enum PermissionRequestKind {
     Memory,
     /// Run a hook callback.
     Hook,
-    /// Unrecognized kind. The original wire string is available in
-    /// [`PermissionRequestData::extra`] under the `kind` key.
+    /// Approve an extension before its code starts.
+    ExtensionLaunch,
+    /// Unrecognized kind. The original wire string is the `kind` field of
+    /// the original request, which converting the [`PermissionRequestData`]
+    /// into a [`Value`] returns: `Value::from(&data)["kind"]`.
     #[serde(other)]
     Unknown,
 }
@@ -5779,6 +7653,28 @@ pub enum PermissionRequestKind {
 /// Used for both the `permission.request` RPC call (which expects a response)
 /// and `permission.requested` notifications (fire-and-forget). Contains the
 /// full params object.
+///
+/// Convert handler data into the original request for managed-policy review.
+/// The borrowed conversion leaves the handler data unchanged:
+///
+/// ```
+/// use copilot_sdk::PermissionRequestData;
+/// use copilot_sdk::rpc::SessionPermissionsManagedReviewRequiredParams;
+/// use serde_json::json;
+///
+/// let data = PermissionRequestData {
+///     extra: json!({
+///         "requestId": "permission-1",
+///         "permissionRequest": {"kind": "write", "path": "/workspace/report.txt"}
+///     }),
+///     ..Default::default()
+/// };
+/// let params = SessionPermissionsManagedReviewRequiredParams {
+///     request: (&data).into(),
+/// };
+/// assert_eq!(params.request, json!({"kind": "write", "path": "/workspace/report.txt"}));
+/// println!("{}", params.request);
+/// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionRequestData {
@@ -5795,13 +7691,84 @@ pub struct PermissionRequestData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_approval_required: Option<bool>,
     /// Whether managed settings are enabled for this session.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub managed_settings_enabled: bool,
     /// The full permission event params from the CLI, including the request ID
     /// and nested permission request. The shape varies by permission type and
     /// CLI version, so we preserve it as `Value`.
     #[serde(flatten)]
     pub extra: Value,
+}
+
+impl From<&PermissionRequestData> for Value {
+    /// Copies the original request, without the permission event envelope.
+    ///
+    /// Legacy callbacks without `permissionRequest` retain their full raw data.
+    fn from(data: &PermissionRequestData) -> Self {
+        data.extra
+            .get("permissionRequest")
+            .unwrap_or(&data.extra)
+            .clone()
+    }
+}
+
+impl From<PermissionRequestData> for Value {
+    /// Moves the original request, without the permission event envelope.
+    ///
+    /// Legacy callbacks without `permissionRequest` retain their full raw data.
+    fn from(data: PermissionRequestData) -> Self {
+        match data.extra {
+            Value::Object(mut fields) => fields
+                .remove("permissionRequest")
+                .unwrap_or(Value::Object(fields)),
+            value => value,
+        }
+    }
+}
+
+impl PermissionRequestData {
+    /// Returns the derived user-facing prompt supplied by newer runtimes.
+    ///
+    /// The raw request retains managed-policy provenance. Only `commands`,
+    /// `read`, `write`, `url`, and `workflow` prompts can clear that human
+    /// requirement after Assisted approval. For missing or other prompt kinds,
+    /// keep the raw marker authoritative.
+    ///
+    /// `Ok(None)` indicates an older runtime without the derived prompt.
+    /// Unknown future prompt kinds return a deserialization error.
+    pub fn prompt_request(
+        &self,
+    ) -> Result<Option<crate::session_events::PermissionPromptRequest>, serde_json::Error> {
+        self.extra
+            .get("promptRequest")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()
+    }
+
+    /// Returns the canonical runtime-owned Assisted Permissions assessment.
+    ///
+    /// This explains the assisted review only; `permission.completed` remains
+    /// authoritative for the final permission result.
+    ///
+    /// `Ok(None)` indicates an older runtime or legacy direct permission
+    /// callback without the canonical assessment.
+    pub fn assisted_approval_assessment(
+        &self,
+    ) -> Result<Option<crate::session_events::AssistedApprovalAssessment>, serde_json::Error> {
+        self.extra
+            .get("assistedApprovalAssessment")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()
+    }
+
+    /// Returns the `run_program` invocation that owns this permission request.
+    ///
+    /// `None` for ordinary requests outside programmatic tool calling.
+    pub fn program_tool_call_id(&self) -> Option<&str> {
+        self.extra.get("programToolCallId").and_then(Value::as_str)
+    }
 }
 
 /// Data sent by the CLI with an `exitPlanMode.request` RPC call.
@@ -5838,1964 +7805,10 @@ impl Default for ExitPlanModeData {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-    use std::path::PathBuf;
-
-    use serde_json::json;
-
-    use super::{
-        AgentMode, Attachment, AttachmentLineRange, AttachmentSelectionPosition,
-        AttachmentSelectionRange, AzureProviderOptions, CapiSessionOptions, ConnectionState,
-        CopilotExpAssignmentResponse, CustomAgentConfig, DeliveryMode, ExpConfigEntry,
-        ExpFlagValue, ExtensionInfo, GitHubMcpToolConfig, GitHubReferenceType,
-        InfiniteSessionConfig, LargeToolOutputConfig, McpServerConfig, McpStdioServerConfig,
-        MemoryConfiguration, NamedProviderConfig, ProviderConfig, ProviderModelConfig,
-        ReasoningSummary, ResumeSessionConfig, SessionConfig, SessionEvent, SessionId,
-        SystemMessageConfig, Tool, ToolBinaryResult, ToolResult, ToolResultExpanded,
-        ToolResultResponse, ensure_attachment_display_names,
-    };
-    use crate::generated::session_events::TypedSessionEvent;
-
-    #[test]
-    fn tool_builder_composes() {
-        let tool = Tool::new("greet")
-            .with_description("Say hello")
-            .with_namespaced_name("hello/greet")
-            .with_instructions("Pass the user's name")
-            .with_parameters(json!({
-                "type": "object",
-                "properties": { "name": { "type": "string" } },
-                "required": ["name"]
-            }))
-            .with_overrides_built_in_tool(true)
-            .with_skip_permission(true);
-        assert_eq!(tool.name, "greet");
-        assert_eq!(tool.description, "Say hello");
-        assert_eq!(tool.namespaced_name.as_deref(), Some("hello/greet"));
-        assert_eq!(tool.instructions.as_deref(), Some("Pass the user's name"));
-        assert_eq!(tool.parameters.get("type").unwrap(), &json!("object"));
-        assert!(tool.overrides_built_in_tool);
-        assert!(tool.skip_permission);
-    }
-
-    #[test]
-    fn tool_defer_serialization() {
-        let tool = Tool::new("lookup").with_defer(super::DeferMode::Auto);
-        assert_eq!(tool.defer, Some(super::DeferMode::Auto));
-        let value = serde_json::to_value(&tool).unwrap();
-        assert_eq!(value.get("defer").unwrap(), &json!("auto"));
-
-        let plain = Tool::new("plain");
-        let value = serde_json::to_value(&plain).unwrap();
-        assert!(value.get("defer").is_none());
-    }
-
-    #[test]
-    fn tool_metadata_serialization() {
-        use indexmap::IndexMap;
-
-        let mut metadata = IndexMap::new();
-        metadata.insert(
-            "github.com/copilot:safeForTelemetry".to_string(),
-            json!({ "name": true, "inputsNames": false }),
-        );
-        let tool = Tool::new("lookup").with_metadata(metadata);
-        let value = serde_json::to_value(&tool).unwrap();
-        assert_eq!(
-            value
-                .get("metadata")
-                .unwrap()
-                .get("github.com/copilot:safeForTelemetry")
-                .unwrap(),
-            &json!({ "name": true, "inputsNames": false })
-        );
-
-        // Empty metadata is omitted on the wire.
-        let plain = Tool::new("plain");
-        let value = serde_json::to_value(&plain).unwrap();
-        assert!(value.get("metadata").is_none());
-    }
-
-    #[test]
-    fn custom_agent_config_builder_with_model() {
-        let agent = CustomAgentConfig::new("my-agent", "You are helpful.")
-            .with_model("claude-haiku-4.5")
-            .with_display_name("My Agent");
-        assert_eq!(agent.name, "my-agent");
-        assert_eq!(agent.model.as_deref(), Some("claude-haiku-4.5"));
-        assert_eq!(agent.display_name.as_deref(), Some("My Agent"));
-    }
-
-    #[test]
-    fn custom_agent_config_serializes_model() {
-        let agent = CustomAgentConfig::new("model-agent", "prompt").with_model("claude-haiku-4.5");
-        let wire = serde_json::to_value(&agent).unwrap();
-        assert_eq!(wire["model"], "claude-haiku-4.5");
-        assert_eq!(wire["name"], "model-agent");
-    }
-
-    #[test]
-    fn custom_agent_config_omits_model_when_none() {
-        let agent = CustomAgentConfig::new("no-model-agent", "prompt");
-        let wire = serde_json::to_value(&agent).unwrap();
-        assert!(wire.get("model").is_none());
-    }
-
-    #[test]
-    fn custom_agent_config_builder_with_reasoning_effort() {
-        let agent =
-            CustomAgentConfig::new("reasoning-agent", "prompt").with_reasoning_effort("high");
-        assert_eq!(agent.reasoning_effort.as_deref(), Some("high"));
-    }
-
-    #[test]
-    fn custom_agent_config_serializes_reasoning_effort() {
-        let agent =
-            CustomAgentConfig::new("reasoning-agent", "prompt").with_reasoning_effort("high");
-        let wire = serde_json::to_value(&agent).unwrap();
-        assert_eq!(wire["reasoningEffort"], "high");
-    }
-
-    #[test]
-    fn custom_agent_config_omits_reasoning_effort_when_none() {
-        let agent = CustomAgentConfig::new("default-agent", "prompt");
-        let wire = serde_json::to_value(&agent).unwrap();
-        assert!(wire.get("reasoningEffort").is_none());
-    }
-
-    #[test]
-    #[should_panic(expected = "tool parameter schema must be a JSON object")]
-    fn tool_with_parameters_panics_on_non_object_value() {
-        let _ = Tool::new("noop").with_parameters(json!(null));
-    }
-
-    #[test]
-    fn tool_result_expanded_serializes_binary_results_for_llm() {
-        let response = ToolResultResponse {
-            result: ToolResult::Expanded(ToolResultExpanded {
-                text_result_for_llm: "rendered chart".to_string(),
-                result_type: "success".to_string(),
-                binary_results_for_llm: Some(vec![ToolBinaryResult {
-                    data: "aW1n".to_string(),
-                    mime_type: "image/png".to_string(),
-                    r#type: "image".to_string(),
-                    description: Some("chart preview".to_string()),
-                }]),
-                session_log: None,
-                error: None,
-                tool_telemetry: None,
-                tool_references: None,
-            }),
-        };
-
-        let wire = serde_json::to_value(&response).unwrap();
-
-        assert_eq!(
-            wire,
-            json!({
-                "result": {
-                    "textResultForLlm": "rendered chart",
-                    "resultType": "success",
-                    "binaryResultsForLlm": [
-                        {
-                            "data": "aW1n",
-                            "mimeType": "image/png",
-                            "type": "image",
-                            "description": "chart preview"
-                        }
-                    ]
-                }
-            })
-        );
-    }
-
-    #[test]
-    fn tool_result_expanded_omits_binary_results_for_llm_when_none() {
-        let response = ToolResultResponse {
-            result: ToolResult::Expanded(ToolResultExpanded {
-                text_result_for_llm: "ok".to_string(),
-                result_type: "success".to_string(),
-                binary_results_for_llm: None,
-                session_log: None,
-                error: None,
-                tool_telemetry: None,
-                tool_references: None,
-            }),
-        };
-
-        let wire = serde_json::to_value(&response).unwrap();
-
-        assert_eq!(wire["result"]["textResultForLlm"], "ok");
-        assert!(wire["result"].get("binaryResultsForLlm").is_none());
-    }
-
-    #[test]
-    fn tool_result_expanded_serializes_tool_references() {
-        let response = ToolResultResponse {
-            result: ToolResult::Expanded(
-                ToolResultExpanded::new("found 2 tools", "success")
-                    .with_tool_references(["get_weather", "check_status"]),
-            ),
-        };
-
-        let wire = serde_json::to_value(&response).unwrap();
-
-        assert_eq!(
-            wire,
-            json!({
-                "result": {
-                    "textResultForLlm": "found 2 tools",
-                    "resultType": "success",
-                    "toolReferences": ["get_weather", "check_status"]
-                }
-            })
-        );
-    }
-
-    #[test]
-    fn tool_result_expanded_omits_tool_references_when_none() {
-        let response = ToolResultResponse {
-            result: ToolResult::Expanded(ToolResultExpanded::new("ok", "success")),
-        };
-
-        let wire = serde_json::to_value(&response).unwrap();
-
-        assert_eq!(wire["result"]["textResultForLlm"], "ok");
-        assert!(wire["result"].get("toolReferences").is_none());
-    }
-
-    #[test]
-    fn tool_result_expanded_with_tool_references_accepts_owned_strings() {
-        // The builder is generic over `Into<String>`, so an owned `Vec<String>`
-        // must compile and populate the field just like a `&str` array.
-        let names: Vec<String> = vec!["alpha".to_string(), "beta".to_string()];
-        let expanded = ToolResultExpanded::new("ok", "success").with_tool_references(names);
-
-        assert_eq!(
-            expanded.tool_references.as_deref(),
-            Some(["alpha".to_string(), "beta".to_string()].as_slice())
-        );
-    }
-
-    #[test]
-    fn tool_result_expanded_deserializes_tool_references() {
-        let wire = json!({
-            "textResultForLlm": "found tools",
-            "resultType": "success",
-            "toolReferences": ["alpha", "beta"]
-        });
-
-        let expanded: ToolResultExpanded = serde_json::from_value(wire).unwrap();
-
-        assert_eq!(
-            expanded.tool_references.as_deref(),
-            Some(["alpha".to_string(), "beta".to_string()].as_slice())
-        );
-    }
-
-    #[test]
-    fn session_config_default_wire_flags_off_without_handlers() {
-        let cfg = SessionConfig::default();
-        assert_eq!(cfg.mcp_oauth_token_storage, None);
-        // Wire flags are derived from handler presence at create_session
-        // time, not stored on the config. With no handlers installed, every
-        // request_* flag should serialize as false.
-        let (wire, _runtime) = cfg
-            .into_wire(Some(SessionId::from("default-flags")))
-            .expect("default config has no duplicate handlers");
-        assert!(!wire.request_user_input);
-        assert!(!wire.request_permission);
-        assert!(!wire.request_elicitation);
-        assert!(!wire.request_exit_plan_mode);
-        assert!(!wire.request_auto_mode_switch);
-        assert!(!wire.hooks);
-        assert!(!wire.request_mcp_apps);
-    }
-
-    #[test]
-    fn resume_session_config_new_wire_flags_off_without_handlers() {
-        let cfg = ResumeSessionConfig::new(SessionId::from("resume-flags"));
-        assert_eq!(cfg.mcp_oauth_token_storage, None);
-        let (wire, _runtime) = cfg
-            .into_wire()
-            .expect("default resume config has no duplicate handlers");
-        assert!(!wire.request_user_input);
-        assert!(!wire.request_permission);
-        assert!(!wire.request_elicitation);
-        assert!(!wire.request_exit_plan_mode);
-        assert!(!wire.request_auto_mode_switch);
-        assert!(!wire.hooks);
-        assert!(!wire.request_mcp_apps);
-    }
-
-    #[test]
-    fn custom_agents_local_only_serializes_on_create_and_resume() {
-        let (create_wire, _) = SessionConfig::default()
-            .with_custom_agents_local_only(false)
-            .into_wire(Some(SessionId::from("create-locality")))
-            .expect("create config has no duplicate handlers");
-        let create_json = serde_json::to_value(&create_wire).unwrap();
-        assert_eq!(create_json["customAgentsLocalOnly"], false);
-
-        let (resume_wire, _) = ResumeSessionConfig::new(SessionId::from("resume-locality"))
-            .with_custom_agents_local_only(false)
-            .into_wire()
-            .expect("resume config has no duplicate handlers");
-        let resume_json = serde_json::to_value(&resume_wire).unwrap();
-        assert_eq!(resume_json["customAgentsLocalOnly"], false);
-
-        let (unset_create_wire, _) = SessionConfig::default()
-            .into_wire(Some(SessionId::from("create-unset")))
-            .expect("create config has no duplicate handlers");
-        let unset_create_json = serde_json::to_value(&unset_create_wire).unwrap();
-        assert!(unset_create_json.get("customAgentsLocalOnly").is_none());
-
-        let (unset_resume_wire, _) = ResumeSessionConfig::new(SessionId::from("resume-unset"))
-            .into_wire()
-            .expect("resume config has no duplicate handlers");
-        let unset_resume_json = serde_json::to_value(&unset_resume_wire).unwrap();
-        assert!(unset_resume_json.get("customAgentsLocalOnly").is_none());
-    }
-
-    #[test]
-    fn session_config_enable_mcp_apps_sets_wire_flag_and_serializes() {
-        let cfg = SessionConfig::default().with_enable_mcp_apps(true);
-        assert_eq!(cfg.enable_mcp_apps, Some(true));
-
-        let (wire, _runtime) = cfg
-            .into_wire(Some(SessionId::from("enable-mcp-apps")))
-            .expect("enable_mcp_apps config has no duplicate handlers");
-        assert!(wire.request_mcp_apps);
-
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["requestMcpApps"], serde_json::Value::Bool(true));
-    }
-
-    #[test]
-    fn resume_session_config_enable_mcp_apps_sets_wire_flag_and_serializes() {
-        let cfg = ResumeSessionConfig::new(SessionId::from("resume-enable-mcp-apps"))
-            .with_enable_mcp_apps(true);
-        assert_eq!(cfg.enable_mcp_apps, Some(true));
-
-        let (wire, _runtime) = cfg
-            .into_wire()
-            .expect("resume enable_mcp_apps config has no duplicate handlers");
-        assert!(wire.request_mcp_apps);
-
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["requestMcpApps"], serde_json::Value::Bool(true));
-    }
-
-    #[test]
-    fn github_mcp_tool_config_serializes_for_create_and_resume() {
-        let github_config = GitHubMcpToolConfig::new()
-            .with_enable_all_tools(true)
-            .with_additional_toolsets(["repos"])
-            .with_additional_tools(["get_issue"])
-            .with_enable_insiders_mode(true)
-            .with_disable_form_deferral(true);
-
-        let (create_wire, _) = SessionConfig::default()
-            .with_github_mcp_tool_config(github_config.clone())
-            .into_wire(Some(SessionId::from("github-mcp")))
-            .expect("create config has no duplicate handlers");
-        assert_eq!(
-            serde_json::to_value(&create_wire).unwrap()["githubMcpToolConfig"],
-            serde_json::json!({
-                "enableAllTools": true,
-                "additionalToolsets": ["repos"],
-                "additionalTools": ["get_issue"],
-                "enableInsidersMode": true,
-                "disableFormDeferral": true,
-            })
-        );
-
-        let (resume_wire, _) = ResumeSessionConfig::new(SessionId::from("github-mcp"))
-            .with_github_mcp_tool_config(github_config)
-            .into_wire()
-            .expect("resume config has no duplicate handlers");
-        assert!(resume_wire.github_mcp_tool_config.is_some());
-
-        let (unset_wire, _) = SessionConfig::default()
-            .into_wire(Some(SessionId::from("github-mcp-unset")))
-            .expect("default config has no duplicate handlers");
-        assert!(
-            serde_json::to_value(&unset_wire)
-                .unwrap()
-                .get("githubMcpToolConfig")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn memory_configuration_constructors_and_serde() {
-        assert!(MemoryConfiguration::enabled().enabled);
-        assert!(!MemoryConfiguration::disabled().enabled);
-        assert!(MemoryConfiguration::disabled().with_enabled(true).enabled);
-
-        let json = serde_json::to_value(MemoryConfiguration::enabled()).unwrap();
-        assert_eq!(json, serde_json::json!({ "enabled": true }));
-    }
-
-    #[test]
-    fn session_config_with_memory_serializes() {
-        let (wire, _runtime) = SessionConfig::default()
-            .with_memory(MemoryConfiguration::enabled())
-            .into_wire(Some(SessionId::from("memory-on")))
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["memory"], serde_json::json!({ "enabled": true }));
-
-        let (wire_off, _) = SessionConfig::default()
-            .with_memory(MemoryConfiguration::disabled())
-            .into_wire(Some(SessionId::from("memory-off")))
-            .expect("no duplicate handlers");
-        let json_off = serde_json::to_value(&wire_off).unwrap();
-        assert_eq!(json_off["memory"], serde_json::json!({ "enabled": false }));
-
-        // Unset memory is omitted on the wire.
-        let (empty_wire, _) = SessionConfig::default()
-            .into_wire(Some(SessionId::from("memory-unset")))
-            .expect("no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("memory").is_none());
-    }
-
-    #[test]
-    fn resume_session_config_with_memory_serializes() {
-        let (wire, _runtime) = ResumeSessionConfig::new(SessionId::from("resume-memory-on"))
-            .with_memory(MemoryConfiguration::enabled())
-            .into_wire()
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["memory"], serde_json::json!({ "enabled": true }));
-
-        // Unset memory is omitted on the wire.
-        let (empty_wire, _) = ResumeSessionConfig::new(SessionId::from("resume-memory-unset"))
-            .into_wire()
-            .expect("no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("memory").is_none());
-    }
-
-    fn sample_exp_assignments(context: &str) -> CopilotExpAssignmentResponse {
-        CopilotExpAssignmentResponse {
-            features: vec!["copilot_exp_flag".to_string()],
-            flights: HashMap::from([("copilot_exp_flag".to_string(), "treatment".to_string())]),
-            configs: vec![ExpConfigEntry {
-                id: "cfg-1".to_string(),
-                parameters: HashMap::from([
-                    ("threshold".to_string(), ExpFlagValue::Integer(5)),
-                    ("enabled".to_string(), ExpFlagValue::Bool(true)),
-                ]),
-            }],
-            assignment_context: context.to_string(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn exp_flag_value_round_trips_all_variants() {
-        let values = serde_json::json!({
-            "s": "text",
-            "i": 7,
-            "f": 1.5,
-            "b": true,
-            "n": null,
-        });
-        let parsed: HashMap<String, ExpFlagValue> = serde_json::from_value(values.clone()).unwrap();
-        assert_eq!(parsed["s"], ExpFlagValue::String("text".to_string()));
-        assert_eq!(parsed["i"], ExpFlagValue::Integer(7));
-        assert_eq!(parsed["f"], ExpFlagValue::Float(1.5));
-        assert_eq!(parsed["b"], ExpFlagValue::Bool(true));
-        assert_eq!(parsed["n"], ExpFlagValue::Null);
-        assert_eq!(serde_json::to_value(&parsed).unwrap(), values);
-    }
-
-    #[test]
-    fn session_config_with_exp_assignments_serializes() {
-        let assignments = sample_exp_assignments("ctx-123");
-        let expected = serde_json::to_value(&assignments).unwrap();
-        let (wire, _runtime) = SessionConfig::default()
-            .with_exp_assignments(assignments)
-            .into_wire(Some(SessionId::from("exp-on")))
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["expAssignments"], expected);
-        assert_eq!(json["expAssignments"]["AssignmentContext"], "ctx-123");
-        assert_eq!(
-            json["expAssignments"]["Flights"]["copilot_exp_flag"],
-            "treatment"
-        );
-
-        // Unset exp assignments are omitted on the wire.
-        let (empty_wire, _) = SessionConfig::default()
-            .into_wire(Some(SessionId::from("exp-unset")))
-            .expect("no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("expAssignments").is_none());
-    }
-
-    #[test]
-    fn resume_session_config_with_exp_assignments_serializes() {
-        let assignments = sample_exp_assignments("ctx-456");
-        let expected = serde_json::to_value(&assignments).unwrap();
-        let (wire, _runtime) = ResumeSessionConfig::new(SessionId::from("resume-exp-on"))
-            .with_exp_assignments(assignments)
-            .into_wire()
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["expAssignments"], expected);
-
-        // Unset exp assignments are omitted on the wire.
-        let (empty_wire, _) = ResumeSessionConfig::new(SessionId::from("resume-exp-unset"))
-            .into_wire()
-            .expect("no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("expAssignments").is_none());
-    }
-
-    #[test]
-    fn session_config_clone_preserves_exp_assignments() {
-        let assignments = sample_exp_assignments("ctx-clone");
-        let config = SessionConfig::default().with_exp_assignments(assignments.clone());
-        let cloned = config.clone();
-
-        assert_eq!(cloned.exp_assignments.as_ref(), Some(&assignments));
-
-        let (wire, _runtime) = cloned
-            .into_wire(Some(SessionId::from("exp-clone")))
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(
-            json["expAssignments"],
-            serde_json::to_value(&assignments).unwrap()
-        );
-    }
-
-    #[test]
-    fn resume_session_config_clone_preserves_exp_assignments() {
-        let assignments = sample_exp_assignments("ctx-clone-resume");
-        let config = ResumeSessionConfig::new(SessionId::from("resume-exp-clone"))
-            .with_exp_assignments(assignments.clone());
-        let cloned = config.clone();
-
-        assert_eq!(cloned.exp_assignments.as_ref(), Some(&assignments));
-
-        let (wire, _runtime) = cloned.into_wire().expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(
-            json["expAssignments"],
-            serde_json::to_value(&assignments).unwrap()
-        );
-    }
-
-    #[test]
-    #[allow(clippy::field_reassign_with_default)]
-    fn session_config_into_wire_serializes_bucket_b_fields() {
-        use std::path::PathBuf;
-
-        use super::{CloudSessionOptions, CloudSessionRepository};
-
-        let mut cfg = SessionConfig::default();
-        cfg.config_directory = Some(PathBuf::from("/tmp/cfg"));
-        cfg.working_directory = Some(PathBuf::from("/tmp/work"));
-        cfg.github_token = Some("ghs_secret".to_string());
-        cfg.include_sub_agent_streaming_events = Some(false);
-        cfg.enable_session_telemetry = Some(false);
-        cfg.reasoning_summary = Some(ReasoningSummary::Concise);
-        cfg.remote_session = Some(crate::generated::api_types::RemoteSessionMode::Export);
-        cfg.enable_on_demand_instruction_discovery = Some(false);
-        cfg.cloud = Some(CloudSessionOptions::with_repository(
-            CloudSessionRepository::new("github", "copilot-sdk").with_branch("main"),
-        ));
-
-        let (wire, _runtime) = cfg
-            .into_wire(Some(SessionId::from("custom-id")))
-            .expect("no duplicate handlers");
-        let wire_json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(wire_json["sessionId"], "custom-id");
-        assert_eq!(wire_json["configDir"], "/tmp/cfg");
-        assert_eq!(wire_json["workingDirectory"], "/tmp/work");
-        assert_eq!(wire_json["gitHubToken"], "ghs_secret");
-        assert_eq!(wire_json["includeSubAgentStreamingEvents"], false);
-        assert_eq!(wire_json["enableSessionTelemetry"], false);
-        assert_eq!(wire_json["reasoningSummary"], "concise");
-        assert_eq!(wire_json["remoteSession"], "export");
-        assert_eq!(wire_json["enableOnDemandInstructionDiscovery"], false);
-        assert_eq!(wire_json["cloud"]["repository"]["owner"], "github");
-        assert_eq!(wire_json["cloud"]["repository"]["name"], "copilot-sdk");
-        assert_eq!(wire_json["cloud"]["repository"]["branch"], "main");
-
-        // Unset fields are omitted on the wire.
-        let (empty_wire, _) = SessionConfig::default()
-            .into_wire(Some(SessionId::from("empty")))
-            .expect("default has no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("gitHubToken").is_none());
-        assert!(empty_json.get("enableSessionTelemetry").is_none());
-        assert!(empty_json.get("reasoningSummary").is_none());
-        assert!(empty_json.get("remoteSession").is_none());
-        assert!(
-            empty_json
-                .get("enableOnDemandInstructionDiscovery")
-                .is_none()
-        );
-        assert!(empty_json.get("cloud").is_none());
-    }
-
-    #[test]
-    fn session_config_into_wire_serializes_named_providers_and_models() {
-        let cfg = SessionConfig::default()
-            .with_providers(vec![
-                NamedProviderConfig::new("my-openai", "https://api.example.com/v1")
-                    .with_provider_type("openai")
-                    .with_wire_api("responses")
-                    .with_api_key("sk-test"),
-            ])
-            .with_models(vec![
-                ProviderModelConfig::new("gpt-x", "my-openai")
-                    .with_wire_model("gpt-x-2025")
-                    .with_max_output_tokens(2048),
-            ]);
-
-        let (wire, _) = cfg
-            .into_wire(Some(SessionId::from("sess-providers")))
-            .expect("no duplicate handlers");
-        let wire_json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(wire_json["providers"][0]["name"], "my-openai");
-        assert_eq!(
-            wire_json["providers"][0]["baseUrl"],
-            "https://api.example.com/v1"
-        );
-        assert_eq!(wire_json["providers"][0]["type"], "openai");
-        assert_eq!(wire_json["providers"][0]["wireApi"], "responses");
-        assert_eq!(wire_json["providers"][0]["apiKey"], "sk-test");
-        assert_eq!(wire_json["models"][0]["id"], "gpt-x");
-        assert_eq!(wire_json["models"][0]["provider"], "my-openai");
-        assert_eq!(wire_json["models"][0]["wireModel"], "gpt-x-2025");
-        assert_eq!(wire_json["models"][0]["maxOutputTokens"], 2048);
-
-        let (empty_wire, _) = SessionConfig::default()
-            .into_wire(Some(SessionId::from("empty")))
-            .expect("default has no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("providers").is_none());
-        assert!(empty_json.get("models").is_none());
-    }
-
-    #[test]
-    fn resume_config_into_wire_serializes_named_providers_and_models() {
-        let cfg = ResumeSessionConfig::new(SessionId::from("sess-resume"))
-            .with_providers(vec![
-                NamedProviderConfig::new("my-azure", "https://example.openai.azure.com")
-                    .with_provider_type("azure")
-                    .with_azure(AzureProviderOptions {
-                        api_version: Some("2024-10-21".to_string()),
-                    }),
-            ])
-            .with_models(vec![
-                ProviderModelConfig::new("deploy-1", "my-azure").with_model_id("gpt-4o"),
-            ]);
-
-        let (wire, _) = cfg.into_wire().expect("no duplicate handlers");
-        let wire_json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(wire_json["providers"][0]["name"], "my-azure");
-        assert_eq!(wire_json["providers"][0]["type"], "azure");
-        assert_eq!(
-            wire_json["providers"][0]["azure"]["apiVersion"],
-            "2024-10-21"
-        );
-        assert_eq!(wire_json["models"][0]["id"], "deploy-1");
-        assert_eq!(wire_json["models"][0]["provider"], "my-azure");
-        assert_eq!(wire_json["models"][0]["modelId"], "gpt-4o");
-
-        let (empty_wire, _) = ResumeSessionConfig::new(SessionId::from("empty"))
-            .into_wire()
-            .expect("default has no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("providers").is_none());
-        assert!(empty_json.get("models").is_none());
-    }
-
-    #[test]
-    fn session_config_into_wire_serializes_plugin_directories_and_large_output() {
-        use std::path::PathBuf;
-
-        let cfg = SessionConfig {
-            plugin_directories: Some(vec![PathBuf::from("/tmp/plugins")]),
-            disabled_mcp_servers: Some(vec![
-                "local-files".to_string(),
-                "remote-github".to_string(),
-            ]),
-            large_output: Some(
-                LargeToolOutputConfig::new()
-                    .with_enabled(true)
-                    .with_max_size_bytes(1024)
-                    .with_output_directory(PathBuf::from("/tmp/large-output")),
-            ),
-            ..Default::default()
-        };
-
-        let (wire, _) = cfg
-            .into_wire(Some(SessionId::from("sess-1")))
-            .expect("no duplicate handlers");
-        let wire_json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(wire_json["pluginDirectories"][0], "/tmp/plugins");
-        assert_eq!(
-            wire_json["disabledMcpServers"],
-            serde_json::json!(["local-files", "remote-github"])
-        );
-        assert_eq!(wire_json["largeOutput"]["enabled"], true);
-        assert_eq!(wire_json["largeOutput"]["maxSizeBytes"], 1024);
-        assert_eq!(wire_json["largeOutput"]["outputDir"], "/tmp/large-output");
-
-        let (empty_wire, _) = SessionConfig::default()
-            .into_wire(Some(SessionId::from("empty")))
-            .expect("default has no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("pluginDirectories").is_none());
-        assert!(empty_json.get("disabledMcpServers").is_none());
-        assert!(empty_json.get("largeOutput").is_none());
-    }
-
-    #[test]
-    fn resume_session_config_into_wire_serializes_bucket_b_fields() {
-        use std::path::PathBuf;
-
-        let mut cfg = ResumeSessionConfig::new(SessionId::from("sess-1"));
-        cfg.working_directory = Some(PathBuf::from("/tmp/work"));
-        cfg.config_directory = Some(PathBuf::from("/tmp/cfg"));
-        cfg.github_token = Some("ghs_secret".to_string());
-        cfg.include_sub_agent_streaming_events = Some(true);
-        cfg.enable_session_telemetry = Some(false);
-        cfg.reasoning_summary = Some(ReasoningSummary::Detailed);
-        cfg.remote_session = Some(crate::generated::api_types::RemoteSessionMode::On);
-        cfg.enable_on_demand_instruction_discovery = Some(false);
-
-        let (wire, _) = cfg.into_wire().expect("no duplicate handlers");
-        let wire_json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(wire_json["sessionId"], "sess-1");
-        assert_eq!(wire_json["workingDirectory"], "/tmp/work");
-        assert_eq!(wire_json["configDir"], "/tmp/cfg");
-        assert_eq!(wire_json["gitHubToken"], "ghs_secret");
-        assert_eq!(wire_json["includeSubAgentStreamingEvents"], true);
-        assert_eq!(wire_json["enableSessionTelemetry"], false);
-        assert_eq!(wire_json["reasoningSummary"], "detailed");
-        assert_eq!(wire_json["remoteSession"], "on");
-        assert_eq!(wire_json["enableOnDemandInstructionDiscovery"], false);
-
-        // Unset remote_session is omitted on the wire.
-        let (empty_wire, _) = ResumeSessionConfig::new(SessionId::from("sess-2"))
-            .into_wire()
-            .expect("default resume has no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("reasoningSummary").is_none());
-        assert!(empty_json.get("remoteSession").is_none());
-        assert!(
-            empty_json
-                .get("enableOnDemandInstructionDiscovery")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn resume_session_config_into_wire_serializes_plugin_directories_and_large_output() {
-        use std::path::PathBuf;
-
-        let mut cfg = ResumeSessionConfig::new(SessionId::from("sess-1"));
-        cfg.plugin_directories = Some(vec![PathBuf::from("/tmp/plugins-r")]);
-        cfg.disabled_mcp_servers = Some(vec!["local-files-r".to_string()]);
-        cfg.large_output = Some(
-            LargeToolOutputConfig::new()
-                .with_enabled(false)
-                .with_max_size_bytes(2048)
-                .with_output_directory(PathBuf::from("/tmp/large-output-r")),
-        );
-
-        let (wire, _) = cfg.into_wire().expect("no duplicate handlers");
-        let wire_json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(wire_json["pluginDirectories"][0], "/tmp/plugins-r");
-        assert_eq!(
-            wire_json["disabledMcpServers"],
-            serde_json::json!(["local-files-r"])
-        );
-        assert_eq!(wire_json["largeOutput"]["enabled"], false);
-        assert_eq!(wire_json["largeOutput"]["maxSizeBytes"], 2048);
-        assert_eq!(wire_json["largeOutput"]["outputDir"], "/tmp/large-output-r");
-
-        let (empty_wire, _) = ResumeSessionConfig::new(SessionId::from("sess-2"))
-            .into_wire()
-            .expect("default resume has no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("pluginDirectories").is_none());
-        assert!(empty_json.get("disabledMcpServers").is_none());
-        assert!(empty_json.get("largeOutput").is_none());
-    }
-
-    #[test]
-    fn session_config_clones_disabled_mcp_servers() {
-        let create = SessionConfig::default().with_disabled_mcp_servers(["local-files"]);
-        let mut create_clone = create.clone();
-        create_clone
-            .disabled_mcp_servers
-            .as_mut()
-            .expect("configured disabled MCP servers")
-            .push("remote-github".to_string());
-        assert_eq!(
-            create.disabled_mcp_servers.as_deref(),
-            Some(&["local-files".to_string()][..])
-        );
-
-        let resume = ResumeSessionConfig::new(SessionId::from("sess-1"))
-            .with_disabled_mcp_servers(["local-files"]);
-        let mut resume_clone = resume.clone();
-        resume_clone
-            .disabled_mcp_servers
-            .as_mut()
-            .expect("configured disabled MCP servers")
-            .push("remote-github".to_string());
-        assert_eq!(
-            resume.disabled_mcp_servers.as_deref(),
-            Some(&["local-files".to_string()][..])
-        );
-    }
-
-    #[test]
-    fn session_config_builder_composes() {
-        use indexmap::IndexMap;
-
-        let cfg = SessionConfig::default()
-            .with_session_id(SessionId::from("sess-1"))
-            .with_model("claude-sonnet-4")
-            .with_client_name("test-app")
-            .with_reasoning_effort("medium")
-            .with_reasoning_summary(ReasoningSummary::Concise)
-            .with_context_tier("long_context")
-            .with_streaming(true)
-            .with_tools([Tool::new("greet")])
-            .with_available_tools(["bash", "view"])
-            .with_excluded_tools(["dangerous"])
-            .with_mcp_servers(IndexMap::new())
-            .with_mcp_oauth_token_storage("persistent")
-            .with_enable_config_discovery(true)
-            .with_enable_on_demand_instruction_discovery(true)
-            .with_skill_directories([PathBuf::from("/tmp/skills")])
-            .with_disabled_skills(["broken-skill"])
-            .with_disabled_mcp_servers(["local-files"])
-            .with_agent("researcher")
-            .with_config_directory(PathBuf::from("/tmp/config"))
-            .with_working_directory(PathBuf::from("/tmp/work"))
-            .with_additional_directories([PathBuf::from("/tmp/shared")])
-            .with_github_token("ghp_test")
-            .with_capi(CapiSessionOptions::new().with_enable_web_socket_responses(false))
-            .with_enable_session_telemetry(false)
-            .with_include_sub_agent_streaming_events(false)
-            .with_extension_info(ExtensionInfo::new("github-app", "counter"));
-
-        assert_eq!(cfg.session_id.as_ref().map(|s| s.as_str()), Some("sess-1"));
-        assert_eq!(cfg.model.as_deref(), Some("claude-sonnet-4"));
-        assert_eq!(cfg.client_name.as_deref(), Some("test-app"));
-        assert_eq!(cfg.reasoning_effort.as_deref(), Some("medium"));
-        assert_eq!(cfg.reasoning_summary, Some(ReasoningSummary::Concise));
-        assert_eq!(cfg.context_tier.as_deref(), Some("long_context"));
-        assert_eq!(cfg.streaming, Some(true));
-        assert_eq!(cfg.tools.as_ref().map(|t| t.len()), Some(1));
-        assert_eq!(
-            cfg.available_tools.as_deref(),
-            Some(&["bash".to_string(), "view".to_string()][..])
-        );
-        assert_eq!(
-            cfg.excluded_tools.as_deref(),
-            Some(&["dangerous".to_string()][..])
-        );
-        assert!(cfg.mcp_servers.is_some());
-        assert_eq!(cfg.mcp_oauth_token_storage.as_deref(), Some("persistent"));
-        assert_eq!(cfg.enable_config_discovery, Some(true));
-        assert_eq!(cfg.enable_on_demand_instruction_discovery, Some(true));
-        assert_eq!(
-            cfg.skill_directories.as_deref(),
-            Some(&[PathBuf::from("/tmp/skills")][..])
-        );
-        assert_eq!(
-            cfg.disabled_skills.as_deref(),
-            Some(&["broken-skill".to_string()][..])
-        );
-        assert_eq!(
-            cfg.disabled_mcp_servers.as_deref(),
-            Some(&["local-files".to_string()][..])
-        );
-        assert_eq!(cfg.agent.as_deref(), Some("researcher"));
-        assert_eq!(cfg.config_directory, Some(PathBuf::from("/tmp/config")));
-        assert_eq!(cfg.working_directory, Some(PathBuf::from("/tmp/work")));
-        assert_eq!(
-            cfg.additional_directories.as_deref(),
-            Some(&[PathBuf::from("/tmp/shared")][..])
-        );
-        assert_eq!(cfg.github_token.as_deref(), Some("ghp_test"));
-        assert_eq!(
-            cfg.capi,
-            Some(CapiSessionOptions::new().with_enable_web_socket_responses(false))
-        );
-        assert_eq!(cfg.enable_session_telemetry, Some(false));
-        assert_eq!(cfg.include_sub_agent_streaming_events, Some(false));
-        assert_eq!(
-            cfg.extension_info,
-            Some(ExtensionInfo::new("github-app", "counter"))
-        );
-    }
-
-    #[test]
-    fn resume_session_config_builder_composes() {
-        use indexmap::IndexMap;
-
-        let cfg = ResumeSessionConfig::new(SessionId::from("sess-2"))
-            .with_client_name("test-app")
-            .with_reasoning_summary(ReasoningSummary::None)
-            .with_context_tier("default")
-            .with_streaming(true)
-            .with_tools([Tool::new("greet")])
-            .with_available_tools(["bash", "view"])
-            .with_excluded_tools(["dangerous"])
-            .with_mcp_servers(IndexMap::new())
-            .with_mcp_oauth_token_storage("persistent")
-            .with_enable_config_discovery(true)
-            .with_enable_on_demand_instruction_discovery(false)
-            .with_skill_directories([PathBuf::from("/tmp/skills")])
-            .with_disabled_skills(["broken-skill"])
-            .with_disabled_mcp_servers(["local-files"])
-            .with_agent("researcher")
-            .with_config_directory(PathBuf::from("/tmp/config"))
-            .with_working_directory(PathBuf::from("/tmp/work"))
-            .with_additional_directories([PathBuf::from("/tmp/shared")])
-            .with_github_token("ghp_test")
-            .with_capi(CapiSessionOptions::new().with_enable_web_socket_responses(false))
-            .with_enable_session_telemetry(false)
-            .with_include_sub_agent_streaming_events(true)
-            .with_suppress_resume_event(true)
-            .with_continue_pending_work(true)
-            .with_extension_info(ExtensionInfo::new("github-app", "counter"));
-
-        assert_eq!(cfg.session_id.as_str(), "sess-2");
-        assert_eq!(cfg.client_name.as_deref(), Some("test-app"));
-        assert_eq!(cfg.reasoning_summary, Some(ReasoningSummary::None));
-        assert_eq!(cfg.context_tier.as_deref(), Some("default"));
-        assert_eq!(cfg.streaming, Some(true));
-        assert_eq!(cfg.tools.as_ref().map(|t| t.len()), Some(1));
-        assert_eq!(
-            cfg.available_tools.as_deref(),
-            Some(&["bash".to_string(), "view".to_string()][..])
-        );
-        assert_eq!(
-            cfg.excluded_tools.as_deref(),
-            Some(&["dangerous".to_string()][..])
-        );
-        assert!(cfg.mcp_servers.is_some());
-        assert_eq!(cfg.mcp_oauth_token_storage.as_deref(), Some("persistent"));
-        assert_eq!(cfg.enable_config_discovery, Some(true));
-        assert_eq!(cfg.enable_on_demand_instruction_discovery, Some(false));
-        assert_eq!(
-            cfg.skill_directories.as_deref(),
-            Some(&[PathBuf::from("/tmp/skills")][..])
-        );
-        assert_eq!(
-            cfg.disabled_skills.as_deref(),
-            Some(&["broken-skill".to_string()][..])
-        );
-        assert_eq!(
-            cfg.disabled_mcp_servers.as_deref(),
-            Some(&["local-files".to_string()][..])
-        );
-        assert_eq!(cfg.agent.as_deref(), Some("researcher"));
-        assert_eq!(cfg.config_directory, Some(PathBuf::from("/tmp/config")));
-        assert_eq!(cfg.working_directory, Some(PathBuf::from("/tmp/work")));
-        assert_eq!(
-            cfg.additional_directories.as_deref(),
-            Some(&[PathBuf::from("/tmp/shared")][..])
-        );
-        assert_eq!(cfg.github_token.as_deref(), Some("ghp_test"));
-        assert_eq!(
-            cfg.capi,
-            Some(CapiSessionOptions::new().with_enable_web_socket_responses(false))
-        );
-        assert_eq!(cfg.enable_session_telemetry, Some(false));
-        assert_eq!(cfg.include_sub_agent_streaming_events, Some(true));
-        assert_eq!(cfg.suppress_resume_event, Some(true));
-        assert_eq!(cfg.continue_pending_work, Some(true));
-        assert_eq!(
-            cfg.extension_info,
-            Some(ExtensionInfo::new("github-app", "counter"))
-        );
-    }
-
-    /// `continue_pending_work` must serialize to wire as `continuePendingWork`
-    /// — the runtime keys off this exact field name to opt into the
-    /// pending-work-handoff pattern.
-    #[test]
-    fn resume_session_config_serializes_continue_pending_work_to_camel_case() {
-        let cfg =
-            ResumeSessionConfig::new(SessionId::from("sess-1")).with_continue_pending_work(true);
-        let (wire, _) = cfg.into_wire().expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["continuePendingWork"], true);
-
-        // Unset case — skip_serializing_if must omit the field.
-        let (wire, _) = ResumeSessionConfig::new(SessionId::from("sess-2"))
-            .into_wire()
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert!(json.get("continuePendingWork").is_none());
-    }
-
-    #[test]
-    fn session_configs_serialize_additional_directories() {
-        let create = SessionConfig::default().with_additional_directories([
-            PathBuf::from("/tmp/shared"),
-            PathBuf::from("/tmp/generated"),
-        ]);
-        let (create_wire, _) = create.into_wire(None).expect("no duplicate handlers");
-        let create_json = serde_json::to_value(&create_wire).unwrap();
-        assert_eq!(
-            create_json["additionalDirectories"],
-            serde_json::json!(["/tmp/shared", "/tmp/generated"])
-        );
-
-        let resume = ResumeSessionConfig::new(SessionId::from("sess-1"))
-            .with_additional_directories([PathBuf::from("/tmp/resumed")]);
-        let (resume_wire, _) = resume.into_wire().expect("no duplicate handlers");
-        let resume_json = serde_json::to_value(&resume_wire).unwrap();
-        assert_eq!(
-            resume_json["additionalDirectories"],
-            serde_json::json!(["/tmp/resumed"])
-        );
-    }
-
-    /// The Rust field is `suppress_resume_event`, but the wire field stays
-    /// `disableResume` to preserve compatibility with the runtime and other
-    /// SDKs.
-    #[test]
-    fn resume_session_config_serializes_suppress_resume_event_to_disable_resume_on_wire() {
-        let cfg =
-            ResumeSessionConfig::new(SessionId::from("sess-1")).with_suppress_resume_event(true);
-        let (wire, _) = cfg.into_wire().expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["disableResume"], true);
-        assert!(json.get("suppressResumeEvent").is_none());
-    }
-
-    /// `instruction_directories` must serialize to wire as
-    /// `instructionDirectories` on `SessionConfig`.
-    #[test]
-    fn session_config_serializes_instruction_directories_to_camel_case() {
-        let cfg =
-            SessionConfig::default().with_instruction_directories([PathBuf::from("/tmp/instr")]);
-        let (wire, _) = cfg
-            .into_wire(Some(SessionId::from("instr-on")))
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(
-            json["instructionDirectories"],
-            serde_json::json!(["/tmp/instr"])
-        );
-
-        // Unset case — skip_serializing_if must omit the field.
-        let (wire, _) = SessionConfig::default()
-            .into_wire(Some(SessionId::from("instr-off")))
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert!(json.get("instructionDirectories").is_none());
-    }
-
-    /// Same check on the resume path. Forwarded to the CLI on
-    /// `session.resume`.
-    #[test]
-    fn resume_session_config_serializes_instruction_directories_to_camel_case() {
-        let cfg = ResumeSessionConfig::new(SessionId::from("sess-1"))
-            .with_instruction_directories([PathBuf::from("/tmp/instr")]);
-        let (wire, _) = cfg.into_wire().expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(
-            json["instructionDirectories"],
-            serde_json::json!(["/tmp/instr"])
-        );
-
-        let (wire, _) = ResumeSessionConfig::new(SessionId::from("sess-2"))
-            .into_wire()
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert!(json.get("instructionDirectories").is_none());
-    }
-
-    #[test]
-    fn custom_agent_config_builder_composes() {
-        use indexmap::IndexMap;
-
-        let cfg = CustomAgentConfig::new("researcher", "You are a research assistant.")
-            .with_display_name("Research Assistant")
-            .with_description("Investigates technical questions.")
-            .with_tools(["bash", "view"])
-            .with_mcp_servers(IndexMap::new())
-            .with_infer(true)
-            .with_skills(["rust-coding-skill"]);
-
-        assert_eq!(cfg.name, "researcher");
-        assert_eq!(cfg.prompt, "You are a research assistant.");
-        assert_eq!(cfg.display_name.as_deref(), Some("Research Assistant"));
-        assert_eq!(
-            cfg.description.as_deref(),
-            Some("Investigates technical questions.")
-        );
-        assert_eq!(
-            cfg.tools.as_deref(),
-            Some(&["bash".to_string(), "view".to_string()][..])
-        );
-        assert!(cfg.mcp_servers.is_some());
-        assert_eq!(cfg.infer, Some(true));
-        assert_eq!(
-            cfg.skills.as_deref(),
-            Some(&["rust-coding-skill".to_string()][..])
-        );
-    }
-
-    #[test]
-    fn mcp_servers_serialize_in_insertion_order() {
-        use indexmap::IndexMap;
-
-        // Regression: `mcp_servers` was a `HashMap`, so the server keys (and
-        // thus the `session.create` payload) serialized in a per-process
-        // random order; `IndexMap` pins them to insertion order. The long
-        // sequence makes a `HashMap` regression reproduce this exact order by
-        // chance only 1/N!, avoiding a flaky false pass.
-        let order = [
-            "zebra", "quartz", "delta", "ivy", "mango", "bravo", "xenon", "amber", "falcon",
-            "ceres", "nova", "kelp", "otter", "yodel", "plum", "garnet",
-        ];
-        let mut servers = IndexMap::new();
-        for name in order {
-            servers.insert(
-                name.to_string(),
-                McpServerConfig::Stdio(McpStdioServerConfig {
-                    command: "run".to_string(),
-                    ..Default::default()
-                }),
-            );
-        }
-
-        let (wire, _runtime) = SessionConfig::default()
-            .with_mcp_servers(servers)
-            .into_wire(None)
-            .expect("into_wire should succeed");
-        let json = serde_json::to_string(&wire).expect("serialize wire");
-
-        let positions: Vec<usize> = order
-            .iter()
-            .map(|name| {
-                json.find(&format!("\"{name}\""))
-                    .unwrap_or_else(|| panic!("server {name} missing from wire JSON"))
-            })
-            .collect();
-        let mut ascending = positions.clone();
-        ascending.sort_unstable();
-        assert_eq!(
-            positions, ascending,
-            "mcp server keys must serialize in insertion order: {json}"
-        );
-    }
-
-    #[test]
-    fn infinite_session_config_builder_composes() {
-        let cfg = InfiniteSessionConfig::new()
-            .with_enabled(true)
-            .with_background_compaction_threshold(0.75)
-            .with_buffer_exhaustion_threshold(0.92);
-
-        assert_eq!(cfg.enabled, Some(true));
-        assert_eq!(cfg.background_compaction_threshold, Some(0.75));
-        assert_eq!(cfg.buffer_exhaustion_threshold, Some(0.92));
-    }
-
-    #[test]
-    fn provider_config_builder_composes() {
-        use std::collections::HashMap;
-
-        let mut headers = HashMap::new();
-        headers.insert("X-Custom".to_string(), "value".to_string());
-
-        let cfg = ProviderConfig::new("https://api.example.com")
-            .with_provider_type("openai")
-            .with_wire_api("completions")
-            .with_transport("websockets")
-            .with_api_key("sk-test")
-            .with_bearer_token("bearer-test")
-            .with_headers(headers)
-            .with_model_id("gpt-4")
-            .with_wire_model("azure-gpt-4-deployment")
-            .with_max_prompt_tokens(8192)
-            .with_max_output_tokens(2048);
-
-        assert_eq!(cfg.base_url, "https://api.example.com");
-        assert_eq!(cfg.provider_type.as_deref(), Some("openai"));
-        assert_eq!(cfg.wire_api.as_deref(), Some("completions"));
-        assert_eq!(cfg.transport.as_deref(), Some("websockets"));
-        assert_eq!(cfg.api_key.as_deref(), Some("sk-test"));
-        assert_eq!(cfg.bearer_token.as_deref(), Some("bearer-test"));
-        assert_eq!(
-            cfg.headers
-                .as_ref()
-                .and_then(|h| h.get("X-Custom"))
-                .map(String::as_str),
-            Some("value"),
-        );
-        assert_eq!(cfg.model_id.as_deref(), Some("gpt-4"));
-        assert_eq!(cfg.wire_model.as_deref(), Some("azure-gpt-4-deployment"));
-        assert_eq!(cfg.max_prompt_tokens, Some(8192));
-        assert_eq!(cfg.max_output_tokens, Some(2048));
-
-        // Wire-shape: camelCase, skip_serializing_if when unset.
-        let wire = serde_json::to_value(&cfg).unwrap();
-        assert_eq!(wire["modelId"], "gpt-4");
-        assert_eq!(wire["wireModel"], "azure-gpt-4-deployment");
-        assert_eq!(wire["maxPromptTokens"], 8192);
-        assert_eq!(wire["maxOutputTokens"], 2048);
-
-        let unset = ProviderConfig::new("https://api.example.com");
-        let wire_unset = serde_json::to_value(&unset).unwrap();
-        assert!(wire_unset.get("modelId").is_none());
-        assert!(wire_unset.get("wireModel").is_none());
-        assert!(wire_unset.get("maxPromptTokens").is_none());
-        assert!(wire_unset.get("maxOutputTokens").is_none());
-    }
-
-    #[test]
-    fn capi_session_options_builder_composes_and_serializes() {
-        let cfg = CapiSessionOptions::new().with_enable_web_socket_responses(false);
-
-        assert_eq!(cfg.enable_web_socket_responses, Some(false));
-
-        let wire = serde_json::to_value(&cfg).unwrap();
-        assert_eq!(
-            wire,
-            serde_json::json!({ "enableWebSocketResponses": false })
-        );
-
-        let unset = CapiSessionOptions::new();
-        let wire_unset = serde_json::to_value(&unset).unwrap();
-        assert!(wire_unset.get("enableWebSocketResponses").is_none());
-    }
-
-    #[test]
-    fn session_config_with_capi_serializes() {
-        let (wire, _) = SessionConfig::default()
-            .with_capi(CapiSessionOptions::new().with_enable_web_socket_responses(false))
-            .into_wire(Some(SessionId::from("capi-create")))
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(
-            json["capi"],
-            serde_json::json!({ "enableWebSocketResponses": false })
-        );
-
-        let (empty_wire, _) = SessionConfig::default()
-            .into_wire(Some(SessionId::from("capi-create-unset")))
-            .expect("no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("capi").is_none());
-    }
-
-    #[test]
-    fn resume_session_config_with_capi_serializes() {
-        let (wire, _) = ResumeSessionConfig::new(SessionId::from("capi-resume"))
-            .with_capi(CapiSessionOptions::new().with_enable_web_socket_responses(false))
-            .into_wire()
-            .expect("no duplicate handlers");
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(
-            json["capi"],
-            serde_json::json!({ "enableWebSocketResponses": false })
-        );
-
-        let (empty_wire, _) = ResumeSessionConfig::new(SessionId::from("capi-resume-unset"))
-            .into_wire()
-            .expect("no duplicate handlers");
-        let empty_json = serde_json::to_value(&empty_wire).unwrap();
-        assert!(empty_json.get("capi").is_none());
-    }
-
-    #[test]
-    fn system_message_config_builder_composes() {
-        use std::collections::HashMap;
-
-        let cfg = SystemMessageConfig::new()
-            .with_mode("replace")
-            .with_content("Custom system message.")
-            .with_sections(HashMap::new());
-
-        assert_eq!(cfg.mode.as_deref(), Some("replace"));
-        assert_eq!(cfg.content.as_deref(), Some("Custom system message."));
-        assert!(cfg.sections.is_some());
-    }
-
-    #[test]
-    fn delivery_mode_serializes_to_kebab_case_strings() {
-        assert_eq!(
-            serde_json::to_string(&DeliveryMode::Enqueue).unwrap(),
-            "\"enqueue\""
-        );
-        assert_eq!(
-            serde_json::to_string(&DeliveryMode::Immediate).unwrap(),
-            "\"immediate\""
-        );
-        let parsed: DeliveryMode = serde_json::from_str("\"immediate\"").unwrap();
-        assert_eq!(parsed, DeliveryMode::Immediate);
-    }
-
-    #[test]
-    fn agent_mode_serializes_to_kebab_case_strings() {
-        assert_eq!(
-            serde_json::to_string(&AgentMode::Interactive).unwrap(),
-            "\"interactive\""
-        );
-        assert_eq!(serde_json::to_string(&AgentMode::Plan).unwrap(), "\"plan\"");
-        assert_eq!(
-            serde_json::to_string(&AgentMode::Autopilot).unwrap(),
-            "\"autopilot\""
-        );
-        assert_eq!(
-            serde_json::to_string(&AgentMode::Shell).unwrap(),
-            "\"shell\""
-        );
-        let parsed: AgentMode = serde_json::from_str("\"plan\"").unwrap();
-        assert_eq!(parsed, AgentMode::Plan);
-    }
-
-    #[test]
-    fn connection_state_distinguishes_variants() {
-        // ConnectionState is now an internal type; verify we can construct
-        // and compare the variants used by the lifecycle code paths.
-        assert_ne!(ConnectionState::Connected, ConnectionState::Disconnected);
-    }
-
-    /// `agentId` is the sub-agent attribution field added in copilot-sdk
-    /// commit f8cf846 ("Derive session event envelopes from schema").
-    /// Every other SDK (Node, Python, Go, .NET) carries it on the event
-    /// envelope; Rust must too or sub-agent events lose attribution at
-    /// the deserialization boundary. Cross-SDK parity test.
-    #[test]
-    fn session_event_round_trips_agent_id_on_envelope() {
-        let wire = json!({
-            "id": "evt-1",
-            "timestamp": "2026-04-30T12:00:00Z",
-            "parentId": null,
-            "agentId": "sub-agent-42",
-            "type": "assistant.message",
-            "data": { "message": "hi" }
-        });
-
-        let event: SessionEvent = serde_json::from_value(wire.clone()).unwrap();
-        assert_eq!(event.agent_id.as_deref(), Some("sub-agent-42"));
-
-        // Round-trip preserves the field on the wire.
-        let roundtripped = serde_json::to_value(&event).unwrap();
-        assert_eq!(roundtripped["agentId"], "sub-agent-42");
-
-        // Absent agentId remains absent (skip_serializing_if).
-        let main_agent_event: SessionEvent = serde_json::from_value(json!({
-            "id": "evt-2",
-            "timestamp": "2026-04-30T12:00:01Z",
-            "parentId": null,
-            "type": "session.idle",
-            "data": {}
-        }))
-        .unwrap();
-        assert!(main_agent_event.agent_id.is_none());
-        let roundtripped = serde_json::to_value(&main_agent_event).unwrap();
-        assert!(roundtripped.get("agentId").is_none());
-    }
-
-    /// Same parity for the typed event envelope produced by the codegen.
-    #[test]
-    fn typed_session_event_round_trips_agent_id_on_envelope() {
-        let wire = json!({
-            "id": "evt-1",
-            "timestamp": "2026-04-30T12:00:00Z",
-            "parentId": null,
-            "agentId": "sub-agent-42",
-            "type": "session.idle",
-            "data": {}
-        });
-
-        let event: TypedSessionEvent = serde_json::from_value(wire).unwrap();
-        assert_eq!(event.agent_id.as_deref(), Some("sub-agent-42"));
-
-        let roundtripped = serde_json::to_value(&event).unwrap();
-        assert_eq!(roundtripped["agentId"], "sub-agent-42");
-    }
-
-    #[test]
-    fn connection_state_variants_compile() {
-        // Defensive smoke test: all variants must be constructable from
-        // within the crate. (The enum was demoted from pub to pub(crate)
-        // in Phase D; this test guards against accidental removal.)
-        let _ = ConnectionState::Disconnected;
-        let _ = ConnectionState::Connecting;
-        let _ = ConnectionState::Connected;
-        let _ = ConnectionState::Error;
-    }
-
-    #[test]
-    fn deserializes_runtime_attachment_variants() {
-        let attachments: Vec<Attachment> = serde_json::from_value(json!([
-            {
-                "type": "file",
-                "path": "/tmp/file.rs",
-                "displayName": "file.rs",
-                "lineRange": { "start": 7, "end": 12 }
-            },
-            {
-                "type": "directory",
-                "path": "/tmp/project",
-                "displayName": "project"
-            },
-            {
-                "type": "selection",
-                "filePath": "/tmp/lib.rs",
-                "displayName": "lib.rs",
-                "text": "fn main() {}",
-                "selection": {
-                    "start": { "line": 1, "character": 2 },
-                    "end": { "line": 3, "character": 4 }
-                }
-            },
-            {
-                "type": "blob",
-                "data": "Zm9v",
-                "mimeType": "image/png",
-                "displayName": "image.png"
-            },
-            {
-                "type": "github_reference",
-                "number": 42,
-                "title": "Fix rendering",
-                "referenceType": "issue",
-                "state": "open",
-                "url": "https://github.com/example/repo/issues/42"
-            }
-        ]))
-        .expect("attachments should deserialize");
-
-        assert_eq!(attachments.len(), 5);
-        assert!(matches!(
-            &attachments[0],
-            Attachment::File {
-                path,
-                display_name,
-                line_range: Some(AttachmentLineRange { start: 7, end: 12 }),
-            } if path == &PathBuf::from("/tmp/file.rs") && display_name.as_deref() == Some("file.rs")
-        ));
-        assert!(matches!(
-            &attachments[1],
-            Attachment::Directory { path, display_name }
-                if path == &PathBuf::from("/tmp/project") && display_name.as_deref() == Some("project")
-        ));
-        assert!(matches!(
-            &attachments[2],
-            Attachment::Selection {
-                file_path,
-                display_name,
-                selection:
-                    AttachmentSelectionRange {
-                        start: AttachmentSelectionPosition { line: 1, character: 2 },
-                        end: AttachmentSelectionPosition { line: 3, character: 4 },
-                    },
-                ..
-            } if file_path == &PathBuf::from("/tmp/lib.rs") && display_name.as_deref() == Some("lib.rs")
-        ));
-        assert!(matches!(
-            &attachments[3],
-            Attachment::Blob {
-                data,
-                mime_type,
-                display_name,
-            } if data == "Zm9v" && mime_type == "image/png" && display_name.as_deref() == Some("image.png")
-        ));
-        assert!(matches!(
-            &attachments[4],
-            Attachment::GitHubReference {
-                number: 42,
-                title,
-                reference_type: GitHubReferenceType::Issue,
-                state,
-                url,
-            } if title == "Fix rendering"
-                && state == "open"
-                && url == "https://github.com/example/repo/issues/42"
-        ));
-    }
-
-    #[test]
-    fn ensures_display_names_for_variants_that_support_them() {
-        let mut attachments = vec![
-            Attachment::File {
-                path: PathBuf::from("/tmp/file.rs"),
-                display_name: None,
-                line_range: None,
-            },
-            Attachment::Selection {
-                file_path: PathBuf::from("/tmp/src/lib.rs"),
-                display_name: None,
-                text: "fn main() {}".to_string(),
-                selection: AttachmentSelectionRange {
-                    start: AttachmentSelectionPosition {
-                        line: 0,
-                        character: 0,
-                    },
-                    end: AttachmentSelectionPosition {
-                        line: 0,
-                        character: 10,
-                    },
-                },
-            },
-            Attachment::Blob {
-                data: "Zm9v".to_string(),
-                mime_type: "image/png".to_string(),
-                display_name: None,
-            },
-            Attachment::GitHubReference {
-                number: 7,
-                title: "Track regressions".to_string(),
-                reference_type: GitHubReferenceType::Issue,
-                state: "open".to_string(),
-                url: "https://example.com/issues/7".to_string(),
-            },
-        ];
-
-        ensure_attachment_display_names(&mut attachments);
-
-        assert_eq!(attachments[0].display_name(), Some("file.rs"));
-        assert_eq!(attachments[1].display_name(), Some("lib.rs"));
-        assert_eq!(attachments[2].display_name(), Some("attachment"));
-        assert_eq!(attachments[3].display_name(), None);
-        assert_eq!(
-            attachments[3].label(),
-            Some("Track regressions".to_string())
-        );
-    }
-
-    #[test]
-    fn github_anchored_attachment_variants_round_trip() {
-        let cases = vec![
-            (
-                "github_commit",
-                json!({
-                    "type": "github_commit",
-                    "message": "Fix the thing",
-                    "oid": "abc123",
-                    "repo": { "id": 1, "name": "repo", "owner": "octocat" },
-                    "url": "https://github.com/octocat/repo/commit/abc123"
-                }),
-            ),
-            (
-                "github_release",
-                json!({
-                    "type": "github_release",
-                    "name": "v1.2.3",
-                    "repo": { "name": "repo", "owner": "octocat" },
-                    "tagName": "v1.2.3",
-                    "url": "https://github.com/octocat/repo/releases/tag/v1.2.3"
-                }),
-            ),
-            (
-                "github_actions_job",
-                json!({
-                    "type": "github_actions_job",
-                    "conclusion": "failure",
-                    "jobId": 99,
-                    "jobName": "build",
-                    "repo": { "name": "repo", "owner": "octocat" },
-                    "url": "https://github.com/octocat/repo/actions/runs/1/job/99",
-                    "workflowName": "CI"
-                }),
-            ),
-            (
-                "github_repository",
-                json!({
-                    "type": "github_repository",
-                    "description": "An example repository",
-                    "ref": "main",
-                    "repo": { "name": "repo", "owner": "octocat" },
-                    "url": "https://github.com/octocat/repo"
-                }),
-            ),
-            (
-                "github_file_diff",
-                json!({
-                    "type": "github_file_diff",
-                    "base": {
-                        "path": "src/lib.rs",
-                        "ref": "main",
-                        "repo": { "name": "repo", "owner": "octocat" }
-                    },
-                    "head": {
-                        "path": "src/lib.rs",
-                        "ref": "feature",
-                        "repo": { "name": "repo", "owner": "octocat" }
-                    },
-                    "url": "https://github.com/octocat/repo/compare/main...feature"
-                }),
-            ),
-            (
-                "github_tree_comparison",
-                json!({
-                    "type": "github_tree_comparison",
-                    "base": {
-                        "repo": { "name": "repo", "owner": "octocat" },
-                        "revision": "main"
-                    },
-                    "head": {
-                        "repo": { "name": "repo", "owner": "octocat" },
-                        "revision": "feature"
-                    },
-                    "url": "https://github.com/octocat/repo/compare/main...feature"
-                }),
-            ),
-            (
-                "github_url",
-                json!({
-                    "type": "github_url",
-                    "url": "https://github.com/octocat/repo/wiki"
-                }),
-            ),
-            (
-                "github_file",
-                json!({
-                    "type": "github_file",
-                    "path": "src/main.rs",
-                    "ref": "main",
-                    "repo": { "name": "repo", "owner": "octocat" },
-                    "url": "https://github.com/octocat/repo/blob/main/src/main.rs"
-                }),
-            ),
-            (
-                "github_snippet",
-                json!({
-                    "type": "github_snippet",
-                    "lineRange": { "start": 10, "end": 20 },
-                    "path": "src/main.rs",
-                    "ref": "main",
-                    "repo": { "name": "repo", "owner": "octocat" },
-                    "url": "https://github.com/octocat/repo/blob/main/src/main.rs#L10-L20"
-                }),
-            ),
-        ];
-
-        for (expected_type, input) in cases {
-            let attachment: Attachment = serde_json::from_value(input.clone())
-                .unwrap_or_else(|err| panic!("{expected_type} should deserialize: {err}"));
-
-            // Serialize to a string first: parsing into `serde_json::Value` would
-            // silently dedupe a duplicate `type` key, hiding the exact regression
-            // this test guards against (e.g. a wrapped generated struct emitting its
-            // own `type` alongside the enum tag).
-            let serialized_string = serde_json::to_string(&attachment)
-                .unwrap_or_else(|err| panic!("{expected_type} should serialize: {err}"));
-
-            // Exactly one `type` key, carrying the expected discriminator.
-            assert_eq!(
-                serialized_string.matches("\"type\":").count(),
-                1,
-                "{expected_type} must serialize a single `type` key"
-            );
-
-            let serialized: serde_json::Value = serde_json::from_str(&serialized_string)
-                .unwrap_or_else(|err| panic!("{expected_type} should reparse: {err}"));
-            assert_eq!(
-                serialized.get("type").and_then(|value| value.as_str()),
-                Some(expected_type),
-                "{expected_type} must serialize the correct discriminator"
-            );
-
-            // Round-trips without dropping fields.
-            assert_eq!(
-                serialized, input,
-                "{expected_type} should round-trip without data loss"
-            );
-            let reparsed: Attachment = serde_json::from_value(serialized)
-                .unwrap_or_else(|err| panic!("{expected_type} should re-deserialize: {err}"));
-            assert_eq!(
-                reparsed, attachment,
-                "{expected_type} should re-deserialize to the same value"
-            );
-        }
-    }
-}
+mod customization_directory_tests;
 
 #[cfg(test)]
-mod permission_builder_tests {
-    use std::sync::Arc;
-
-    use crate::handler::{ApproveAllHandler, PermissionHandler, PermissionResult};
-    use crate::permission;
-    use crate::types::{
-        PermissionDecision, PermissionRequestData, RequestId, ResumeSessionConfig, SessionConfig,
-        SessionId,
-    };
-
-    fn data() -> PermissionRequestData {
-        PermissionRequestData {
-            extra: serde_json::json!({"tool": "shell"}),
-            ..Default::default()
-        }
-    }
-
-    /// Apply the same policy-resolution logic that `Client::create_session`
-    /// uses, so tests exercise the effective handler.
-    fn resolve_create(mut cfg: SessionConfig) -> Option<Arc<dyn PermissionHandler>> {
-        permission::resolve_handler(cfg.permission_handler.take(), cfg.permission_policy.take())
-    }
-
-    fn resolve_resume(mut cfg: ResumeSessionConfig) -> Option<Arc<dyn PermissionHandler>> {
-        permission::resolve_handler(cfg.permission_handler.take(), cfg.permission_policy.take())
-    }
-
-    async fn dispatch(handler: &Arc<dyn PermissionHandler>) -> PermissionResult {
-        handler
-            .handle(SessionId::from("s1"), RequestId::new("1"), data())
-            .await
-    }
-
-    #[tokio::test]
-    async fn approve_all_with_handler_present_approves() {
-        let cfg = SessionConfig::default()
-            .with_permission_handler(Arc::new(ApproveAllHandler))
-            .approve_all_permissions();
-        let h = resolve_create(cfg).expect("policy + handler yields handler");
-        assert!(matches!(
-            dispatch(&h).await,
-            PermissionResult::Decision(PermissionDecision::ApproveOnce(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn approve_all_standalone_produces_handler() {
-        let cfg = SessionConfig::default().approve_all_permissions();
-        let h = resolve_create(cfg).expect("policy alone yields handler");
-        assert!(matches!(
-            dispatch(&h).await,
-            PermissionResult::Decision(PermissionDecision::ApproveOnce(_))
-        ));
-    }
-
-    /// Phase I: order between with_permission_handler and the policy
-    /// builder must not matter.
-    #[tokio::test]
-    async fn approve_all_is_order_independent() {
-        let a = SessionConfig::default()
-            .with_permission_handler(Arc::new(ApproveAllHandler))
-            .approve_all_permissions();
-        let b = SessionConfig::default()
-            .approve_all_permissions()
-            .with_permission_handler(Arc::new(ApproveAllHandler));
-        let ha = resolve_create(a).unwrap();
-        let hb = resolve_create(b).unwrap();
-        assert!(matches!(
-            dispatch(&ha).await,
-            PermissionResult::Decision(PermissionDecision::ApproveOnce(_))
-        ));
-        assert!(matches!(
-            dispatch(&hb).await,
-            PermissionResult::Decision(PermissionDecision::ApproveOnce(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn deny_all_is_order_independent() {
-        let a = SessionConfig::default()
-            .with_permission_handler(Arc::new(ApproveAllHandler))
-            .deny_all_permissions();
-        let b = SessionConfig::default()
-            .deny_all_permissions()
-            .with_permission_handler(Arc::new(ApproveAllHandler));
-        let ha = resolve_create(a).unwrap();
-        let hb = resolve_create(b).unwrap();
-        assert!(matches!(
-            dispatch(&ha).await,
-            PermissionResult::Decision(PermissionDecision::Reject(_))
-        ));
-        assert!(matches!(
-            dispatch(&hb).await,
-            PermissionResult::Decision(PermissionDecision::Reject(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn approve_permissions_if_consults_predicate() {
-        let cfg = SessionConfig::default().approve_permissions_if(|d| {
-            d.extra.get("tool").and_then(|v| v.as_str()) != Some("shell")
-        });
-        let h = resolve_create(cfg).unwrap();
-        assert!(matches!(
-            dispatch(&h).await,
-            PermissionResult::Decision(PermissionDecision::Reject(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn approve_permissions_if_is_order_independent() {
-        let predicate = |d: &PermissionRequestData| {
-            d.extra.get("tool").and_then(|v| v.as_str()) != Some("shell")
-        };
-        let a = SessionConfig::default()
-            .with_permission_handler(Arc::new(ApproveAllHandler))
-            .approve_permissions_if(predicate);
-        let b = SessionConfig::default()
-            .approve_permissions_if(predicate)
-            .with_permission_handler(Arc::new(ApproveAllHandler));
-        let ha = resolve_create(a).unwrap();
-        let hb = resolve_create(b).unwrap();
-        assert!(matches!(
-            dispatch(&ha).await,
-            PermissionResult::Decision(PermissionDecision::Reject(_))
-        ));
-        assert!(matches!(
-            dispatch(&hb).await,
-            PermissionResult::Decision(PermissionDecision::Reject(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn resume_session_config_approve_all_works() {
-        let cfg = ResumeSessionConfig::new(SessionId::from("s1"))
-            .with_permission_handler(Arc::new(ApproveAllHandler))
-            .approve_all_permissions();
-        let h = resolve_resume(cfg).unwrap();
-        assert!(matches!(
-            dispatch(&h).await,
-            PermissionResult::Decision(PermissionDecision::ApproveOnce(_))
-        ));
-    }
-
-    #[tokio::test]
-    async fn resume_session_config_approve_all_is_order_independent() {
-        let a = ResumeSessionConfig::new(SessionId::from("s1"))
-            .with_permission_handler(Arc::new(ApproveAllHandler))
-            .approve_all_permissions();
-        let b = ResumeSessionConfig::new(SessionId::from("s1"))
-            .approve_all_permissions()
-            .with_permission_handler(Arc::new(ApproveAllHandler));
-        let ha = resolve_resume(a).unwrap();
-        let hb = resolve_resume(b).unwrap();
-        assert!(matches!(
-            dispatch(&ha).await,
-            PermissionResult::Decision(PermissionDecision::ApproveOnce(_))
-        ));
-        assert!(matches!(
-            dispatch(&hb).await,
-            PermissionResult::Decision(PermissionDecision::ApproveOnce(_))
-        ));
-    }
-
-    #[test]
-    fn session_config_enable_experimental_mode_serializes_when_set() {
-        let cfg = SessionConfig::default().with_enable_experimental_mode(false);
-        assert_eq!(cfg.enable_experimental_mode, Some(false));
-
-        let (wire, _runtime) = cfg
-            .into_wire(Some(SessionId::from("experimental-mode")))
-            .expect("enable_experimental_mode config has no duplicate handlers");
-        assert_eq!(wire.is_experimental_mode, Some(false));
-
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["isExperimentalMode"], serde_json::Value::Bool(false));
-    }
-
-    #[test]
-    fn session_config_enable_experimental_mode_omitted_when_none() {
-        let cfg = SessionConfig::default();
-        assert_eq!(cfg.enable_experimental_mode, None);
-
-        let (wire, _runtime) = cfg
-            .into_wire(Some(SessionId::from("no-experimental-mode")))
-            .expect("default config has no duplicate handlers");
-        assert_eq!(wire.is_experimental_mode, None);
-
-        let json = serde_json::to_value(&wire).unwrap();
-        assert!(json.get("isExperimentalMode").is_none());
-    }
-
-    #[test]
-    fn resume_session_config_enable_experimental_mode_serializes_when_set() {
-        let cfg = ResumeSessionConfig::new(SessionId::from("resume-experimental-mode"))
-            .with_enable_experimental_mode(false);
-        assert_eq!(cfg.enable_experimental_mode, Some(false));
-
-        let (wire, _runtime) = cfg
-            .into_wire()
-            .expect("resume enable_experimental_mode config has no duplicate handlers");
-        assert_eq!(wire.is_experimental_mode, Some(false));
-
-        let json = serde_json::to_value(&wire).unwrap();
-        assert_eq!(json["isExperimentalMode"], serde_json::Value::Bool(false));
-    }
-
-    #[test]
-    fn resume_session_config_enable_experimental_mode_omitted_when_none() {
-        let cfg = ResumeSessionConfig::new(SessionId::from("resume-no-experimental-mode"));
-        assert_eq!(cfg.enable_experimental_mode, None);
-
-        let (wire, _runtime) = cfg
-            .into_wire()
-            .expect("default resume config has no duplicate handlers");
-        assert_eq!(wire.is_experimental_mode, None);
-
-        let json = serde_json::to_value(&wire).unwrap();
-        assert!(json.get("isExperimentalMode").is_none());
-    }
-}
+mod tests;
 
 #[cfg(test)]
-mod is_terminal_tests {
-    use super::Tool;
-
-    #[test]
-    fn is_terminal_serializes_as_camel_case_when_set() {
-        let tool = Tool {
-            name: "clear_context".to_owned(),
-            is_terminal: true,
-            ..Default::default()
-        };
-        let value = serde_json::to_value(&tool).expect("tool serializes");
-        assert_eq!(
-            value.get("isTerminal"),
-            Some(&serde_json::Value::Bool(true))
-        );
-    }
-
-    #[test]
-    fn is_terminal_is_omitted_when_false() {
-        let tool = Tool {
-            name: "plain".to_owned(),
-            ..Default::default()
-        };
-        let value = serde_json::to_value(&tool).expect("tool serializes");
-        assert!(value.get("isTerminal").is_none());
-    }
-
-    /// `Tool` has a hand-written `Debug` impl, so a new field is only reported
-    /// if it is added there by hand. Guard against that drift.
-    #[test]
-    fn is_terminal_appears_in_debug_output() {
-        let terminal = Tool {
-            name: "clear_context".to_owned(),
-            is_terminal: true,
-            ..Default::default()
-        };
-        assert!(format!("{terminal:?}").contains("is_terminal: true"));
-
-        let plain = Tool {
-            name: "plain".to_owned(),
-            ..Default::default()
-        };
-        assert!(format!("{plain:?}").contains("is_terminal: false"));
-    }
-}
+mod permission_builder_tests;

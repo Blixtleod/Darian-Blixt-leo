@@ -3,31 +3,30 @@ package e2e
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
-	"github.com/github/copilot-sdk/go/rpc"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
-
-const pendingWorkTimeout = 60 * time.Second
 
 // Mirrors dotnet/test/PendingWorkResumeTests.cs (snapshot category "pending_work_resume").
 //
-// Most subtests spawn a TCP server client, connect a "suspended" client through URIConnection
+// Most subtests spawn a TCP server client, connect a "suspended" client through TCPConnection
 // trigger pending work, then ForceStop the suspended client (preserving session state)
 // and resume from a fresh client with ContinuePendingWork=true. Warm-join coverage keeps
 // the original client connected while a second client resumes the same session.
 func TestPendingWorkResumeE2E(t *testing.T) {
+	t.Parallel()
 	ctx := testharness.NewTestContext(t)
 
 	t.Run("should continue pending permission request after resume", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		_, cliURL := startTCPServer(t, ctx)
+		_, serverPort := startTCPServer(t, ctx)
 
 		type ValueParams struct {
 			Value string `json:"value" jsonschema:"Value to transform"`
@@ -42,17 +41,15 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 		releasePermission := make(chan rpc.PermissionDecision, 1)
 
 		suspendedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
+			opts.Runtime = copilot.TCPConnection{Host: "127.0.0.1", Port: serverPort, ConnectionToken: sharedTCPToken}
 		})
-		session1, err := suspendedClient.CreateSession(t.Context(), &copilot.SessionConfig{
-			Tools: []copilot.Tool{originalTool},
-			OnPermissionRequest: func(req copilot.PermissionRequest, _ copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-				select {
-				case permissionRequested <- req:
-				default:
-				}
-				return <-releasePermission, nil
-			},
+		session1, err := suspendedClient.CreateSession(t.Context(), &copilot.CreateSessionOptions{Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{originalTool}}, Permissions: copilot.SessionPermissionOptions{OnRequest: func(req copilot.PermissionRequest, _ copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
+			select {
+			case permissionRequested <- req:
+			default:
+			}
+			return <-releasePermission, nil
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -77,17 +74,8 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
-		select {
-		case <-permissionRequested:
-		case <-time.After(pendingWorkTimeout):
-			t.Fatal("Timed out waiting for original permission handler invocation")
-		}
-		var permissionEvent *copilot.SessionEvent
-		select {
-		case permissionEvent = <-permissionEventCh:
-		case <-time.After(pendingWorkTimeout):
-			t.Fatal("Timed out waiting for permission.requested event")
-		}
+		<-permissionRequested
+		permissionEvent := <-permissionEventCh
 		permData, ok := permissionEvent.Data.(*copilot.PermissionRequestedData)
 		if !ok {
 			t.Fatalf("Expected PermissionRequestedData, got %T", permissionEvent.Data)
@@ -102,16 +90,13 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 			})
 
 		resumedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
+			opts.Runtime = copilot.TCPConnection{Host: "127.0.0.1", Port: serverPort, ConnectionToken: sharedTCPToken}
 		})
 		t.Cleanup(func() { resumedClient.ForceStop() })
 
-		session2, err := resumedClient.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			ContinuePendingWork: copilot.Bool(true),
-			OnPermissionRequest: func(_ copilot.PermissionRequest, _ copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-				return &rpc.PermissionDecisionNoResult{}, nil
-			},
-			Tools: []copilot.Tool{resumedTool},
+		session2, err := resumedClient.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionOptions{ContinuePendingWork: copilot.Bool(true), Permissions: copilot.SessionPermissionOptions{OnRequest: func(_ copilot.PermissionRequest, _ copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
+			return &rpc.PermissionDecisionNoResult{}, nil
+		}}, Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{resumedTool}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to resume session: %v", err)
@@ -137,99 +122,10 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 		session2.Disconnect()
 	})
 
-	t.Run("should continue pending external tool request after resume", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		_, cliURL := startTCPServer(t, ctx)
-
-		type ValueParams struct {
-			Value string `json:"value" jsonschema:"Value to look up"`
-		}
-		toolStarted := make(chan string, 1)
-		releaseTool := make(chan string, 1)
-
-		// Original tool blocks until we release it; we ForceStop before that happens.
-		originalTool := copilot.DefineTool("resume_external_tool", "Looks up a value after resumption",
-			func(params ValueParams, inv copilot.ToolInvocation) (string, error) {
-				select {
-				case toolStarted <- params.Value:
-				default:
-				}
-				return <-releaseTool, nil
-			})
-
-		suspendedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
-		})
-		session1, err := suspendedClient.CreateSession(t.Context(), &copilot.SessionConfig{
-			Tools:               []copilot.Tool{originalTool},
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-		sessionID := session1.SessionID
-
-		toolEventCh := waitForExternalToolRequests(session1, []string{"resume_external_tool"})
-
-		if _, err := session1.Send(t.Context(), copilot.MessageOptions{
-			Prompt: "Use resume_external_tool with value 'beta', then reply with the result.",
-		}); err != nil {
-			t.Fatalf("Failed to send message: %v", err)
-		}
-
-		toolEvents, err := waitForExternalToolResults(toolEventCh, pendingWorkTimeout)
-		if err != nil {
-			t.Fatalf("waiting for external tool requests: %v", err)
-		}
-		toolEvent := toolEvents["resume_external_tool"]
-		select {
-		case v := <-toolStarted:
-			if v != "beta" {
-				t.Errorf("Expected original tool started with 'beta', got %q", v)
-			}
-		case <-time.After(pendingWorkTimeout):
-			t.Fatal("Timed out waiting for original tool to start")
-		}
-
-		suspendedClient.ForceStop()
-
-		resumedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
-		})
-		t.Cleanup(func() { resumedClient.ForceStop() })
-
-		session2, err := resumedClient.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			ContinuePendingWork: copilot.Bool(true),
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("Failed to resume session: %v", err)
-		}
-
-		toolResult, err := session2.RPC.Tools.HandlePendingToolCall(t.Context(), &rpc.HandlePendingToolCallRequest{
-			RequestID: toolEvent.RequestID,
-			Result:    rpc.ExternalToolStringResult("EXTERNAL_RESUMED_BETA"),
-		})
-		if err != nil {
-			t.Fatalf("Failed to handle pending tool call: %v", err)
-		}
-		if !toolResult.Success {
-			t.Errorf("Expected HandlePendingToolCall to succeed, got %+v", toolResult)
-		}
-
-		select {
-		case releaseTool <- "ORIGINAL_SHOULD_NOT_WIN":
-		default:
-		}
-
-		session2.Disconnect()
-	})
-
 	t.Run("should continue parallel pending external tool requests after resume", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		_, cliURL := startTCPServer(t, ctx)
+		_, serverPort := startTCPServer(t, ctx)
 
 		type ValueParams struct {
 			Value string `json:"value" jsonschema:"Value to look up"`
@@ -257,12 +153,9 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 			})
 
 		suspendedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
+			opts.Runtime = copilot.TCPConnection{Host: "127.0.0.1", Port: serverPort, ConnectionToken: sharedTCPToken}
 		})
-		session1, err := suspendedClient.CreateSession(t.Context(), &copilot.SessionConfig{
-			Tools:               []copilot.Tool{originalA, originalB},
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session1, err := suspendedClient.CreateSession(t.Context(), &copilot.CreateSessionOptions{Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{originalA, originalB}}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
@@ -276,38 +169,25 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
-		toolEvents, err := waitForExternalToolResults(toolEventCh, pendingWorkTimeout)
+		toolEvents, err := waitForExternalToolResults(t, toolEventCh)
 		if err != nil {
 			t.Fatalf("waiting for external tool requests: %v", err)
 		}
-		select {
-		case v := <-startedA:
-			if v != "alpha" {
-				t.Errorf("Expected pending_lookup_a started with 'alpha', got %q", v)
-			}
-		case <-time.After(pendingWorkTimeout):
-			t.Fatal("Timed out waiting for pending_lookup_a to start")
+		if v := <-startedA; v != "alpha" {
+			t.Errorf("Expected pending_lookup_a started with 'alpha', got %q", v)
 		}
-		select {
-		case v := <-startedB:
-			if v != "beta" {
-				t.Errorf("Expected pending_lookup_b started with 'beta', got %q", v)
-			}
-		case <-time.After(pendingWorkTimeout):
-			t.Fatal("Timed out waiting for pending_lookup_b to start")
+		if v := <-startedB; v != "beta" {
+			t.Errorf("Expected pending_lookup_b started with 'beta', got %q", v)
 		}
 
 		suspendedClient.ForceStop()
 
 		resumedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
+			opts.Runtime = copilot.TCPConnection{Host: "127.0.0.1", Port: serverPort, ConnectionToken: sharedTCPToken}
 		})
 		t.Cleanup(func() { resumedClient.ForceStop() })
 
-		session2, err := resumedClient.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			ContinuePendingWork: copilot.Bool(true),
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session2, err := resumedClient.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionOptions{ContinuePendingWork: copilot.Bool(true), Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("Failed to resume session: %v", err)
 		}
@@ -340,65 +220,6 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 		session2.Disconnect()
 	})
 
-	t.Run("should resume successfully when no pending work exists", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		_, cliURL := startTCPServer(t, ctx)
-
-		var sessionID string
-		func() {
-			firstClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-				opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
-			})
-			defer firstClient.ForceStop()
-
-			firstSession, err := firstClient.CreateSession(t.Context(), &copilot.SessionConfig{
-				OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			})
-			if err != nil {
-				t.Fatalf("Failed to create first session: %v", err)
-			}
-			sessionID = firstSession.SessionID
-
-			answer, err := firstSession.SendAndWait(t.Context(), copilot.MessageOptions{
-				Prompt: "Reply with exactly: NO_PENDING_TURN_ONE",
-			})
-			if err != nil {
-				t.Fatalf("Failed to send first turn: %v", err)
-			}
-			if assistant, ok := answer.Data.(*copilot.AssistantMessageData); !ok || !strings.Contains(assistant.Content, "NO_PENDING_TURN_ONE") {
-				t.Errorf("Expected first answer to contain 'NO_PENDING_TURN_ONE', got %v", answer.Data)
-			}
-
-			firstSession.Disconnect()
-		}()
-
-		resumedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
-		})
-		t.Cleanup(func() { resumedClient.ForceStop() })
-
-		resumedSession, err := resumedClient.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			ContinuePendingWork: copilot.Bool(true),
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("Failed to resume session: %v", err)
-		}
-
-		followUp, err := resumedSession.SendAndWait(t.Context(), copilot.MessageOptions{
-			Prompt: "Reply with exactly: NO_PENDING_TURN_TWO",
-		})
-		if err != nil {
-			t.Fatalf("Failed to send follow-up turn: %v", err)
-		}
-		if assistant, ok := followUp.Data.(*copilot.AssistantMessageData); !ok || !strings.Contains(assistant.Content, "NO_PENDING_TURN_TWO") {
-			t.Errorf("Expected follow-up answer to contain 'NO_PENDING_TURN_TWO', got %v", followUp.Data)
-		}
-
-		resumedSession.Disconnect()
-	})
-
 	for _, scenario := range []struct {
 		name                     string
 		disconnectOriginalClient bool
@@ -412,7 +233,7 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 		t.Run(fmt.Sprintf("should keep pending external tool handleable on %s resume when continuependingwork is false", scenario.name), func(t *testing.T) {
 			ctx.ConfigureForTest(t)
 
-			_, cliURL := startTCPServer(t, ctx)
+			_, serverPort := startTCPServer(t, ctx)
 
 			type ValueParams struct {
 				Value string `json:"value" jsonschema:"Value to look up"`
@@ -430,15 +251,12 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 				})
 
 			suspendedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-				opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
+				opts.Runtime = copilot.TCPConnection{Host: "127.0.0.1", Port: serverPort, ConnectionToken: sharedTCPToken}
 			})
 			if !scenario.disconnectOriginalClient {
 				defer suspendedClient.ForceStop()
 			}
-			session1, err := suspendedClient.CreateSession(t.Context(), &copilot.SessionConfig{
-				Tools:               []copilot.Tool{originalTool},
-				OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			})
+			session1, err := suspendedClient.CreateSession(t.Context(), &copilot.CreateSessionOptions{Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{originalTool}}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 			if err != nil {
 				t.Fatalf("Failed to create session: %v", err)
 			}
@@ -452,27 +270,46 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 				t.Fatalf("Failed to send message: %v", err)
 			}
 
-			toolEvents, err := waitForExternalToolResults(toolEventCh, pendingWorkTimeout)
+			toolEvents, err := waitForExternalToolResults(t, toolEventCh)
 			if err != nil {
 				t.Fatalf("waiting for external tool requests: %v", err)
 			}
 			toolEvent := toolEvents["resume_external_tool"]
 
-			select {
-			case v := <-toolStarted:
-				if v != "beta" {
-					t.Errorf("Expected original tool started with 'beta', got %q", v)
-				}
-			case <-time.After(pendingWorkTimeout):
-				t.Fatal("Timed out waiting for original tool to start")
+			if v := <-toolStarted; v != "beta" {
+				t.Errorf("Expected original tool started with 'beta', got %q", v)
 			}
 
 			if scenario.disconnectOriginalClient {
+				lockObserver := ctx.NewClient(func(opts *copilot.ClientOptions) {
+					useTCP(opts, 0, "")
+				})
+				t.Cleanup(func() { lockObserver.ForceStop() })
+				if err := lockObserver.Start(t.Context()); err != nil {
+					t.Fatalf("Failed to start session lock observer: %v", err)
+				}
+
+				waitForRPCCondition(t, "session lock to be held before disconnect", func() (bool, error) {
+					result, err := lockObserver.RPC.Sessions.CheckInUse(
+						t.Context(),
+						&rpc.SessionsCheckInUseRequest{SessionIDs: []string{sessionID}},
+					)
+					return err == nil && slices.Contains(result.InUse, sessionID), err
+				})
+
 				suspendedClient.ForceStop()
+
+				waitForRPCCondition(t, "session lock to be released after disconnect", func() (bool, error) {
+					result, err := lockObserver.RPC.Sessions.CheckInUse(
+						t.Context(),
+						&rpc.SessionsCheckInUseRequest{SessionIDs: []string{sessionID}},
+					)
+					return err == nil && !slices.Contains(result.InUse, sessionID), err
+				})
 			}
 
 			resumedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-				opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
+				opts.Runtime = copilot.TCPConnection{Host: "127.0.0.1", Port: serverPort, ConnectionToken: sharedTCPToken}
 			})
 			t.Cleanup(func() { resumedClient.ForceStop() })
 
@@ -481,12 +318,9 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 			// cold mode the original is gone, so we register a fresh throwing handler
 			// to assert the runtime doesn't re-invoke the tool on resume (orphan
 			// auto-completion happens internally).
-			resumeConfig := &copilot.ResumeSessionConfig{
-				ContinuePendingWork: copilot.Bool(false),
-				OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			}
+			resumeConfig := &copilot.ResumeSessionOptions{ContinuePendingWork: copilot.Bool(false), Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}}
 			if scenario.disconnectOriginalClient {
-				resumeConfig.Tools = []copilot.Tool{
+				resumeConfig.Tools.Definitions = []copilot.Tool{
 					copilot.DefineTool("resume_external_tool", "Looks up a value after resumption",
 						func(_ ValueParams, _ copilot.ToolInvocation) (string, error) {
 							t.Errorf("Resumed-session handler should not be invoked")
@@ -541,7 +375,7 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 			if !scenario.expectedHandleResult {
 				// Cold path: orphan auto-completion does not trigger an LLM turn on its
 				// own, but the session should remain healthy for new work.
-				followUp, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{
+				followUp, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 					Prompt: "Reply with exactly: COLD_RESUMED_FOLLOWUP",
 				})
 				if err != nil {
@@ -564,24 +398,22 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 	t.Run("should report continuependingwork true in resume event", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
 
-		_, cliURL := startTCPServer(t, ctx)
+		_, serverPort := startTCPServer(t, ctx)
 
 		var sessionID string
 		func() {
 			firstClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-				opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
+				opts.Runtime = copilot.TCPConnection{Host: "127.0.0.1", Port: serverPort, ConnectionToken: sharedTCPToken}
 			})
 			defer firstClient.ForceStop()
 
-			firstSession, err := firstClient.CreateSession(t.Context(), &copilot.SessionConfig{
-				OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			})
+			firstSession, err := firstClient.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 			if err != nil {
 				t.Fatalf("Failed to create first session: %v", err)
 			}
 			sessionID = firstSession.SessionID
 
-			answer, err := firstSession.SendAndWait(t.Context(), copilot.MessageOptions{
+			answer, err := firstSession.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 				Prompt: "Reply with exactly: CONTINUE_PENDING_WORK_TRUE_TURN_ONE",
 			})
 			if err != nil {
@@ -595,14 +427,11 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 		}()
 
 		resumedClient := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
+			opts.Runtime = copilot.TCPConnection{Host: "127.0.0.1", Port: serverPort, ConnectionToken: sharedTCPToken}
 		})
 		t.Cleanup(func() { resumedClient.ForceStop() })
 
-		resumedSession, err := resumedClient.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			ContinuePendingWork: copilot.Bool(true),
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		resumedSession, err := resumedClient.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionOptions{ContinuePendingWork: copilot.Bool(true), Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("Failed to resume session: %v", err)
 		}
@@ -632,7 +461,7 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 			t.Errorf("Expected SessionWasActive=false (or nil) for cold resume, got %v", resumeEvent.SessionWasActive)
 		}
 
-		followUp, err := resumedSession.SendAndWait(t.Context(), copilot.MessageOptions{
+		followUp, err := resumedSession.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Reply with exactly: CONTINUE_PENDING_WORK_TRUE_TURN_TWO",
 		})
 		if err != nil {
@@ -646,42 +475,40 @@ func TestPendingWorkResumeE2E(t *testing.T) {
 	})
 }
 
-// serverCliURL extracts the local CLI URL from a TCP-mode server client.
+// serverRuntimePort extracts the TCP port from a TCP-mode server client.
 // The server must already be started; this function panics with a fatal
 // test failure if the port is not yet available.
-func serverCliURL(t *testing.T, server *copilot.Client) string {
+func serverRuntimePort(t *testing.T, server *testharness.Client) int {
 	t.Helper()
 	port := server.RuntimePort()
 	if port == 0 {
-		t.Fatal("Expected non-zero RuntimePort from TCP server client; ensure the server is started before calling serverCliURL")
+		t.Fatal("Expected non-zero RuntimePort from TCP server client; ensure the server is started before calling serverRuntimePort")
 	}
-	return fmt.Sprintf("localhost:%d", port)
+	return port
 }
 
 // sharedTCPToken is the connection token used by startTCPServer and any sibling
-// client that connects via the resulting CLI URL. Tests use a fixed token rather
+// client that connects via the resulting TCP port. Tests use a fixed token rather
 // than the auto-generated one because the second client is constructed without
 // access to the first client's internal state.
 const sharedTCPToken = "tcp-shared-test-token"
 
-// startTCPServer starts a TCP-mode server client and returns its CLI URL.
+// startTCPServer starts a TCP-mode server client and returns its TCP port.
 // It triggers an initial connection so RuntimePort is populated.
-func startTCPServer(t *testing.T, ctx *testharness.TestContext) (*copilot.Client, string) {
+func startTCPServer(t *testing.T, ctx *testharness.TestContext) (*testharness.Client, int) {
 	t.Helper()
 	server := ctx.NewClient(func(opts *copilot.ClientOptions) {
-		opts.Connection = copilot.TCPConnection{Path: opts.Connection.(copilot.StdioConnection).Path, ConnectionToken: sharedTCPToken}
+		useTCP(opts, 0, sharedTCPToken)
 	})
 	t.Cleanup(func() { server.ForceStop() })
 	// Trigger connection so we can read the port. CreateSession+Disconnect is the
 	// established pattern (see multi_client_test.go).
-	initSession, err := server.CreateSession(t.Context(), &copilot.SessionConfig{
-		OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-	})
+	initSession, err := server.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 	if err != nil {
 		t.Fatalf("Failed to start TCP server client: %v", err)
 	}
 	initSession.Disconnect()
-	return server, serverCliURL(t, server)
+	return server, serverRuntimePort(t, server)
 }
 
 type collectedExternalRequests struct {
@@ -730,10 +557,11 @@ func waitForExternalToolRequests(session *copilot.Session, names []string) *coll
 	return c
 }
 
-func waitForExternalToolResults(c *collectedExternalRequests, timeout time.Duration) (map[string]*copilot.ExternalToolRequestedData, error) {
+func waitForExternalToolResults(t *testing.T, c *collectedExternalRequests) (map[string]*copilot.ExternalToolRequestedData, error) {
+	ctx := testDeadlineContext(t)
 	select {
 	case <-c.done:
-	case <-time.After(timeout):
+	case <-ctx.Done():
 		c.mu.Lock()
 		got := make([]string, 0, len(c.seen))
 		for name := range c.seen {

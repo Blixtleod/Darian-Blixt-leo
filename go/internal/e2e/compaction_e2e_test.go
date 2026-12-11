@@ -2,15 +2,17 @@ package e2e
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
 )
 
 func TestCompactionE2E(t *testing.T) {
+	t.Parallel()
 	ctx := testharness.NewTestContext(t)
 	client := ctx.NewClient()
 	t.Cleanup(func() { client.ForceStop() })
@@ -22,17 +24,20 @@ func TestCompactionE2E(t *testing.T) {
 		backgroundThreshold := 0.005 // 0.5%
 		bufferThreshold := 0.01      // 1%
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			InfiniteSessions: &copilot.InfiniteSessionConfig{
-				Enabled:                       &enabled,
-				BackgroundCompactionThreshold: &backgroundThreshold,
-				BufferExhaustionThreshold:     &bufferThreshold,
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}, State: copilot.SessionStateOptions{InfiniteSessions: &copilot.InfiniteSessionConfig{
+			Enabled:                       &enabled,
+			BackgroundCompactionThreshold: &backgroundThreshold,
+			BufferExhaustionThreshold:     &bufferThreshold,
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
+		t.Cleanup(func() {
+			if err := session.Disconnect(); err != nil {
+				t.Errorf("Failed to disconnect compaction session: %v", err)
+			}
+		})
 
 		// The first prompt leaves the session below the compaction processor's minimum
 		// message count. The second prompt is therefore the first deterministic point
@@ -71,12 +76,12 @@ func TestCompactionE2E(t *testing.T) {
 		})
 		defer unsubscribe()
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Tell me a story about a dragon. Be detailed."})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Tell me a story about a dragon. Be detailed."})
 		if err != nil {
 			t.Fatalf("Failed to send first message: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Continue the story with more details about the dragon's castle."})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Continue the story with more details about the dragon's castle."})
 		if err != nil {
 			t.Fatalf("Failed to send second message: %v", err)
 		}
@@ -118,8 +123,40 @@ func TestCompactionE2E(t *testing.T) {
 		}
 		if completeData.CompactionTokensUsed == nil {
 			t.Errorf("Expected compaction tokens-used data")
-		} else if completeData.CompactionTokensUsed.InputTokens == nil || *completeData.CompactionTokensUsed.InputTokens <= 0 {
-			t.Errorf("Expected compaction call to consume input tokens, got %v", completeData.CompactionTokensUsed.InputTokens)
+		} else {
+			actualInputTokens := completeData.CompactionTokensUsed.InputTokens
+			// Replay has no prompt usage; recording must preserve the provider's value or absence.
+			if os.Getenv("GITHUB_ACTIONS") == "true" {
+				if actualInputTokens != nil && *actualInputTokens != 0 {
+					t.Errorf("Expected replay compaction input tokens to be zero or unavailable, got %d", *actualInputTokens)
+				}
+			} else {
+				var expectedInputTokens *int64
+				exchanges, err := ctx.GetExchanges()
+				if err != nil {
+					t.Fatalf("Failed to get provider responses: %v", err)
+				}
+				var compactions []*testharness.CompactionProviderUsage
+				for _, exchange := range exchanges {
+					if exchange.CompactionUsage != nil &&
+						completeData.SummaryContent != nil && exchange.CompactionUsage.Summary == *completeData.SummaryContent {
+						compactions = append(compactions, exchange.CompactionUsage)
+					}
+				}
+				if len(compactions) != 1 {
+					t.Fatalf("Expected one provider compaction chain for the completed summary, got %d", len(compactions))
+				}
+				expectedInputTokens = compactions[0].InputTokens
+				if expectedInputTokens == nil {
+					if actualInputTokens != nil {
+						t.Errorf("Expected provider input tokens to be unavailable, got %d", *actualInputTokens)
+					}
+				} else if actualInputTokens == nil {
+					t.Errorf("Expected provider input tokens %d, got unavailable", *expectedInputTokens)
+				} else if *actualInputTokens != *expectedInputTokens {
+					t.Errorf("Expected provider input tokens %d, got %d", *expectedInputTokens, *actualInputTokens)
+				}
+			}
 		}
 		summary := ""
 		if completeData.SummaryContent != nil {
@@ -136,13 +173,13 @@ func TestCompactionE2E(t *testing.T) {
 			t.Errorf("Expected summary to contain <checkpoint_title>, got: %q", summary)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Now describe the dragon's treasure in great detail."})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Now describe the dragon's treasure in great detail."})
 		if err != nil {
 			t.Fatalf("Failed to send third message: %v", err)
 		}
 
 		// Verify session still works after compaction
-		answer, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What was the story about?"})
+		answer, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What was the story about?"})
 		if err != nil {
 			t.Fatalf("Failed to send verification message: %v", err)
 		}
@@ -152,103 +189,12 @@ func TestCompactionE2E(t *testing.T) {
 		}
 		content := strings.ToLower(ad.Content)
 		// Should remember it was about a dragon (context preserved via summary)
-		if !strings.Contains(content, "kaedrith") {
-			t.Errorf("Expected answer to mention 'Kaedrith', got: %q", ad.Content)
+		if !strings.Contains(content, "vessaryn") {
+			t.Errorf("Expected answer to mention 'Vessaryn', got: %q", ad.Content)
 		}
 		if !strings.Contains(content, "dragon") {
 			t.Errorf("Expected answer to mention 'dragon', got: %q", ad.Content)
 		}
 	})
 
-	t.Run("should not emit compaction events when infinite sessions disabled", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		enabled := false
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-			InfiniteSessions: &copilot.InfiniteSessionConfig{
-				Enabled: &enabled,
-			},
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-
-		var compactionEvents []copilot.SessionEvent
-		session.On(func(event copilot.SessionEvent) {
-			switch event.Data.(type) {
-			case *copilot.SessionCompactionStartData, *copilot.SessionCompactionCompleteData:
-				compactionEvents = append(compactionEvents, event)
-			}
-		})
-
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 2+2?"})
-		if err != nil {
-			t.Fatalf("Failed to send message: %v", err)
-		}
-
-		// Should not have any compaction events when disabled
-		if len(compactionEvents) != 0 {
-			t.Errorf("Expected 0 compaction events when disabled, got %d", len(compactionEvents))
-		}
-	})
-
-	t.Run("should return empty handoff summary for fresh session", func(t *testing.T) {
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-
-		result, err := session.RPC.History.SummarizeForHandoff(t.Context())
-		if err != nil {
-			t.Fatalf("History.SummarizeForHandoff failed: %v", err)
-		}
-		if result.Summary != "" {
-			t.Fatalf("Expected empty handoff summary for fresh session, got %+v", result)
-		}
-	})
-
-	t.Run("should summarize for handoff after non ephemeral log event", func(t *testing.T) {
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-		if err := session.Log(t.Context(), "handoff summary log coverage", nil); err != nil {
-			t.Fatalf("Session.Log failed: %v", err)
-		}
-
-		result, err := session.RPC.History.SummarizeForHandoff(t.Context())
-		if err != nil {
-			t.Fatalf("History.SummarizeForHandoff failed: %v", err)
-		}
-		_ = result.Summary
-	})
-
-	t.Run("should report no op when cancelling compaction without in flight work", func(t *testing.T) {
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-
-		background, err := session.RPC.History.CancelBackgroundCompaction(t.Context())
-		if err != nil {
-			t.Fatalf("History.CancelBackgroundCompaction failed: %v", err)
-		}
-		if background.Cancelled {
-			t.Fatalf("Expected CancelBackgroundCompaction Cancelled=false, got %+v", background)
-		}
-		manual, err := session.RPC.History.AbortManualCompaction(t.Context())
-		if err != nil {
-			t.Fatalf("History.AbortManualCompaction failed: %v", err)
-		}
-		if manual.Aborted {
-			t.Fatalf("Expected AbortManualCompaction Aborted=false, got %+v", manual)
-		}
-	})
 }

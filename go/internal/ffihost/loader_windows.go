@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//go:build copilot_inprocess && windows
+//go:build !copilot_no_inprocess && windows && (amd64 || arm64)
 
 package ffihost
 
@@ -15,4 +15,8 @@ func openLibrary(path string) (uintptr, error) {
 		return 0, err
 	}
 	return uintptr(handle), nil
+}
+
+func lookupSymbol(handle uintptr, name string) (uintptr, error) {
+	return syscall.GetProcAddress(syscall.Handle(handle), name)
 }

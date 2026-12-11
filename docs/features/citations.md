@@ -31,17 +31,48 @@ Set the option on session create, and set it again on resume if you want citatio
 <details open>
 <summary><strong>TypeScript</strong></summary>
 
-<!-- docs-validate: skip -->
-
+<!-- docs-validate: strict -->
+<!-- docs-validate: hidden -->
 ```typescript
+import { approveAll } from "@microsoft/copilot-sdk";
+
 const session = await client.createSession({
-    onPermissionRequest: approveAll,
-    enableCitations: true,
+    permissions: {
+        onRequest: approveAll,
+    },
+    inference: {
+        enableCitations: true,
+    },
 });
 
 const resumed = await client.resumeSession(session.sessionId, {
-    onPermissionRequest: approveAll,
-    enableCitations: true,
+    permissions: {
+        onRequest: approveAll,
+    },
+    inference: {
+        enableCitations: true,
+    },
+});
+```
+<!-- /docs-validate: hidden -->
+
+```typescript
+const session = await client.createSession({
+    permissions: {
+        onRequest: approveAll,
+    },
+    inference: {
+        enableCitations: true,
+    },
+});
+
+const resumed = await client.resumeSession(session.sessionId, {
+    permissions: {
+        onRequest: approveAll,
+    },
+    inference: {
+        enableCitations: true,
+    },
 });
 ```
 
@@ -49,18 +80,36 @@ const resumed = await client.resumeSession(session.sessionId, {
 <details>
 <summary><strong>Python</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```python
+from copilot import CopilotClient
+from copilot.session import PermissionHandler
+
+
+async def main(client: CopilotClient):
+    session = await client.create_session(
+        permissions={"on_request": PermissionHandler.approve_all},
+        inference={"enable_citations": True},
+    )
+
+    resumed = await client.resume_session(
+        session.session_id,
+        permissions={"on_request": PermissionHandler.approve_all},
+        inference={"enable_citations": True},
+    )
+```
+<!-- /docs-validate: hidden -->
 
 ```python
 session = await client.create_session(
-    on_permission_request=PermissionHandler.approve_all,
-    enable_citations=True,
+    permissions={"on_request": PermissionHandler.approve_all},
+    inference={"enable_citations": True},
 )
 
 resumed = await client.resume_session(
     session.session_id,
-    on_permission_request=PermissionHandler.approve_all,
-    enable_citations=True,
+    permissions={"on_request": PermissionHandler.approve_all},
+    inference={"enable_citations": True},
 )
 ```
 
@@ -68,37 +117,91 @@ resumed = await client.resume_session(
 <details>
 <summary><strong>Go</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```go
+package main
+
+import (
+	"context"
+
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+)
+
+func main() {
+	ctx := context.Background()
+	client := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent})
+
+	session, err := client.CreateSession(ctx, &copilot.CreateSessionOptions{
+		Permissions: copilot.SessionPermissionOptions{
+			OnRequest: copilot.PermissionHandler.ApproveAll,
+		},
+		Inference: copilot.SessionInferenceOptions{
+			EnableCitations: copilot.Bool(true),
+		},
+	})
+
+	resumed, err := client.ResumeSession(ctx, session.SessionID, &copilot.ResumeSessionOptions{
+		Permissions: copilot.SessionPermissionOptions{
+			OnRequest: copilot.PermissionHandler.ApproveAll,
+		},
+		Inference: copilot.SessionInferenceOptions{
+			EnableCitations: copilot.Bool(true),
+		},
+	})
+	_, _ = resumed, err
+}
+```
+<!-- /docs-validate: hidden -->
 
 ```go
-session, err := client.CreateSession(ctx, &copilot.SessionConfig{
-	OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-	EnableCitations:     copilot.Bool(true),
+session, err := client.CreateSession(ctx, &copilot.CreateSessionOptions{
+	Permissions: copilot.SessionPermissionOptions{
+		OnRequest: copilot.PermissionHandler.ApproveAll,
+	},
+	Inference: copilot.SessionInferenceOptions{
+		EnableCitations: copilot.Bool(true),
+	},
 })
 
-resumed, err := client.ResumeSession(ctx, session.SessionID, &copilot.ResumeSessionConfig{
-	OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-	EnableCitations:     copilot.Bool(true),
+resumed, err := client.ResumeSession(ctx, session.SessionID, &copilot.ResumeSessionOptions{
+	Permissions: copilot.SessionPermissionOptions{
+		OnRequest: copilot.PermissionHandler.ApproveAll,
+	},
+	Inference: copilot.SessionInferenceOptions{
+		EnableCitations: copilot.Bool(true),
+	},
 })
+
 ```
 
 </details>
 <details>
 <summary><strong>.NET</strong></summary>
 
-<!-- docs-validate: skip -->
-
 ```csharp
-var session = await client.CreateSessionAsync(new SessionConfig
-{
-    OnPermissionRequest = PermissionHandler.ApproveAll,
-    EnableCitations = true,
-});
+#pragma warning disable MCPSDK001 // Citations are experimental.
 
-var resumed = await client.ResumeSessionAsync(session.SessionId, new ResumeSessionConfig
+var session = await client.CreateSessionAsync(new CreateSessionOptions
 {
-    OnPermissionRequest = PermissionHandler.ApproveAll,
-    EnableCitations = true,
+    Permissions = new SessionPermissionOptions
+    {
+        OnRequest = PermissionHandler.ApproveAll
+    },
+    Inference = new SessionInferenceOptions
+    {
+        EnableCitations = true
+    }
+});
+var resumed = await client.ResumeSessionAsync(session.SessionId, new ResumeSessionOptions
+{
+    Permissions = new SessionPermissionOptions
+    {
+        OnRequest = PermissionHandler.ApproveAll
+    },
+    Inference = new SessionInferenceOptions
+    {
+        EnableCitations = true
+    }
 });
 ```
 
@@ -106,19 +209,59 @@ var resumed = await client.ResumeSessionAsync(session.SessionId, new ResumeSessi
 <details>
 <summary><strong>Java</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```java
+import com.microsoft.copilot.CopilotClient;
+import com.microsoft.copilot.CopilotSession;
+import com.microsoft.copilot.rpc.*;
+
+public class EnableCitationsExample {
+    public static void main(String[] args) throws Exception {
+        try (var client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT))) {
+            client
+                    .start()
+                    .get();
+
+            CopilotSession session = client
+                    .createSession(new CreateSessionOptions()
+                            .setPermissions(new SessionPermissionOptions()
+                                    .setOnRequest(PermissionHandler.APPROVE_ALL))
+                            .setInference(new SessionInferenceOptions()
+                                    .setEnableCitations(true)))
+                    .get();
+
+            CopilotSession resumed = client
+                    .resumeSession(session
+                            .getSessionId(),
+                            new ResumeSessionOptions()
+                                    .setPermissions(new SessionPermissionOptions()
+                                            .setOnRequest(PermissionHandler.APPROVE_ALL))
+                                    .setInference(new SessionInferenceOptions()
+                                            .setEnableCitations(true)))
+                    .get();
+        }
+    }
+}
+```
+<!-- /docs-validate: hidden -->
 
 ```java
 CopilotSession session = client
-        .createSession(new SessionConfig()
-                .setOnPermissionRequest(PermissionHandler.APPROVE_ALL)
-                .setEnableCitations(true))
+        .createSession(new CreateSessionOptions()
+                .setPermissions(new SessionPermissionOptions()
+                        .setOnRequest(PermissionHandler.APPROVE_ALL))
+                .setInference(new SessionInferenceOptions()
+                        .setEnableCitations(true)))
         .get();
 
 CopilotSession resumed = client
-        .resumeSession(session.getSessionId(), new ResumeSessionConfig()
-                .setOnPermissionRequest(PermissionHandler.APPROVE_ALL)
-                .setEnableCitations(true))
+        .resumeSession(session
+                .getSessionId(),
+                new ResumeSessionOptions()
+                        .setPermissions(new SessionPermissionOptions()
+                                .setOnRequest(PermissionHandler.APPROVE_ALL))
+                        .setInference(new SessionInferenceOptions()
+                                .setEnableCitations(true)))
         .get();
 ```
 
@@ -126,22 +269,20 @@ CopilotSession resumed = client
 <details>
 <summary><strong>Rust</strong></summary>
 
-<!-- docs-validate: skip -->
-
 ```rust
 let session = client
     .create_session(
-        SessionConfig::new()
-            .approve_all_permissions()
-            .with_enable_citations(true),
+        CreateSessionOptions::default()
+            .with_permissions(|__sdk_group| __sdk_group.approve_all_permissions())
+            .with_inference(|__sdk_group| __sdk_group.with_enable_citations(true)),
     )
     .await?;
 
 let resumed = client
     .resume_session(
-        ResumeSessionConfig::new(session.id().clone())
-            .approve_all_permissions()
-            .with_enable_citations(true),
+        ResumeSessionOptions::new(session.id().clone())
+            .with_permissions(|__sdk_group| __sdk_group.approve_all_permissions())
+            .with_inference(|__sdk_group| __sdk_group.with_enable_citations(true)),
     )
     .await?;
 ```
@@ -155,7 +296,32 @@ Citations arrive on the final `assistant.message` event, not on `assistant.messa
 <details open>
 <summary><strong>TypeScript</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: strict -->
+<!-- docs-validate: hidden -->
+```typescript
+import type { CopilotSession } from "@microsoft/copilot-sdk";
+
+declare const session: CopilotSession;
+
+session.on((event) => {
+    if (event.type !== "assistant.message" || !event.data.citations) {
+        return;
+    }
+
+    const { sources, spans } = event.data.citations;
+    const sourceById = new Map(sources.map((source) => [source.id, source]));
+
+    for (const span of spans) {
+        const quoted = event.data.content.slice(span.startIndex, span.endIndex);
+        for (const reference of span.references) {
+            const source = sourceById.get(reference.sourceId);
+            const label = source?.title ?? source?.url ?? source?.path ?? source?.id;
+            console.log(`"${quoted}" — ${label}`);
+        }
+    }
+});
+```
+<!-- /docs-validate: hidden -->
 
 ```typescript
 session.on((event) => {
@@ -181,7 +347,33 @@ session.on((event) => {
 <details>
 <summary><strong>Python</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```python
+from copilot.session import CopilotSession
+from copilot.session_events import SessionEventType
+
+def utf16_slice(text: str, start: int, end: int) -> str:
+    """Slice by UTF-16 code units, which is how span offsets are measured."""
+    units = text.encode("utf-16-le")
+    return units[start * 2 : end * 2].decode("utf-16-le")
+
+def handle(event):
+    if event.type != SessionEventType.ASSISTANT_MESSAGE or not event.data.citations:
+        return
+
+    sources = {source.id: source for source in event.data.citations.sources}
+
+    for span in event.data.citations.spans:
+        quoted = utf16_slice(event.data.content, span.start_index, span.end_index)
+        for reference in span.references:
+            source = sources[reference.source_id]
+            label = source.title or source.url or source.path or source.id
+            print(f'"{quoted}" — {label}')
+
+def register(session: CopilotSession):
+    session.on(handle)
+```
+<!-- /docs-validate: hidden -->
 
 ```python
 from copilot.session_events import SessionEventType
@@ -211,7 +403,54 @@ session.on(handle)
 <details>
 <summary><strong>Go</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```go
+package main
+
+import (
+	"fmt"
+	"unicode/utf16"
+
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+)
+
+func subscribeCitations(session *copilot.Session) {
+	session.On(func(event copilot.SessionEvent) {
+		d, ok := event.Data.(*copilot.AssistantMessageData)
+		if !ok || d.Citations == nil {
+			return
+		}
+
+		sources := map[string]copilot.CitationSource{}
+		for _, source := range d.Citations.Sources {
+			sources[source.ID] = source
+		}
+
+		// Span offsets are UTF-16 code units, so index the UTF-16 view of the content.
+		units := utf16.Encode([]rune(d.Content))
+
+		for _, span := range d.Citations.Spans {
+			quoted := string(utf16.Decode(units[span.StartIndex:span.EndIndex]))
+			for _, reference := range span.References {
+				source := sources[reference.SourceID]
+				label := source.ID
+				switch {
+				case source.Title != nil:
+					label = *source.Title
+				case source.URL != nil:
+					label = *source.URL
+				case source.Path != nil:
+					label = *source.Path
+				}
+				fmt.Printf("%q — %s\n", quoted, label)
+			}
+		}
+	})
+}
+
+func main() {}
+```
+<!-- /docs-validate: hidden -->
 
 ```go
 // import "unicode/utf16"
@@ -253,9 +492,8 @@ session.On(func(event copilot.SessionEvent) {
 <details>
 <summary><strong>.NET</strong></summary>
 
-<!-- docs-validate: skip -->
-
 ```csharp
+#pragma warning disable MCPSDK001 // Citations are experimental.
 session.On<SessionEvent>(evt =>
 {
     if (evt is not AssistantMessageEvent message || message.Data.Citations is null)
@@ -278,13 +516,61 @@ session.On<SessionEvent>(evt =>
 });
 ```
 
+The .NET `EnableCitations` option and `Citations` property raise the `MCPSDK001` experimental diagnostic. Suppress it with `#pragma warning disable MCPSDK001` or a project-level `<NoWarn>MCPSDK001</NoWarn>`.
+
 </details>
 <details>
 <summary><strong>Java</strong></summary>
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: hidden -->
+```java
+import com.microsoft.copilot.CopilotSession;
+import com.microsoft.copilot.generated.AssistantMessageEvent;
+import com.microsoft.copilot.generated.CitationReference;
+import com.microsoft.copilot.generated.CitationSource;
+import com.microsoft.copilot.generated.CitationSpan;
+import com.microsoft.copilot.generated.Citations;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+final class CitationsExample {
+    static void subscribe(CopilotSession session) {
+        session.on(AssistantMessageEvent.class, event -> {
+            Citations citations = event.getData().citations();
+            if (citations == null) {
+                return;
+            }
+
+            Map<String, CitationSource> sources = citations.sources().stream()
+                    .collect(Collectors.toMap(CitationSource::id, source -> source));
+
+            for (CitationSpan span : citations.spans()) {
+                String quoted = event.getData().content()
+                        .substring(span.startIndex().intValue(), span.endIndex().intValue());
+                for (CitationReference reference : span.references()) {
+                    CitationSource source = sources.get(reference.sourceId());
+                    String label = source.title() != null ? source.title()
+                            : source.url() != null ? source.url()
+                            : source.path() != null ? source.path()
+                            : source.id();
+                    System.out.printf("\"%s\" — %s%n", quoted, label);
+                }
+            }
+        });
+    }
+}
+```
+<!-- /docs-validate: hidden -->
 
 ```java
+import com.microsoft.copilot.generated.AssistantMessageEvent;
+import com.microsoft.copilot.generated.CitationReference;
+import com.microsoft.copilot.generated.CitationSource;
+import com.microsoft.copilot.generated.CitationSpan;
+import com.microsoft.copilot.generated.Citations;
+import java.util.Map;
+import java.util.stream.Collectors;
+
 session.on(AssistantMessageEvent.class, event -> {
     Citations citations = event.getData().citations();
     if (citations == null) {
@@ -313,10 +599,8 @@ session.on(AssistantMessageEvent.class, event -> {
 <details>
 <summary><strong>Rust</strong></summary>
 
-<!-- docs-validate: skip -->
-
 ```rust
-use github_copilot_sdk::session_events::AssistantMessageData;
+use copilot_sdk::session_events::AssistantMessageData;
 use std::collections::HashMap;
 
 let mut events = session.subscribe();
@@ -406,7 +690,27 @@ Citations need source material the model can attribute. There are two ways to su
 
 When citations are enabled and the session uses an Anthropic provider, file attachments are sent as `document` blocks with citations turned on, so the model can cite passages from them.
 
-<!-- docs-validate: skip -->
+<!-- docs-validate: strict -->
+<!-- docs-validate: hidden -->
+```typescript
+import type { CopilotSession } from "@microsoft/copilot-sdk";
+
+declare const session: CopilotSession;
+declare const pdfBase64: string;
+
+await session.sendAndWait({
+    prompt: "Summarize the attached PDF and cite the passages you used.",
+    attachments: [
+        {
+            type: "blob",
+            data: pdfBase64,
+            displayName: "quarterly-report.pdf",
+            mimeType: "application/pdf",
+        },
+    ],
+});
+```
+<!-- /docs-validate: hidden -->
 
 ```typescript
 await session.sendAndWait({

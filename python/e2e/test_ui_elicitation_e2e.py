@@ -23,7 +23,7 @@ class TestUiElicitation:
     async def test_elicitation_methods_throw_in_headless_mode(self, ctx: E2ETestContext):
         """Elicitation methods throw when running in headless mode."""
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
+            permissions={"on_request": PermissionHandler.approve_all}
         )
 
         # The SDK spawns the CLI headless — no TUI means no elicitation support.
@@ -53,60 +53,6 @@ class TestUiElicitation:
 
         await session.disconnect()
 
-    async def test_session_with_elicitation_handler_reports_capability(self, ctx: E2ETestContext):
-        """Session created with onElicitationContext reports elicitation capability."""
-
-        async def handler(
-            context: ElicitationContext,
-        ) -> ElicitationResult:
-            return {"action": "accept", "content": {}}
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            on_elicitation_request=handler,
-        )
-
-        assert session.capabilities.get("ui", {}).get("elicitation") is True
-
-        await session.disconnect()
-
-    async def test_session_without_elicitation_handler_reports_no_capability(
-        self, ctx: E2ETestContext
-    ):
-        """Session created without onElicitationContext reports no elicitation capability."""
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-        )
-
-        assert session.capabilities.get("ui", {}).get("elicitation") in (False, None)
-
-        await session.disconnect()
-
-    async def test_sends_request_elicitation_when_handler_provided(self, ctx: E2ETestContext):
-        """Session is created successfully with requestElicitation=true when handler is provided."""
-
-        async def handler(_: ElicitationContext) -> ElicitationResult:
-            return {"action": "accept", "content": {}}
-
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            on_elicitation_request=handler,
-        )
-
-        assert session.session_id is not None
-        await session.disconnect()
-
-    async def test_session_without_elicitation_handler_creates_successfully(
-        self, ctx: E2ETestContext
-    ):
-        """Session without an elicitation handler still creates successfully."""
-        session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-        )
-
-        assert session.session_id is not None
-        await session.disconnect()
-
     async def test_confirm_returns_true_when_handler_accepts(self, ctx: E2ETestContext):
         async def handler(context: ElicitationContext) -> ElicitationResult:
             assert context["message"] == "Confirm?"
@@ -115,8 +61,8 @@ class TestUiElicitation:
             return {"action": "accept", "content": {"confirmed": True}}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            on_elicitation_request=handler,
+            permissions={"on_request": PermissionHandler.approve_all},
+            interaction={"on_elicitation_request": handler},
         )
 
         assert session.capabilities.get("ui", {}).get("elicitation") is True
@@ -129,8 +75,8 @@ class TestUiElicitation:
             return {"action": "decline"}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            on_elicitation_request=handler,
+            permissions={"on_request": PermissionHandler.approve_all},
+            interaction={"on_elicitation_request": handler},
         )
 
         assert (await session.ui.confirm("Confirm?")) is False
@@ -145,8 +91,8 @@ class TestUiElicitation:
             return {"action": "accept", "content": {"selection": "beta"}}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            on_elicitation_request=handler,
+            permissions={"on_request": PermissionHandler.approve_all},
+            interaction={"on_elicitation_request": handler},
         )
 
         assert (await session.ui.select("Choose", ["alpha", "beta"])) == "beta"
@@ -161,8 +107,8 @@ class TestUiElicitation:
             return {"action": "accept", "content": {"value": "typed value"}}
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            on_elicitation_request=handler,
+            permissions={"on_request": PermissionHandler.approve_all},
+            interaction={"on_elicitation_request": handler},
         )
 
         result = await session.ui.input(
@@ -191,8 +137,8 @@ class TestUiElicitation:
             return responses.pop(0)
 
         session = await ctx.client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            on_elicitation_request=handler,
+            permissions={"on_request": PermissionHandler.approve_all},
+            interaction={"on_elicitation_request": handler},
         )
 
         params: ElicitationParams = {

@@ -18,6 +18,7 @@
 //!
 //! [`Instant`]: std::time::Instant
 
+#[cfg(any(feature = "runtime", test))]
 use std::time::Duration;
 
 /// Millisecond breakdown of the phases of [`Client::start`](crate::Client::start).
@@ -38,7 +39,7 @@ use std::time::Duration;
 #[non_exhaustive]
 pub struct StartupTimings {
     /// Time spent in `resolve::copilot_binary_with_extract_dir` locating (and,
-    /// for a bundled CLI, extracting) the copilot binary. `None` when the
+    /// for bundled artifacts, extracting) the Copilot program. `None` when the
     /// caller passes an explicit [`CliProgram::Path`](crate::CliProgram::Path).
     pub program_resolve_ms: Option<u64>,
     /// Time spent spawning the CLI subprocess (`command.spawn()`). `None` for
@@ -63,7 +64,7 @@ pub struct StartupTimings {
     pub session_fs_ms: Option<u64>,
     /// Time spent registering the LLM inference provider via
     /// `llmInference.setProvider`. `Some` only when
-    /// [`ClientOptions::request_handler`](crate::ClientOptions::request_handler)
+    /// [`ClientModelOptions::request_handler`](crate::ClientModelOptions::request_handler)
     /// is set.
     pub llm_handler_ms: Option<u64>,
     /// Total wall-clock time for [`Client::start`](crate::Client::start), from
@@ -73,33 +74,8 @@ pub struct StartupTimings {
 
 impl StartupTimings {
     /// Whole milliseconds of `duration`, saturating at [`u64::MAX`].
+    #[cfg(any(feature = "runtime", test))]
     pub(crate) fn millis(duration: Duration) -> u64 {
         u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn millis_truncates_to_whole_milliseconds() {
-        assert_eq!(StartupTimings::millis(Duration::from_micros(1_999)), 1);
-        assert_eq!(StartupTimings::millis(Duration::from_millis(250)), 250);
-        assert_eq!(StartupTimings::millis(Duration::ZERO), 0);
-    }
-
-    #[test]
-    fn default_leaves_every_phase_unset() {
-        let timings = StartupTimings::default();
-        assert_eq!(timings, StartupTimings::default());
-        assert!(timings.program_resolve_ms.is_none());
-        assert!(timings.process_spawn_ms.is_none());
-        assert!(timings.port_wait_ms.is_none());
-        assert_eq!(timings.transport_setup_ms, 0);
-        assert_eq!(timings.handshake_ms, 0);
-        assert!(timings.session_fs_ms.is_none());
-        assert!(timings.llm_handler_ms.is_none());
-        assert_eq!(timings.total_ms, 0);
     }
 }

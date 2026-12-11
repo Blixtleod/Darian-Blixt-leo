@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
 )
 
 // TestCopilotRequestCancelError covers the two terminal paths of
@@ -54,6 +54,7 @@ func (tr *throwingTransport) RoundTrip(req *http.Request) (*http.Response, error
 }
 
 func TestCopilotRequestError(t *testing.T) {
+	t.Parallel()
 	testharness.SkipIfInProcess(t, "an LLM inference provider is process-global in-process")
 	ctx := testharness.NewTestContext(t)
 	transport := &throwingTransport{}
@@ -65,16 +66,14 @@ func TestCopilotRequestError(t *testing.T) {
 		t.Fatalf("Failed to start client: %v", err)
 	}
 
-	session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-		OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-	})
+	session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 	if err != nil {
 		t.Fatalf("Failed to create session: %v", err)
 	}
 
 	// The transport throws on inference; the agent layer surfaces it as an
 	// error or an event rather than hanging.
-	_, sendErr := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say OK."})
+	_, sendErr := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say OK."})
 	_ = session.Disconnect()
 
 	transport.mu.Lock()
@@ -98,12 +97,14 @@ func TestCopilotRequestError(t *testing.T) {
 type cancellingTransport struct {
 	inferenceEntered atomic.Bool
 	sawAbort         atomic.Bool
+	inferenceSeen    chan struct{}
 	abortSeen        chan struct{}
-	once             sync.Once
+	inferenceOnce    sync.Once
+	abortOnce        sync.Once
 }
 
 func newCancellingTransport() *cancellingTransport {
-	return &cancellingTransport{abortSeen: make(chan struct{})}
+	return &cancellingTransport{inferenceSeen: make(chan struct{}), abortSeen: make(chan struct{})}
 }
 
 func (tr *cancellingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -114,25 +115,16 @@ func (tr *cancellingTransport) RoundTrip(req *http.Request) (*http.Response, err
 		_, _ = io.Copy(io.Discard, req.Body)
 	}
 	tr.inferenceEntered.Store(true)
+	tr.inferenceOnce.Do(func() { close(tr.inferenceSeen) })
 	// Block until the runtime cancels the request (via context cancellation).
 	<-req.Context().Done()
 	tr.sawAbort.Store(true)
-	tr.once.Do(func() { close(tr.abortSeen) })
+	tr.abortOnce.Do(func() { close(tr.abortSeen) })
 	return nil, req.Context().Err()
 }
 
-func waitFor(t *testing.T, predicate func() bool, timeout time.Duration) {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for !predicate() {
-		if time.Now().After(deadline) {
-			t.Fatal("waitFor timed out")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
 func TestCopilotRequestCancel(t *testing.T) {
+	t.Parallel()
 	testharness.SkipIfInProcess(t, "an LLM inference provider is process-global in-process")
 	ctx := testharness.NewTestContext(t)
 	transport := newCancellingTransport()
@@ -144,9 +136,7 @@ func TestCopilotRequestCancel(t *testing.T) {
 		t.Fatalf("Failed to start client: %v", err)
 	}
 
-	session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-		OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-	})
+	session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 	if err != nil {
 		t.Fatalf("Failed to create session: %v", err)
 	}
@@ -154,7 +144,11 @@ func TestCopilotRequestCancel(t *testing.T) {
 	if _, err := session.Send(t.Context(), copilot.MessageOptions{Prompt: "Say OK."}); err != nil {
 		t.Fatalf("send failed: %v", err)
 	}
-	waitFor(t, transport.inferenceEntered.Load, 60*time.Second)
+	select {
+	case <-transport.inferenceSeen:
+	case <-time.After(60 * time.Second):
+		t.Fatal("Timed out waiting for the inference transport call")
+	}
 	if err := session.Abort(t.Context()); err != nil {
 		t.Fatalf("abort failed: %v", err)
 	}

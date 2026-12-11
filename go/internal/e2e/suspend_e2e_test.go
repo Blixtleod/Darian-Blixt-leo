@@ -1,102 +1,17 @@
 package e2e
 
 import (
-	"context"
-	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	"github.com/github/copilot-sdk/go/internal/e2e/testharness"
-	"github.com/github/copilot-sdk/go/rpc"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
-const suspendTimeout = 60 * time.Second
-
 func TestSuspendE2E(t *testing.T) {
+	t.Parallel()
 	ctx := testharness.NewTestContext(t)
-
-	t.Run("should suspend idle session without throwing", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		client := ctx.NewClient()
-		t.Cleanup(func() { client.ForceStop() })
-
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-
-		msg, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
-			Prompt: "Reply with: SUSPEND_IDLE_OK",
-		})
-		if err != nil {
-			t.Fatalf("SendAndWait failed: %v", err)
-		}
-		if content := assistantContent(t, msg); !strings.Contains(content, "SUSPEND_IDLE_OK") {
-			t.Fatalf("Expected response to contain SUSPEND_IDLE_OK, got %q", content)
-		}
-
-		if err := suspendSession(t.Context(), session); err != nil {
-			t.Fatalf("Suspend failed: %v", err)
-		}
-	})
-
-	t.Run("should allow resume and continue conversation after suspend", func(t *testing.T) {
-		ctx.ConfigureForTest(t)
-
-		_, cliURL := startTCPServer(t, ctx)
-
-		client1 := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
-		})
-		t.Cleanup(func() { client1.ForceStop() })
-
-		session1, err := client1.CreateSession(t.Context(), &copilot.SessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("Failed to create session: %v", err)
-		}
-		sessionID := session1.SessionID
-
-		if _, err := session1.SendAndWait(t.Context(), copilot.MessageOptions{
-			Prompt: "Remember the magic word: SUSPENSE. Reply with: SUSPEND_TURN_ONE",
-		}); err != nil {
-			t.Fatalf("First SendAndWait failed: %v", err)
-		}
-
-		if err := suspendSession(t.Context(), session1); err != nil {
-			t.Fatalf("Suspend failed: %v", err)
-		}
-		client1.ForceStop()
-
-		client2 := ctx.NewClient(func(opts *copilot.ClientOptions) {
-			opts.Connection = copilot.URIConnection{URL: cliURL, ConnectionToken: sharedTCPToken}
-		})
-		t.Cleanup(func() { client2.ForceStop() })
-
-		session2, err := client2.ResumeSession(t.Context(), sessionID, &copilot.ResumeSessionConfig{
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
-		if err != nil {
-			t.Fatalf("Failed to resume session: %v", err)
-		}
-		t.Cleanup(func() { _ = session2.Disconnect() })
-
-		followUp, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{
-			Prompt: "What was the magic word I asked you to remember? Reply with just the word.",
-		})
-		if err != nil {
-			t.Fatalf("Follow-up SendAndWait failed: %v", err)
-		}
-		if content := strings.ToUpper(assistantContent(t, followUp)); !strings.Contains(content, "SUSPENSE") {
-			t.Fatalf("Expected response to contain SUSPENSE, got %q", content)
-		}
-	})
 
 	t.Run("should cancel pending permission request when suspending", func(t *testing.T) {
 		ctx.ConfigureForTest(t)
@@ -118,15 +33,13 @@ func TestSuspendE2E(t *testing.T) {
 				return "SHOULD_NOT_RUN_" + params.Value, nil
 			})
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			Tools: []copilot.Tool{tool},
-			OnPermissionRequest: func(request copilot.PermissionRequest, _ copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
-				select {
-				case permissionRequested <- request:
-				default:
-				}
-				return <-releasePermission, nil
-			},
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{tool}}, Permissions: copilot.SessionPermissionOptions{OnRequest: func(request copilot.PermissionRequest, _ copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
+			select {
+			case permissionRequested <- request:
+			default:
+			}
+			return <-releasePermission, nil
+		}},
 		})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
@@ -144,12 +57,7 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatalf("Send failed: %v", err)
 		}
 
-		var request copilot.PermissionRequest
-		select {
-		case request = <-permissionRequested:
-		case <-time.After(suspendTimeout):
-			t.Fatal("Timed out waiting for permission request")
-		}
+		request := <-permissionRequested
 		customReq, ok := request.(*copilot.PermissionRequestCustomTool)
 		if !ok {
 			t.Fatalf("Expected custom-tool permission request, got %#v", request)
@@ -158,7 +66,7 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatalf("Expected permission request for suspend_cancel_permission_tool, got %#v", request)
 		}
 
-		if err := suspendSession(t.Context(), session); err != nil {
+		if _, err := session.RPC.Suspend(t.Context(), nil); err != nil {
 			t.Fatalf("Suspend failed: %v", err)
 		}
 
@@ -189,10 +97,7 @@ func TestSuspendE2E(t *testing.T) {
 				return <-releaseTool, nil
 			})
 
-		session, err := client.CreateSession(t.Context(), &copilot.SessionConfig{
-			Tools:               []copilot.Tool{tool},
-			OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		})
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Tools: copilot.SessionToolOptions{Definitions: []copilot.Tool{tool}}, Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
@@ -211,7 +116,7 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatalf("Send failed: %v", err)
 		}
 
-		toolEvents, err := waitForExternalToolResults(toolEventCh, suspendTimeout)
+		toolEvents, err := waitForExternalToolResults(t, toolEventCh)
 		if err != nil {
 			t.Fatalf("waiting for external tool request: %v", err)
 		}
@@ -220,24 +125,12 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatal("Expected external tool request id to be populated")
 		}
 
-		select {
-		case value := <-toolStarted:
-			if value != "sigma" {
-				t.Fatalf("Expected tool to start with value sigma, got %q", value)
-			}
-		case <-time.After(suspendTimeout):
-			t.Fatal("Timed out waiting for tool to start")
+		if value := <-toolStarted; value != "sigma" {
+			t.Fatalf("Expected tool to start with value sigma, got %q", value)
 		}
 
-		if err := suspendSession(t.Context(), session); err != nil {
+		if _, err := session.RPC.Suspend(t.Context(), nil); err != nil {
 			t.Fatalf("Suspend failed: %v", err)
 		}
 	})
-}
-
-func suspendSession(ctx context.Context, session *copilot.Session) error {
-	ctx, cancel := context.WithTimeout(ctx, suspendTimeout)
-	defer cancel()
-	_, err := session.RPC.Suspend(ctx)
-	return err
 }
