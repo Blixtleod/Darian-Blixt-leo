@@ -105,6 +105,10 @@ import type {
     UserInputResponse,
     MemoryConfiguration,
     StoredMemory,
+    InternalExecArgvExit,
+    InternalExecArgvRequest,
+    InternalExecArgvResult,
+    InternalShellContext,
     HostPolicyPreCheckOptions,
     HostPolicyPreCheckRequest,
     HostPolicyPreCheckResult,
@@ -207,60 +211,43 @@ type WorkflowExecutionContext = {
 
 const workflowExecutionStore = new AsyncLocalStorage<WorkflowExecutionContext>();
 
-/** @internal */
-export type AutoImproveEvaluatorExit =
-    | { readonly kind: "exited"; readonly code: number }
-    | { readonly kind: "failedToStart"; readonly message: string }
-    | { readonly kind: "timedOut" }
-    | { readonly kind: "cancelled" }
-    | { readonly kind: "outputLimit" };
+const EXTENSION_EXEC_ARGV_TOKEN_ENV = "COPILOT_EXTENSION_EXEC_ARGV_TOKEN";
 
-/** @internal */
-export interface AutoImproveEvaluatorRequest {
-    readonly runRoot: string;
-    readonly executable: string;
-    readonly args: readonly string[];
-    readonly cwd: string;
-    readonly writableRoots: readonly string[];
-    readonly timeoutMs: number;
-    readonly maxStdoutBytes: number;
-    readonly maxStderrBytes: number;
-    readonly signal: AbortSignal;
-}
-
-/** @internal */
-export interface AutoImproveEvaluatorResult {
-    readonly exit: AutoImproveEvaluatorExit;
-    readonly stdout: Uint8Array;
-    readonly stderr: string;
-}
-
-type AutoImproveEvaluatorWireResult = {
-    readonly exit: AutoImproveEvaluatorExit;
+type InternalExecArgvWireResult = {
+    readonly exit: InternalExecArgvExit;
     readonly stdoutBase64: string;
     readonly stderr: string;
 };
 
-const AUTOIMPROVE_EXECUTION_TOKEN_ENV = "COPILOT_AUTOIMPROVE_EXECUTION_TOKEN";
+function protectInternalShell<T extends { readonly shell: InternalShellContext }>(context: T): T {
+    // Internal authority must not change the public context's enumerable shape.
+    Object.defineProperty(context, "shell", {
+        value: context.shell,
+        enumerable: false,
+        configurable: false,
+        writable: false,
+    });
+    return context;
+}
 
-function decodeAutoImproveEvaluatorStdout(value: unknown): Uint8Array {
+function decodeExecArgvStdout(value: unknown): Uint8Array {
     if (
         typeof value !== "string" ||
         value.length % 4 !== 0 ||
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
     ) {
-        throw new Error("The AutoImprove evaluator returned malformed base64 stdout");
+        throw new Error("context.shell.execArgv returned malformed base64 stdout");
     }
     const decoded = Buffer.from(value, "base64");
     if (decoded.toString("base64") !== value) {
-        throw new Error("The AutoImprove evaluator returned non-canonical base64 stdout");
+        throw new Error("context.shell.execArgv returned non-canonical base64 stdout");
     }
     return new Uint8Array(decoded);
 }
 
-function validateAutoImproveEvaluatorExit(value: unknown): AutoImproveEvaluatorExit {
+function validateExecArgvExit(value: unknown): InternalExecArgvExit {
     if (!value || typeof value !== "object") {
-        throw new Error("The AutoImprove evaluator returned a malformed exit outcome");
+        throw new Error("context.shell.execArgv returned a malformed exit outcome");
     }
     const exit = value as {
         readonly kind?: unknown;
@@ -283,7 +270,7 @@ function validateAutoImproveEvaluatorExit(value: unknown): AutoImproveEvaluatorE
         case "outputLimit":
             return { kind: exit.kind };
     }
-    throw new Error("The AutoImprove evaluator returned a malformed exit outcome");
+    throw new Error("context.shell.execArgv returned a malformed exit outcome");
 }
 
 function throwIfWorkflowExecutionIsActive(): void {
@@ -931,19 +918,23 @@ export class CopilotSession {
         return this._internalRpc;
     }
 
-    /**
-     * Runs one AutoImprove evaluator through the runtime-owned private execution route.
-     * @internal
-     */
-    async _executeAutoImproveEvaluator(
-        request: AutoImproveEvaluatorRequest
-    ): Promise<AutoImproveEvaluatorResult> {
-        const hostCapability = process.env[AUTOIMPROVE_EXECUTION_TOKEN_ENV];
+    /** @internal */
+    private get contextShell(): InternalShellContext {
+        return Object.freeze({
+            execArgv: (request: InternalExecArgvRequest) => this.executeContextExecArgv(request),
+        });
+    }
+
+    /** @internal */
+    private async executeContextExecArgv(
+        request: InternalExecArgvRequest
+    ): Promise<InternalExecArgvResult> {
+        const hostCapability = process.env[EXTENSION_EXEC_ARGV_TOKEN_ENV];
         if (!hostCapability || !/^[0-9a-f]{32}$/.test(hostCapability)) {
-            throw new Error("AutoImprove evaluator execution is not authorized by this host");
+            throw new Error("context.shell.execArgv is not authorized by this host");
         }
         if (!(request.signal instanceof AbortSignal)) {
-            throw new TypeError("AutoImprove evaluator execution requires an AbortSignal");
+            throw new TypeError("context.shell.execArgv requires an AbortSignal");
         }
 
         const cancellation = new CancellationTokenSource();
@@ -953,34 +944,35 @@ export class CopilotSession {
             cancellation.cancel();
         }
         try {
-            const wire = await this.connection.sendRequest<AutoImproveEvaluatorWireResult>(
-                "session.autoImprove.executeEvaluator",
+            const wire = await this.connection.sendRequest<InternalExecArgvWireResult>(
+                "session.shell.execArgv",
                 {
                     sessionId: this.sessionId,
                     hostCapability,
-                    runRoot: request.runRoot,
                     executable: request.executable,
                     args: [...request.args],
                     cwd: request.cwd,
-                    writableRoots: [...request.writableRoots],
-                    timeoutMs: request.timeoutMs,
-                    maxStdoutBytes: request.maxStdoutBytes,
-                    maxStderrBytes: request.maxStderrBytes,
+                    readonlyPaths: [...request.readonlyPaths],
+                    limits: {
+                        timeoutMs: request.limits.timeoutMs,
+                        stdoutBytes: request.limits.stdoutBytes,
+                        stderrBytes: request.limits.stderrBytes,
+                    },
                 },
                 cancellation.token
             );
-            const stdout = decodeAutoImproveEvaluatorStdout(wire?.stdoutBase64);
+            const stdout = decodeExecArgvStdout(wire?.stdoutBase64);
             if (
-                stdout.byteLength > request.maxStdoutBytes ||
+                stdout.byteLength > request.limits.stdoutBytes ||
                 typeof wire?.stderr !== "string" ||
-                Buffer.byteLength(wire.stderr) > request.maxStderrBytes
+                Buffer.byteLength(wire.stderr) > request.limits.stderrBytes
             ) {
                 throw new Error(
-                    "The AutoImprove evaluator returned output beyond the requested bounds"
+                    "context.shell.execArgv returned output beyond the requested bounds"
                 );
             }
             return {
-                exit: validateAutoImproveEvaluatorExit(wire.exit),
+                exit: validateExecArgvExit(wire.exit),
                 stdout,
                 stderr: wire.stderr,
             };
@@ -2264,7 +2256,15 @@ export class CopilotSession {
         }
 
         try {
-            await handler({ sessionId: this.sessionId, command, commandName, args });
+            await handler(
+                protectInternalShell({
+                    sessionId: this.sessionId,
+                    command,
+                    commandName,
+                    args,
+                    shell: this.contextShell,
+                })
+            );
             if (this.disconnected) {
                 return;
             }
@@ -2514,12 +2514,13 @@ export class CopilotSession {
                     });
                 });
                 try {
-                    const context: WorkflowContext = {
+                    const context: WorkflowContext = protectInternalShell({
                         runId: params.runId,
                         agents: definition.agents,
                         args: params.args,
                         session: self,
                         signal: controller.signal,
+                        shell: self.contextShell,
                         phase: (title: string) => {
                             throwIfWorkflowAborted(controller.signal);
                             progress.enqueue("phase", title);
@@ -2665,7 +2666,7 @@ export class CopilotSession {
                         workflow: async () => {
                             throw new Error("nested workflows are not supported");
                         },
-                    };
+                    });
                     const execution = { active: true };
                     const result = await workflowExecutionStore.run(execution, async () => {
                         try {

@@ -59,4 +59,48 @@ final class ServerSessionsForgeProposalsApi {
         return caller.invoke("sessions.forgeProposals.failStale", params, ForgeProposalFailStaleResult.class);
     }
 
+    /**
+     * Reads a Forge proposal's exact binary before-generation capture from the canonical store owned by the configured runtime host. The request cannot select a database.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ForgeProposalBinaryBeforeResult> binaryBefore(SessionsForgeProposalsBinaryBeforeParams params) {
+        return caller.invoke("sessions.forgeProposals.binaryBefore", params, ForgeProposalBinaryBeforeResult.class);
+    }
+
+    /**
+     * Lists Forge proposals in one repository and branch scope from the configured canonical store, most recently updated first. The request cannot select a database.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ForgeProposalListResult> list(SessionsForgeProposalsListParams params) {
+        return caller.invoke("sessions.forgeProposals.list", params, ForgeProposalListResult.class);
+    }
+
+    /**
+     * Starts a Forge proposal generation in the configured canonical store. The runtime assigns the identifier and creation time, and supersedes generating, ready and reviewing proposals in the same scope in one transaction.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ForgeProposalBeginResult> begin(SessionsForgeProposalsBeginParams params) {
+        return caller.invoke("sessions.forgeProposals.begin", params, ForgeProposalBeginResult.class);
+    }
+
+    /**
+     * Moves a Forge proposal to another status in the configured canonical store when its current status is expected. The runtime clock sets the update time, and a terminal status clears the exact binary capture.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<ForgeProposalTransitionResult> transition(SessionsForgeProposalsTransitionParams params) {
+        return caller.invoke("sessions.forgeProposals.transition", params, ForgeProposalTransitionResult.class);
+    }
+
 }

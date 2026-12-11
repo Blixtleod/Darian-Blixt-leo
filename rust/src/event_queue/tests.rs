@@ -115,6 +115,8 @@ async fn dropping_a_receiver_unsubscribes_it() {
 async fn queues_close_only_after_the_backlog_is_read_and_every_sender_is_gone() {
     let (tx, mut rx) = channel();
     let clone = tx.clone();
+    let weak = tx.downgrade();
+    assert!(weak.upgrade().is_some());
     tx.send(&event("a", "assistant.message")).unwrap();
     drop(tx);
     clone.send(&event("b", "assistant.message")).unwrap();
@@ -123,15 +125,6 @@ async fn queues_close_only_after_the_backlog_is_read_and_every_sender_is_gone() 
     // A sender is still alive, so the queue is open and merely empty.
     assert!(try_recv(&mut rx).is_none());
     drop(clone);
-    assert!(recv(&mut rx).await.is_none());
-}
-
-#[tokio::test]
-async fn a_weak_sender_does_not_keep_the_queues_open() {
-    let (tx, mut rx) = channel();
-    let weak = tx.downgrade();
-    assert!(weak.upgrade().is_some());
-    drop(tx);
     assert!(weak.upgrade().is_none());
     assert!(recv(&mut rx).await.is_none());
 }

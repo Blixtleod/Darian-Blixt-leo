@@ -472,6 +472,18 @@ pub const SESSION_METHOD_PATHS: &[(&str, &[&str])] = &[
         &["gitHubAuth", "resolveCurrentState"],
     ),
     (
+        "session.gitHubAuth.applyCurrentState",
+        &["gitHubAuth", "applyCurrentState"],
+    ),
+    (
+        "session.gitHubAuth.applySelection",
+        &["gitHubAuth", "applySelection"],
+    ),
+    (
+        "session.gitHubAuth.clearCredentials",
+        &["gitHubAuth", "clearCredentials"],
+    ),
+    (
         "session.gitHubAuth.getAllAuthAvailable",
         &["gitHubAuth", "getAllAuthAvailable"],
     ),
@@ -16422,6 +16434,131 @@ impl<'a> ClientRpcSessionsForgeProposals<'a> {
             )
             .await
     }
+
+    /// Reads a Forge proposal's exact binary before-generation capture from the canonical store owned by the configured runtime host. The request cannot select a database.
+    ///
+    /// Wire method: `sessions.forgeProposals.binaryBefore`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Proposal identifier whose exact binary before-generation capture is requested.
+    ///
+    /// # Returns
+    ///
+    /// Exact binary before-generation capture of one proposal.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn binary_before(
+        &self,
+        params: ForgeProposalBinaryBeforeRequest,
+    ) -> Result<ForgeProposalBinaryBeforeResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::SESSIONS_FORGEPROPOSALS_BINARYBEFORE,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Lists Forge proposals in one repository and branch scope from the configured canonical store, most recently updated first. The request cannot select a database.
+    ///
+    /// Wire method: `sessions.forgeProposals.list`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Lists canonical Forge proposals in one scope.
+    ///
+    /// # Returns
+    ///
+    /// Canonical Forge proposals in one scope.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn list(
+        &self,
+        params: ForgeProposalListRequest,
+    ) -> Result<ForgeProposalListResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::SESSIONS_FORGEPROPOSALS_LIST, Some(wire_params))
+            .await
+    }
+
+    /// Starts a Forge proposal generation in the configured canonical store. The runtime assigns the identifier and creation time, and supersedes generating, ready and reviewing proposals in the same scope in one transaction.
+    ///
+    /// Wire method: `sessions.forgeProposals.begin`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Starts an on-demand or automatic Forge proposal generation.
+    ///
+    /// # Returns
+    ///
+    /// Generating proposal created by the runtime.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn begin(
+        &self,
+        params: ForgeProposalBeginRequest,
+    ) -> Result<ForgeProposalBeginResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::SESSIONS_FORGEPROPOSALS_BEGIN,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Moves a Forge proposal to another status in the configured canonical store when its current status is expected. The runtime clock sets the update time, and a terminal status clears the exact binary capture.
+    ///
+    /// Wire method: `sessions.forgeProposals.transition`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Moves one canonical Forge proposal to another status.
+    ///
+    /// # Returns
+    ///
+    /// Whether the canonical store changed the proposal.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn transition(
+        &self,
+        params: ForgeProposalTransitionRequest,
+    ) -> Result<ForgeProposalTransitionResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::SESSIONS_FORGEPROPOSALS_TRANSITION,
+                Some(wire_params),
+            )
+            .await
+    }
 }
 
 /// `settings.*` RPCs.
@@ -19097,6 +19234,32 @@ impl<'a> SessionRpc<'a> {
     /// </div>
     pub async fn suspend(&self) -> Result<(), Error> {
         let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(rpc_methods::SESSION_SUSPEND, Some(wire_params))
+            .await?;
+        Ok(())
+    }
+
+    /// Suspends the session while preserving persisted state for later resume.
+    ///
+    /// Wire method: `session.suspend`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Options for suspending a session.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn suspend_with_params(&self, params: SessionSuspendRequest) -> Result<(), Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
         let _: serde::de::IgnoredAny = self
             .session
             .client()
@@ -22681,6 +22844,90 @@ impl<'a> SessionRpcGitHubAuth<'a> {
                 Some(wire_params),
             )
             .await
+    }
+
+    /// Resolves the account of the session's credential manager and applies it to the session's credentials, without changing the manager's selection. Returns its credential-source selection identity and credential-free metadata, or null when no account is available. A credential that the session does not accept is not reported as an error.
+    ///
+    /// Wire method: `session.gitHubAuth.applyCurrentState`.
+    ///
+    /// # Returns
+    ///
+    /// The resolved credential-owner state, or null when no account is available.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn apply_current_state(&self) -> Result<SessionAuthStateResult, Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_GITHUBAUTH_APPLYCURRENTSTATE,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Applies one account, resolved by the source session's credential manager, to this session's credentials, without changing any manager's selection. Fails when the source session cannot resolve the selection. Returns whether the session accepted the credential.
+    ///
+    /// Wire method: `session.gitHubAuth.applySelection`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - An account selection to apply to the session's credentials.
+    ///
+    /// # Returns
+    ///
+    /// Whether the session accepted the selected account.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn apply_selection(
+        &self,
+        params: SessionGitHubAuthApplySelectionParams,
+    ) -> Result<SessionAuthApplySelectionResult, Error> {
+        let mut wire_params = serde_json::to_value(params)?;
+        wire_params["sessionId"] = serde_json::Value::String(self.session.id().to_string());
+        self.session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_GITHUBAUTH_APPLYSELECTION,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Removes the credentials of a session that could not accept its selected account, so stale credentials cannot authorize later turns, and clears the credential manager's cache so a later lookup retries. Does not sign out the account.
+    ///
+    /// Wire method: `session.gitHubAuth.clearCredentials`.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub(crate) async fn clear_credentials(&self) -> Result<(), Error> {
+        let wire_params = serde_json::json!({ "sessionId": self.session.id() });
+        let _: serde::de::IgnoredAny = self
+            .session
+            .client()
+            .call_typed(
+                rpc_methods::SESSION_GITHUBAUTH_CLEARCREDENTIALS,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
     }
 
     /// Gets all authentication accounts available to the internal session host.

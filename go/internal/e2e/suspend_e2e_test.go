@@ -66,7 +66,7 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatalf("Expected permission request for suspend_cancel_permission_tool, got %#v", request)
 		}
 
-		if _, err := session.RPC.Suspend(t.Context()); err != nil {
+		if _, err := session.RPC.Suspend(t.Context(), nil); err != nil {
 			t.Fatalf("Suspend failed: %v", err)
 		}
 
@@ -129,7 +129,7 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatalf("Expected tool to start with value sigma, got %q", value)
 		}
 
-		if _, err := session.RPC.Suspend(t.Context()); err != nil {
+		if _, err := session.RPC.Suspend(t.Context(), nil); err != nil {
 			t.Fatalf("Suspend failed: %v", err)
 		}
 	})

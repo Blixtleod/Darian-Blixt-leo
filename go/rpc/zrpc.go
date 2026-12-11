@@ -10751,6 +10751,53 @@ type ForceLoginOrgsDecision struct {
 	RequiredOrgs []string `json:"requiredOrgs"`
 }
 
+// Starts an on-demand or automatic Forge proposal generation.
+// Experimental: ForgeProposalBeginRequest is part of an experimental API and may change or
+// be removed.
+// Internal: ForgeProposalBeginRequest is an internal SDK API and is not part of the public
+// surface.
+type ForgeProposalBeginRequest struct {
+	// Repository and branch that own the new generation.
+	Scope ForgeProposalScope `json:"scope"`
+	// Generation trigger.
+	TriggerMode ForgeProposalTriggerMode `json:"triggerMode"`
+	// Original path-to-content workspace capture.
+	WorkspaceBeforeByPath map[string]string `json:"workspaceBeforeByPath,omitzero"`
+	// Exact path-to-base64 workspace capture. An empty map still marks an exact capture.
+	WorkspaceBinaryBeforeByPath map[string]string `json:"workspaceBinaryBeforeByPath,omitzero"`
+}
+
+// Generating proposal created by the runtime.
+// Experimental: ForgeProposalBeginResult is part of an experimental API and may change or
+// be removed.
+// Internal: ForgeProposalBeginResult is an internal SDK API and is not part of the public
+// surface.
+type ForgeProposalBeginResult struct {
+	// New proposal in the generating state, with its runtime-assigned identifier.
+	Proposal ForgeProposalRecord `json:"proposal"`
+}
+
+// Proposal identifier whose exact binary before-generation capture is requested.
+// Experimental: ForgeProposalBinaryBeforeRequest is part of an experimental API and may
+// change or be removed.
+// Internal: ForgeProposalBinaryBeforeRequest is an internal SDK API and is not part of the
+// public surface.
+type ForgeProposalBinaryBeforeRequest struct {
+	// Canonical proposal identifier.
+	ID string `json:"id"`
+}
+
+// Exact binary before-generation capture of one proposal.
+// Experimental: ForgeProposalBinaryBeforeResult is part of an experimental API and may
+// change or be removed.
+// Internal: ForgeProposalBinaryBeforeResult is an internal SDK API and is not part of the
+// public surface.
+type ForgeProposalBinaryBeforeResult struct {
+	// Path-to-base64 capture. Absent when the proposal has no exact capture; an empty map still
+	// marks an exact capture.
+	Contents map[string]string `json:"contents,omitzero"`
+}
+
 // Fails stale generations in one canonical proposal scope.
 // Experimental: ForgeProposalFailStaleRequest is part of an experimental API and may change
 // or be removed.
@@ -10767,6 +10814,28 @@ type ForgeProposalFailStaleRequest struct {
 type ForgeProposalFailStaleResult struct {
 	// Number of changed proposal rows.
 	Count int64 `json:"count"`
+}
+
+// Lists canonical Forge proposals in one scope.
+// Experimental: ForgeProposalListRequest is part of an experimental API and may change or
+// be removed.
+// Internal: ForgeProposalListRequest is an internal SDK API and is not part of the public
+// surface.
+type ForgeProposalListRequest struct {
+	// Repository and branch to list.
+	Scope ForgeProposalScope `json:"scope"`
+	// Statuses to include. Absent or empty includes every status.
+	Statuses []ForgeProposalStatus `json:"statuses,omitzero"`
+}
+
+// Canonical Forge proposals in one scope.
+// Experimental: ForgeProposalListResult is part of an experimental API and may change or be
+// removed.
+// Internal: ForgeProposalListResult is an internal SDK API and is not part of the public
+// surface.
+type ForgeProposalListResult struct {
+	// Matching proposals, most recently updated first.
+	Proposals []ForgeProposalRecord `json:"proposals"`
 }
 
 // Existing persisted restoration metadata for one proposal file.
@@ -10878,6 +10947,32 @@ type ForgeProposalSummary struct {
 	ModifiedCount int64 `json:"modified_count"`
 	// Renamed files.
 	RenamedCount int64 `json:"renamed_count"`
+}
+
+// Moves one canonical Forge proposal to another status.
+// Experimental: ForgeProposalTransitionRequest is part of an experimental API and may
+// change or be removed.
+// Internal: ForgeProposalTransitionRequest is an internal SDK API and is not part of the
+// public surface.
+type ForgeProposalTransitionRequest struct {
+	// Current statuses that permit the transition. Absent or empty permits any status.
+	ExpectedStatuses []ForgeProposalStatus `json:"expectedStatuses,omitzero"`
+	// Failure classification to store with the new status.
+	FailureReason *string `json:"failureReason,omitempty"`
+	// Canonical proposal identifier.
+	ID string `json:"id"`
+	// New status.
+	Status ForgeProposalStatus `json:"status"`
+}
+
+// Whether the canonical store changed the proposal.
+// Experimental: ForgeProposalTransitionResult is part of an experimental API and may change
+// or be removed.
+// Internal: ForgeProposalTransitionResult is an internal SDK API and is not part of the
+// public surface.
+type ForgeProposalTransitionResult struct {
+	// False when the proposal does not exist or its status was not expected.
+	Transitioned bool `json:"transitioned"`
 }
 
 // Proposal identifier whose before-generation capture is requested.
@@ -33722,6 +33817,26 @@ type SessionAgentListRequest struct {
 type SessionAgentSetPromptResult struct {
 }
 
+// An account selection to apply to the session's credentials.
+// Experimental: SessionAuthApplySelectionRequest is part of an experimental API and may
+// change or be removed.
+type SessionAuthApplySelectionRequest struct {
+	// Opaque credential-source identity from `account.getAllUsers` or a resolved auth state.
+	SelectionID string `json:"selectionId"`
+	// Session whose credential manager resolves the selection, usually the session that
+	// reported it.
+	SourceSessionID string `json:"sourceSessionId"`
+}
+
+// Whether the session accepted the selected account.
+// Experimental: SessionAuthApplySelectionResult is part of an experimental API and may
+// change or be removed.
+type SessionAuthApplySelectionResult struct {
+	// False when the session did not accept the credential, for example because it is no longer
+	// registered.
+	Applied bool `json:"applied"`
+}
+
 // Current authentication information, or null when no authentication is active.
 // Experimental: SessionAuthInfoResult is part of an experimental API and may change or be
 // removed.
@@ -34899,6 +35014,33 @@ type SessionFSWriteFileRequest struct {
 	Path string `json:"path"`
 	// Target session identifier
 	SessionID string `json:"sessionId"`
+}
+
+// An account selection to apply to the session's credentials.
+// Experimental: SessionGitHubAuthApplySelectionRequest is part of an experimental API and
+// may change or be removed.
+type SessionGitHubAuthApplySelectionRequest struct {
+	// Opaque credential-source identity from `account.getAllUsers` or a resolved auth state.
+	SelectionID string `json:"selectionId"`
+	// Session whose credential manager resolves the selection, usually the session that
+	// reported it.
+	SourceSessionID string `json:"sourceSessionId"`
+}
+
+// Whether the session accepted the selected account.
+// Experimental: SessionGitHubAuthApplySelectionResult is part of an experimental API and
+// may change or be removed.
+type SessionGitHubAuthApplySelectionResult struct {
+	// False when the session did not accept the credential, for example because it is no longer
+	// registered.
+	Applied bool `json:"applied"`
+}
+
+// Experimental: SessionGitHubAuthClearCredentialsResult is part of an experimental API and
+// may change or be removed.
+// Internal: SessionGitHubAuthClearCredentialsResult is an internal SDK API and is not part
+// of the public surface.
+type SessionGitHubAuthClearCredentialsResult struct {
 }
 
 // Authentication accounts available to the internal session host.
@@ -38961,12 +39103,43 @@ type SessionsFindByTaskIDResult struct {
 	SessionID *string `json:"sessionId,omitempty"`
 }
 
+// Generating proposal created by the runtime.
+// Experimental: SessionsForgeProposalsBeginResult is part of an experimental API and may
+// change or be removed.
+// Internal: SessionsForgeProposalsBeginResult is an internal SDK API and is not part of the
+// public surface.
+type SessionsForgeProposalsBeginResult struct {
+	// New proposal in the generating state, with its runtime-assigned identifier.
+	Proposal ForgeProposalRecord `json:"proposal"`
+}
+
+// Exact binary before-generation capture of one proposal.
+// Experimental: SessionsForgeProposalsBinaryBeforeResult is part of an experimental API and
+// may change or be removed.
+// Internal: SessionsForgeProposalsBinaryBeforeResult is an internal SDK API and is not part
+// of the public surface.
+type SessionsForgeProposalsBinaryBeforeResult struct {
+	// Path-to-base64 capture. Absent when the proposal has no exact capture; an empty map still
+	// marks an exact capture.
+	Contents map[string]string `json:"contents,omitzero"`
+}
+
 // Number of generations that the canonical store marked failed.
 // Experimental: SessionsForgeProposalsFailStaleResult is part of an experimental API and
 // may change or be removed.
 type SessionsForgeProposalsFailStaleResult struct {
 	// Number of changed proposal rows.
 	Count int64 `json:"count"`
+}
+
+// Canonical Forge proposals in one scope.
+// Experimental: SessionsForgeProposalsListResult is part of an experimental API and may
+// change or be removed.
+// Internal: SessionsForgeProposalsListResult is an internal SDK API and is not part of the
+// public surface.
+type SessionsForgeProposalsListResult struct {
+	// Matching proposals, most recently updated first.
+	Proposals []ForgeProposalRecord `json:"proposals"`
 }
 
 // Existing ready proposal or completed generation; null for an ineligible automatic
@@ -38976,6 +39149,16 @@ type SessionsForgeProposalsFailStaleResult struct {
 type SessionsForgeProposalsReconcileResult struct {
 	// Canonical proposal selected or completed by reconciliation.
 	Proposal *ForgeProposalRecord `json:"proposal"`
+}
+
+// Whether the canonical store changed the proposal.
+// Experimental: SessionsForgeProposalsTransitionResult is part of an experimental API and
+// may change or be removed.
+// Internal: SessionsForgeProposalsTransitionResult is an internal SDK API and is not part
+// of the public surface.
+type SessionsForgeProposalsTransitionResult struct {
+	// False when the proposal does not exist or its status was not expected.
+	Transitioned bool `json:"transitioned"`
 }
 
 // Stored before-generation capture, or null when no capture exists.
@@ -39710,6 +39893,15 @@ type SessionsUpdateWorkspaceFieldsRequest struct {
 // Experimental: SessionsUpdateWorkspaceFieldsResult is part of an experimental API and may
 // change or be removed.
 type SessionsUpdateWorkspaceFieldsResult struct {
+}
+
+// Options for suspending a session.
+// Experimental: SessionSuspendRequest is part of an experimental API and may change or be
+// removed.
+type SessionSuspendRequest struct {
+	// When true, pending permission requests stay pending instead of being recorded as
+	// cancelled, so a later resume can surface them again. Defaults to false.
+	PreservePendingPermissions *bool `json:"preservePendingPermissions,omitempty"`
 }
 
 // Experimental: SessionSuspendResult is part of an experimental API and may change or be
@@ -68029,6 +68221,52 @@ func (a *InternalServerSessionsAPI) ValidateName(ctx context.Context, params *Se
 // change or be removed.
 type InternalServerSessionsForgeProposalsAPI internalServerAPI
 
+// Begin starts a Forge proposal generation in the configured canonical store. The runtime
+// assigns the identifier and creation time, and supersedes generating, ready and reviewing
+// proposals in the same scope in one transaction.
+//
+// RPC method: sessions.forgeProposals.begin.
+//
+// Parameters: Starts an on-demand or automatic Forge proposal generation.
+//
+// Returns: Generating proposal created by the runtime.
+// Internal: Begin is part of the SDK's internal handshake/plumbing; external callers should
+// not use it.
+func (a *InternalServerSessionsForgeProposalsAPI) Begin(ctx context.Context, params *ForgeProposalBeginRequest) (*SessionsForgeProposalsBeginResult, error) {
+	raw, err := a.client.Request(ctx, "sessions.forgeProposals.begin", params)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionsForgeProposalsBeginResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// BinaryBefore reads a Forge proposal's exact binary before-generation capture from the
+// canonical store owned by the configured runtime host. The request cannot select a
+// database.
+//
+// RPC method: sessions.forgeProposals.binaryBefore.
+//
+// Parameters: Proposal identifier whose exact binary before-generation capture is requested.
+//
+// Returns: Exact binary before-generation capture of one proposal.
+// Internal: BinaryBefore is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalServerSessionsForgeProposalsAPI) BinaryBefore(ctx context.Context, params *ForgeProposalBinaryBeforeRequest) (*SessionsForgeProposalsBinaryBeforeResult, error) {
+	raw, err := a.client.Request(ctx, "sessions.forgeProposals.binaryBefore", params)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionsForgeProposalsBinaryBeforeResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // FailStale marks stale generating proposals failed in the configured canonical store. The
 // runtime clock and existing store transition own the cutoff and persisted update.
 //
@@ -68045,6 +68283,28 @@ func (a *InternalServerSessionsForgeProposalsAPI) FailStale(ctx context.Context,
 		return nil, err
 	}
 	var result SessionsForgeProposalsFailStaleResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Lists Forge proposals in one repository and branch scope from the configured canonical
+// store, most recently updated first. The request cannot select a database.
+//
+// RPC method: sessions.forgeProposals.list.
+//
+// Parameters: Lists canonical Forge proposals in one scope.
+//
+// Returns: Canonical Forge proposals in one scope.
+// Internal: List is part of the SDK's internal handshake/plumbing; external callers should
+// not use it.
+func (a *InternalServerSessionsForgeProposalsAPI) List(ctx context.Context, params *ForgeProposalListRequest) (*SessionsForgeProposalsListResult, error) {
+	raw, err := a.client.Request(ctx, "sessions.forgeProposals.list", params)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionsForgeProposalsListResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
@@ -68071,6 +68331,29 @@ func (a *InternalServerSessionsForgeProposalsAPI) Reconcile(ctx context.Context,
 		return nil, err
 	}
 	var result SessionsForgeProposalsReconcileResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Transition moves a Forge proposal to another status in the configured canonical store
+// when its current status is expected. The runtime clock sets the update time, and a
+// terminal status clears the exact binary capture.
+//
+// RPC method: sessions.forgeProposals.transition.
+//
+// Parameters: Moves one canonical Forge proposal to another status.
+//
+// Returns: Whether the canonical store changed the proposal.
+// Internal: Transition is part of the SDK's internal handshake/plumbing; external callers
+// should not use it.
+func (a *InternalServerSessionsForgeProposalsAPI) Transition(ctx context.Context, params *ForgeProposalTransitionRequest) (*SessionsForgeProposalsTransitionResult, error) {
+	raw, err := a.client.Request(ctx, "sessions.forgeProposals.transition", params)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionsForgeProposalsTransitionResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
 	}
@@ -79064,10 +79347,18 @@ func (a *SessionRPC) Shutdown(ctx context.Context, params *ShutdownRequest) (*Se
 // Suspends the session while preserving persisted state for later resume.
 //
 // RPC method: session.suspend.
+//
+// Parameters: Options for suspending a session.
+// Pass nil for params to use the default request options.
 // Experimental: Suspend is an experimental API and may change or be removed in future
 // versions.
-func (a *SessionRPC) Suspend(ctx context.Context) (*SessionSuspendResult, error) {
+func (a *SessionRPC) Suspend(ctx context.Context, params *SessionSuspendRequest) (*SessionSuspendResult, error) {
 	req := map[string]any{"sessionId": a.common.sessionID}
+	if params != nil {
+		if params.PreservePendingPermissions != nil {
+			req["preservePendingPermissions"] = *params.PreservePendingPermissions
+		}
+	}
 	raw, err := a.common.client.Request(ctx, "session.suspend", req)
 	if err != nil {
 		return nil, err
@@ -80166,6 +80457,79 @@ func (a *InternalGitHubAPI) CreateSecretGist(ctx context.Context, params *GitHub
 // Experimental: InternalGitHubAuthAPI contains experimental APIs that may change or be
 // removed.
 type InternalGitHubAuthAPI internalSessionAPI
+
+// ApplyCurrentState resolves the account of the session's credential manager and applies it
+// to the session's credentials, without changing the manager's selection. Returns its
+// credential-source selection identity and credential-free metadata, or null when no
+// account is available. A credential that the session does not accept is not reported as an
+// error.
+//
+// RPC method: session.gitHubAuth.applyCurrentState.
+//
+// Returns: The resolved credential-owner state, or null when no account is available.
+// Internal: ApplyCurrentState is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalGitHubAuthAPI) ApplyCurrentState(ctx context.Context) (*SessionAuthState, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.gitHubAuth.applyCurrentState", req)
+	if err != nil {
+		return nil, err
+	}
+	var result *SessionAuthState
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// ApplySelection applies one account, resolved by the source session's credential manager,
+// to this session's credentials, without changing any manager's selection. Fails when the
+// source session cannot resolve the selection. Returns whether the session accepted the
+// credential.
+//
+// RPC method: session.gitHubAuth.applySelection.
+//
+// Parameters: An account selection to apply to the session's credentials.
+//
+// Returns: Whether the session accepted the selected account.
+// Internal: ApplySelection is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalGitHubAuthAPI) ApplySelection(ctx context.Context, params *SessionGitHubAuthApplySelectionRequest) (*SessionGitHubAuthApplySelectionResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	if params != nil {
+		req["selectionId"] = params.SelectionID
+		req["sourceSessionId"] = params.SourceSessionID
+	}
+	raw, err := a.client.Request(ctx, "session.gitHubAuth.applySelection", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionGitHubAuthApplySelectionResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// ClearCredentials removes the credentials of a session that could not accept its selected
+// account, so stale credentials cannot authorize later turns, and clears the credential
+// manager's cache so a later lookup retries. Does not sign out the account.
+//
+// RPC method: session.gitHubAuth.clearCredentials.
+// Internal: ClearCredentials is part of the SDK's internal handshake/plumbing; external
+// callers should not use it.
+func (a *InternalGitHubAuthAPI) ClearCredentials(ctx context.Context) (*SessionGitHubAuthClearCredentialsResult, error) {
+	req := map[string]any{"sessionId": a.sessionID}
+	raw, err := a.client.Request(ctx, "session.gitHubAuth.clearCredentials", req)
+	if err != nil {
+		return nil, err
+	}
+	var result SessionGitHubAuthClearCredentialsResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
 
 // GetAllAuthAvailable gets all authentication accounts available to the internal session
 // host.

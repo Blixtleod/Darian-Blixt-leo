@@ -30,6 +30,7 @@ export type {
     PermissionsNotifyPromptShownResult,
     SessionModelGetSelectionPolicyResult,
     SessionPermissionsNotifyPendingPromptShownRequest,
+    SessionSuspendRequest,
 } from "./generated/rpc.js";
 export { toSavedProviderConfiguration } from "./providerConfiguration.js";
 export type {

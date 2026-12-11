@@ -349,6 +349,16 @@ pub mod rpc_methods {
     pub(crate) const SESSIONS_FORGEPROPOSALS_RECONCILE: &str = "sessions.forgeProposals.reconcile";
     /// `sessions.forgeProposals.failStale`
     pub(crate) const SESSIONS_FORGEPROPOSALS_FAILSTALE: &str = "sessions.forgeProposals.failStale";
+    /// `sessions.forgeProposals.binaryBefore`
+    pub(crate) const SESSIONS_FORGEPROPOSALS_BINARYBEFORE: &str =
+        "sessions.forgeProposals.binaryBefore";
+    /// `sessions.forgeProposals.list`
+    pub(crate) const SESSIONS_FORGEPROPOSALS_LIST: &str = "sessions.forgeProposals.list";
+    /// `sessions.forgeProposals.begin`
+    pub(crate) const SESSIONS_FORGEPROPOSALS_BEGIN: &str = "sessions.forgeProposals.begin";
+    /// `sessions.forgeProposals.transition`
+    pub(crate) const SESSIONS_FORGEPROPOSALS_TRANSITION: &str =
+        "sessions.forgeProposals.transition";
     /// `memories.importSemantic`
     pub(crate) const MEMORIES_IMPORTSEMANTIC: &str = "memories.importSemantic";
     /// `memories.import`
@@ -1506,6 +1516,14 @@ pub mod rpc_methods {
     /// `session.gitHubAuth.resolveCurrentState`
     pub(crate) const SESSION_GITHUBAUTH_RESOLVECURRENTSTATE: &str =
         "session.gitHubAuth.resolveCurrentState";
+    /// `session.gitHubAuth.applyCurrentState`
+    pub(crate) const SESSION_GITHUBAUTH_APPLYCURRENTSTATE: &str =
+        "session.gitHubAuth.applyCurrentState";
+    /// `session.gitHubAuth.applySelection`
+    pub(crate) const SESSION_GITHUBAUTH_APPLYSELECTION: &str = "session.gitHubAuth.applySelection";
+    /// `session.gitHubAuth.clearCredentials`
+    pub(crate) const SESSION_GITHUBAUTH_CLEARCREDENTIALS: &str =
+        "session.gitHubAuth.clearCredentials";
     /// `session.gitHubAuth.getAllAuthAvailable`
     pub(crate) const SESSION_GITHUBAUTH_GETALLAUTHAVAILABLE: &str =
         "session.gitHubAuth.getAllAuthAvailable";
@@ -2595,12 +2613,12 @@ pub use api_domain_session::{
     SessionActivity, SessionAgentDeselectParams, SessionAgentFetchRemotePromptResult,
     SessionAgentGetCurrentParams, SessionAgentGetCurrentResult, SessionAgentListResult,
     SessionAgentReloadParams, SessionAgentReloadResult, SessionAgentSelectResult,
-    SessionAuthInfoResult, SessionAuthLoginRequest, SessionAuthLogoutUserRequest,
-    SessionAuthStateRequest, SessionAuthStateResult, SessionAuthStatus, SessionAuthStatusDetails,
-    SessionAuthSwitchRequest, SessionAutopilotEvaluateIdleContinuationParams,
-    SessionAutopilotEvaluateIdleContinuationResult, SessionAutopilotObjectiveGetStateParams,
-    SessionAutopilotObjectiveGetStateResult, SessionBulkDeleteResult,
-    SessionCafeMetricsAttachParams, SessionCafeMetricsDetachParams,
+    SessionAuthApplySelectionRequest, SessionAuthApplySelectionResult, SessionAuthInfoResult,
+    SessionAuthLoginRequest, SessionAuthLogoutUserRequest, SessionAuthStateRequest,
+    SessionAuthStateResult, SessionAuthStatus, SessionAuthStatusDetails, SessionAuthSwitchRequest,
+    SessionAutopilotEvaluateIdleContinuationParams, SessionAutopilotEvaluateIdleContinuationResult,
+    SessionAutopilotObjectiveGetStateParams, SessionAutopilotObjectiveGetStateResult,
+    SessionBulkDeleteResult, SessionCafeMetricsAttachParams, SessionCafeMetricsDetachParams,
     SessionCancelAllBackgroundAgentsParams, SessionCancelAllBackgroundAgentsResult,
     SessionCanvasActionInvokeResult, SessionCanvasListOpenParams, SessionCanvasListOpenResult,
     SessionCanvasListParams, SessionCanvasListResult, SessionCanvasOpenResult, SessionCapability,
@@ -2652,11 +2670,13 @@ pub use api_domain_session::{
     SessionFsSqliteTransactionErrorClass, SessionFsSqliteTransactionRequest,
     SessionFsSqliteTransactionResult, SessionFsSqliteTransactionStatement, SessionFsStatRequest,
     SessionFsStatResult, SessionFsWriteFileBytesRequest, SessionFsWriteFileBytesResult,
-    SessionFsWriteFileRequest, SessionFsWriteFileResult,
-    SessionGitHubAuthGetAllAuthAvailableParams, SessionGitHubAuthGetAllAuthAvailableResult,
-    SessionGitHubAuthGetCurrentAuthInfoParams, SessionGitHubAuthGetStatusParams,
-    SessionGitHubAuthGetStatusResult, SessionGitHubAuthLogoutUserResult,
-    SessionGitHubAuthRefreshCopilotUserRequest, SessionGitHubAuthRefreshCopilotUserResult,
+    SessionFsWriteFileRequest, SessionFsWriteFileResult, SessionGitHubAuthApplyCurrentStateParams,
+    SessionGitHubAuthApplySelectionParams, SessionGitHubAuthApplySelectionResult,
+    SessionGitHubAuthClearCredentialsParams, SessionGitHubAuthGetAllAuthAvailableParams,
+    SessionGitHubAuthGetAllAuthAvailableResult, SessionGitHubAuthGetCurrentAuthInfoParams,
+    SessionGitHubAuthGetStatusParams, SessionGitHubAuthGetStatusResult,
+    SessionGitHubAuthLogoutUserResult, SessionGitHubAuthRefreshCopilotUserRequest,
+    SessionGitHubAuthRefreshCopilotUserResult,
     SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequired,
     SessionGitHubAuthRefreshCopilotUserResultAuthenticationRequiredStatus,
     SessionGitHubAuthRefreshCopilotUserResultRefreshed,
@@ -2866,7 +2886,7 @@ pub use api_domain_session::{
     SessionSkillsInspectInventoryParams, SessionSkillsListParams, SessionSkillsListResult,
     SessionSkillsReloadParams, SessionSkillsReloadResult, SessionSkillsResourcesInstallResult,
     SessionSkillsResourcesRemoveResult, SessionSkillsSourceGetDiagnosticsParams,
-    SessionSkillsSourceGetDiagnosticsResult, SessionSource, SessionSuspendParams,
+    SessionSkillsSourceGetDiagnosticsResult, SessionSource, SessionSuspendRequest,
     SessionTaskAnalyticsFlushBeforeExitParams, SessionTasksCancelResult,
     SessionTasksGetCurrentPromotableParams, SessionTasksGetCurrentPromotableResult,
     SessionTasksGetProgressResult, SessionTasksListParams, SessionTasksListResult,
@@ -3009,21 +3029,22 @@ pub(crate) use api_domain_session::{
     SessionExtensionsGetHostStateResult, SessionExtensionsInspectServiceResult,
     SessionExtensionsSetManagementToolsEnabledRequest, SessionExtensionsShutdownParams,
     SessionFeatureFlagConfiguration, SessionFeatureFlagsMode,
-    SessionGitHubAuthGetCurrentAuthInfoResult, SessionGitHubAuthResolveCurrentAuthInfoResult,
-    SessionGitHubAuthResolveCurrentStateResult, SessionGitHubCreateSecretGistResult,
-    SessionHistoryGetChatMessagesResult, SessionHistoryWasFileChangeTrackingActiveResult,
-    SessionHostGetCallbackFileSinksResult, SessionLoadedSkillSnapshotEntry,
-    SessionMcpGetConfigStateResult, SessionMcpInspectConfigurationRequest,
-    SessionMcpInspectConfigurationResult, SessionMcpOauthAuthenticateParams,
-    SessionMcpOauthAuthenticateResult, SessionMcpOauthCancelFlowParams,
-    SessionMcpOauthDisposeStoreParams, SessionMcpOauthHasValidTokensParams,
-    SessionMcpOauthPrepareFlowParams, SessionMcpOauthSaveStaticClientSecretParams,
-    SessionMcpOauthStoreKeyParams, SessionMcpOauthTestConnectionParams,
-    SessionMcpOauthTryRefreshTokensParams, SessionMcpSourceIdeClientParams,
-    SessionMemoryPressureFinishCompactionParams, SessionMemoryPressureFinishCompactionResult,
-    SessionMemoryPressureReportReliefParams, SessionMemoryPressureRespondParams,
-    SessionMemoryPressureRespondResult, SessionMetadataGetLiveMetadataResult,
-    SessionModelApplyRequestedSessionLimitsParams, SessionModelApplyRequestedSessionLimitsResult,
+    SessionGitHubAuthApplyCurrentStateResult, SessionGitHubAuthGetCurrentAuthInfoResult,
+    SessionGitHubAuthResolveCurrentAuthInfoResult, SessionGitHubAuthResolveCurrentStateResult,
+    SessionGitHubCreateSecretGistResult, SessionHistoryGetChatMessagesResult,
+    SessionHistoryWasFileChangeTrackingActiveResult, SessionHostGetCallbackFileSinksResult,
+    SessionLoadedSkillSnapshotEntry, SessionMcpGetConfigStateResult,
+    SessionMcpInspectConfigurationRequest, SessionMcpInspectConfigurationResult,
+    SessionMcpOauthAuthenticateParams, SessionMcpOauthAuthenticateResult,
+    SessionMcpOauthCancelFlowParams, SessionMcpOauthDisposeStoreParams,
+    SessionMcpOauthHasValidTokensParams, SessionMcpOauthPrepareFlowParams,
+    SessionMcpOauthSaveStaticClientSecretParams, SessionMcpOauthStoreKeyParams,
+    SessionMcpOauthTestConnectionParams, SessionMcpOauthTryRefreshTokensParams,
+    SessionMcpSourceIdeClientParams, SessionMemoryPressureFinishCompactionParams,
+    SessionMemoryPressureFinishCompactionResult, SessionMemoryPressureReportReliefParams,
+    SessionMemoryPressureRespondParams, SessionMemoryPressureRespondResult,
+    SessionMetadataGetLiveMetadataResult, SessionModelApplyRequestedSessionLimitsParams,
+    SessionModelApplyRequestedSessionLimitsResult,
     SessionModelClaimStartupDeprecationWarningsResult, SessionModelClearStartupSeedParams,
     SessionModelClearStartupSeedResult, SessionModelGenerateBranchSlugParams,
     SessionModelGenerateBranchSlugResult, SessionModelGetComplementaryCriticResult,
@@ -3045,6 +3066,8 @@ pub(crate) use api_domain_session::{
     SessionSkillResourceInstallRequest, SessionSkillResourceRemoveRequest,
     SessionSkillsGetLoadedSnapshotResult, SessionSkillsInspectInventoryResult,
     SessionSkillsLoadedSnapshotResult, SessionUsageSetCodeChangesParams,
+    SessionsForgeProposalsBeginResult, SessionsForgeProposalsBinaryBeforeResult,
+    SessionsForgeProposalsListResult, SessionsForgeProposalsTransitionResult,
     SessionsListRemotePageRequest, SessionsListRemotePageResult, SessionsReserveNewRequest,
     SessionsReserveNewResult,
 };
@@ -4051,7 +4074,10 @@ pub(crate) use api_domain_services::{
     FeedbackUploadPhase, FeedbackUploadProgress, FeedbackUploadReadRequest,
     FeedbackUploadReadResult, FeedbackUploadSnapshot, FeedbackUploadStartForAccountRequest,
     FeedbackUploadStartForAccountResult, FeedbackUploadStartRequest, FeedbackUploadStartResult,
-    FeedbackUploadStatus, FolderTrustIsTrustedParams, GlobalStateLoadForConfigDirRequest,
+    FeedbackUploadStatus, FolderTrustIsTrustedParams, ForgeProposalBeginRequest,
+    ForgeProposalBeginResult, ForgeProposalBinaryBeforeRequest, ForgeProposalBinaryBeforeResult,
+    ForgeProposalListRequest, ForgeProposalListResult, ForgeProposalTransitionRequest,
+    ForgeProposalTransitionResult, GlobalStateLoadForConfigDirRequest,
     GlobalStateLoadForConfigDirResult, GlobalStateLoadResult, GlobalStateWriteKeyRequest,
     HistoryGetChatMessagesRequest, HistoryGetChatMessagesResult,
     HistoryWasFileChangeTrackingActiveResult, HookInvokeRequest, HookInvokeResponse,

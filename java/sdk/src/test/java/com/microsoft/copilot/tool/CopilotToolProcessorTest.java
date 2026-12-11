@@ -72,6 +72,258 @@ class CopilotToolProcessorTest {
     }
 
     @Test
+    void generatesClosedResponseSchemaWithInheritedFields() {
+        var result = compileWithProcessor(List.of(inMemorySource("test.Base", """
+                package test;
+                public class Base {
+                    public String reportId;
+                }
+                """), inMemorySource("test.Result", """
+                package test;
+                import com.microsoft.copilot.CopilotResponse;
+                @CopilotResponse
+                public class Result extends Base {
+                    public int count;
+                }
+                """)));
+        assertNoErrors(result);
+        var generated = result.getGeneratedSource("test.Result$$CopilotResponseMeta");
+        assertNotNull(generated);
+        assertTrue(generated.contains("Map.entry(\"reportId\", Map.of(\"type\", \"string\"))"), generated);
+        assertTrue(
+                generated.contains("\"required\", List.of(\"reportId\", \"count\"), \"additionalProperties\", false"),
+                generated);
+    }
+
+    @Test
+    void responseSchemaSkipsInheritedFieldsJacksonCannotBind() {
+        var result = compileWithProcessor(List.of(inMemorySource("test.Base", """
+                package test;
+                public class Base {
+                    private Result parent;
+                    private String secret;
+                }
+                """), inMemorySource("test.Result", """
+                package test;
+                import com.microsoft.copilot.CopilotResponse;
+                @CopilotResponse
+                public class Result extends Base {
+                    public String name;
+                }
+                """)));
+        assertNoErrors(result);
+        var generated = result.getGeneratedSource("test.Result$$CopilotResponseMeta");
+        assertNotNull(generated);
+        assertTrue(generated.contains("\"required\", List.of(\"name\"), \"additionalProperties\", false"), generated);
+        assertFalse(generated.contains("\"parent\""), generated);
+        assertFalse(generated.contains("\"secret\""), generated);
+    }
+
+    @Test
+    void responseSchemaKeepsInheritedFieldsBoundByAnnotationOrInterfaceAccessor() {
+        var result = compileWithProcessor(List.of(inMemorySource("test.Named", """
+                package test;
+                public interface Named {
+                    String name();
+                    void name(String name);
+                    default String getName() { return name(); }
+                    default void setName(String name) { name(name); }
+                }
+                """), inMemorySource("test.Base", """
+                package test;
+                import com.fasterxml.jackson.annotation.JsonProperty;
+                public class Base implements Named {
+                    @JsonProperty
+                    private String reportId;
+                    private String name;
+                    private String secret;
+                    public String name() { return name; }
+                    public void name(String name) { this.name = name; }
+                }
+                """), inMemorySource("test.Result", """
+                package test;
+                import com.microsoft.copilot.CopilotResponse;
+                @CopilotResponse
+                public class Result extends Base {
+                    public int count;
+                }
+                """)));
+        assertNoErrors(result);
+        var generated = result.getGeneratedSource("test.Result$$CopilotResponseMeta");
+        assertNotNull(generated);
+        assertTrue(
+                generated.contains(
+                        "\"required\", List.of(\"reportId\", \"name\", \"count\"), \"additionalProperties\", false"),
+                generated);
+        assertFalse(generated.contains("\"secret\""), generated);
+    }
+
+    @Test
+    void responseSchemaSkipsInheritedFieldsOnlyReadableOrPrivatelyAccessed() {
+        var result = compileWithProcessor(List.of(inMemorySource("test.Links", """
+                package test;
+                public interface Links {
+                    Result parent();
+                    default String describe() { return String.valueOf(getParent()); }
+                    private Result getParent() { return parent(); }
+                }
+                """), inMemorySource("test.Base", """
+                package test;
+                import com.fasterxml.jackson.annotation.JsonProperty;
+                import java.util.concurrent.atomic.AtomicBoolean;
+                public class Base implements Links {
+                    private Result parent;
+                    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+                    private Result origin;
+                    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+                    public Result publicLink;
+                    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+                    private Result accessorLink;
+                    private AtomicBoolean enabled;
+                    public Result parent() { return parent; }
+                    public Result getAccessorLink() { return accessorLink; }
+                    public AtomicBoolean isEnabled() { return enabled; }
+                }
+                """), inMemorySource("test.Result", """
+                package test;
+                import com.microsoft.copilot.CopilotResponse;
+                @CopilotResponse
+                public class Result extends Base {
+                    public int count;
+                }
+                """)));
+        assertNoErrors(result);
+        var generated = result.getGeneratedSource("test.Result$$CopilotResponseMeta");
+        assertNotNull(generated);
+        assertTrue(generated.contains("\"required\", List.of(\"count\"), \"additionalProperties\", false"), generated);
+    }
+
+    @Test
+    void responseSchemaSkippedInheritedFieldStillHidesAncestorField() {
+        var result = compileWithProcessor(List.of(inMemorySource("test.Ancestor", """
+                package test;
+                public class Ancestor {
+                    public Result origin;
+                }
+                """), inMemorySource("test.Base", """
+                package test;
+                import com.fasterxml.jackson.annotation.JsonProperty;
+                public class Base extends Ancestor {
+                    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+                    private String origin;
+                }
+                """), inMemorySource("test.Result", """
+                package test;
+                import com.microsoft.copilot.CopilotResponse;
+                @CopilotResponse
+                public class Result extends Base {
+                    public int count;
+                }
+                """)));
+        assertNoErrors(result);
+        var generated = result.getGeneratedSource("test.Result$$CopilotResponseMeta");
+        assertNotNull(generated);
+        assertTrue(generated.contains("\"required\", List.of(\"count\"), \"additionalProperties\", false"), generated);
+    }
+
+    @Test
+    void responseSchemaSkipsInheritedJsonIgnoreFields() {
+        var result = compileWithProcessor(List.of(inMemorySource("test.Base", """
+                package test;
+                import com.fasterxml.jackson.annotation.JsonIgnore;
+                public class Base {
+                    @JsonIgnore
+                    public Result parent;
+                    @JsonIgnore(false)
+                    public String label;
+                }
+                """), inMemorySource("test.Result", """
+                package test;
+                import com.microsoft.copilot.CopilotResponse;
+                @CopilotResponse
+                public class Result extends Base {
+                    public int count;
+                }
+                """)));
+        assertNoErrors(result);
+        var generated = result.getGeneratedSource("test.Result$$CopilotResponseMeta");
+        assertNotNull(generated);
+        assertTrue(generated.contains("\"required\", List.of(\"label\", \"count\"), \"additionalProperties\", false"),
+                generated);
+    }
+
+    @Test
+    void responseSchemaSkipsInheritedTransientBackReference() {
+        var result = compileWithProcessor(List.of(inMemorySource("test.Base", """
+                package test;
+                public class Base {
+                    public transient Result parent;
+                    public String reportId;
+                }
+                """), inMemorySource("test.Result", """
+                package test;
+                import com.microsoft.copilot.CopilotResponse;
+                @CopilotResponse
+                public class Result extends Base {
+                    public int count;
+                }
+                """)));
+        assertNoErrors(result);
+        var generated = result.getGeneratedSource("test.Result$$CopilotResponseMeta");
+        assertNotNull(generated);
+        assertFalse(generated.contains("\"parent\""), generated);
+        assertTrue(
+                generated.contains("\"required\", List.of(\"reportId\", \"count\"), \"additionalProperties\", false"),
+                generated);
+    }
+
+    @Test
+    void toolSchemaSkipsInheritedTransientFieldsUnlessExplicitlyExposed() throws Exception {
+        var result = compileWithProcessor(List.of(inMemorySource("test.Base", """
+                package test;
+                import com.fasterxml.jackson.annotation.JsonProperty;
+                public class Base {
+                    public transient String ignored;
+                    @JsonProperty
+                    public transient String label;
+                    private transient String tag;
+                    public String getTag() { return tag; }
+                    public void setTag(String tag) { this.tag = tag; }
+                }
+                """), inMemorySource("test.Input", """
+                package test;
+                public class Input extends Base {
+                    public int count;
+                }
+                """), inMemorySource("test.MyTools", """
+                package test;
+                import com.microsoft.copilot.tool.CopilotTool;
+                public class MyTools {
+                    @CopilotTool("Submit a report")
+                    public String submit(Input input) {
+                        return input.label + ":" + input.getTag() + ":" + input.count;
+                    }
+                }
+                """)));
+        assertNoErrors(result);
+        var generated = result.getGeneratedSource("test.MyTools$$CopilotToolMeta");
+        assertNotNull(generated);
+        assertFalse(generated.contains("\"ignored\""), generated);
+        assertTrue(generated.contains("\"required\", List.of(\"label\", \"tag\", \"count\")"), generated);
+        try (URLClassLoader loader = new URLClassLoader(new java.net.URL[]{result.outputDir.toUri().toURL()},
+                getClass().getClassLoader())) {
+            Object tools = loader.loadClass("test.MyTools").getConstructor().newInstance();
+            @SuppressWarnings("unchecked")
+            CopilotToolMetadataProvider<Object> provider = (CopilotToolMetadataProvider<Object>) loader
+                    .loadClass("test.MyTools$$CopilotToolMeta").getConstructor().newInstance();
+            ToolDefinition tool = provider.definitions(tools, new com.fasterxml.jackson.databind.ObjectMapper()).get(0);
+            var arguments = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+            arguments.putObject("input").put("label", "report").put("tag", "ready").put("count", 7);
+            assertEquals("report:ready:7", tool.handler().invoke(new ToolInvocation().setArguments(arguments)).get());
+        }
+    }
+
+    @Test
     void reportsRecursiveResponseTypesInsteadOfOverflowing() {
         var result = compileWithProcessor(List.of(inMemorySource("test.Result", """
                 package test;

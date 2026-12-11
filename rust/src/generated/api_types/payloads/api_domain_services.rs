@@ -9012,6 +9012,75 @@ pub struct ForgeProposalScope {
 }
 crate::record_serde::wire_record!(ForgeProposalScope { branch_name: "branch_name", git_root_path: "git_root_path", repo_name: "repo_name" if is_none, repo_owner: "repo_owner" if is_none });
 
+/// Starts an on-demand or automatic Forge proposal generation.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalBeginRequest {
+    /// Repository and branch that own the new generation.
+    pub scope: ForgeProposalScope,
+    /// Generation trigger.
+    pub trigger_mode: ForgeProposalTriggerMode,
+    /// Original path-to-content workspace capture.
+    pub workspace_before_by_path: Option<HashMap<String, String>>,
+    /// Exact path-to-base64 workspace capture. An empty map still marks an exact capture.
+    pub workspace_binary_before_by_path: Option<HashMap<String, String>>,
+}
+crate::record_serde::wire_record!(ForgeProposalBeginRequest { scope: "scope", trigger_mode: "triggerMode", workspace_before_by_path: "workspaceBeforeByPath" if is_none, workspace_binary_before_by_path: "workspaceBinaryBeforeByPath" if is_none });
+
+/// Generating proposal created by the runtime.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalBeginResult {
+    /// New proposal in the generating state, with its runtime-assigned identifier.
+    pub proposal: ForgeProposalRecord,
+}
+crate::record_serde::wire_record!(ForgeProposalBeginResult {
+    proposal: "proposal"
+});
+
+/// Proposal identifier whose exact binary before-generation capture is requested.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalBinaryBeforeRequest {
+    /// Canonical proposal identifier.
+    pub id: String,
+}
+crate::record_serde::wire_record!(ForgeProposalBinaryBeforeRequest { id: "id" });
+
+/// Exact binary before-generation capture of one proposal.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalBinaryBeforeResult {
+    /// Path-to-base64 capture. Absent when the proposal has no exact capture; an empty map still
+    /// marks an exact capture.
+    pub contents: Option<HashMap<String, String>>,
+}
+crate::record_serde::wire_record!(ForgeProposalBinaryBeforeResult { contents: "contents" if is_none });
+
 /// Fails stale generations in one canonical proposal scope.
 ///
 /// <div class="warning">
@@ -9043,6 +9112,40 @@ pub struct ForgeProposalFailStaleResult {
     pub count: i64,
 }
 crate::record_serde::wire_record!(ForgeProposalFailStaleResult { count: "count" });
+
+/// Lists canonical Forge proposals in one scope.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalListRequest {
+    /// Repository and branch to list.
+    pub scope: ForgeProposalScope,
+    /// Statuses to include. Absent or empty includes every status.
+    pub statuses: Option<Vec<ForgeProposalStatus>>,
+}
+crate::record_serde::wire_record!(ForgeProposalListRequest { scope: "scope", statuses: "statuses" if is_none });
+
+/// Canonical Forge proposals in one scope.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalListResult {
+    /// Matching proposals, most recently updated first.
+    pub proposals: Vec<ForgeProposalRecord>,
+}
+crate::record_serde::wire_record!(ForgeProposalListResult {
+    proposals: "proposals"
+});
 
 /// Reconciles a generated artifact with the configured canonical store.
 ///
@@ -9086,6 +9189,44 @@ pub struct ForgeProposalReconcileResult {
 }
 crate::record_serde::wire_record!(ForgeProposalReconcileResult {
     proposal: "proposal"
+});
+
+/// Moves one canonical Forge proposal to another status.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalTransitionRequest {
+    /// Current statuses that permit the transition. Absent or empty permits any status.
+    pub expected_statuses: Option<Vec<ForgeProposalStatus>>,
+    /// Failure classification to store with the new status.
+    pub failure_reason: Option<String>,
+    /// Canonical proposal identifier.
+    pub id: String,
+    /// New status.
+    pub status: ForgeProposalStatus,
+}
+crate::record_serde::wire_record!(ForgeProposalTransitionRequest { expected_statuses: "expectedStatuses" if is_none, failure_reason: "failureReason" if is_none, id: "id", status: "status" });
+
+/// Whether the canonical store changed the proposal.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalTransitionResult {
+    /// False when the proposal does not exist or its status was not expected.
+    pub transitioned: bool,
+}
+crate::record_serde::wire_record!(ForgeProposalTransitionResult {
+    transitioned: "transitioned"
 });
 
 /// Proposal identifier whose before-generation capture is requested.

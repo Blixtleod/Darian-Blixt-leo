@@ -12771,6 +12771,115 @@ internal sealed class SessionsForgeProposalsFailStaleRequest
     public double? TimeoutMs { get; set; }
 }
 
+/// <summary>Exact binary before-generation capture of one proposal.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionsForgeProposalsBinaryBeforeResult
+{
+    /// <summary>
+    /// Path-to-base64 capture. Absent when the proposal has no exact capture; an empty map still
+    /// marks an exact capture.
+    /// </summary>
+    [JsonPropertyName("contents")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IDictionary<string, string>? Contents { get; set; }
+}
+
+/// <summary>Proposal identifier whose exact binary before-generation capture is requested.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionsForgeProposalsBinaryBeforeRequest
+{
+    /// <summary>Canonical proposal identifier.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+}
+
+/// <summary>Canonical Forge proposals in one scope.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionsForgeProposalsListResult
+{
+    /// <summary>Matching proposals, most recently updated first.</summary>
+    [JsonPropertyName("proposals")]
+    public IList<ForgeProposalRecord> Proposals { get => field ??= []; set; }
+}
+
+/// <summary>Lists canonical Forge proposals in one scope.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionsForgeProposalsListRequest
+{
+    /// <summary>Repository and branch to list.</summary>
+    [JsonPropertyName("scope")]
+    public ForgeProposalScope Scope { get => field ??= new(); set; }
+
+    /// <summary>Statuses to include. Absent or empty includes every status.</summary>
+    [JsonPropertyName("statuses")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<ForgeProposalStatus>? Statuses { get; set; }
+}
+
+/// <summary>Generating proposal created by the runtime.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionsForgeProposalsBeginResult
+{
+    /// <summary>New proposal in the generating state, with its runtime-assigned identifier.</summary>
+    [JsonPropertyName("proposal")]
+    public ForgeProposalRecord Proposal { get => field ??= new(); set; }
+}
+
+/// <summary>Starts an on-demand or automatic Forge proposal generation.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionsForgeProposalsBeginRequest
+{
+    /// <summary>Repository and branch that own the new generation.</summary>
+    [JsonPropertyName("scope")]
+    public ForgeProposalScope Scope { get => field ??= new(); set; }
+
+    /// <summary>Generation trigger.</summary>
+    [JsonPropertyName("triggerMode")]
+    public ForgeProposalTriggerMode TriggerMode { get; set; }
+
+    /// <summary>Original path-to-content workspace capture.</summary>
+    [JsonPropertyName("workspaceBeforeByPath")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IDictionary<string, string>? WorkspaceBeforeByPath { get; set; }
+
+    /// <summary>Exact path-to-base64 workspace capture. An empty map still marks an exact capture.</summary>
+    [JsonPropertyName("workspaceBinaryBeforeByPath")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IDictionary<string, string>? WorkspaceBinaryBeforeByPath { get; set; }
+}
+
+/// <summary>Whether the canonical store changed the proposal.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionsForgeProposalsTransitionResult
+{
+    /// <summary>False when the proposal does not exist or its status was not expected.</summary>
+    [JsonPropertyName("transitioned")]
+    public bool Transitioned { get; set; }
+}
+
+/// <summary>Moves one canonical Forge proposal to another status.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionsForgeProposalsTransitionRequest
+{
+    /// <summary>Current statuses that permit the transition. Absent or empty permits any status.</summary>
+    [JsonPropertyName("expectedStatuses")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IList<ForgeProposalStatus>? ExpectedStatuses { get; set; }
+
+    /// <summary>Failure classification to store with the new status.</summary>
+    [JsonPropertyName("failureReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FailureReason { get; set; }
+
+    /// <summary>Canonical proposal identifier.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>New status.</summary>
+    [JsonPropertyName("status")]
+    public ForgeProposalStatus Status { get; set; }
+}
+
 /// <summary>Number of submitted memories and their outcomes.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
 public sealed class SemanticMemoryImportCounts
@@ -31891,10 +32000,25 @@ internal sealed class McpGitHubAuthPrepareRequest
     public IList<string> Specifications { get => field ??= []; set; }
 }
 
-/// <summary>Identifies the target session.</summary>
+/// <summary>Options for suspending a session.</summary>
 [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-internal sealed class SessionSuspendRequest
+public sealed class SessionSuspendRequest
 {
+    /// <summary>When true, pending permission requests stay pending instead of being recorded as cancelled, so a later resume can surface them again. Defaults to false.</summary>
+    [JsonPropertyName("preservePendingPermissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PreservePendingPermissions { get; set; }
+}
+
+/// <summary>Options for suspending a session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionSuspendRequestWithSession
+{
+    /// <summary>When true, pending permission requests stay pending instead of being recorded as cancelled, so a later resume can surface them again. Defaults to false.</summary>
+    [JsonPropertyName("preservePendingPermissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PreservePendingPermissions { get; set; }
+
     /// <summary>Target session identifier.</summary>
     [JsonPropertyName("sessionId")]
     public string SessionId { get; set; } = string.Empty;
@@ -41185,6 +41309,50 @@ internal sealed class SessionGitHubAuthResolveCurrentStateRequest
     [JsonPropertyName("timeoutMs")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? TimeoutMs { get; set; }
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionGitHubAuthApplyCurrentStateRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Whether the session accepted the selected account.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionGitHubAuthApplySelectionResult
+{
+    /// <summary>False when the session did not accept the credential, for example because it is no longer registered.</summary>
+    [JsonPropertyName("applied")]
+    public bool Applied { get; set; }
+}
+
+/// <summary>An account selection to apply to the session's credentials.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionGitHubAuthApplySelectionRequest
+{
+    /// <summary>Opaque credential-source identity from `account.getAllUsers` or a resolved auth state.</summary>
+    [JsonPropertyName("selectionId")]
+    public string SelectionId { get; set; } = string.Empty;
+
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>Session whose credential manager resolves the selection, usually the session that reported it.</summary>
+    [JsonPropertyName("sourceSessionId")]
+    public string SourceSessionId { get; set; } = string.Empty;
+}
+
+/// <summary>Identifies the target session.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+internal sealed class SessionGitHubAuthClearCredentialsRequest
+{
+    /// <summary>Target session identifier.</summary>
+    [JsonPropertyName("sessionId")]
+    public string SessionId { get; set; } = string.Empty;
 }
 
 /// <summary>Identifies the target session.</summary>
@@ -86459,6 +86627,61 @@ public sealed class ServerSessionsForgeProposalsApi
         var request = new SessionsForgeProposalsFailStaleRequest { Scope = scope, TimeoutMs = timeoutMs };
         return await CopilotClient.InvokeRpcAsync<SessionsForgeProposalsFailStaleResult>(_rpc, "sessions.forgeProposals.failStale", [request], cancellationToken);
     }
+
+    /// <summary>Reads a Forge proposal's exact binary before-generation capture from the canonical store owned by the configured runtime host. The request cannot select a database.</summary>
+    /// <param name="id">Canonical proposal identifier.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Exact binary before-generation capture of one proposal.</returns>
+    internal async Task<SessionsForgeProposalsBinaryBeforeResult> BinaryBeforeAsync(string id, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        var request = new SessionsForgeProposalsBinaryBeforeRequest { Id = id };
+        return await CopilotClient.InvokeRpcAsync<SessionsForgeProposalsBinaryBeforeResult>(_rpc, "sessions.forgeProposals.binaryBefore", [request], cancellationToken);
+    }
+
+    /// <summary>Lists Forge proposals in one repository and branch scope from the configured canonical store, most recently updated first. The request cannot select a database.</summary>
+    /// <param name="scope">Repository and branch to list.</param>
+    /// <param name="statuses">Statuses to include. Absent or empty includes every status.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Canonical Forge proposals in one scope.</returns>
+    internal async Task<SessionsForgeProposalsListResult> ListAsync(ForgeProposalScope scope, IList<ForgeProposalStatus>? statuses = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        var request = new SessionsForgeProposalsListRequest { Scope = scope, Statuses = statuses };
+        return await CopilotClient.InvokeRpcAsync<SessionsForgeProposalsListResult>(_rpc, "sessions.forgeProposals.list", [request], cancellationToken);
+    }
+
+    /// <summary>Starts a Forge proposal generation in the configured canonical store. The runtime assigns the identifier and creation time, and supersedes generating, ready and reviewing proposals in the same scope in one transaction.</summary>
+    /// <param name="scope">Repository and branch that own the new generation.</param>
+    /// <param name="triggerMode">Generation trigger.</param>
+    /// <param name="workspaceBeforeByPath">Original path-to-content workspace capture.</param>
+    /// <param name="workspaceBinaryBeforeByPath">Exact path-to-base64 workspace capture. An empty map still marks an exact capture.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Generating proposal created by the runtime.</returns>
+    internal async Task<SessionsForgeProposalsBeginResult> BeginAsync(ForgeProposalScope scope, ForgeProposalTriggerMode triggerMode, IDictionary<string, string>? workspaceBeforeByPath = null, IDictionary<string, string>? workspaceBinaryBeforeByPath = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        var request = new SessionsForgeProposalsBeginRequest { Scope = scope, TriggerMode = triggerMode, WorkspaceBeforeByPath = workspaceBeforeByPath, WorkspaceBinaryBeforeByPath = workspaceBinaryBeforeByPath };
+        return await CopilotClient.InvokeRpcAsync<SessionsForgeProposalsBeginResult>(_rpc, "sessions.forgeProposals.begin", [request], cancellationToken);
+    }
+
+    /// <summary>Moves a Forge proposal to another status in the configured canonical store when its current status is expected. The runtime clock sets the update time, and a terminal status clears the exact binary capture.</summary>
+    /// <param name="id">Canonical proposal identifier.</param>
+    /// <param name="status">New status.</param>
+    /// <param name="expectedStatuses">Current statuses that permit the transition. Absent or empty permits any status.</param>
+    /// <param name="failureReason">Failure classification to store with the new status.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Whether the canonical store changed the proposal.</returns>
+    internal async Task<SessionsForgeProposalsTransitionResult> TransitionAsync(string id, ForgeProposalStatus status, IList<ForgeProposalStatus>? expectedStatuses = null, string? failureReason = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        var request = new SessionsForgeProposalsTransitionRequest { Id = id, Status = status, ExpectedStatuses = expectedStatuses, FailureReason = failureReason };
+        return await CopilotClient.InvokeRpcAsync<SessionsForgeProposalsTransitionResult>(_rpc, "sessions.forgeProposals.transition", [request], cancellationToken);
+    }
 }
 
 /// <summary>Provides server-scoped Memories APIs.</summary>
@@ -92901,14 +93124,15 @@ public sealed class SessionRpc
         field;
 
     /// <summary>Suspends the session while preserving persisted state for later resume.</summary>
+    /// <param name="request">Options for suspending a session.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
     [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
-    public async Task SuspendAsync(CancellationToken cancellationToken = default)
+    public async Task SuspendAsync(SessionSuspendRequest? request = null, CancellationToken cancellationToken = default)
     {
         _session.ThrowIfDisposed();
 
-        var request = new SessionSuspendRequest { SessionId = _session.SessionId };
-        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.suspend", [request], cancellationToken);
+        var rpcRequest = new SessionSuspendRequestWithSession { SessionId = _session.SessionId, PreservePendingPermissions = request?.PreservePendingPermissions };
+        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.suspend", [rpcRequest], cancellationToken);
     }
 
     /// <summary>Retains the active session for a subscribed view without creating, resuming, or copying it. Editors and other SDK clients use this while a view outlives its original connection owner. The token belongs to this connection and session generation. Connection teardown releases it automatically.</summary>
@@ -95789,6 +96013,42 @@ public sealed class GitHubAuthApi
 
         var request = new SessionGitHubAuthResolveCurrentStateRequest { SessionId = _session.SessionId, TimeoutMs = timeoutMs };
         return await CopilotClient.InvokeRpcAsync<SessionAuthState?>(_session.Rpc, "session.gitHubAuth.resolveCurrentState", [request], cancellationToken);
+    }
+
+    /// <summary>Resolves the account of the session's credential manager and applies it to the session's credentials, without changing the manager's selection. Returns its credential-source selection identity and credential-free metadata, or null when no account is available. A credential that the session does not accept is not reported as an error.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>The resolved credential-owner state, or null when no account is available.</returns>
+    internal async Task<SessionAuthState?> ApplyCurrentStateAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionGitHubAuthApplyCurrentStateRequest { SessionId = _session.SessionId };
+        return await CopilotClient.InvokeRpcAsync<SessionAuthState?>(_session.Rpc, "session.gitHubAuth.applyCurrentState", [request], cancellationToken);
+    }
+
+    /// <summary>Applies one account, resolved by the source session's credential manager, to this session's credentials, without changing any manager's selection. Fails when the source session cannot resolve the selection. Returns whether the session accepted the credential.</summary>
+    /// <param name="selectionId">Opaque credential-source identity from `account.getAllUsers` or a resolved auth state.</param>
+    /// <param name="sourceSessionId">Session whose credential manager resolves the selection, usually the session that reported it.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    /// <returns>Whether the session accepted the selected account.</returns>
+    internal async Task<SessionGitHubAuthApplySelectionResult> ApplySelectionAsync(string selectionId, string sourceSessionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(selectionId);
+        ArgumentNullException.ThrowIfNull(sourceSessionId);
+        _session.ThrowIfDisposed();
+
+        var request = new SessionGitHubAuthApplySelectionRequest { SessionId = _session.SessionId, SelectionId = selectionId, SourceSessionId = sourceSessionId };
+        return await CopilotClient.InvokeRpcAsync<SessionGitHubAuthApplySelectionResult>(_session.Rpc, "session.gitHubAuth.applySelection", [request], cancellationToken);
+    }
+
+    /// <summary>Removes the credentials of a session that could not accept its selected account, so stale credentials cannot authorize later turns, and clears the credential manager's cache so a later lookup retries. Does not sign out the account.</summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests. The default is <see cref="CancellationToken.None"/>.</param>
+    internal async Task ClearCredentialsAsync(CancellationToken cancellationToken = default)
+    {
+        _session.ThrowIfDisposed();
+
+        var request = new SessionGitHubAuthClearCredentialsRequest { SessionId = _session.SessionId };
+        await CopilotClient.InvokeRpcAsync(_session.Rpc, "session.gitHubAuth.clearCredentials", [request], cancellationToken);
     }
 
     /// <summary>Gets all authentication accounts available to the internal session host.</summary>
@@ -103663,6 +103923,10 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionFsStatResult))]
 [JsonSerializable(typeof(SessionFsWriteFileBytesRequest))]
 [JsonSerializable(typeof(SessionFsWriteFileRequest))]
+[JsonSerializable(typeof(SessionGitHubAuthApplyCurrentStateRequest))]
+[JsonSerializable(typeof(SessionGitHubAuthApplySelectionRequest))]
+[JsonSerializable(typeof(SessionGitHubAuthApplySelectionResult))]
+[JsonSerializable(typeof(SessionGitHubAuthClearCredentialsRequest))]
 [JsonSerializable(typeof(SessionGitHubAuthGetAllAuthAvailableRequest))]
 [JsonSerializable(typeof(SessionGitHubAuthGetCurrentAuthInfoRequest))]
 [JsonSerializable(typeof(SessionGitHubAuthGetStatusRequest))]
@@ -103967,6 +104231,7 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionSkillsReloadRequest))]
 [JsonSerializable(typeof(SessionSkillsSourceGetDiagnosticsRequest))]
 [JsonSerializable(typeof(SessionSuspendRequest))]
+[JsonSerializable(typeof(SessionSuspendRequestWithSession))]
 [JsonSerializable(typeof(SessionTaskAnalyticsFlushBeforeExitRequest))]
 [JsonSerializable(typeof(SessionTasksGetCurrentPromotableRequest))]
 [JsonSerializable(typeof(SessionTasksListRequest))]
@@ -104029,10 +104294,18 @@ internal static class ClientGlobalApiRegistration
 [JsonSerializable(typeof(SessionsFindByPrefixResult))]
 [JsonSerializable(typeof(SessionsFindByTaskIDRequest))]
 [JsonSerializable(typeof(SessionsFindByTaskIDResult))]
+[JsonSerializable(typeof(SessionsForgeProposalsBeginRequest))]
+[JsonSerializable(typeof(SessionsForgeProposalsBeginResult))]
+[JsonSerializable(typeof(SessionsForgeProposalsBinaryBeforeRequest))]
+[JsonSerializable(typeof(SessionsForgeProposalsBinaryBeforeResult))]
 [JsonSerializable(typeof(SessionsForgeProposalsFailStaleRequest))]
 [JsonSerializable(typeof(SessionsForgeProposalsFailStaleResult))]
+[JsonSerializable(typeof(SessionsForgeProposalsListRequest))]
+[JsonSerializable(typeof(SessionsForgeProposalsListResult))]
 [JsonSerializable(typeof(SessionsForgeProposalsReconcileRequest))]
 [JsonSerializable(typeof(SessionsForgeProposalsReconcileResult))]
+[JsonSerializable(typeof(SessionsForgeProposalsTransitionRequest))]
+[JsonSerializable(typeof(SessionsForgeProposalsTransitionResult))]
 [JsonSerializable(typeof(SessionsForgeProposalsWorkspaceBeforeRequest))]
 [JsonSerializable(typeof(SessionsForgeProposalsWorkspaceBeforeResult))]
 [JsonSerializable(typeof(SessionsForkRequest))]

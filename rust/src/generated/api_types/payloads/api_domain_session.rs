@@ -3217,6 +3217,41 @@ pub struct SessionActivity {
 }
 crate::record_serde::wire_record!(SessionActivity { abortable: "abortable", has_active_work: "hasActiveWork", needs_compute: "needsCompute" if is_none });
 
+/// An account selection to apply to the session's credentials.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionAuthApplySelectionRequest {
+    /// Opaque credential-source identity from `account.getAllUsers` or a resolved auth state.
+    pub selection_id: String,
+    /// Session whose credential manager resolves the selection, usually the session that reported it.
+    pub source_session_id: String,
+}
+crate::record_serde::wire_record!(SessionAuthApplySelectionRequest {
+    selection_id: "selectionId",
+    source_session_id: "sourceSessionId"
+});
+
+/// Whether the session accepted the selected account.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionAuthApplySelectionResult {
+    /// False when the session did not accept the credential, for example because it is no longer registered.
+    pub applied: bool,
+}
+crate::record_serde::wire_record!(SessionAuthApplySelectionResult { applied: "applied" });
+
 /// Internal GitHub login parameters.
 ///
 /// <div class="warning">
@@ -8416,6 +8451,21 @@ crate::record_serde::wire_record!(SessionsUpdateWorkspaceFieldsRequest {
 #[serde(rename_all = "camelCase")]
 pub struct SessionsUpdateWorkspaceFieldsResult {}
 
+/// Options for suspending a session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionSuspendRequest {
+    /// When true, pending permission requests stay pending instead of being recorded as cancelled, so a later resume can surface them again. Defaults to false.
+    pub preserve_pending_permissions: Option<bool>,
+}
+crate::record_serde::wire_record!(SessionSuspendRequest { preserve_pending_permissions: "preservePendingPermissions" if is_none });
+
 /// A friendly name to validate before a session mutation.
 ///
 /// <div class="warning">
@@ -10752,6 +10802,73 @@ pub struct SessionsForgeProposalsFailStaleResult {
     pub count: i64,
 }
 crate::record_serde::wire_record!(SessionsForgeProposalsFailStaleResult { count: "count" });
+
+/// Exact binary before-generation capture of one proposal.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionsForgeProposalsBinaryBeforeResult {
+    /// Path-to-base64 capture. Absent when the proposal has no exact capture; an empty map still
+    /// marks an exact capture.
+    pub contents: Option<HashMap<String, String>>,
+}
+crate::record_serde::wire_record!(SessionsForgeProposalsBinaryBeforeResult { contents: "contents" if is_none });
+
+/// Canonical Forge proposals in one scope.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionsForgeProposalsListResult {
+    /// Matching proposals, most recently updated first.
+    pub proposals: Vec<ForgeProposalRecord>,
+}
+crate::record_serde::wire_record!(SessionsForgeProposalsListResult {
+    proposals: "proposals"
+});
+
+/// Generating proposal created by the runtime.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionsForgeProposalsBeginResult {
+    /// New proposal in the generating state, with its runtime-assigned identifier.
+    pub proposal: ForgeProposalRecord,
+}
+crate::record_serde::wire_record!(SessionsForgeProposalsBeginResult {
+    proposal: "proposal"
+});
+
+/// Whether the canonical store changed the proposal.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionsForgeProposalsTransitionResult {
+    /// False when the proposal does not exist or its status was not expected.
+    pub transitioned: bool,
+}
+crate::record_serde::wire_record!(SessionsForgeProposalsTransitionResult {
+    transitioned: "transitioned"
+});
 
 /// Which stored location permissions were dropped because their directory is gone.
 ///
@@ -14006,23 +14123,6 @@ crate::record_serde::wire_record!(SessionProvidersModelsDiagnoseResult { availab
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub struct SessionSuspendParams {
-    /// Target session identifier
-    pub session_id: SessionId,
-}
-crate::record_serde::wire_record!(SessionSuspendParams {
-    session_id: "sessionId"
-});
-
-/// Identifies the target session.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
 pub struct SessionRetainViewParams {
     /// Target session identifier
     pub session_id: SessionId,
@@ -14764,6 +14864,75 @@ pub struct SessionGitHubAuthResolveCurrentStateParams {
     pub timeout_ms: Option<i64>,
 }
 crate::record_serde::wire_record!(SessionGitHubAuthResolveCurrentStateParams { timeout_ms: "timeoutMs" if is_none });
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionGitHubAuthApplyCurrentStateParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionGitHubAuthApplyCurrentStateParams {
+    session_id: "sessionId"
+});
+
+/// An account selection to apply to the session's credentials.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionGitHubAuthApplySelectionParams {
+    /// Opaque credential-source identity from `account.getAllUsers` or a resolved auth state.
+    pub selection_id: String,
+    /// Session whose credential manager resolves the selection, usually the session that reported it.
+    pub source_session_id: String,
+}
+crate::record_serde::wire_record!(SessionGitHubAuthApplySelectionParams {
+    selection_id: "selectionId",
+    source_session_id: "sourceSessionId"
+});
+
+/// Whether the session accepted the selected account.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionGitHubAuthApplySelectionResult {
+    /// False when the session did not accept the credential, for example because it is no longer registered.
+    pub applied: bool,
+}
+crate::record_serde::wire_record!(SessionGitHubAuthApplySelectionResult { applied: "applied" });
+
+/// Identifies the target session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionGitHubAuthClearCredentialsParams {
+    /// Target session identifier
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(SessionGitHubAuthClearCredentialsParams {
+    session_id: "sessionId"
+});
 
 /// Identifies the target session.
 ///
@@ -22222,6 +22391,16 @@ pub(crate) type SessionGitHubAuthResolveCurrentAuthInfoResult = Option<AuthIdent
 ///
 /// </div>
 pub(crate) type SessionGitHubAuthResolveCurrentStateResult = Option<SessionAuthState>;
+
+/// The resolved credential-owner state, or null when no account is available.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type SessionGitHubAuthApplyCurrentStateResult = Option<SessionAuthState>;
 
 /// Authentication accounts available to the internal session host.
 ///

@@ -109,6 +109,48 @@ public final class SessionGitHubAuthApi {
     }
 
     /**
+     * Resolves the account of the session's credential manager and applies it to the session's credentials, without changing the manager's selection. Returns its credential-source selection identity and credential-free metadata, or null when no account is available. A credential that the session does not accept is not reported as an error.
+     *
+     * @return a future that completes with the {@code SessionAuthState} value,
+     *     or {@code null} when the result is absent. Callers must handle the
+     *     {@code null} completion value.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<SessionAuthState> applyCurrentState() {
+        return caller.invoke("session.gitHubAuth.applyCurrentState", java.util.Map.of("sessionId", this.sessionId), SessionAuthState.class);
+    }
+
+    /**
+     * Applies one account, resolved by the source session's credential manager, to this session's credentials, without changing any manager's selection. Fails when the source session cannot resolve the selection. Returns whether the session accepted the credential.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<SessionAuthApplySelectionResult> applySelection(SessionGitHubAuthApplySelectionParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.gitHubAuth.applySelection", _p, SessionAuthApplySelectionResult.class);
+    }
+
+    /**
+     * Removes the credentials of a session that could not accept its selected account, so stale credentials cannot authorize later turns, and clears the credential manager's cache so a later lookup retries. Does not sign out the account.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<Void> clearCredentials() {
+        return caller.invoke("session.gitHubAuth.clearCredentials", java.util.Map.of("sessionId", this.sessionId), Void.class);
+    }
+
+    /**
      * Gets all authentication accounts available to the internal session host.
      *
      * @apiNote This method is experimental and may change in a future version.

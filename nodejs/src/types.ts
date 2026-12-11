@@ -1129,6 +1129,40 @@ export interface ToolSearchConfig {
 // Commands
 // ============================================================================
 
+/** @internal */
+export type InternalExecArgvExit =
+    | { readonly kind: "exited"; readonly code: number }
+    | { readonly kind: "failedToStart"; readonly message: string }
+    | { readonly kind: "timedOut" }
+    | { readonly kind: "cancelled" }
+    | { readonly kind: "outputLimit" };
+
+/** @internal */
+export interface InternalExecArgvRequest {
+    readonly executable: string;
+    readonly args: readonly string[];
+    readonly cwd: string;
+    readonly readonlyPaths: readonly string[];
+    readonly signal: AbortSignal;
+    readonly limits: {
+        readonly timeoutMs: number;
+        readonly stdoutBytes: number;
+        readonly stderrBytes: number;
+    };
+}
+
+/** @internal */
+export interface InternalExecArgvResult {
+    readonly exit: InternalExecArgvExit;
+    readonly stdout: Uint8Array;
+    readonly stderr: string;
+}
+
+/** @internal */
+export interface InternalShellContext {
+    execArgv(request: InternalExecArgvRequest): Promise<InternalExecArgvResult>;
+}
+
 /**
  * Context passed to a command handler when a command is executed.
  */
@@ -1141,6 +1175,11 @@ export interface CommandContext {
     commandName: string;
     /** Raw argument string after the command name */
     args: string;
+    /**
+     * Runtime-owned sandboxed process execution for host-attested built-ins.
+     * @internal
+     */
+    readonly shell: InternalShellContext;
 }
 
 /**

@@ -4425,22 +4425,6 @@ export type FileLogOperation =
   /** Writes an END-GROUP record at informational severity or the supplied group level. */
   | "endGroup";
 /**
- * Existing persisted file-change classification.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "ForgeProposalChangeType".
- */
-/** @experimental */
-export type ForgeProposalChangeType =
-  /** The file was added. */
-  | "added"
-  /** The file was modified. */
-  | "modified"
-  /** The file was deleted. */
-  | "deleted"
-  /** The file was renamed. */
-  | "renamed";
-/**
  * Original proposal generation trigger.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -4474,6 +4458,22 @@ export type ForgeProposalStatus =
   | "superseded"
   /** The proposal generation failed. */
   | "failed";
+/**
+ * Existing persisted file-change classification.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalChangeType".
+ */
+/** @experimental */
+export type ForgeProposalChangeType =
+  /** The file was added. */
+  | "added"
+  /** The file was modified. */
+  | "modified"
+  /** The file was deleted. */
+  | "deleted"
+  /** The file was renamed. */
+  | "renamed";
 /**
  * The change made to a checkout file.
  *
@@ -25673,21 +25673,34 @@ export interface FolderTrustIsTrustedParams {
   configDir?: string;
 }
 /**
- * Fails stale generations in one canonical proposal scope.
+ * Starts an on-demand or automatic Forge proposal generation.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "ForgeProposalFailStaleRequest".
+ * via the `definition` "ForgeProposalBeginRequest".
  */
 /** @experimental */
-export interface ForgeProposalFailStaleRequest {
+/** @internal */
+export interface ForgeProposalBeginRequest {
   /**
-   * Repository and branch to inspect.
+   * Repository and branch that own the new generation.
    */
   scope: ForgeProposalScope;
   /**
-   * Generation age in milliseconds. Defaults to fifteen minutes.
+   * Generation trigger.
    */
-  timeoutMs?: number;
+  triggerMode: ForgeProposalTriggerMode;
+  /**
+   * Original path-to-content workspace capture.
+   */
+  workspaceBeforeByPath?: {
+    [k: string]: string | undefined;
+  };
+  /**
+   * Exact path-to-base64 workspace capture. An empty map still marks an exact capture.
+   */
+  workspaceBinaryBeforeByPath?: {
+    [k: string]: string | undefined;
+  };
 }
 /**
  * Repository and branch that own a canonical Forge proposal.
@@ -25715,131 +25728,18 @@ export interface ForgeProposalScope {
   branch_name: string;
 }
 /**
- * Number of generations that the canonical store marked failed.
+ * Generating proposal created by the runtime.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "ForgeProposalFailStaleResult".
+ * via the `definition` "ForgeProposalBeginResult".
  */
 /** @experimental */
-export interface ForgeProposalFailStaleResult {
+/** @internal */
+export interface ForgeProposalBeginResult {
   /**
-   * Number of changed proposal rows.
+   * New proposal in the generating state, with its runtime-assigned identifier.
    */
-  count: number;
-}
-/**
- * Existing persisted restoration metadata for one proposal file.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "ForgeProposalManifestEntry".
- */
-/** @experimental */
-export interface ForgeProposalManifestEntry {
-  /**
-   * Path in the proposal's working tree.
-   */
-  path: string;
-  /**
-   * Original path of a renamed file.
-   */
-  old_path?: string;
-  /**
-   * File-change classification.
-   */
-  change_type: ForgeProposalChangeType;
-  /**
-   * Content hash before generation; null means that no file existed.
-   */
-  before_hash?: string | null;
-  /**
-   * Expected content hash after generation; null means deletion.
-   */
-  after_hash?: string | null;
-  /**
-   * Captured content before generation. Absence remains distinct from explicit null.
-   */
-  before_content?: string | null;
-}
-/**
- * Reconciles a generated artifact with the configured canonical store.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "ForgeProposalReconcileRequest".
- */
-/** @experimental */
-export interface ForgeProposalReconcileRequest {
-  /**
-   * Repository and branch that own the proposal.
-   */
-  scope: ForgeProposalScope;
-  /**
-   * Existing generation identifier, when generation started earlier.
-   */
-  proposalId?: string;
-  /**
-   * Whether a new generation may start when no existing generation completes.
-   */
-  triggerMode: ForgeProposalTriggerMode;
-  /**
-   * Content-addressed artifact identity.
-   */
-  fingerprint: string;
-  /**
-   * Ordered restoration metadata.
-   */
-  manifest: ForgeProposalManifestEntry[];
-  /**
-   * File-change counts.
-   */
-  summary: ForgeProposalSummary;
-  /**
-   * Original workspace capture for an on-demand generation.
-   */
-  workspaceBeforeByPath?: {
-    [k: string]: string | undefined;
-  };
-}
-/**
- * Existing persisted counts for a proposal.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "ForgeProposalSummary".
- */
-/** @experimental */
-export interface ForgeProposalSummary {
-  /**
-   * Total changed files.
-   */
-  file_count: number;
-  /**
-   * Added files.
-   */
-  added_count: number;
-  /**
-   * Modified files.
-   */
-  modified_count: number;
-  /**
-   * Deleted files.
-   */
-  deleted_count: number;
-  /**
-   * Renamed files.
-   */
-  renamed_count: number;
-}
-/**
- * Existing ready proposal or completed generation; null for an ineligible automatic generation.
- *
- * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
- * via the `definition` "ForgeProposalReconcileResult".
- */
-/** @experimental */
-export interface ForgeProposalReconcileResult {
-  /**
-   * Canonical proposal selected or completed by reconciliation.
-   */
-  proposal: ForgeProposalRecord | null;
+  proposal: ForgeProposalRecord;
 }
 /**
  * Canonical Forge proposal with the unchanged persisted field names.
@@ -25905,6 +25805,253 @@ export interface ForgeProposalRecord {
    * Last transition time in ISO 8601 format.
    */
   updated_at: string;
+}
+/**
+ * Existing persisted restoration metadata for one proposal file.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalManifestEntry".
+ */
+/** @experimental */
+export interface ForgeProposalManifestEntry {
+  /**
+   * Path in the proposal's working tree.
+   */
+  path: string;
+  /**
+   * Original path of a renamed file.
+   */
+  old_path?: string;
+  /**
+   * File-change classification.
+   */
+  change_type: ForgeProposalChangeType;
+  /**
+   * Content hash before generation; null means that no file existed.
+   */
+  before_hash?: string | null;
+  /**
+   * Expected content hash after generation; null means deletion.
+   */
+  after_hash?: string | null;
+  /**
+   * Captured content before generation. Absence remains distinct from explicit null.
+   */
+  before_content?: string | null;
+}
+/**
+ * Existing persisted counts for a proposal.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalSummary".
+ */
+/** @experimental */
+export interface ForgeProposalSummary {
+  /**
+   * Total changed files.
+   */
+  file_count: number;
+  /**
+   * Added files.
+   */
+  added_count: number;
+  /**
+   * Modified files.
+   */
+  modified_count: number;
+  /**
+   * Deleted files.
+   */
+  deleted_count: number;
+  /**
+   * Renamed files.
+   */
+  renamed_count: number;
+}
+/**
+ * Proposal identifier whose exact binary before-generation capture is requested.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalBinaryBeforeRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ForgeProposalBinaryBeforeRequest {
+  /**
+   * Canonical proposal identifier.
+   */
+  id: string;
+}
+/**
+ * Exact binary before-generation capture of one proposal.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalBinaryBeforeResult".
+ */
+/** @experimental */
+/** @internal */
+export interface ForgeProposalBinaryBeforeResult {
+  /**
+   * Path-to-base64 capture. Absent when the proposal has no exact capture; an empty map still
+   * marks an exact capture.
+   */
+  contents?: {
+    [k: string]: string | undefined;
+  };
+}
+/**
+ * Fails stale generations in one canonical proposal scope.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalFailStaleRequest".
+ */
+/** @experimental */
+export interface ForgeProposalFailStaleRequest {
+  /**
+   * Repository and branch to inspect.
+   */
+  scope: ForgeProposalScope;
+  /**
+   * Generation age in milliseconds. Defaults to fifteen minutes.
+   */
+  timeoutMs?: number;
+}
+/**
+ * Number of generations that the canonical store marked failed.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalFailStaleResult".
+ */
+/** @experimental */
+export interface ForgeProposalFailStaleResult {
+  /**
+   * Number of changed proposal rows.
+   */
+  count: number;
+}
+/**
+ * Lists canonical Forge proposals in one scope.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalListRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ForgeProposalListRequest {
+  /**
+   * Repository and branch to list.
+   */
+  scope: ForgeProposalScope;
+  /**
+   * Statuses to include. Absent or empty includes every status.
+   */
+  statuses?: ForgeProposalStatus[];
+}
+/**
+ * Canonical Forge proposals in one scope.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalListResult".
+ */
+/** @experimental */
+/** @internal */
+export interface ForgeProposalListResult {
+  /**
+   * Matching proposals, most recently updated first.
+   */
+  proposals: ForgeProposalRecord[];
+}
+/**
+ * Reconciles a generated artifact with the configured canonical store.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalReconcileRequest".
+ */
+/** @experimental */
+export interface ForgeProposalReconcileRequest {
+  /**
+   * Repository and branch that own the proposal.
+   */
+  scope: ForgeProposalScope;
+  /**
+   * Existing generation identifier, when generation started earlier.
+   */
+  proposalId?: string;
+  /**
+   * Whether a new generation may start when no existing generation completes.
+   */
+  triggerMode: ForgeProposalTriggerMode;
+  /**
+   * Content-addressed artifact identity.
+   */
+  fingerprint: string;
+  /**
+   * Ordered restoration metadata.
+   */
+  manifest: ForgeProposalManifestEntry[];
+  /**
+   * File-change counts.
+   */
+  summary: ForgeProposalSummary;
+  /**
+   * Original workspace capture for an on-demand generation.
+   */
+  workspaceBeforeByPath?: {
+    [k: string]: string | undefined;
+  };
+}
+/**
+ * Existing ready proposal or completed generation; null for an ineligible automatic generation.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalReconcileResult".
+ */
+/** @experimental */
+export interface ForgeProposalReconcileResult {
+  /**
+   * Canonical proposal selected or completed by reconciliation.
+   */
+  proposal: ForgeProposalRecord | null;
+}
+/**
+ * Moves one canonical Forge proposal to another status.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalTransitionRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface ForgeProposalTransitionRequest {
+  /**
+   * Canonical proposal identifier.
+   */
+  id: string;
+  /**
+   * New status.
+   */
+  status: ForgeProposalStatus;
+  /**
+   * Current statuses that permit the transition. Absent or empty permits any status.
+   */
+  expectedStatuses?: ForgeProposalStatus[];
+  /**
+   * Failure classification to store with the new status.
+   */
+  failureReason?: string;
+}
+/**
+ * Whether the canonical store changed the proposal.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "ForgeProposalTransitionResult".
+ */
+/** @experimental */
+/** @internal */
+export interface ForgeProposalTransitionResult {
+  /**
+   * False when the proposal does not exist or its status was not expected.
+   */
+  transitioned: boolean;
 }
 /**
  * Proposal identifier whose before-generation capture is requested.
@@ -51354,6 +51501,36 @@ export interface SessionActivity {
   needsCompute?: boolean;
 }
 /**
+ * An account selection to apply to the session's credentials.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionAuthApplySelectionRequest".
+ */
+/** @experimental */
+export interface SessionAuthApplySelectionRequest {
+  /**
+   * Opaque credential-source identity from `account.getAllUsers` or a resolved auth state.
+   */
+  selectionId: string;
+  /**
+   * Session whose credential manager resolves the selection, usually the session that reported it.
+   */
+  sourceSessionId: string;
+}
+/**
+ * Whether the session accepted the selected account.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionAuthApplySelectionResult".
+ */
+/** @experimental */
+export interface SessionAuthApplySelectionResult {
+  /**
+   * False when the session did not accept the credential, for example because it is no longer registered.
+   */
+  applied: boolean;
+}
+/**
  * Internal GitHub login parameters.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -56545,6 +56722,19 @@ export interface SessionsUpdateWorkspaceFieldsRequest {
  */
 /** @experimental */
 export interface SessionsUpdateWorkspaceFieldsResult {}
+/**
+ * Options for suspending a session.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionSuspendRequest".
+ */
+/** @experimental */
+export interface SessionSuspendRequest {
+  /**
+   * When true, pending permission requests stay pending instead of being recorded as cancelled, so a later resume can surface them again. Defaults to false.
+   */
+  preservePendingPermissions?: boolean;
+}
 /**
  * A friendly name to validate before a session mutation.
  *
@@ -65694,6 +65884,153 @@ export interface SessionsForgeProposalsFailStaleRequest {
   timeoutMs?: number;
 }
 /**
+ * Exact binary before-generation capture of one proposal.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsForgeProposalsBinaryBeforeResult".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsForgeProposalsBinaryBeforeResult {
+  /**
+   * Path-to-base64 capture. Absent when the proposal has no exact capture; an empty map still
+   * marks an exact capture.
+   */
+  contents?: {
+    [k: string]: string | undefined;
+  };
+}
+/**
+ * Proposal identifier whose exact binary before-generation capture is requested.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsForgeProposalsBinaryBeforeRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsForgeProposalsBinaryBeforeRequest {
+  /**
+   * Canonical proposal identifier.
+   */
+  id: string;
+}
+/**
+ * Canonical Forge proposals in one scope.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsForgeProposalsListResult".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsForgeProposalsListResult {
+  /**
+   * Matching proposals, most recently updated first.
+   */
+  proposals: ForgeProposalRecord[];
+}
+/**
+ * Lists canonical Forge proposals in one scope.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsForgeProposalsListRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsForgeProposalsListRequest {
+  /**
+   * Repository and branch to list.
+   */
+  scope: ForgeProposalScope;
+  /**
+   * Statuses to include. Absent or empty includes every status.
+   */
+  statuses?: ForgeProposalStatus[];
+}
+/**
+ * Generating proposal created by the runtime.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsForgeProposalsBeginResult".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsForgeProposalsBeginResult {
+  /**
+   * New proposal in the generating state, with its runtime-assigned identifier.
+   */
+  proposal: ForgeProposalRecord;
+}
+/**
+ * Starts an on-demand or automatic Forge proposal generation.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsForgeProposalsBeginRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsForgeProposalsBeginRequest {
+  /**
+   * Repository and branch that own the new generation.
+   */
+  scope: ForgeProposalScope;
+  /**
+   * Generation trigger.
+   */
+  triggerMode: ForgeProposalTriggerMode;
+  /**
+   * Original path-to-content workspace capture.
+   */
+  workspaceBeforeByPath?: {
+    [k: string]: string | undefined;
+  };
+  /**
+   * Exact path-to-base64 workspace capture. An empty map still marks an exact capture.
+   */
+  workspaceBinaryBeforeByPath?: {
+    [k: string]: string | undefined;
+  };
+}
+/**
+ * Whether the canonical store changed the proposal.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsForgeProposalsTransitionResult".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsForgeProposalsTransitionResult {
+  /**
+   * False when the proposal does not exist or its status was not expected.
+   */
+  transitioned: boolean;
+}
+/**
+ * Moves one canonical Forge proposal to another status.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionsForgeProposalsTransitionRequest".
+ */
+/** @experimental */
+/** @internal */
+export interface SessionsForgeProposalsTransitionRequest {
+  /**
+   * Canonical proposal identifier.
+   */
+  id: string;
+  /**
+   * New status.
+   */
+  status: ForgeProposalStatus;
+  /**
+   * Current statuses that permit the transition. Absent or empty permits any status.
+   */
+  expectedStatuses?: ForgeProposalStatus[];
+  /**
+   * Failure classification to store with the new status.
+   */
+  failureReason?: string;
+}
+/**
  * Result of a semantic memory import.
  *
  * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
@@ -69210,6 +69547,36 @@ export interface SessionGitHubAuthResolveCurrentStateRequest {
    * Bounds the lookup in milliseconds. Omission or null means no deadline.
    */
   timeoutMs?: number | null;
+}
+/**
+ * Whether the session accepted the selected account.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionGitHubAuthApplySelectionResult".
+ */
+/** @experimental */
+export interface SessionGitHubAuthApplySelectionResult {
+  /**
+   * False when the session did not accept the credential, for example because it is no longer registered.
+   */
+  applied: boolean;
+}
+/**
+ * An account selection to apply to the session's credentials.
+ *
+ * This interface was referenced by `_RpcSchemaRoot`'s JSON-Schema
+ * via the `definition` "SessionGitHubAuthApplySelectionRequest".
+ */
+/** @experimental */
+export interface SessionGitHubAuthApplySelectionRequest {
+  /**
+   * Opaque credential-source identity from `account.getAllUsers` or a resolved auth state.
+   */
+  selectionId: string;
+  /**
+   * Session whose credential manager resolves the selection, usually the session that reported it.
+   */
+  sourceSessionId: string;
 }
 
 /** @experimental */
@@ -74066,6 +74433,42 @@ export function createInternalServerRpc(connection: MessageConnection) {
                  */
                 failStale: async (params: SessionsForgeProposalsFailStaleRequest): Promise<SessionsForgeProposalsFailStaleResult> =>
                     connection.sendRequest("sessions.forgeProposals.failStale", params),
+                /**
+                 * Reads a Forge proposal's exact binary before-generation capture from the canonical store owned by the configured runtime host. The request cannot select a database.
+                 *
+                 * @param params Proposal identifier whose exact binary before-generation capture is requested.
+                 *
+                 * @returns Exact binary before-generation capture of one proposal.
+                 */
+                binaryBefore: async (params: SessionsForgeProposalsBinaryBeforeRequest): Promise<SessionsForgeProposalsBinaryBeforeResult> =>
+                    connection.sendRequest("sessions.forgeProposals.binaryBefore", params),
+                /**
+                 * Lists Forge proposals in one repository and branch scope from the configured canonical store, most recently updated first. The request cannot select a database.
+                 *
+                 * @param params Lists canonical Forge proposals in one scope.
+                 *
+                 * @returns Canonical Forge proposals in one scope.
+                 */
+                list: async (params: SessionsForgeProposalsListRequest): Promise<SessionsForgeProposalsListResult> =>
+                    connection.sendRequest("sessions.forgeProposals.list", params),
+                /**
+                 * Starts a Forge proposal generation in the configured canonical store. The runtime assigns the identifier and creation time, and supersedes generating, ready and reviewing proposals in the same scope in one transaction.
+                 *
+                 * @param params Starts an on-demand or automatic Forge proposal generation.
+                 *
+                 * @returns Generating proposal created by the runtime.
+                 */
+                begin: async (params: SessionsForgeProposalsBeginRequest): Promise<SessionsForgeProposalsBeginResult> =>
+                    connection.sendRequest("sessions.forgeProposals.begin", params),
+                /**
+                 * Moves a Forge proposal to another status in the configured canonical store when its current status is expected. The runtime clock sets the update time, and a terminal status clears the exact binary capture.
+                 *
+                 * @param params Moves one canonical Forge proposal to another status.
+                 *
+                 * @returns Whether the canonical store changed the proposal.
+                 */
+                transition: async (params: SessionsForgeProposalsTransitionRequest): Promise<SessionsForgeProposalsTransitionResult> =>
+                    connection.sendRequest("sessions.forgeProposals.transition", params),
             },
         },
         /** @experimental */
@@ -77100,10 +77503,12 @@ export function createSessionRpc(connection: MessageConnection, sessionId: strin
         /**
          * Suspends the session while preserving persisted state for later resume.
          *
+         * @param params Options for suspending a session.
+         *
          * @experimental
          */
-        suspend: async (): Promise<void> =>
-            connection.sendRequest("session.suspend", { sessionId }),
+        suspend: async (params?: SessionSuspendRequest): Promise<void> =>
+            connection.sendRequest("session.suspend", { ...params, sessionId }),
         /**
          * Sends a user message to the session and returns its message ID.
          *
@@ -79899,6 +80304,27 @@ export function createInternalSessionRpc(connection: MessageConnection, sessionI
              */
             resolveCurrentState: async (params: SessionGitHubAuthResolveCurrentStateRequest): Promise<SessionAuthState | null> =>
                 connection.sendRequest("session.gitHubAuth.resolveCurrentState", { ...params, sessionId }),
+            /**
+             * Resolves the account of the session's credential manager and applies it to the session's credentials, without changing the manager's selection. Returns its credential-source selection identity and credential-free metadata, or null when no account is available. A credential that the session does not accept is not reported as an error.
+             *
+             * @returns The resolved credential-owner state, or null when no account is available.
+             */
+            applyCurrentState: async (): Promise<SessionAuthState | null> =>
+                connection.sendRequest("session.gitHubAuth.applyCurrentState", { sessionId }),
+            /**
+             * Applies one account, resolved by the source session's credential manager, to this session's credentials, without changing any manager's selection. Fails when the source session cannot resolve the selection. Returns whether the session accepted the credential.
+             *
+             * @param params An account selection to apply to the session's credentials.
+             *
+             * @returns Whether the session accepted the selected account.
+             */
+            applySelection: async (params: SessionGitHubAuthApplySelectionRequest): Promise<SessionGitHubAuthApplySelectionResult> =>
+                connection.sendRequest("session.gitHubAuth.applySelection", { ...params, sessionId }),
+            /**
+             * Removes the credentials of a session that could not accept its selected account, so stale credentials cannot authorize later turns, and clears the credential manager's cache so a later lookup retries. Does not sign out the account.
+             */
+            clearCredentials: async (): Promise<void> =>
+                connection.sendRequest("session.gitHubAuth.clearCredentials", { sessionId }),
             /**
              * Gets all authentication accounts available to the internal session host.
              *

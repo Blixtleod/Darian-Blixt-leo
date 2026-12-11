@@ -10856,6 +10856,43 @@ impl<'de> Deserialize<'de> for ExternalToolTextResultForLlmBinaryResultsForLlmTy
     }
 }
 
+/// Original proposal generation trigger.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum ForgeProposalTriggerMode {
+    /// Generation started automatically when the session closed.
+    #[serde(rename = "auto_close")]
+    AutoClose,
+    /// Generation started at the user's request.
+    #[serde(rename = "on_demand")]
+    OnDemand,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for ForgeProposalTriggerMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "ForgeProposalTriggerMode",
+            &["auto_close", "on_demand", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::AutoClose,
+            1 => Self::OnDemand,
+            _ => Self::Unknown,
+        })
+    }
+}
+
 /// Existing persisted file-change classification.
 ///
 /// <div class="warning">
@@ -10896,43 +10933,6 @@ impl<'de> Deserialize<'de> for ForgeProposalChangeType {
             1 => Self::Modified,
             2 => Self::Deleted,
             3 => Self::Renamed,
-            _ => Self::Unknown,
-        })
-    }
-}
-
-/// Original proposal generation trigger.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum ForgeProposalTriggerMode {
-    /// Generation started automatically when the session closed.
-    #[serde(rename = "auto_close")]
-    AutoClose,
-    /// Generation started at the user's request.
-    #[serde(rename = "on_demand")]
-    OnDemand,
-    /// Unknown variant for forward compatibility.
-    #[default]
-    #[serde(other)]
-    Unknown,
-}
-impl<'de> Deserialize<'de> for ForgeProposalTriggerMode {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let index = crate::enum_serde::deserialize_variant(
-            deserializer,
-            "ForgeProposalTriggerMode",
-            &["auto_close", "on_demand", "Unknown"],
-            Some(2),
-        )?;
-        Ok(match index {
-            0 => Self::AutoClose,
-            1 => Self::OnDemand,
             _ => Self::Unknown,
         })
     }

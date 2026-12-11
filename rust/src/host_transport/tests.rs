@@ -6,9 +6,26 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::jsonrpc::JsonRpcClient;
+use crate::jsonrpc::{JsonRpcClient, JsonRpcNotification, JsonRpcRequest};
 use crate::rpc::{HostTransportKind, HostTransportProtocol, HostTransportStartRequest};
 use crate::{Client, ClientMode};
+
+fn streamed_client_and_peer() -> (
+    Client,
+    JsonRpcClient,
+    mpsc::UnboundedReceiver<JsonRpcNotification>,
+    mpsc::UnboundedReceiver<JsonRpcRequest>,
+) {
+    let (local, remote) = tokio::io::duplex(8192);
+    let (reader, writer) = tokio::io::split(local);
+    let (remote_reader, remote_writer) = tokio::io::split(remote);
+    let cwd = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let client = Client::from_streams(ClientMode::CodingAgent, reader, writer, cwd).unwrap();
+    let (notifications, notification_rx) = mpsc::unbounded_channel();
+    let (requests, request_rx) = mpsc::unbounded_channel();
+    let peer = JsonRpcClient::new(remote_writer, remote_reader, notifications, requests);
+    (client, peer, notification_rx, request_rx)
+}
 
 #[cfg(feature = "local-runtime")]
 struct WarningCapture(mpsc::UnboundedSender<String>);
@@ -52,14 +69,7 @@ async fn dropped_start_reports_canceled_bootstrap_cleanup_failure() {
     tokio::time::timeout(Duration::from_secs(5), async {
         let (warnings, mut warning_rx) = mpsc::unbounded_channel();
         let _capture = tracing::subscriber::set_default(WarningCapture(warnings));
-        let (local, remote) = tokio::io::duplex(8192);
-        let (reader, writer) = tokio::io::split(local);
-        let (remote_reader, remote_writer) = tokio::io::split(remote);
-        let cwd = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let client = Client::from_streams(ClientMode::CodingAgent, reader, writer, cwd).unwrap();
-        let (notifications, mut notification_rx) = mpsc::unbounded_channel();
-        let (requests, mut request_rx) = mpsc::unbounded_channel();
-        let peer = JsonRpcClient::new(remote_writer, remote_reader, notifications, requests);
+        let (client, peer, mut notification_rx, mut request_rx) = streamed_client_and_peer();
         let running_client = client.clone();
         let payload = json!({
             "protocol": "json-rpc",
@@ -99,14 +109,7 @@ async fn dropped_start_reports_canceled_bootstrap_cleanup_failure() {
 async fn typed_start_cleans_up_late_success_after_cancellation_or_drop() {
     for (drop_future, fail_cleanup) in [(false, false), (true, false), (false, true)] {
         tokio::time::timeout(Duration::from_secs(5), async {
-            let (local, remote) = tokio::io::duplex(8192);
-            let (reader, writer) = tokio::io::split(local);
-            let (remote_reader, remote_writer) = tokio::io::split(remote);
-            let cwd = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            let client = Client::from_streams(ClientMode::CodingAgent, reader, writer, cwd).unwrap();
-            let (notifications, mut notification_rx) = mpsc::unbounded_channel();
-            let (requests, mut request_rx) = mpsc::unbounded_channel();
-            let peer = JsonRpcClient::new(remote_writer, remote_reader, notifications, requests);
+            let (client, peer, mut notification_rx, mut request_rx) = streamed_client_and_peer();
             let cancellation = CancellationToken::new();
             let running_cancellation = cancellation.clone();
             let running_client = client.clone();
@@ -175,14 +178,7 @@ async fn dropped_start_reports_cleanup_failure_after_stop_is_admitted() {
     tokio::time::timeout(Duration::from_secs(5), async {
         let (warnings, mut warning_rx) = mpsc::unbounded_channel();
         let _capture = tracing::subscriber::set_default(WarningCapture(warnings));
-        let (local, remote) = tokio::io::duplex(8192);
-        let (reader, writer) = tokio::io::split(local);
-        let (remote_reader, remote_writer) = tokio::io::split(remote);
-        let cwd = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let client = Client::from_streams(ClientMode::CodingAgent, reader, writer, cwd).unwrap();
-        let (notifications, mut notification_rx) = mpsc::unbounded_channel();
-        let (requests, mut request_rx) = mpsc::unbounded_channel();
-        let peer = JsonRpcClient::new(remote_writer, remote_reader, notifications, requests);
+        let (client, peer, mut notification_rx, mut request_rx) = streamed_client_and_peer();
         let cancellation = CancellationToken::new();
         let running_cancellation = cancellation.clone();
         let running_client = client.clone();
