@@ -6,6 +6,16 @@
 
 use super::*;
 
+/// Hang backstop for SDK integration tests and client startup, not a latency assertion.
+#[doc(hidden)]
+pub fn default_test_timeout() -> Duration {
+    if cfg!(windows) {
+        Duration::from_secs(300)
+    } else {
+        Duration::from_secs(180)
+    }
+}
+
 #[cfg(feature = "test-support")]
 pub use crate::jsonrpc::{
     JsonRpcClient, JsonRpcMessage, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse,
