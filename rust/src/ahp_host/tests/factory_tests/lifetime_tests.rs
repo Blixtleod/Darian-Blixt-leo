@@ -48,51 +48,48 @@ fn runtime_shutdown_cannot_lose_retained_session_release() {
 
 #[tokio::test]
 async fn dropping_all_external_owners_reclaims_successful_handoff() {
-    let (client, mut peer) = fixture();
-    let owner = Arc::downgrade(&client.inner);
-    let retention = client.inner.ahp_host_sessions.clone();
-    let releases = Arc::new(AtomicUsize::new(0));
-    let count = releases.clone();
-    let (options, mut created, _) = factory_options();
-    let host = start_factory(
-        &client,
-        &mut peer,
-        options.with_on_session_released(move |_| {
-            count.fetch_add(1, Ordering::SeqCst);
-        }),
-    )
-    .await;
-    peer.materialize(&host.host_id, "owned", json!({"sessionId":"owned"}))
-        .await;
-    peer.created().await;
-    assert!(peer.request().await.get("result").is_some());
-    let original = receive(&mut created).await;
-    let session = Arc::downgrade(&original);
-    drop(original);
-    drop(created);
-    drop(host);
-    drop(client);
-    assert!(
-        retention.upgrade().is_none(),
-        "retention root must not be owned by its sessions"
-    );
-    let cleanup = peer.request().await;
-    assert_eq!(cleanup["method"], "host.dispose");
-    peer.respond(&cleanup, json!({})).await;
-    timeout(TIMEOUT, async {
-        while owner.upgrade().is_some() || session.upgrade().is_some() {
-            tokio::task::yield_now().await;
-        }
+    let mut step = "starting the host";
+    let outcome = timeout(HANG_BACKSTOP, async {
+        let (client, mut peer) = fixture();
+        let owner = Arc::downgrade(&client.inner);
+        let retention = client.inner.ahp_host_sessions.clone();
+        let (options, mut created, mut released) = factory_options();
+        let host = start_factory(&client, &mut peer, options).await;
+        step = "creating the owned session";
+        peer.materialize(&host.host_id, "owned", json!({"sessionId":"owned"}))
+            .await;
+        peer.created().await;
+        assert!(peer.request().await.get("result").is_some());
+        let original = created.recv().await.unwrap();
+        let session = Arc::downgrade(&original);
+        drop(original);
+        drop(created);
+        drop(host);
+        drop(client);
+        assert!(
+            retention.upgrade().is_none(),
+            "retention root must not be owned by its sessions"
+        );
+        step = "receiving host.dispose after owner drop";
+        let cleanup = peer.request().await;
+        assert_eq!(cleanup["method"], "host.dispose");
+        peer.respond(&cleanup, json!({})).await;
+        step = "receiving the released original after host.dispose";
+        let original = released.recv().await.unwrap();
+        assert!(Arc::ptr_eq(&original, &session.upgrade().unwrap()));
+        drop(original);
+        step = "closing the release callback channel";
+        assert!(released.recv().await.is_none());
+        step = "closing the transport after the last session drops";
+        assert_eq!(
+            peer.read.read_u8().await.unwrap_err().kind(),
+            std::io::ErrorKind::UnexpectedEof
+        );
+        assert!(owner.upgrade().is_none(), "owner must be reclaimed");
+        assert!(session.upgrade().is_none(), "session must be reclaimed");
     })
-    .await
-    .unwrap();
-    assert_eq!(releases.load(Ordering::SeqCst), 1);
-    assert!(
-        timeout(TIMEOUT, peer.read.read_u8())
-            .await
-            .unwrap()
-            .is_err()
-    );
+    .await;
+    outcome.unwrap_or_else(|_| panic!("external-owner cleanup scenario hung while {step}"));
 }
 
 #[tokio::test]

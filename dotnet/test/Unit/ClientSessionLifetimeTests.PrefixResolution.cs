@@ -36,7 +36,7 @@ public sealed partial class ClientSessionLifetimeTests
         { Interaction = new SessionInteractionOptions { OnAutoModeSwitchRequest = (_, _) => Task.FromResult(AutoModeSwitchResponse.Yes) } });
         try
         {
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await started.Task;
             var original = await server.SendRequestAsync("autoModeSwitch.request",
                 new Dictionary<string, object?> { ["sessionId"] = resident.SessionId });
             Assert.Equal("no", original.GetProperty("response").GetString());

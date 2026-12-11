@@ -4,7 +4,7 @@
 
 // Set COPILOT_HOME to a private directory before running this example.
 import { approveAll, CopilotClient, RuntimeConnection } from "../src/index.js";
-import { createInternalSessionRpc } from "../src/generated/rpc.js";
+import { createInternalServerRpc, createInternalSessionRpc } from "../src/generated/rpc.js";
 
 const baseDirectory = process.env.COPILOT_HOME;
 if (!baseDirectory) throw new Error("Set COPILOT_HOME to a private state directory");
@@ -35,6 +35,29 @@ try {
         session.sessionId
     ).extensions.getHostState();
     console.log(`The SDK observed the runtime extension state: opted out=${state.userOptedOut}.`);
+    const host = createInternalServerRpc(owner["connection"]!).host;
+    const previous = await host.setForegroundSession({
+        sessionId: session.sessionId,
+        returnPublication: true,
+    });
+    const current = await host.setForegroundSession({
+        sessionId: session.sessionId,
+        returnPublication: true,
+    });
+    if (!previous?.publication || !current?.publication) {
+        throw new Error("The runtime did not return the foreground publications");
+    }
+    const stale = await host.setForegroundSession({
+        sessionId: null,
+        expectedPublication: previous.publication,
+    });
+    if (stale?.applied !== false) throw new Error("The stale selection cleared its successor");
+    const released = await host.setForegroundSession({
+        sessionId: null,
+        expectedPublication: current.publication,
+    });
+    if (!released?.applied) throw new Error("The current selection did not release");
+    console.log("The SDK rejected stale foreground cleanup and released the current selection.");
 } finally {
     await owner.setExtensionHostStateNotificationsEnabled(false);
     unsubscribe();

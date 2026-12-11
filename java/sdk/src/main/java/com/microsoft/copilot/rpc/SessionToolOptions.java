@@ -2,7 +2,6 @@
 package com.microsoft.copilot.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.microsoft.copilot.CopilotExperimental;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -18,6 +17,7 @@ public class SessionToolOptions {
     private LargeToolOutputConfig largeOutput;
     private ToolSearchConfig search;
     private ImageGenerationConfig imageGeneration;
+    private ProgrammaticToolCallingConfig programmaticToolCalling;
 
     /**
      * Gets the custom definitions for this session.
@@ -155,7 +155,6 @@ public class SessionToolOptions {
      *
      * @return the image generation config, or null when unset
      */
-    @CopilotExperimental
     public ImageGenerationConfig getImageGeneration() {
         return imageGeneration;
     }
@@ -167,9 +166,31 @@ public class SessionToolOptions {
      *            the image generation config
      * @return this config for method chaining
      */
-    @CopilotExperimental
     public SessionToolOptions setImageGeneration(ImageGenerationConfig imageGeneration) {
         this.imageGeneration = imageGeneration;
+        return this;
+    }
+
+    /**
+     * Gets the non-persisted programmatic tool calling opt-in.
+     *
+     * @return the programmatic tool calling config, or null when unset
+     */
+    public ProgrammaticToolCallingConfig getProgrammaticToolCalling() {
+        return programmaticToolCalling;
+    }
+
+    /**
+     * Sets the programmatic tool calling opt-in, which exposes the
+     * {@code run_program} tool so the model can call tools from a short program.
+     * Off by default. Re-supply after runtime restart.
+     *
+     * @param programmaticToolCalling
+     *            the programmatic tool calling config
+     * @return this config for method chaining
+     */
+    public SessionToolOptions setProgrammaticToolCalling(ProgrammaticToolCallingConfig programmaticToolCalling) {
+        this.programmaticToolCalling = programmaticToolCalling;
         return this;
     }
 
@@ -199,6 +220,7 @@ public class SessionToolOptions {
         copy.largeOutput = this.largeOutput;
         copy.search = this.search;
         copy.imageGeneration = this.imageGeneration;
+        copy.programmaticToolCalling = this.programmaticToolCalling;
         copy.manageScheduleEnabled = this.manageScheduleEnabled;
         return copy;
     }

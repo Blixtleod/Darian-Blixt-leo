@@ -38,7 +38,29 @@ final class ServerFeedbackUploadApi {
     }
 
     /**
-     * Reads connection-owned local upload progress, optionally waiting for a changed revision. Terminal outcomes return immediately. Canceling a read does not cancel the upload.
+     * Resolves the feedback upload destination from this connection's credential environment without a network request. Returns the validated service origin, or fixed safe text when the configured destination is invalid.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<FeedbackUploadConfigurationResult> getConfiguration() {
+        return caller.invoke("feedback.upload.getConfiguration", java.util.Map.of(), FeedbackUploadConfigurationResult.class);
+    }
+
+    /**
+     * Starts uploading one saved CLI feedback archive after fresh affirmative consent. Resolves the selected GitHub.com account through this connection's original account owner once, before the first request; the token never crosses the wire. The calling connection owns the upload; connection teardown cancels it. Read and cancel it with feedback.upload.read and feedback.upload.cancel.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<FeedbackUploadSnapshot> startForAccount(FeedbackUploadStartForAccountParams params) {
+        return caller.invoke("feedback.upload.startForAccount", params, FeedbackUploadSnapshot.class);
+    }
+
+    /**
+     * Reads local progress of a launch-bound or account upload owned by this connection, optionally waiting for a changed revision. Terminal outcomes return immediately. Canceling a read does not cancel the upload.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
@@ -49,7 +71,7 @@ final class ServerFeedbackUploadApi {
     }
 
     /**
-     * Requests cancellation of the owner-bound upload. Local archive remains available; remote cancellation is best effort, not erasure.
+     * Requests cancellation of a launch-bound or account upload owned by this connection. Local archive remains available; remote cancellation is best effort, not erasure.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0

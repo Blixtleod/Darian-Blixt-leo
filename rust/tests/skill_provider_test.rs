@@ -270,10 +270,6 @@ async fn respond_to_resume(server: &mut FakeServer) {
             }),
         )
         .await;
-
-    let reload = server.read_request().await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    server.respond(&reload, json!({})).await;
 }
 
 async fn disconnect_session(session: &copilot_sdk::session::Session, server: &mut FakeServer) {
@@ -375,8 +371,6 @@ async fn create_and_resume_payloads_flag_only_when_provider_is_supplied() {
             json!({ "sessionId": requested_session_id(&resume_request), "workspacePath": "/tmp/workspace" }),
         )
         .await;
-    let reload = server.read_request().await;
-    server.respond(&reload, json!({})).await;
     let _ = timeout(TIMEOUT, resume_with_provider)
         .await
         .unwrap()
@@ -484,8 +478,6 @@ async fn serves_early_create_and_resume_callbacks() {
             json!({ "sessionId": "early-resume", "workspacePath": "/tmp/workspace" }),
         )
         .await;
-    let reload = server.read_request().await;
-    server.respond(&reload, json!({})).await;
     let _ = timeout(TIMEOUT, resume).await.unwrap().unwrap();
 }
 

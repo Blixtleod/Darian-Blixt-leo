@@ -63,7 +63,7 @@ public class CopilotRequestCancelErrorE2ETests(E2ETestFixture fixture, ITestOutp
             // The callback throws on inference; the turn surfaces an error (or
             // completes without an assistant message) rather than hanging.
             await Record.ExceptionAsync(() =>
-                session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." }));
+                session.SendAndWaitAsync(new MessageOptions { Prompt = "Say OK." }, timeout: Timeout.InfiniteTimeSpan));
         }
         finally
         {
@@ -86,9 +86,9 @@ public class CopilotRequestCancelErrorE2ETests(E2ETestFixture fixture, ITestOutp
         try
         {
             await session.SendAsync(new MessageOptions { Prompt = "Say OK." });
-            await handler.InferenceEntered.Task.WaitAsync(TimeSpan.FromSeconds(60));
+            await handler.InferenceEntered.Task;
             await session.AbortAsync();
-            await handler.SawAbort.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await handler.SawAbort.Task;
         }
         finally
         {

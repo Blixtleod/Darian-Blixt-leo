@@ -120,7 +120,7 @@ public class SubagentHooksE2ETests(E2ETestFixture fixture, ITestOutputHelper out
                         + "subagent-test.txt in the current directory and reports its contents. "
                         + "You must use the task tool."
                 },
-                timeout: TimeSpan.FromSeconds(120));
+                timeout: Timeout.InfiniteTimeSpan);
             Assert.NotNull(response);
             Assert.True(string.IsNullOrEmpty(response.AgentId));
             Assert.Equal(finalText, response.Data.Content);

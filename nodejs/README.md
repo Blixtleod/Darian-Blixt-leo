@@ -456,12 +456,12 @@ Create a new conversation session.
 - `state.infiniteSessions?: InfiniteSessionConfig` - Configure automatic context compaction (see below)
 - `workingDirectory?: string` - Working directory for the session (default: runtime process cwd).
 - `filesystem.trustWorkingDirectory?: "session" | "user"` - Grant trust to the canonical working directory during session creation. `"session"` trusts it only for this session; `"user"` persists trust for later sessions. Omit to leave trust unchanged. Not available on resume.
-- `instructions.refreshCustomInstructions?: boolean` - Invalidates the process-wide custom-instruction discovery cache before creating this session, so instruction-file edits made in the same runtime are read again. Defaults to `false` (cache reuse). Other sessions in this runtime may observe updated instructions on later turns or discovery. This does not watch files or enable disabled instruction loading. Available on `CreateSessionOptions`, not `ResumeSessionOptions`.
+- `instructions.refreshCustomInstructions?: boolean` - Invalidates the process-wide custom-instruction discovery cache before creating this session, so instruction-file edits made in the same runtime are read again. Defaults to `false` (cache reuse). Sessions already running in this runtime keep the instructions they resolved from the shared discovery cache until they reload them, even when resumed while still running; instruction discovery may report the updated files. This does not watch files or enable disabled instruction loading. Available on `CreateSessionOptions`, not `ResumeSessionOptions`.
 - `state.enableCrossSessionStore?: boolean` - Enables the cross-session store for search and retrieval across sessions. When unset in `"coding-agent"` mode, the runtime default applies (enabled). In `"empty"` mode, defaults to disabled.
 - `github.telemetryEnabled?: boolean` - Disables internal session telemetry only when set to `false`. Omission or `true` enables it for eligible GitHub-authenticated sessions, including custom-provider (BYOK) sessions. Host and account policies still control uploads; this is separate from OpenTelemetry configuration.
 - `github.tokenProvider?: GitHubTokenProvider` - Acquires rotating, session-scoped GitHub tokens. Token results require an `expiresIn` value in seconds remaining when the callback completes, of which more than one hour must still remain after the runtime validates the token; production tokens typically last eight hours. Cannot be combined with `github.token`.
 - `inference.providers?: NamedProviderConfig[]` - Custom API provider configuration (BYOK - Bring Your Own Key). See [Custom Providers](#custom-providers) section.
-- `permissions.onRequest?: PermissionHandler` - Optional handler for tool execution and extension launch approval. When omitted, permission requests are emitted as events and left pending for manual resolution. `approveAll` approves requests when managed settings are disabled and throws when `github.fetchManagedSettings` is true. Custom handlers can inspect `managedApprovalRequired` for human-facing confirmation logic. See [Permission Handling](#permission-handling) section.
+- `permissions.onRequest?: PermissionHandler` - Optional handler for tool execution and extension launch approval. When omitted and no other connected client handles permissions, the runtime denies requests that need approval (`user-not-available`). `approveAll` approves requests when managed settings are disabled and throws when `github.fetchManagedSettings` is true. Custom handlers can inspect `managedApprovalRequired` for human-facing confirmation logic. See [Permission Handling](#permission-handling) section.
 - `interaction.onUserInputRequest?: UserInputHandler` - Handler for legacy question-and-answer requests from the agent. Enables the legacy `ask_user` tool. See [User Input Requests](#user-input-requests) section.
 - `interaction.onShellAuthenticationRequest?: ShellAuthenticationHandler` - Handler for passwords and other answers that shell commands run by the agent ask for, such as `sudo -A`, `ssh`, and `git` over HTTPS. The answer goes only to the program that asked; the model never sees it. Without a handler, those commands fail as they do without a terminal. See [Shell password prompts](../docs/features/shell-password-prompts.md).
 - `interaction.askUserVariant?: "legacy" | "elicitation"` - Selects the model-facing `ask_user` tool shape when creating or cold-resuming a session. Defaults to `"legacy"`; use `"elicitation"` with `interaction.onElicitationRequest`.
@@ -892,11 +892,14 @@ unsubscribe();
 
 Change the model for this session. The new model takes effect for the next message; conversation history is preserved.
 
+`setModel` throws `ModelSwitchConfirmationRequiredError` if the switch needs confirmation. Use `switchModel(model, options)` to inspect the outcome or answer a confirmation. It returns `ModelSwitchToResult`: `status` is `"applied"`, `"unchanged"`, `"confirmation_required"`, or `"cancelled"`, and `deferred` indicates that the switch waits for the active turn to end. A session created without `github.interactiveUser: true` automatically converts a native compaction item that the new model cannot read into a text summary, using one extra model request.
+
 **Options:**
 
 - `inference.reasoningEffort?: string` - Reasoning effort level
 - `autoTier?: AutoTier | null` - Auto routing preference to stage together with selecting `auto`. Pass `null` to return to the provider's default Auto routing; omit it to leave the current preference unchanged.
 - `fusionTier?: FusionTier` - Copilot Fusion tier (`"standard"`, `"high"`, or `"max"`) to stage together with selecting `fusion` or `auto`, for example `setModel("fusion", { fusionTier: "high" })`. Cannot be combined with `autoTier`.
+- `compactionDecision?: "compact" | "cancel"` (`switchModel` only) - Answer a confirmation. `"compact"` compacts and switches; `"cancel"` keeps the current model and conversation without a compaction request.
 
 ##### `setAutoTier(autoTier: AutoTier | null): Promise<ModelSwitchAutoTierResult>`
 
@@ -2154,7 +2157,7 @@ Inbound trace context from the CLI is available on the `ToolInvocation` object p
 
 ## Permission Handling
 
-`permissions.onRequest` handles tool and `extension-launch` approval. Replace `extension-permission-access` handler branches and approval objects with `extension-launch`. Existing reusable grants retain their scopes; historical one-time answers stay spent. Sensitive-variable consent remains separate. Without a handler, consumers resolve emitted requests through the pending-permission API.
+A `permissions.onRequest` handler is optional when you create or resume a session. When provided, it handles tool (file writes, shell commands, custom tools, etc.) and `extension-launch` approval and returns a decision. Replace `extension-permission-access` handler branches and approval objects with `extension-launch`. Existing reusable grants retain their scopes; historical one-time answers stay spent. Sensitive-variable consent remains separate. When omitted, this client doesn't handle permission requests; if no other connected client does, the runtime denies requests that need approval with `user-not-available` and doesn't emit `permission.requested`. To leave requests pending for later resolution with the pending permission RPC, provide a handler that returns `{ kind: "no-result" }`.
 
 Callbacks receive optional derived prompt context as `invocation.promptRequest`. The raw request's `managedApprovalRequired` remains managed-policy provenance and enforces one-shot restrictions. Only derived `commands`, `read`, `write`, `url`, and `workflow` prompts can clear the human requirement after Assisted approval; for missing or other prompt kinds, keep the raw marker authoritative.
 
@@ -2314,6 +2317,21 @@ only because `policyHelperFailure` is absent. Only applicable `session.create` a
 `session.resume` failures attach it to `error.data.policyHelperFailure`, retaining
 the primary code/message. Activation callers read
 `managedSettings.resolve(...).resolved.policyHelperFailure` instead.
+
+When `policyHelperCapabilities.diagnostics` is `true`,
+`session.managed_settings_resolved` can include `policyHelperDiagnostics`.
+Each entry has `{ code, message, remediation?, severity?, helpLink? }` from a
+successful helper result. Runtimes accept at most 10 entries, with a
+64-character limit for `code` and a 1,000-character limit for `message` and
+`remediation`. `severity` is `"warning"` or `"info"`, and is `"warning"` when
+the helper omits it. `helpLink` has the same `{ url, label? }` shape and
+HTTP/HTTPS rule as a helper error's `helpLink`. Runtimes drop an entry with an
+unsupported `severity`, and drop only an invalid `helpLink`. Malformed entries
+never change which managed settings apply. Show diagnostics as untrusted plain
+text, like other helper text.
+
+Version 1 readers ignore unknown top-level keys. Include `diagnostics` only
+with a successful `managedSettings` result. Readers ignore it beside `error`.
 
 ### Permission Result Kinds
 

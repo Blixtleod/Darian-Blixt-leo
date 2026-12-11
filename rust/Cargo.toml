@@ -139,11 +139,10 @@ libloading = "0.9"
 flate2 = "1"
 hpke = { version = "0.15", default-features = false, features = ["aes", "alloc", "x25519"] }
 rand_chacha = { version = "0.10", default-features = false }
-rand_core = { version = "0.6", features = ["getrandom"] }
-ahp = { git = "https://github.com/microsoft/agent-host-protocol", tag = "rust/v1.0.0" }
-ahp-types = { git = "https://github.com/microsoft/agent-host-protocol", tag = "rust/v1.0.0" }
-ahp-ws = { git = "https://github.com/microsoft/agent-host-protocol", tag = "rust/v1.0.0", default-features = false }
-rusqlite = { version = "0.43", features = ["bundled"] }
+ahp = { git = "https://github.com/microsoft/agent-host-protocol", tag = "rust/v1.1.0" }
+ahp-types = { git = "https://github.com/microsoft/agent-host-protocol", tag = "rust/v1.1.0" }
+ahp-ws = { git = "https://github.com/microsoft/agent-host-protocol", tag = "rust/v1.1.0", default-features = false }
+rusqlite = { version = "0.44", features = ["bundled"] }
 schemars = "1"
 serial_test = "4"
 sha2 = "0.11"

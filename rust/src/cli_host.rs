@@ -8,15 +8,31 @@
     not(copilot_cli_host),
     doc = "```compile_fail\nuse copilot_sdk::native_cli::start;\n```"
 )]
+#![cfg_attr(
+    not(copilot_cli_host),
+    doc = "```compile_fail\nuse copilot_sdk::diagnostics::ProcessDiagnostics;\n```"
+)]
 
 pub use crate::generated::cli_api_types::*;
 use crate::rpc::SessionOpenOptions;
-use crate::session::PreparedSession;
-use crate::{Client, CreateSessionOptions, Error, ResumeSessionOptions};
+use crate::session::{PreparedSession, Session};
+use crate::{Client, CreateSessionOptions, Error, ResumeSessionOptions, SessionCreationHandler};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::Value;
 use tokio::sync::oneshot;
+
+/// Releases displaced SDK callbacks after the terminal adapter initializes.
+/// Resume already established runtime ownership; this sends no host acknowledgment.
+#[cfg(copilot_cli_host)]
+pub fn finish_session_resume(client: &Client, session_id: &str, attachment_id: &str) -> bool {
+    client.inner.router.complete_terminal_attachment(
+        &crate::SessionId::from(session_id),
+        attachment_id,
+        true,
+    )
+}
 
 #[derive(Default)]
 pub(crate) struct PendingSendAdmissions(
@@ -69,6 +85,44 @@ pub(crate) fn register_send_admission_handler(client: &Client) -> Result<(), Err
 pub async fn send_with_admission<F, Fut>(
     client: &Client,
     session_id: &crate::SessionId,
+    params: Value,
+    on_admission: F,
+) -> Result<Value, Error>
+where
+    F: FnOnce() -> Fut + Send,
+    Fut: Future<Output = Result<(), Error>> + Send,
+{
+    send_method_with_admission(client, session_id, "session.send", params, on_admission).await
+}
+
+/// Send a batch on the original CLI connection with separate admission and completion.
+///
+/// The callback runs once after this invocation enters the canonical queue.
+/// `wait` retains its existing completion and event-tail semantics.
+pub async fn send_messages_with_admission<F, Fut>(
+    client: &Client,
+    session_id: &crate::SessionId,
+    params: Value,
+    on_admission: F,
+) -> Result<Value, Error>
+where
+    F: FnOnce() -> Fut + Send,
+    Fut: Future<Output = Result<(), Error>> + Send,
+{
+    send_method_with_admission(
+        client,
+        session_id,
+        "session.sendMessages",
+        params,
+        on_admission,
+    )
+    .await
+}
+
+async fn send_method_with_admission<F, Fut>(
+    client: &Client,
+    session_id: &crate::SessionId,
+    method: &str,
     mut params: Value,
     on_admission: F,
 ) -> Result<Value, Error>
@@ -94,7 +148,7 @@ where
     let _registration = SendAdmissionRegistration { pending, id };
     wait_for_send_admission(
         receiver,
-        client.call("session.send", Some(params)),
+        client.call(method, Some(params)),
         client.inner.force_stop_requested.cancelled(),
         on_admission,
     )
@@ -119,8 +173,11 @@ where
                 crate::ErrorKind::Protocol(crate::ProtocolErrorKind::RequestCancelled),
                 "Send admission closed before acknowledgment",
             ))?;
-            on_admission().await?;
-            completion.await
+            // The runtime owns an admitted send, so a failed callback must not drop it.
+            let admitted = on_admission().await;
+            let result = completion.await;
+            admitted?;
+            result
         }
         result = &mut completion => {
             // Admission can arrive after its poll but before completion becomes ready.
@@ -215,6 +272,59 @@ pub fn prepare_session_open(
     emit_start: bool,
 ) -> Result<PreparedSession, Error> {
     client.prepare_cli_session(serde_json::to_value(options)?, callbacks, emit_start)
+}
+
+/// A canonical handoff with SDK callbacks installed before destination startup.
+pub struct PreparedHandoffSession {
+    client: Client,
+    session: PreparedSession,
+    result: oneshot::Receiver<crate::rpc::SessionsOpenResult>,
+}
+
+impl PreparedHandoffSession {
+    /// Subscribe before the runtime imports history or emits startup events.
+    pub fn subscribe(&self) -> crate::subscription::EventSubscription {
+        self.session.subscribe()
+    }
+
+    /// Create the destination once and retain the runtime's complete handoff result.
+    pub async fn start(self) -> Result<(Session, crate::rpc::SessionsOpenResult), Error> {
+        let session = self.session.start().await;
+        // The RPC response can overtake both notification queues. Retain the
+        // request callbacks until every earlier progress callback completes.
+        let drained = self.client.drain_session_handoff_progress().await;
+        let session = session?;
+        drained?;
+        let result = self.result.await.map_err(|_| {
+            Error::with_message(
+                crate::ErrorKind::Protocol(crate::ProtocolErrorKind::RequestCancelled),
+                "The prepared handoff completed without its runtime result",
+            )
+        })?;
+        Ok((session, result))
+    }
+}
+
+/// Prepare `sessions.open(kind: "handoff")` on the original SDK connection.
+///
+/// The runtime owns remote authentication, history, Git, and destination creation.
+/// The SDK installs the supplied handlers before it sends that single request.
+pub fn prepare_handoff_open(
+    client: &Client,
+    request: impl serde::Serialize,
+    callbacks: CreateSessionOptions,
+    creation_handler: Option<Arc<dyn SessionCreationHandler>>,
+) -> Result<PreparedHandoffSession, Error> {
+    let request = serde_json::to_value(request)?;
+    let _: crate::rpc::SessionsOpenHandoff = serde_json::from_value(request.clone())?;
+    let (result, receiver) = oneshot::channel();
+    let session =
+        client.prepare_cli_handoff_session(request, callbacks, creation_handler, result)?;
+    Ok(PreparedHandoffSession {
+        client: client.clone(),
+        session,
+        result: receiver,
+    })
 }
 
 /// Prepare a CLI resume with its event and workspace-writeback policies.

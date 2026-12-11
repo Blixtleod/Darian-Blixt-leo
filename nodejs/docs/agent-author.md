@@ -188,10 +188,12 @@ object sent with the request; to allow, deny or change the call itself, use
 
 **Input:** `{ toolCallId?: string, serverName: string, toolName: string, arguments: unknown, _meta?: Record<string, unknown>, timestamp, workingDirectory }`
 
+For a call that serves no model tool call, such as `session.rpc.mcp.callTool`, `toolCallId` is absent and `_meta` carries no runtime keys: it is absent unless an earlier hook set `metaToUse`. Runtimes before this change send `toolCallId: null` for such calls, so test for a missing value rather than `undefined` alone.
+
 **Output (all fields optional):**
 | Field | Type | Effect |
 |-------|------|--------|
-| `metaToUse` | `Record<string, unknown> \| null` | An object becomes the request's `_meta`; `null` omits it, except for the runtime's `com.github.copilot/toolCallId` and `com.github.copilot/turnId` keys; leaving it out keeps the current `_meta` |
+| `metaToUse` | `Record<string, unknown> \| null` | An object becomes the request's `_meta`; `null` omits it, except for the runtime's `com.github.copilot/toolCallId` and `com.github.copilot/turnId` keys when the call has them; leaving it out keeps the current `_meta` |
 
 ### onPostToolUse
 

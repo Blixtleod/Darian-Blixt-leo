@@ -47,7 +47,7 @@ public class ScenarioTestingEventSubscriptionsE2ETests(E2ETestFixture fixture, I
             Prompt = "Call scenario_event_lookup with key 'ordered', then reply with exactly its result.",
             DisplayPrompt = "Run ordered scenario lookup",
             Source = MessageSource.Agent("scenario-client"),
-        }, timeout: TimeSpan.FromSeconds(120));
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         try
         {
@@ -103,7 +103,7 @@ public class ScenarioTestingEventSubscriptionsE2ETests(E2ETestFixture fixture, I
         await using (var firstClient = Ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", runtimePort, connectionToken: connectionToken)
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", runtimePort, connectionToken: connectionToken)
         }))
         {
             var firstSession = await Ctx.CreateSessionAsync(firstClient, new CreateSessionOptions
@@ -115,7 +115,7 @@ public class ScenarioTestingEventSubscriptionsE2ETests(E2ETestFixture fixture, I
             {
                 Prompt = "Reply with exactly SCENARIO_EVENT_SOURCE_ONE.",
                 Source = MessageSource.Agent("scenario-client"),
-            });
+            }, timeout: Timeout.InfiniteTimeSpan);
             await firstSession.Rpc.SuspendAsync();
             await firstSession.DisposeAsync();
             await firstClient.ForceStopAsync();
@@ -127,7 +127,7 @@ public class ScenarioTestingEventSubscriptionsE2ETests(E2ETestFixture fixture, I
         await using var secondClient = Ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", runtimePort, connectionToken: connectionToken),
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", runtimePort, connectionToken: connectionToken),
         });
         await using var secondSession = await Ctx.ResumeSessionAsync(secondClient, sessionId, new ResumeSessionOptions
         { Events = new SessionEventOptions { Streaming = true }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });

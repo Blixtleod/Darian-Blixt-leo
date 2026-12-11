@@ -53,6 +53,11 @@ public sealed class SetToolsTests
                     Defer = CopilotToolDefer.Never,
                     Metadata = new Dictionary<string, JsonNode?> { ["owner"] = "test" },
                     Namespace = new ToolNamespace { Name = "fruit", Description = namespaceDescription },
+                    TargetBinding = new Rpc.ProtocolExternalToolTargetBinding
+                    {
+                        Target = Rpc.ProtocolExternalToolBoundTarget.PullRequest,
+                        Arguments = new Rpc.ProtocolExternalToolTargetArguments { Number = "code" },
+                    },
                 },
                 new AIFunctionFactoryOptions
                 {
@@ -90,6 +95,10 @@ public sealed class SetToolsTests
                 {
                     Assert.Equal(namespaceDescription, actualDescription.GetString());
                 }
+                var binding = fruit.GetProperty("targetBinding");
+                Assert.Equal("pullRequest", binding.GetProperty("target").GetString());
+                Assert.Equal("code", binding.GetProperty("arguments").GetProperty("number").GetString());
+                Assert.False(binding.GetProperty("arguments").TryGetProperty("repository", out _));
             },
             empty =>
             {
@@ -103,6 +112,7 @@ public sealed class SetToolsTests
                 Assert.False(empty.TryGetProperty("defer", out _));
                 Assert.False(empty.TryGetProperty("metadata", out _));
                 Assert.False(empty.TryGetProperty("namespace", out _));
+                Assert.False(empty.TryGetProperty("targetBinding", out _));
             });
     }
 
@@ -167,7 +177,7 @@ public sealed class SetToolsTests
             ["arguments"] = new Dictionary<string, object?>(),
             ["hasHandler"] = false,
         });
-        await observed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await observed.Task;
 
         Assert.Equal(0, Volatile.Read(ref calls));
         Assert.DoesNotContain(server.Requests, request => request.Method == "session.tools.handlePendingToolCall");

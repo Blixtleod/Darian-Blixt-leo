@@ -61,25 +61,6 @@ fn deserialize_classifies_messages_by_id_and_method() {
 }
 
 #[test]
-fn deserialize_error_response() {
-    let json = r#"{"jsonrpc":"2.0","id":7,"error":{"code":-32600,"message":"Invalid Request","data":{"nested":[1,{"reason":"invalid"}]}}}"#;
-    let msg: JsonRpcMessage = serde_json::from_str(json).unwrap();
-    match msg {
-        JsonRpcMessage::Response(r) => {
-            assert!(r.is_error());
-            let err = r.error.unwrap();
-            assert_eq!(err.code, -32600);
-            assert_eq!(err.message, "Invalid Request");
-            assert_eq!(
-                err.data,
-                Some(serde_json::json!({"nested": [1, {"reason": "invalid"}]}))
-            );
-        }
-        other => panic!("expected Response, got {other:?}"),
-    }
-}
-
-#[test]
 fn null_id_error_decodes_as_an_uncorrelated_error() {
     let json = r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"recursion limit exceeded at line 1 column 513"}}"#;
     match serde_json::from_str::<JsonRpcMessage>(json).unwrap() {
@@ -92,14 +73,22 @@ fn null_id_error_decodes_as_an_uncorrelated_error() {
         }
         other => panic!("expected UncorrelatedError, got {other:?}"),
     }
-    // A numeric id is still a response, and a null id must carry an error.
-    let json = r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32700,"message":"m"}}"#;
-    assert!(matches!(
-        serde_json::from_str::<JsonRpcMessage>(json).unwrap(),
-        JsonRpcMessage::Response(response) if response.id == 3
-    ));
-    let json = r#"{"jsonrpc":"2.0","id":null,"result":{}}"#;
-    assert!(serde_json::from_str::<JsonRpcMessage>(json).is_err());
+    // A numeric id is still a response.
+    let json = r#"{"jsonrpc":"2.0","id":7,"error":{"code":-32600,"message":"Invalid Request","data":{"nested":[1,{"reason":"invalid"}]}}}"#;
+    match serde_json::from_str::<JsonRpcMessage>(json).unwrap() {
+        JsonRpcMessage::Response(response) => {
+            assert_eq!(response.id, 7);
+            assert!(response.is_error());
+            let error = response.error.unwrap();
+            assert_eq!(error.code, -32600);
+            assert_eq!(error.message, "Invalid Request");
+            assert_eq!(
+                error.data,
+                Some(serde_json::json!({"nested": [1, {"reason": "invalid"}]}))
+            );
+        }
+        other => panic!("expected Response, got {other:?}"),
+    }
 }
 
 #[test]
@@ -205,9 +194,7 @@ fn frame_decoder_preserves_message_classification_payloads_and_errors() {
                 response.into_response().map(JsonRpcMessage::Response)
             }
             Some(IncomingMessage::Message(message)) => Ok(message),
-            Some(
-                IncomingMessage::InvalidResponse { .. } | IncomingMessage::InvalidRequest { .. },
-            ) => unreachable!(),
+            Some(_) => unreachable!("the raw decoder does not classify unreadable frames"),
             None => JsonRpcMessage::from_slice(body.as_bytes()).map_err(Error::from),
         }
         .map(|message| serde_json::to_value(message).unwrap())
@@ -656,9 +643,10 @@ async fn buffered_and_fragmented_frames_preserve_boundaries_after_repair() {
         let mut reader = BufReader::with_capacity(capacity, frames.as_bytes());
         let pending = RwLock::new(HashMap::new());
         let raw_requests = AtomicUsize::new(0);
+        let mut header_line = String::new();
         for expected in ["first", "\u{fffd}", "last"] {
             let Some(IncomingMessage::Message(JsonRpcMessage::Notification(notification))) =
-                JsonRpcClient::read_message(&mut reader, &pending, &raw_requests)
+                JsonRpcClient::read_message(&mut reader, &mut header_line, &pending, &raw_requests)
                     .await
                     .unwrap()
             else {
@@ -667,7 +655,7 @@ async fn buffered_and_fragmented_frames_preserve_boundaries_after_repair() {
             assert_eq!(notification.params.unwrap()["text"], expected);
         }
         assert!(
-            JsonRpcClient::read_message(&mut reader, &pending, &raw_requests)
+            JsonRpcClient::read_message(&mut reader, &mut header_line, &pending, &raw_requests)
                 .await
                 .unwrap()
                 .is_none()

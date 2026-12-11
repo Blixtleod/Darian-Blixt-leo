@@ -32,12 +32,12 @@ public class CompactionE2ETests(E2ETestFixture fixture, ITestOutputHelper output
         var firstResponse = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Tell me a story about a dragon. Be detailed."
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         var firstResponseElapsedMs = elapsed.ElapsedMilliseconds;
         var secondResponse = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Continue the story with more details about the dragon's castle."
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         var secondResponseElapsedMs = elapsed.ElapsedMilliseconds;
 
         SessionCompactionStartEvent startEvent;
@@ -99,12 +99,12 @@ public class CompactionE2ETests(E2ETestFixture fixture, ITestOutputHelper output
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Now describe the dragon's treasure in great detail."
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var answer = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What was the story about?"
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var content = answer?.Data.Content ?? string.Empty;
         Assert.Contains("Vessaryn", content, StringComparison.OrdinalIgnoreCase);

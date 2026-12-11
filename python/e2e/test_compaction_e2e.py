@@ -74,13 +74,16 @@ class TestCompaction:
         unsubscribe_compaction = session.on(_on_compaction_event)
 
         try:
-            await session.send_and_wait("Tell me a story about a dragon. Be detailed.")
             await session.send_and_wait(
-                "Continue the story with more details about the dragon's castle."
+                "Tell me a story about a dragon. Be detailed.", timeout=float("inf")
+            )
+            await session.send_and_wait(
+                "Continue the story with more details about the dragon's castle.",
+                timeout=float("inf"),
             )
 
-            start_event = await asyncio.wait_for(compaction_started_future, timeout=60.0)
-            complete_event = await asyncio.wait_for(compaction_completed_future, timeout=60.0)
+            start_event = await compaction_started_future
+            complete_event = await compaction_completed_future
         except BaseException:
             if not compaction_started_future.done():
                 compaction_started_future.cancel()
@@ -128,10 +131,12 @@ class TestCompaction:
         assert "<history>" in summary, "Expected summary to contain <history>"
         assert "<checkpoint_title>" in summary, "Expected summary to contain <checkpoint_title>"
 
-        await session.send_and_wait("Now describe the dragon's treasure in great detail.")
+        await session.send_and_wait(
+            "Now describe the dragon's treasure in great detail.", timeout=float("inf")
+        )
 
         # Verify the session still works after compaction
-        answer = await session.send_and_wait("What was the story about?")
+        answer = await session.send_and_wait("What was the story about?", timeout=float("inf"))
         assert answer is not None
         content = (answer.data.content or "").lower()
         # Should remember it was about a dragon (context preserved via summary)

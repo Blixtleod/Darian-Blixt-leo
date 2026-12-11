@@ -51,7 +51,7 @@ func TestHooksE2E(t *testing.T) {
 			t.Fatalf("Failed to write test file: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Read the contents of both.txt",
 		})
 		if err != nil {
@@ -129,7 +129,7 @@ func TestHooksE2E(t *testing.T) {
 			t.Fatalf("Failed to write test file: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Edit protected.txt and replace 'Original' with 'Modified'",
 		})
 		if err != nil {

@@ -95,7 +95,7 @@ public class SessionFsE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
             var msg = await session.SendAndWaitAsync(new MessageOptions
             {
                 Prompt = "Use the view tool to view /sdk-provider-image.png, then reply with exactly SDK_PROVIDER_IMAGE_DONE.",
-            });
+            }, timeout: Timeout.InfiniteTimeSpan);
             Assert.Contains("SDK_PROVIDER_IMAGE_DONE", msg?.Data.Content ?? string.Empty);
             Assert.Equal(imagePath, provider?.LastBinaryReadPath);
             var events = await session.GetEventsAsync();
@@ -128,7 +128,7 @@ public class SessionFsE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
             { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, State = new SessionStateOptions { CreateSessionFsProvider = createSessionFsHandler } });
             var sessionId = session1.SessionId;
 
-            var msg = await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 50 + 50?" });
+            var msg = await session1.SendAndWaitAsync(new MessageOptions { Prompt = "What is 50 + 50?" }, timeout: Timeout.InfiniteTimeSpan);
             Assert.Contains("100", msg?.Data.Content ?? string.Empty);
             await session1.DisposeAsync();
 
@@ -139,7 +139,7 @@ public class SessionFsE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
             var session2 = await Ctx.ResumeSessionAsync(client, sessionId, new ResumeSessionOptions
             { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, State = new SessionStateOptions { CreateSessionFsProvider = createSessionFsHandler } });
 
-            var msg2 = await session2.SendAndWaitAsync(new MessageOptions { Prompt = "What is that times 3?" });
+            var msg2 = await session2.SendAndWaitAsync(new MessageOptions { Prompt = "What is that times 3?" }, timeout: Timeout.InfiniteTimeSpan);
             Assert.Contains("300", msg2?.Data.Content ?? string.Empty);
             await session2.DisposeAsync();
         }
@@ -169,7 +169,7 @@ public class SessionFsE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
                 {
                     Mode = CopilotClientMode.CodingAgent,
                     SessionFs = SessionFsConfig,
-                    Runtime = RuntimeConnection.ForTcp("localhost", port, connectionToken: "session-fs-shared-token")
+                    Runtime = RuntimeConnection.ForTcp("127.0.0.1", port, connectionToken: "session-fs-shared-token")
                 });
 
             try

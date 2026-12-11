@@ -40,7 +40,9 @@ public final class SessionSkillsLoadedEvent extends SessionEvent {
         /** Warnings from the published skill catalog. Older hosts can omit this snapshot. */
         @JsonProperty("warnings") List<String> warnings,
         /** Errors from the published skill catalog. Older hosts can omit this snapshot. */
-        @JsonProperty("errors") List<String> errors
+        @JsonProperty("errors") List<String> errors,
+        /** Prompt-budget truncation summary when active model-invocable skills exceeded `SKILL_CHAR_BUDGET`. Omitted when no skills were truncated. */
+        @JsonProperty("truncation") SkillsTruncation truncation
     ) {
 
         /**
@@ -65,6 +67,7 @@ public final class SessionSkillsLoadedEvent extends SessionEvent {
             private List<SkillsLoadedSkill> skills;
             private List<String> warnings;
             private List<String> errors;
+            private SkillsTruncation truncation;
 
             /**
              * Sets the {@code skills} property.
@@ -100,6 +103,17 @@ public final class SessionSkillsLoadedEvent extends SessionEvent {
             }
 
             /**
+             * Sets the {@code truncation} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder truncation(SkillsTruncation value) {
+                this.truncation = value;
+                return this;
+            }
+
+            /**
              * Builds a record after checking required property presence.
              * @return a new record
              * @throws IllegalStateException if a required property is missing
@@ -107,7 +121,7 @@ public final class SessionSkillsLoadedEvent extends SessionEvent {
              */
             public SessionSkillsLoadedEventData build() {
                 if (skills == null) throw new IllegalStateException("Missing required property: skills");
-                return new SessionSkillsLoadedEventData(skills, warnings, errors);
+                return new SessionSkillsLoadedEventData(skills, warnings, errors, truncation);
             }
         }
     }

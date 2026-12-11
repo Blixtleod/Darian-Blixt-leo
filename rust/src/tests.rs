@@ -971,6 +971,48 @@ fn inprocess_sends_only_typed_overrides() {
 }
 
 #[test]
+fn native_cli_cache_directory_replaces_the_base_directory_cache() {
+    let mut options = ClientOptions::new(crate::ClientMode::CodingAgent)
+        .with_runtime(RuntimeConnection::for_in_process(
+            InProcessRuntimeOptions::new()
+                .with_owned(|owned| owned.with_base_directory("isolated-state")),
+        ))
+        .into_startup()
+        .unwrap();
+    options.in_process_cache_directory = Some("platform-cache".to_owned());
+    assert_eq!(
+        inprocess_environment(&options).unwrap(),
+        vec![
+            ("COPILOT_HOME".to_owned(), "isolated-state".to_owned()),
+            ("COPILOT_CACHE_HOME".to_owned(), "platform-cache".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn an_ignored_inherited_sdk_token_yields_only_to_another_token_source() {
+    let mut options = ClientOptions::new(crate::ClientMode::CodingAgent)
+        .into_startup()
+        .unwrap();
+    options.in_process_ignore_inherited_sdk_token = true;
+    let blank = vec![("COPILOT_SDK_AUTH_TOKEN".to_owned(), String::new())];
+    assert_eq!(inprocess_environment(&options).unwrap(), blank);
+    // A named variable, which can be COPILOT_SDK_AUTH_TOKEN itself, holds the token.
+    options.in_process_auth_token_env_var = Some("COPILOT_SDK_AUTH_TOKEN".to_owned());
+    assert!(inprocess_environment(&options).unwrap().is_empty());
+    options.in_process_auth_token_env_var = None;
+    // An auth owner's host process keeps its inherited variables.
+    options.in_process_auth_owner = Some(Arc::new(|_: u32, _: u32| Ok(())));
+    assert!(inprocess_environment(&options).unwrap().is_empty());
+    options.in_process_auth_owner = None;
+    options.github_token = Some("explicit".to_owned());
+    assert_eq!(
+        inprocess_environment(&options).unwrap(),
+        vec![("COPILOT_SDK_AUTH_TOKEN".to_owned(), "explicit".to_owned())]
+    );
+}
+
+#[test]
 fn build_command_honors_the_client_telemetry_option_over_an_environment_override() {
     let options = ClientOptions::new(crate::ClientMode::CodingAgent)
         .with_runtime(RuntimeConnection::for_spawned_stdio(
@@ -1725,6 +1767,110 @@ fn session_idle_timeout_args_emit_only_positive_values() {
 }
 
 #[test]
+fn in_process_auth_args_carry_the_native_entra_descriptor() {
+    let entra = types::EntraAuthOptions {
+        mats_app_name: Some("copilot-cli".to_owned()),
+        one_auth_application_id: Some("native-application".to_owned()),
+        ..types::EntraAuthOptions::new("cli-client")
+    };
+    let sdk = StartupOptions {
+        entra: Some(entra.clone()),
+        ..StartupOptions::default()
+    };
+    assert!(Client::in_process_auth_args(&sdk).is_empty());
+    let startup_entra = StartupOptions {
+        entra: Some(entra.clone()),
+        in_process_startup_entra: true,
+        ..StartupOptions::default()
+    };
+    assert_eq!(
+        Client::in_process_auth_args(&startup_entra),
+        [
+            "--entra-client-id=cli-client",
+            "--entra-mats-app-name=copilot-cli",
+            "--entra-one-auth-application-id=native-application",
+        ]
+    );
+    let cli = StartupOptions {
+        in_process_cli_host: true,
+        in_process_auth_directory: Some("/home/user/.copilot".to_owned()),
+        ..sdk
+    };
+    assert_eq!(
+        Client::in_process_auth_args(&cli),
+        [
+            "--cli-sdk-server",
+            "--entra-client-id=cli-client",
+            "--entra-mats-app-name=copilot-cli",
+            "--entra-one-auth-application-id=native-application",
+            "--auth-config-dir=/home/user/.copilot",
+        ]
+    );
+}
+
+#[test]
+fn in_process_cli_process_args_carry_the_allocator_and_broker_flags() {
+    assert!(Client::in_process_cli_process_args(&StartupOptions::default()).is_empty());
+    let cli = StartupOptions {
+        in_process_cli_allocator_release: true,
+        in_process_cli_debug_entra_broker_url: Some("http://127.0.0.1:9/broker".to_owned()),
+        ..StartupOptions::default()
+    };
+    assert_eq!(
+        Client::in_process_cli_process_args(&cli),
+        [
+            "--cli-allocator-release",
+            "--cli-debug-entra-broker-url=http://127.0.0.1:9/broker",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn cli_startup_auth_rejects_another_credential_or_transport() {
+    let token_env = || StartupOptions {
+        transport: Transport::InProcess,
+        in_process_auth_token_env_var: Some("SELECTED_TOKEN".to_owned()),
+        ..Default::default()
+    };
+    let with_token = StartupOptions {
+        github_token: Some("ghs_fixture".to_owned()),
+        ..token_env()
+    };
+    let with_owner = StartupOptions {
+        in_process_auth_owner: Some(Arc::new(|_: u32, _: u32| Ok(()))),
+        ..token_env()
+    };
+    let spawned_cli_host = StartupOptions {
+        transport: Transport::SpawnedStdio(SpawnedProcessOptions::default()),
+        in_process_cli_host: true,
+        ..Default::default()
+    };
+    let spawned_auth_directory = StartupOptions {
+        transport: Transport::SpawnedStdio(SpawnedProcessOptions::default()),
+        in_process_auth_directory: Some("account".to_owned()),
+        ..Default::default()
+    };
+    for (options, message) in [
+        (with_token, "cannot be combined with another credential"),
+        (with_owner, "cannot be combined with another credential"),
+        (spawned_cli_host, "requires SDK-owned in-process startup"),
+        (
+            spawned_auth_directory,
+            "requires SDK-owned in-process startup",
+        ),
+    ] {
+        let error = Client::start_with_options(options, None, None)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error.kind(), ErrorKind::InvalidConfig),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains(message), "{error:?}");
+    }
+}
+
+#[test]
 fn log_level_args_emit_only_configured_levels() {
     for (level, expected) in [
         (None, vec![]),
@@ -2240,6 +2386,7 @@ fn client_with_list_models_handler(handler: Arc<dyn ListModelsHandler>) -> Clien
             child: Arc::new(parking_lot::Mutex::new(None)),
             owns_stdio: false,
             force_stop_requested: tokio_util::sync::CancellationToken::new(),
+            session_subscriptions: subscription::SubscriptionRegistry::default(),
             stop_child_watch: tokio_util::sync::CancellationToken::new(),
             #[cfg(feature = "in-process")]
             ffi_host: parking_lot::Mutex::new(None),
@@ -2259,6 +2406,7 @@ fn client_with_list_models_handler(handler: Arc<dyn ListModelsHandler>) -> Clien
             state: parking_lot::Mutex::new(ConnectionState::Connected),
             lifecycle_tx: broadcast::channel(16).0.downgrade(),
             extension_host_state: Arc::default(),
+            auth_changes: Arc::default(),
             on_list_models: Some(handler),
             models_cache: parking_lot::Mutex::new(Arc::new(tokio::sync::OnceCell::new())),
             session_fs_configured: false,

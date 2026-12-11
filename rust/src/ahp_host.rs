@@ -1425,6 +1425,7 @@ macro_rules! host_settings {
             "memory" => state.memory,
             "pluginDirectories" => plugins.directories,
             "skillDirectories" => skills.directories,
+            "includedBuiltinSkills" => skills.included_builtin_skills,
             "agentDirectories" => agents.directories,
             "hookDirectories" => hooks.directories,
             "instructionDirectories" => instructions.directories,

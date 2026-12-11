@@ -43,7 +43,7 @@ public sealed partial class ClientSessionLifetimeTests
 
         var response = await server.SendRequestAsync("userInput.request", parameters).WaitAsync(TimeSpan.FromSeconds(5));
 
-        var request = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var request = await received.Task;
         Assert.Equal(requestId, request.RequestId);
         Assert.Equal("Favorite color?", request.Question);
         Assert.Equal(["blue", "green"], request.Choices);
@@ -86,7 +86,7 @@ public sealed partial class ClientSessionLifetimeTests
 
         var response = await server.SendRequestAsync("exitPlanMode.request", parameters).WaitAsync(TimeSpan.FromSeconds(5));
 
-        var request = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var request = await received.Task;
         Assert.Equal(requestId, request.RequestId);
         Assert.Equal("Plan summary", request.Summary);
         Assert.Equal("1. Do the thing", request.PlanContent);

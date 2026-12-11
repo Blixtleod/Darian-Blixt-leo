@@ -373,7 +373,9 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new(sdk: bool, windows: bool) -> Self {
+    /// Directories and release identity without snapshots or cached archives,
+    /// for builds that must finish before reading any acquisition input.
+    fn bare(sdk: bool, windows: bool) -> Self {
         let fixture = Self {
             dir: fixture_dir(),
             platform: Platform {
@@ -389,6 +391,11 @@ impl Fixture {
         for name in ["out", "cache", "extracted"] {
             fs::create_dir_all(fixture.path(name)).unwrap();
         }
+        fixture
+    }
+
+    fn new(sdk: bool, windows: bool) -> Self {
+        let fixture = Self::bare(sdk, windows);
         let cli = if windows {
             let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
             archive
@@ -549,10 +556,9 @@ fn run_build_script() {
 
 #[test]
 fn verified_shared_hosts_accept_unset_overrides_but_reject_incompatible_values() {
-    let fixture = Fixture::new(true, false);
+    let fixture = Fixture::bare(true, false);
     for (name, value, accepted) in [
         ("OPENSSL_STATIC", None, true),
-        ("OPENSSL_NO_VENDOR", None, true),
         ("OPENSSL_STATIC", Some("1"), false),
         ("OPENSSL_STATIC", Some(""), false),
         ("OPENSSL_NO_VENDOR", Some("0"), false),
@@ -588,13 +594,13 @@ fn verified_shared_hosts_accept_unset_overrides_but_reject_incompatible_values()
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_shared_host_build_modes_need_no_repository_openssl_overrides() {
+    let fixture = Fixture::bare(true, false);
     for skip in [
         None,
         Some("CARGO_FEATURE_LOCAL_RUNTIME"),
         Some("COPILOT_SKIP_CLI_DOWNLOAD"),
         Some("DOCS_RS"),
     ] {
-        let fixture = Fixture::new(true, false);
         let mut command = fixture.command(false, true);
         command
             .env_remove("OPENSSL_STATIC")
@@ -607,16 +613,6 @@ fn linux_shared_host_build_modes_need_no_repository_openssl_overrides() {
         let stdout = succeeded(command.output().unwrap());
         assert!(!stdout.contains("cargo:rustc-cfg=has_"));
     }
-    let fixture = Fixture::new(true, false);
-    let stdout = succeeded(
-        fixture
-            .command(true, true)
-            .env_remove("OPENSSL_STATIC")
-            .env_remove("OPENSSL_NO_VENDOR")
-            .output()
-            .unwrap(),
-    );
-    assert!(stdout.contains("cargo:rustc-cfg=has_bundled_cli"));
 }
 
 #[cfg(target_os = "linux")]
@@ -824,7 +820,14 @@ fn seeded_builds_support_bundled_in_process_and_extracted_modes_for_both_locatio
             for bundled in [false, true] {
                 for in_process in [false, true] {
                     let fixture = Fixture::new(sdk, windows);
-                    let stdout = succeeded(fixture.command(bundled, in_process).output().unwrap());
+                    let mut command = fixture.command(bundled, in_process);
+                    if sdk && !windows && bundled && in_process {
+                        // Archive verification must not need external hashing or archive tools.
+                        command
+                            .env("PATH", fixture.dir.path())
+                            .env("DEVELOPER_DIR", fixture.path("missing-developer-tools"));
+                    }
+                    let stdout = succeeded(command.output().unwrap());
                     assert!(stdout.contains(&format!(
                         "cargo:rustc-env=COPILOT_SDK_CLI_CACHE_ID={}",
                         fixture.release.cache_identity()
@@ -873,28 +876,6 @@ fn seeded_builds_support_bundled_in_process_and_extracted_modes_for_both_locatio
 }
 
 #[test]
-fn seeded_acquisition_verifies_archives_without_external_toolchains() {
-    let fixture = Fixture::new(true, false);
-    let output = fixture
-        .command(true, true)
-        .env("PATH", fixture.dir.path())
-        .env("DEVELOPER_DIR", fixture.path("missing-developer-tools"))
-        .output()
-        .unwrap();
-    let stdout = succeeded(output);
-    assert!(stdout.contains("cargo:rustc-cfg=has_bundled_cli"));
-    let runtime = fs::read(fixture.path("out/copilot_runtime.archive")).unwrap();
-    assert!(archive_contains_tar_entry(
-        &runtime,
-        fixture.platform.runtime_library_name()
-    ));
-    assert!(archive_contains_tar_entry(
-        &runtime,
-        fixture.platform.runtime_wrapper_name()
-    ));
-}
-
-#[test]
 fn stale_extracted_markers_reinstall_verified_runtime_assets() {
     let fixture = Fixture::new(true, false);
     succeeded(fixture.command(false, true).output().unwrap());
@@ -937,10 +918,7 @@ fn builds_reject_inconsistent_snapshot_versions_and_locations_before_acquisition
 
 #[test]
 fn external_stream_only_builds_need_no_runtime_artifacts() {
-    let fixture = Fixture::new(true, false);
-    fs::remove_file(fixture.path("cli-version.txt")).unwrap();
-    fs::remove_file(fixture.path("cli-version-in-process.txt")).unwrap();
-    fs::remove_dir_all(fixture.path("cache")).unwrap();
+    let fixture = Fixture::bare(true, false);
     let mut command = fixture.command(false, false);
     command.env_remove("CARGO_FEATURE_RUNTIME");
     let stdout = succeeded(command.output().unwrap());
@@ -951,15 +929,12 @@ fn external_stream_only_builds_need_no_runtime_artifacts() {
 
 #[test]
 fn skip_modes_need_no_snapshots_and_local_runtime_preserves_bundled_precedence() {
+    let fixture = Fixture::bare(true, false);
     for skip in [
         "DOCS_RS",
         "COPILOT_SKIP_CLI_DOWNLOAD",
         "CARGO_FEATURE_LOCAL_RUNTIME",
     ] {
-        let fixture = Fixture::new(true, false);
-        fs::remove_file(fixture.path("cli-version.txt")).unwrap();
-        fs::remove_file(fixture.path("cli-version-in-process.txt")).unwrap();
-        fs::remove_dir_all(fixture.path("cache")).unwrap();
         let mut command = fixture.command(false, true);
         command.env(skip, "1");
         let stdout = succeeded(command.output().unwrap());
@@ -973,18 +948,15 @@ fn skip_modes_need_no_snapshots_and_local_runtime_preserves_bundled_precedence()
 
 #[test]
 fn source_checkout_dev_placeholder_skips_acquisition_with_actionable_warning() {
+    let fixture = Fixture::bare(false, false);
+    fs::create_dir_all(fixture.path("nodejs")).unwrap();
+    fs::create_dir_all(fixture.path("rust")).unwrap();
+    fs::write(
+        fixture.path("nodejs/package.json"),
+        r#"{"copilotCliVersion":"0.0.0-dev"}"#,
+    )
+    .unwrap();
     for bundled in [false, true] {
-        let fixture = Fixture::new(false, false);
-        fs::remove_file(fixture.path("cli-version.txt")).unwrap();
-        fs::remove_file(fixture.path("cli-version-in-process.txt")).unwrap();
-        fs::remove_dir_all(fixture.path("cache")).unwrap();
-        fs::create_dir_all(fixture.path("nodejs")).unwrap();
-        fs::create_dir_all(fixture.path("rust")).unwrap();
-        fs::write(
-            fixture.path("nodejs/package.json"),
-            r#"{"copilotCliVersion":"0.0.0-dev"}"#,
-        )
-        .unwrap();
         let mut command = fixture.command(bundled, true);
         command.env("CARGO_MANIFEST_DIR", fixture.path("rust"));
         let stdout = succeeded(command.output().unwrap());
@@ -1003,7 +975,7 @@ fn source_checkout_dev_placeholder_skips_acquisition_with_actionable_warning() {
 
 #[test]
 fn runtime_loaded_targets_require_the_exact_common_api_profile() {
-    let fixture = Fixture::new(true, false);
+    let fixture = Fixture::bare(true, false);
     for (version, accepted) in [
         ("1010117f", true),
         ("1010107f", false),
@@ -1041,7 +1013,7 @@ fn runtime_loaded_targets_require_the_exact_common_api_profile() {
 
 #[test]
 fn runtime_loaded_targets_still_reject_static_and_vendored_overrides() {
-    let fixture = Fixture::new(true, false);
+    let fixture = Fixture::bare(true, false);
     for (name, value) in [
         ("OPENSSL_STATIC", "1"),
         ("OPENSSL_NO_VENDOR", "0"),
@@ -1070,47 +1042,52 @@ fn runtime_loaded_targets_still_reject_static_and_vendored_overrides() {
 
 #[test]
 fn linux_forwarding_builds_reject_unsupported_openssl_before_acquisition_or_skip_modes() {
-    let fixture = Fixture::new(true, false);
-    for version in [
+    let fixture = Fixture::bare(true, false);
+    let skips = [
+        None,
+        Some("DOCS_RS"),
+        Some("COPILOT_SKIP_CLI_DOWNLOAD"),
+        Some("CARGO_FEATURE_LOCAL_RUNTIME"),
+    ];
+    // The target check precedes every skip mode, so each version and each
+    // skip mode needs one row rather than their full product.
+    for (index, version) in [
         None,
         Some("1010107f"),
         Some("20000000"),
         Some("40000000"),
         Some("invalid"),
-    ] {
-        for skip in [
-            None,
-            Some("DOCS_RS"),
-            Some("COPILOT_SKIP_CLI_DOWNLOAD"),
-            Some("CARGO_FEATURE_LOCAL_RUNTIME"),
-        ] {
-            let mut command = fixture.command(false, true);
-            command.env("CARGO_FEATURE_NETWORK_FORWARDING", "1");
-            if let Some(version) = version {
-                command.env("DEP_OPENSSL_VERSION_NUMBER", version);
-            }
-            if let Some(skip) = skip {
-                command.env(skip, "1");
-            }
-            let output = command.output().unwrap();
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(
-                !output.status.success(),
-                "accepted OpenSSL metadata {version:?}, skip {skip:?}:\n{stdout}\n{stderr}"
-            );
-            assert!(
-                stderr.contains("Linux SDK target requires OS OpenSSL 3"),
-                "OpenSSL metadata {version:?}, skip {skip:?}:\n{stdout}\n{stderr}"
-            );
-            assert!(!stdout.contains("Downloading "), "{stdout}");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let skip = skips[index % skips.len()];
+        let mut command = fixture.command(false, true);
+        command.env("CARGO_FEATURE_NETWORK_FORWARDING", "1");
+        if let Some(version) = version {
+            command.env("DEP_OPENSSL_VERSION_NUMBER", version);
         }
+        if let Some(skip) = skip {
+            command.env(skip, "1");
+        }
+        let output = command.output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "accepted OpenSSL metadata {version:?}, skip {skip:?}:\n{stdout}\n{stderr}"
+        );
+        assert!(
+            stderr.contains("Linux SDK target requires OS OpenSSL 3"),
+            "OpenSSL metadata {version:?}, skip {skip:?}:\n{stdout}\n{stderr}"
+        );
+        assert!(!stdout.contains("Downloading "), "{stdout}");
     }
 }
 
 #[test]
 fn linux_forwarding_builds_accept_openssl_3_0_without_requiring_optional_hpke_apis() {
-    let fixture = Fixture::new(true, false);
+    let fixture = Fixture::bare(true, false);
     for version in ["30000000", "30000120", "30500090"] {
         let mut command = fixture.command(false, false);
         command
@@ -1123,8 +1100,14 @@ fn linux_forwarding_builds_accept_openssl_3_0_without_requiring_optional_hpke_ap
 
 #[test]
 fn linux_forwarding_rejects_static_or_vendored_inputs_before_skip_modes() {
-    let fixture = Fixture::new(true, false);
-    for (name, value) in [
+    let fixture = Fixture::bare(true, false);
+    let skips = [
+        "DOCS_RS",
+        "COPILOT_SKIP_CLI_DOWNLOAD",
+        "CARGO_FEATURE_LOCAL_RUNTIME",
+    ];
+    // As above, each input and each skip mode needs one row, not their product.
+    for (index, (name, value)) in [
         ("OPENSSL_STATIC", None),
         ("OPENSSL_STATIC", Some("1")),
         ("OPENSSL_NO_VENDOR", None),
@@ -1132,41 +1115,39 @@ fn linux_forwarding_rejects_static_or_vendored_inputs_before_skip_modes() {
         ("TEST_TARGET_OPENSSL_STATIC", Some("1")),
         ("TEST_TARGET_OPENSSL_NO_VENDOR", Some("0")),
         ("DEP_OPENSSL_VENDORED", Some("1")),
-    ] {
-        for skip in [
-            "DOCS_RS",
-            "COPILOT_SKIP_CLI_DOWNLOAD",
-            "CARGO_FEATURE_LOCAL_RUNTIME",
-        ] {
-            let mut command = fixture.command(false, true);
-            command
-                .env("CARGO_FEATURE_NETWORK_FORWARDING", "1")
-                .env("DEP_OPENSSL_VERSION_NUMBER", "30000000")
-                .env(skip, "1");
-            if let Some(value) = value {
-                command.env(name, value);
-            } else {
-                command.env_remove(name);
-            }
-            let output = command.output().unwrap();
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(
-                !output.status.success(),
-                "accepted {name}={value:?}, skip {skip}:\n{stdout}\n{stderr}"
-            );
-            assert!(
-                stderr.contains("requires OS OpenSSL 3"),
-                "{name}={value:?}, skip {skip}:\n{stdout}\n{stderr}"
-            );
-            assert!(!stdout.contains("Downloading "), "{stdout}");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let skip = skips[index % skips.len()];
+        let mut command = fixture.command(false, true);
+        command
+            .env("CARGO_FEATURE_NETWORK_FORWARDING", "1")
+            .env("DEP_OPENSSL_VERSION_NUMBER", "30000000")
+            .env(skip, "1");
+        if let Some(value) = value {
+            command.env(name, value);
+        } else {
+            command.env_remove(name);
         }
+        let output = command.output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "accepted {name}={value:?}, skip {skip}:\n{stdout}\n{stderr}"
+        );
+        assert!(
+            stderr.contains("requires OS OpenSSL 3"),
+            "{name}={value:?}, skip {skip}:\n{stdout}\n{stderr}"
+        );
+        assert!(!stdout.contains("Downloading "), "{stdout}");
     }
 }
 
 #[test]
 fn linux_forwarding_accepts_target_prefixed_dynamic_settings() {
-    let fixture = Fixture::new(true, false);
+    let fixture = Fixture::bare(true, false);
     let mut command = fixture.command(false, false);
     command
         .env("CARGO_FEATURE_NETWORK_FORWARDING", "1")

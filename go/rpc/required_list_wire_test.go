@@ -75,6 +75,76 @@ func wireField(t *testing.T, raw json.RawMessage, field string) (string, bool) {
 	return string(value), ok
 }
 
+func TestAccountSelectorsPreservePositionalRequests(t *testing.T) {
+	token, selector, accountID := "token", "selector", "account"
+	quota := AccountGetQuotaRequest{&token, &selector}
+	logout := AccountLogoutRequest{nil, &selector}
+	for _, test := range []struct {
+		method string
+		call   wireCall
+		want   string
+	}{
+		{"account.getQuota", func(ctx context.Context, srv *serverAPI, _ *sessionAPI) error {
+			_, err := (*ServerAccountAPI)(srv).GetQuota(ctx, &quota)
+			return err
+		}, `{"gitHubToken":"token","selectionId":"selector"}`},
+		{"account.getQuota", func(ctx context.Context, srv *serverAPI, _ *sessionAPI) error {
+			_, err := (*ServerAccountAPI)(srv).GetQuotaWithOptions(ctx, &AccountGetQuotaOptions{AccountID: &accountID})
+			return err
+		}, `{"accountId":"account"}`},
+		{"account.logout", func(ctx context.Context, srv *serverAPI, _ *sessionAPI) error {
+			_, err := (*ServerAccountAPI)(srv).Logout(ctx, &logout)
+			return err
+		}, `{"selectionId":"selector"}`},
+		{"account.logout", func(ctx context.Context, srv *serverAPI, _ *sessionAPI) error {
+			_, err := (*ServerAccountAPI)(srv).LogoutWithOptions(ctx, &AccountLogoutOptions{AccountID: &accountID})
+			return err
+		}, `{"accountId":"account"}`},
+	} {
+		if got := captureParams(t, test.method, test.call); string(got) != test.want {
+			t.Errorf("%s sent %s, want %s", test.method, got, test.want)
+		}
+	}
+}
+
+func TestGitHubAuthGetStatusPreservesPositionalResultAndCopilotUserPassthrough(t *testing.T) {
+	const metadata = `{"copilot_plan":"business","organization_list":{"github":{"id":42}}}`
+	client, requests, stop := startWireRecorder(2,
+		json.RawMessage(`{"isAuthenticated":true,"hasGitHubToken":true,"login":"octocat","copilotUser":`+metadata+`}`),
+		"session.gitHubAuth.getStatus")
+	defer stop()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	auth := NewSessionRPC(client, "s1").GitHubAuth
+	legacy, err := auth.GetStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasToken, login := true, "octocat"
+	want := SessionAuthStatus{nil, nil, &hasToken, nil, true, &login, nil}
+	if legacy.IsAuthenticated != want.IsAuthenticated || legacy.HasGitHubToken == nil ||
+		*legacy.HasGitHubToken != *want.HasGitHubToken || legacy.Login == nil || *legacy.Login != *want.Login {
+		t.Fatalf("unexpected auth status: %+v", legacy)
+	}
+	status, err := auth.GetStatusWithDetails(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(status.CopilotUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != metadata {
+		t.Errorf("copilotUser = %s, want %s", raw, metadata)
+	}
+	for range 2 {
+		if id, _ := wireField(t, receiveWireParams(t, ctx, requests), "sessionId"); id != `"s1"` {
+			t.Errorf("sessionId = %s, want s1", id)
+		}
+	}
+}
+
 // One request per generated required-list emission shape (server struct copy, server
 // multi-field with nested lists, session request map, top-level session RPC), called with
 // the list left nil. go-codegen.test.ts owns which fields the generator coerces.
@@ -107,6 +177,36 @@ func TestRequiredListsNilSentAsEmpty(t *testing.T) {
 				if got, ok := wireField(t, raw, field); !ok || got != "[]" {
 					t.Errorf("%s = %s (present %v), want []; params %s", field, got, ok, raw)
 				}
+			}
+		})
+	}
+}
+
+func TestCatalogReleaseHandlesEmptyList(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		handles []CatalogReleasableHandle
+	}{
+		{"nil", nil},
+		{"empty", []CatalogReleasableHandle{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client, requests, stop := startWireRecorder(1, json.RawMessage(`[]`), "catalog.releaseHandles")
+			defer stop()
+			request := CatalogReleaseHandlesRequest{Handles: test.handles}
+			result, err := NewInternalServerRPC(client).Catalog.ReleaseHandles(t.Context(), &request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result == nil || len(*result) != 0 {
+				t.Fatalf("release result = %#v, want an empty result", result)
+			}
+			raw := receiveWireParams(t, t.Context(), requests)
+			if got, ok := wireField(t, raw, "handles"); !ok || got != "[]" {
+				t.Errorf("handles = %s (present %v), want []; params %s", got, ok, raw)
+			}
+			if (request.Handles == nil) != (test.handles == nil) {
+				t.Fatal("ReleaseHandles changed the caller's nil slice")
 			}
 		})
 	}
@@ -194,6 +294,38 @@ func TestRequiredListNilLeavesCallerRequest(t *testing.T) {
 	})
 	if request.SessionIDs != nil {
 		t.Errorf("caller's SessionIDs = %#v, want nil", request.SessionIDs)
+	}
+}
+
+func TestCloudSessionEventAssemblyLists(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		sessions []CloudTasksSessionLogsInput
+	}{
+		{name: "nil"},
+		{name: "empty", sessions: []CloudTasksSessionLogsInput{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := &CloudTasksAssembleSessionEventsParams{Sessions: test.sessions}
+			before, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw := captureParams(t, "cloudTasks.assembleSessionEvents", func(ctx context.Context, srv *serverAPI, ses *sessionAPI) error {
+				_, err := (*InternalServerCloudTasksAPI)(&internalServerAPI{client: srv.client}).AssembleSessionEvents(ctx, request)
+				return err
+			})
+			if got, ok := wireField(t, raw, "sessions"); !ok || got != "[]" {
+				t.Errorf("sessions = %s (present %v), want []; params %s", got, ok, raw)
+			}
+			after, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Errorf("request changed from %s to %s", before, after)
+			}
+		})
 	}
 }
 

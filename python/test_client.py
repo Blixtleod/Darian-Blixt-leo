@@ -40,6 +40,10 @@ from copilot import (
     define_tool,
 )
 from copilot._generated.rpc import FusionTier as FusionTierEnum
+from copilot._generated.rpc import (
+    ProtocolExternalToolBoundTarget,
+    ProtocolExternalToolTargetArguments,
+)
 from copilot._jsonrpc import JsonRpcClient, JsonRpcError
 from copilot.client import (
     CloudSessionOptions,
@@ -62,17 +66,21 @@ from copilot.rpc import (
     SessionFSWriteFileBytesRequest,
 )
 from copilot.session import CopilotSession, PermissionHandler
-from copilot.session_events import AutoTier as AutoTierEnum
 from copilot.session_events import (
+    AssistantMessageData,
+    CommandExecuteData,
     McpOauthRequestReason,
     McpOauthRequiredData,
     McpOauthRequiredStaticClientConfig,
     McpOauthWWWAuthenticateParams,
     SessionEvent,
     SessionEventType,
+    SessionIdleData,
+    UserMessageData,
 )
+from copilot.session_events import AutoTier as AutoTierEnum
 from copilot.session_fs_provider import SessionFsProvider, create_session_fs_adapter
-from copilot.tools import Tool, ToolBinaryResult, ToolResult
+from copilot.tools import Tool, ToolBinaryResult, ToolResult, ToolTargetBinding
 from e2e.testharness import CLI_PATH
 from e2e.testharness.provider_options import byok_inference
 
@@ -276,6 +284,41 @@ async def test_extension_observers_snapshot_before_event_loop_dispatch():
         assert reentrant_observed == ["fourth"]
     finally:
         release.set()
+        await rpc.stop()
+
+
+@pytest.mark.asyncio
+async def test_auth_observers_snapshot_when_the_notification_arrives():
+    loop = asyncio.get_running_loop()
+    client = CopilotClient(mode="empty", runtime=RuntimeConnection.for_tcp("127.0.0.1", 1))
+    rpc = JsonRpcClient(Mock())
+    rpc._loop = loop
+    rpc._running = True
+    client._client = rpc
+    client._register_client_global_handlers()
+    observed = []
+    late_observed = []
+    delivered = asyncio.Event()
+
+    def observer(event):
+        observed.append(event)
+        if len(observed) == 2:
+            delivered.set()
+
+    def notify():
+        rpc._handle_message({"jsonrpc": "2.0", "method": "account.authChanged", "params": {}})
+
+    client._on_auth_changed(observer)
+    try:
+        reader = threading.Thread(target=notify)
+        reader.start()
+        # Keep the event loop here until the reader queues the notification.
+        reader.join()
+        client._on_auth_changed(late_observed.append)
+        notify()
+        await delivered.wait()
+        assert len(late_observed) == 1
+    finally:
         await rpc.stop()
 
 
@@ -2467,7 +2510,8 @@ class TestClientShutdown:
         client._sessions["session-1"] = session
         await asyncio.wait_for(started.wait(), timeout=1)
 
-        client._client = Mock(_loop=asyncio.get_running_loop())
+        client._client = JsonRpcClient(Mock())
+        client._client._loop = asyncio.get_running_loop()
         await asyncio.to_thread(client._handle_connection_close)
 
         await asyncio.wait_for(cancelled.wait(), timeout=1)
@@ -2482,7 +2526,8 @@ class TestClientShutdown:
         loop = Mock()
         loop.is_closed.return_value = False
         loop.call_soon_threadsafe.side_effect = RuntimeError("Event loop is closed")
-        client._client = Mock(_loop=loop)
+        client._client = JsonRpcClient(Mock())
+        client._client._loop = loop
         client._sessions["session-1"] = session
         client._github_token_providers["registration-1"] = Mock()
 
@@ -2490,6 +2535,235 @@ class TestClientShutdown:
 
         assert client._sessions == {"session-1": session}
         assert client._github_token_providers == {}
+
+    @pytest.mark.asyncio
+    async def test_connection_close_retires_waits_after_dispatch_without_scheduling_command(
+        self, monkeypatch
+    ):
+        client = CopilotClient(
+            mode="coding-agent", runtime=RuntimeConnection.for_tcp("localhost", 1234)
+        )
+        session = CopilotSession("session-1", Mock())
+        client._sessions["session-1"] = session
+        rpc = client._client = JsonRpcClient(Mock())
+        loop = rpc._loop = asyncio.get_running_loop()
+        command = AsyncMock()
+        monkeypatch.setattr(session, "_execute_command_and_respond", command)
+        order = []
+        session.on(lambda event: order.append(event.type))
+        session._response_waits.add(lambda: order.append("wait failed"))
+        loop.call_soon(
+            session._dispatch_event,
+            SessionEvent(
+                data=CommandExecuteData(
+                    request_id="req-1",
+                    command="/deploy",
+                    command_name="deploy",
+                    args="",
+                ),
+                id="evt-1",
+                timestamp=datetime.now(UTC),
+                type=SessionEventType.COMMAND_EXECUTE,
+                ephemeral=True,
+                parent_id=None,
+            ),
+        )
+        client._handle_connection_close()
+        drained = asyncio.Event()
+        rpc._call_soon_after_notifications(drained.set)
+        await drained.wait()
+
+        command.assert_not_called()
+        assert order == [SessionEventType.COMMAND_EXECUTE, "wait failed"]
+        assert session._response_waits == set()
+        assert not session._destroyed
+
+    @pytest.mark.asyncio
+    async def test_connection_close_keeps_buffered_structured_completion_before_admission(self):
+        client = CopilotClient(
+            mode="coding-agent", runtime=RuntimeConnection.for_tcp("localhost", 1234)
+        )
+        session = CopilotSession("session-1", Mock())
+        loop = asyncio.get_running_loop()
+        client._sessions["session-1"] = session
+        rpc = client._client = JsonRpcClient(Mock())
+        rpc._loop = loop
+        admitted = asyncio.Event()
+        sending = asyncio.Event()
+
+        async def send() -> str:
+            sending.set()
+            await admitted.wait()
+            return "message-1"
+
+        def event(data, event_type):
+            return SessionEvent(
+                data=data,
+                id=f"evt-{event_type.value}",
+                timestamp=datetime.now(UTC),
+                type=event_type,
+                ephemeral=False,
+                parent_id=None,
+            )
+
+        wait = asyncio.ensure_future(session._wait_for_structured_message(send, 5))
+        await sending.wait()
+        session._dispatch_event(
+            event(
+                UserMessageData(content="hi", message_id="message-1"),
+                SessionEventType.USER_MESSAGE,
+            )
+        )
+        session._dispatch_event(
+            event(
+                AssistantMessageData(
+                    content="done", message_id="assistant-1", originating_message_id="message-1"
+                ),
+                SessionEventType.ASSISTANT_MESSAGE,
+            )
+        )
+        session._dispatch_event(event(SessionIdleData(), SessionEventType.SESSION_IDLE))
+
+        client._handle_connection_close()
+        rpc._call_soon_after_notifications(admitted.set)
+
+        result = await asyncio.wait_for(wait, 5)
+        assert result.data.content == "done"
+
+    @pytest.mark.asyncio
+    async def test_command_scheduled_before_close_does_not_start_handler(self):
+        session = CopilotSession("session-1", Mock())
+        handler = AsyncMock()
+        session._command_handlers["deploy"] = handler
+        dispatch = asyncio.create_task(
+            session._execute_command_and_respond("req-1", "deploy", "/deploy", "")
+        )
+        # Dispatch starts first, but the child it schedules runs after closure.
+        asyncio.get_running_loop().call_soon(setattr, session, "_transport_closed", True)
+        await dispatch
+        handler.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_structured_wait_resumed_after_close_flag_keeps_queued_terminal_events(self):
+        session = CopilotSession("session-1", Mock())
+        sent = asyncio.Event()
+
+        async def send() -> str:
+            session._transport_closed = True
+            sent.set()
+            return "message-1"
+
+        def event(data, event_type):
+            return SessionEvent(
+                data=data,
+                id=f"evt-{event_type.value}",
+                timestamp=datetime.now(UTC),
+                type=event_type,
+                ephemeral=False,
+                parent_id=None,
+            )
+
+        wait = asyncio.create_task(session._wait_for_structured_message(send, 5))
+        await sent.wait()
+        # Deliver the queued events only after the send result has been consumed.
+        while session._unadmitted_structured_waits and not wait.done():
+            await asyncio.sleep(0)
+        session._dispatch_event(
+            event(
+                AssistantMessageData(
+                    content="done", message_id="assistant-1", originating_message_id="message-1"
+                ),
+                SessionEventType.ASSISTANT_MESSAGE,
+            ),
+        )
+        session._dispatch_event(event(SessionIdleData(), SessionEventType.SESSION_IDLE))
+        session._retire_response_waits(keep_unadmitted=True)
+
+        result = await asyncio.wait_for(wait, 5)
+        assert result.data.content == "done"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("reply_received", [True, False])
+    async def test_completion_rpc_close_while_write_is_pending(self, monkeypatch, reply_received):
+        client = CopilotClient(
+            mode="coding-agent", runtime=RuntimeConnection.for_tcp("localhost", 1)
+        )
+        rpc = client._client = JsonRpcClient(Mock())
+        loop = rpc._loop = asyncio.get_running_loop()
+        rpc._running = True
+        rpc.on_close = client._handle_connection_close
+        session = client._sessions["session-1"] = CopilotSession("session-1", rpc)
+        written = loop.create_future()
+        release_writer = asyncio.Event()
+
+        async def send(message, **kwargs):
+            assert message["method"] == "session.sendAndWait"
+            written.set_result(message["id"])
+            await release_writer.wait()
+
+        monkeypatch.setattr(rpc, "_send_message", send)
+        wait = asyncio.create_task(session._send_with_completion({"prompt": "hi"}))
+        try:
+            request_id = await written
+            if reply_received:
+                rpc._handle_message({"id": request_id, "result": {"aborted": False}})
+            rpc._report_close()
+            if reply_received:
+                assert await wait == (None, False)
+            else:
+                with pytest.raises(RuntimeError, match="Session closed"):
+                    await wait
+        finally:
+            release_writer.set()
+            wait.cancel()
+            await asyncio.gather(wait, return_exceptions=True)
+            await rpc.stop()
+
+    @pytest.mark.parametrize("network", [False, True])
+    def test_connection_close_waits_for_interrupted_notification_delivery(
+        self, monkeypatch, network
+    ):
+        client = CopilotClient(
+            mode="coding-agent",
+            runtime=RuntimeConnection.for_tcp("localhost", 1234),
+            network={"resolve_proxy": lambda request: None} if network else None,
+        )
+        rpc = client._client = JsonRpcClient(Mock())
+        loop = rpc._loop = asyncio.new_event_loop()
+        session = CopilotSession("session-1", Mock())
+        client._sessions["session-1"] = session
+        events = []
+
+        async def register():
+            client._register_client_global_handlers()
+
+        def notify(method, params):
+            events.append(method)
+            if method == "interrupt":
+                raise KeyboardInterrupt
+
+        try:
+            loop.run_until_complete(register())
+            if network:
+                monkeypatch.setattr(
+                    client._network_adapter, "cancel_pending", lambda: events.append("network")
+                )
+            monkeypatch.setattr(
+                session, "_cancel_pending_external_tools", lambda: events.append("tools")
+            )
+            rpc.set_notification_handler(notify)
+            rpc._handle_message({"method": "interrupt"})
+            rpc._handle_message({"method": "remaining"})
+            rpc.on_close()
+            with pytest.raises(KeyboardInterrupt):
+                loop.run_forever()
+            loop.run_until_complete(asyncio.sleep(0))
+        finally:
+            loop.close()
+
+        # Close cleanup must not overtake notifications received before the connection closed.
+        assert events[:2] == ["interrupt", "remaining"]
+        assert sorted(events[2:]) == (["network", "tools"] if network else ["tools"])
 
 
 class TestPermissionHandlerOptional:
@@ -3857,6 +4131,48 @@ class TestCreateSessionConfig:
             await client.force_stop()
 
     @pytest.mark.asyncio
+    async def test_create_and_resume_session_forward_service_tier(self):
+        from copilot import ServiceTier, ServiceTierOptions
+
+        client = CopilotClient(
+            mode="coding-agent", runtime=RuntimeConnection.for_spawned_stdio(path=CLI_PATH)
+        )
+        await client.start()
+        try:
+            captured = {}
+
+            async def mock_request(method, params, **kwargs):
+                captured[method] = params
+                if method in ("session.create", "session.resume"):
+                    result = {"sessionId": params.get("sessionId") or "session-1"}
+                    callback = kwargs.get("on_response_inline")
+                    if callback is not None:
+                        callback(result)
+                    return result
+                return {}
+
+            client._client.request = mock_request
+            session = await client.create_session(
+                permissions={"on_request": PermissionHandler.approve_all},
+                inference={
+                    "service_tier": ServiceTierOptions(tier=ServiceTier.FLEX, timeout_seconds=120)
+                },
+            )
+            await client.resume_session(
+                session.session_id,
+                permissions={"on_request": PermissionHandler.approve_all},
+                inference={"service_tier": ServiceTierOptions(tier=ServiceTier.DEFAULT)},
+            )
+
+            assert captured["session.create"]["inference"]["serviceTier"] == {
+                "tier": "flex",
+                "timeoutSeconds": 120,
+            }
+            assert captured["session.resume"]["inference"]["serviceTier"] == {"tier": "default"}
+        finally:
+            await client.force_stop()
+
+    @pytest.mark.asyncio
     async def test_create_and_resume_session_forward_tool_metadata(self):
         client = CopilotClient(
             mode="coding-agent", runtime=RuntimeConnection.for_spawned_stdio(path=CLI_PATH)
@@ -3883,6 +4199,12 @@ class TestCreateSessionConfig:
                 metadata=metadata,
                 is_terminal=True,
                 idempotent=True,
+                target_binding=ToolTargetBinding(
+                    target=ProtocolExternalToolBoundTarget.PULL_REQUEST,
+                    arguments=ProtocolExternalToolTargetArguments(
+                        repository="repo_full_name", number="pr_number"
+                    ),
+                ),
             )
             plain_tool = Tool(name="plain_tool", description="a tool")
 
@@ -3906,6 +4228,13 @@ class TestCreateSessionConfig:
                 # Omitted when left at its default.
                 assert key not in create_tools[1]
                 assert captured["session.resume"]["tools"]["definitions"][0][key] is True
+            binding = {
+                "target": "pullRequest",
+                "arguments": {"repository": "repo_full_name", "number": "pr_number"},
+            }
+            assert create_tools[0]["targetBinding"] == binding
+            assert "targetBinding" not in create_tools[1]
+            assert captured["session.resume"]["tools"]["definitions"][0]["targetBinding"] == binding
         finally:
             await client.force_stop()
 

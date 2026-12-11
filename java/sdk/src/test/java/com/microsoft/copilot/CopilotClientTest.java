@@ -4,6 +4,8 @@
 
 package com.microsoft.copilot;
 
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
+
 import com.microsoft.copilot.rpc.ClientGitHubOptions;
 import com.microsoft.copilot.rpc.ClientModelOptions;
 import com.microsoft.copilot.rpc.CreateSessionInstructionOptions;
@@ -43,6 +45,7 @@ import com.microsoft.copilot.rpc.PermissionRequestResult;
 import com.microsoft.copilot.rpc.PermissionRequestResultKind;
 import com.microsoft.copilot.rpc.PingResponse;
 import com.microsoft.copilot.rpc.ResumeSessionOptions;
+import com.microsoft.copilot.rpc.ResumeSessionRequest;
 import com.microsoft.copilot.rpc.ResumeSessionResponse;
 import com.microsoft.copilot.rpc.SendMessageResponse;
 import com.microsoft.copilot.rpc.CreateSessionOptions;
@@ -89,6 +92,7 @@ import static org.mockito.Mockito.*;
  * COPILOT_CLI_PATH environment variable to the path to the CLI, or run 'npm
  * install' in the nodejs directory.
  */
+@CaptureExpectedExceptions
 public class CopilotClientTest {
 
     private static String cliPath;
@@ -390,6 +394,39 @@ public class CopilotClientTest {
             assertFalse(optionsPatches.get(0).path("skipCustomInstructions").asBoolean());
             assertEquals("resume-options-session", optionsPatches.get(1).path("sessionId").asText());
             assertFalse(optionsPatches.get(1).path("skipCustomInstructions").asBoolean());
+        } finally {
+            client.forceStop().get();
+        }
+    }
+
+    @Test
+    void createAndResumeWithoutPermissionHandlerDoNotRequestPermissions() throws Exception {
+        var client = new CopilotClient(new CopilotClientOptions().setAutoStart(false).setMode(CopilotClientMode.EMPTY)
+                .setRuntime(RuntimeConnection.forDefault().setBaseDirectory(System.getProperty("java.io.tmpdir"))));
+        var rpc = mock(JsonRpcClient.class);
+        setConnectionFuture(client, rpc, null);
+        var createRequest = new AtomicReference<CreateSessionRequest>();
+        var resumeRequest = new AtomicReference<ResumeSessionRequest>();
+
+        when(rpc.invoke(eq("session.create"), any(), eq(CreateSessionResponse.class))).thenAnswer(invocation -> {
+            createRequest.set(invocation.getArgument(1));
+            return CompletableFuture.completedFuture(new CreateSessionResponse("no-handler-session", null, null, null));
+        });
+        when(rpc.invoke(eq("session.resume"), any(), eq(ResumeSessionResponse.class), any())).thenAnswer(invocation -> {
+            resumeRequest.set(invocation.getArgument(1));
+            return CompletableFuture.completedFuture(new ResumeSessionResponse("no-handler-resumed", null, null, null));
+        });
+        when(rpc.invoke(eq("session.options.update"), any(), eq(SessionOptionsUpdateResult.class)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        try {
+            client.createSession(new CreateSessionOptions().setSessionId("no-handler-session")
+                    .setTools(new SessionToolOptions().setAvailableTools(List.of()))).get();
+            client.resumeSession("no-handler-resumed",
+                    new ResumeSessionOptions().setTools(new SessionToolOptions().setAvailableTools(List.of()))).get();
+
+            assertFalse(createRequest.get().getPermissions().getRequest());
+            assertFalse(resumeRequest.get().getPermissions().getRequest());
         } finally {
             client.forceStop().get();
         }
@@ -1403,11 +1440,7 @@ public class CopilotClientTest {
             CompletableFuture<Void> startFuture = client.start();
 
             // Wait for the start to fail
-            try {
-                startFuture.get();
-            } catch (ExecutionException e) {
-                // Expected
-            }
+            assertThrows(ExecutionException.class, startFuture::get);
 
             assertEquals(ConnectionState.ERROR, client.getState());
         }
@@ -1452,6 +1485,7 @@ public class CopilotClientTest {
             runtimeOutput.close();
 
             assertEquals(ConnectionState.DISCONNECTED, stateDuringCompletion.get(10, TimeUnit.SECONDS));
+            assertThrows(ExecutionException.class, ping::get);
             assertTrue(rpc.awaitPeerEof(5, TimeUnit.SECONDS), "Reader should finish after completing the request");
         } finally {
             stateReader.shutdownNow();

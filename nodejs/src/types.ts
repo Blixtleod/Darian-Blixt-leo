@@ -21,6 +21,7 @@ import type {
     PermissionRequestedData as GeneratedPermissionRequestedData,
     PermissionRequestedEvent as GeneratedPermissionRequestedEvent,
     ReasoningSummary,
+    ServiceTierOptions,
     SessionLimitsConfig,
     SessionEvent as GeneratedSessionEvent,
     UserInputImageAttachmentConstraints,
@@ -48,6 +49,7 @@ import type {
     ProviderConfigType,
     ProtocolExternalToolExposure,
     ProtocolExternalToolNamespace,
+    ProtocolExternalToolTargetBinding,
     CurrentToolMetadata,
     NetworkAuthenticateBasicRequest,
     NetworkAuthenticateBasicResult,
@@ -115,6 +117,7 @@ export type {
     ConnectorCatalogEntry,
     ConnectorCatalogResult,
     ConnectorCatalogStatus,
+    ConnectorEndpoints,
     ConnectorConnectRequest,
     ConnectorConnectResult,
     ConnectorContinueRequest,
@@ -194,15 +197,29 @@ export type {
     ModelBillingTokenPricesLongContext,
 } from "./generated/rpc.js";
 export type SessionEvent =
-    | Exclude<GeneratedSessionEvent, { type: "permission.requested" }>
-    | PermissionRequestedEvent;
-export type { AutoTier, ReasoningSummary } from "./generated/session-events.js";
+    Exclude<GeneratedSessionEvent, { type: "permission.requested" }> | PermissionRequestedEvent;
+export type {
+    AutoTier,
+    ReasoningSummary,
+    ServiceTier,
+    ServiceTierOptions,
+} from "./generated/session-events.js";
 export type {
     CurrentModel,
     FusionTier,
+    ModelSetServiceTierResult,
     ModelSwitchAutoTierResult,
     ModelSwitchAutoTierStatus,
+    ModelSwitchConfirmation,
+    ModelSwitchToResult,
 } from "./generated/rpc.js";
+
+/**
+ * Answer to a model-switch compaction confirmation: `"compact"` compacts the
+ * conversation and switches, `"cancel"` keeps the current model and
+ * conversation.
+ */
+export type ModelSwitchCompactionDecision = "compact" | "cancel";
 export type { SessionFsProvider } from "./sessionFsProvider.js";
 export { createSessionFsAdapter } from "./sessionFsProvider.js";
 export type { SessionFsFileInfo } from "./sessionFsProvider.js";
@@ -767,9 +784,7 @@ type McpCallToolResultResourceContent = {
 };
 
 type McpCallToolResultContent =
-    | McpCallToolResultTextContent
-    | McpCallToolResultImageContent
-    | McpCallToolResultResourceContent;
+    McpCallToolResultTextContent | McpCallToolResultImageContent | McpCallToolResultResourceContent;
 
 /**
  * MCP-compatible CallToolResult type. Can be passed to
@@ -999,6 +1014,20 @@ export interface Tool<TArgs = unknown> {
      * @experimental
      */
     namespace?: ToolNamespace;
+    /**
+     * Declares that the host runs this tool on one of the session's host-bound
+     * targets, which the session's owning connection sets with
+     * `session.rpc.permissions.configure({ boundTargets })`, unless the call's
+     * arguments name another target. The runtime then tells the Assisted
+     * Permissions judge which target the call acts on. Declaring it commits the
+     * handler to act only on that target when the arguments name no other, and
+     * to reject any identifier in the arguments, such as a review thread ID,
+     * that belongs to a different target. Send it only when
+     * `session.rpc.permissions.getCapabilities()` reports `boundTargets`.
+     *
+     * @experimental
+     */
+    targetBinding?: ToolTargetBinding;
 }
 
 /**
@@ -1011,6 +1040,12 @@ export interface Tool<TArgs = unknown> {
  */
 export type ToolNamespace = ProtocolExternalToolNamespace;
 export type ToolExposure = ProtocolExternalToolExposure;
+/**
+ * How a {@link Tool} binds its target to one of the session's host-bound targets.
+ *
+ * @experimental
+ */
+export type ToolTargetBinding = ProtocolExternalToolTargetBinding;
 
 /**
  * Helper to define a tool with Zod schema and get type inference for the handler.
@@ -1032,6 +1067,7 @@ export function defineTool<T = unknown>(
         isTerminal?: boolean;
         idempotent?: boolean;
         namespace?: ToolNamespace;
+        targetBinding?: ToolTargetBinding;
     }
 ): Tool<T> {
     return { name, ...config };
@@ -1039,7 +1075,6 @@ export function defineTool<T = unknown>(
 
 /**
  * Non-persisted opt-in to image generation.
- * @experimental This API may change or be removed in a future release.
  */
 export interface ImageGenerationConfig {
     /**
@@ -1058,7 +1093,7 @@ export interface ImageGenerationConfig {
      */
     watermark?: boolean;
     /**
-     * Experimental. Save generated and edited images under the session-state
+     * Save generated and edited images under the session-state
      * directory's `images` folder and give the model each path as a
      * `saved_to:` line in the tool result. Defaults to true; set false to opt
      * out. Subagents follow
@@ -1067,6 +1102,20 @@ export interface ImageGenerationConfig {
      * save. Re-supply after cold resume. Does not enable image generation.
      */
     saveToDisk?: boolean;
+}
+
+/**
+ * Opt-in to programmatic tool calling, which exposes the `run_program` tool so
+ * the model can call tools from a short program.
+ */
+export interface ProgrammaticToolCallingConfig {
+    /**
+     * Opt in to programmatic tool calling. False disables it. When omitted, it
+     * stays off unless a runtime feature flag or experiment enables it; set
+     * false to guarantee it is off. Not persisted: re-supply after runtime
+     * restart or cold resume.
+     */
+    enabled?: boolean;
 }
 
 /**
@@ -1102,6 +1151,40 @@ export interface ToolSearchConfig {
 // Commands
 // ============================================================================
 
+/** @internal */
+export type InternalExecArgvExit =
+    | { readonly kind: "exited"; readonly code: number }
+    | { readonly kind: "failedToStart"; readonly message: string }
+    | { readonly kind: "timedOut" }
+    | { readonly kind: "cancelled" }
+    | { readonly kind: "outputLimit" };
+
+/** @internal */
+export interface InternalExecArgvRequest {
+    readonly executable: string;
+    readonly args: readonly string[];
+    readonly cwd: string;
+    readonly readonlyPaths: readonly string[];
+    readonly signal: AbortSignal;
+    readonly limits: {
+        readonly timeoutMs: number;
+        readonly stdoutBytes: number;
+        readonly stderrBytes: number;
+    };
+}
+
+/** @internal */
+export interface InternalExecArgvResult {
+    readonly exit: InternalExecArgvExit;
+    readonly stdout: Uint8Array;
+    readonly stderr: string;
+}
+
+/** @internal */
+export interface InternalShellContext {
+    execArgv(request: InternalExecArgvRequest): Promise<InternalExecArgvResult>;
+}
+
 /**
  * Context passed to a command handler when a command is executed.
  */
@@ -1114,6 +1197,11 @@ export interface CommandContext {
     commandName: string;
     /** Raw argument string after the command name */
     args: string;
+    /**
+     * Runtime-owned sandboxed process execution for host-attested built-ins.
+     * @internal
+     */
+    readonly shell: InternalShellContext;
 }
 
 /**
@@ -1430,12 +1518,7 @@ export type SectionTransformFn = (currentContent: string) => string | Promise<st
  * - `function`: Transform callback — receives current section content, returns new content
  */
 export type SectionOverrideAction =
-    | "replace"
-    | "remove"
-    | "append"
-    | "prepend"
-    | "preserve"
-    | SectionTransformFn;
+    "replace" | "remove" | "append" | "prepend" | "preserve" | SectionTransformFn;
 
 /**
  * Override operation for a single system message section.
@@ -1512,9 +1595,7 @@ export interface SystemMessageCustomizeConfig {
  * - Customize mode: Section-level overrides with graceful fallback
  */
 export type SystemMessageConfig =
-    | SystemMessageAppendConfig
-    | SystemMessageReplaceConfig
-    | SystemMessageCustomizeConfig;
+    SystemMessageAppendConfig | SystemMessageReplaceConfig | SystemMessageCustomizeConfig;
 
 import type { PermissionDecisionRequest, PermissionDecisionContext } from "./generated/rpc.js";
 
@@ -1652,10 +1733,7 @@ export interface PermissionHandlerInvocation {
     /** Identifier of the pending request that the handler will answer. */
     requestId?: string;
     managedSettingsEnabled?: boolean;
-    /**
-     * Program invocation owning this permission request; absent for ordinary requests.
-     * @experimental
-     */
+    /** Program invocation owning this permission request; absent for ordinary requests. */
     programToolCallId?: string;
     /**
      * Canonical runtime-owned Assisted Permissions assessment.
@@ -1792,8 +1870,7 @@ export interface ShellAuthenticationRequest {
  * `"yes"`, or cancel it to decline.
  */
 export type ShellAuthenticationResponse =
-    | { action: "accept"; value: string }
-    | { action: "cancel" };
+    { action: "accept"; value: string } | { action: "cancel" };
 
 /**
  * Handler for shell authentication requests. `signal` aborts when the answer is no
@@ -1949,6 +2026,11 @@ export type PreToolUseHandler = (
  * Input for pre-MCP-tool-call hook
  */
 export interface PreMcpToolCallHookInput extends BaseHookInput {
+    /**
+     * Tool call ID of the model tool call this MCP call serves. Absent for a call
+     * with none, such as `session.rpc.mcp.callTool`; older runtimes send `null`
+     * for such a call.
+     */
     toolCallId?: string;
     serverName: string;
     toolName: string;
@@ -1964,9 +2046,10 @@ export interface PreMcpToolCallHookOutput {
      * Hook-controlled metadata to use for the outgoing MCP request.
      * - undefined/absent: preserve the current request `_meta`
      * - object: use this object as request `_meta`
-     * - null: drop hook-controlled `_meta`; the runtime still sends its own keys,
-     *   `com.github.copilot/toolCallId` and `com.github.copilot/turnId` (present only
-     *   when the turn was started with a `clientTurnId`)
+     * - null: drop hook-controlled `_meta`; the runtime still sends its own keys
+     *   when the call has them: `com.github.copilot/toolCallId` when the call serves
+     *   a model tool call (not `session.rpc.mcp.callTool`), and
+     *   `com.github.copilot/turnId` when the turn was started with a `clientTurnId`
      */
     metaToUse?: Record<string, unknown> | null;
 }
@@ -2713,6 +2796,8 @@ export interface McpAuthRequest {
     resourceMetadata?: string;
     /** Static OAuth client configuration, if the server specifies one. */
     staticClientConfig?: McpAuthStaticClientConfig;
+    /** Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope. */
+    configuredScope?: string;
 }
 
 /** Host-provided OAuth token data for a pending MCP OAuth request. */
@@ -2734,9 +2819,7 @@ export interface McpAuthToken {
  * request advertising `runtimeRefreshSupported`; acceptance is not reconnect completion.
  */
 export type McpAuthResult =
-    | ({ kind: "token" } & McpAuthToken)
-    | { kind: "cancelled" }
-    | { kind: "runtimeRefresh" };
+    ({ kind: "token" } & McpAuthToken) | { kind: "cancelled" } | { kind: "runtimeRefresh" };
 
 /** Callback invoked when an MCP server requires OAuth and the SDK host opted in. */
 export type McpAuthHandler = (
@@ -3527,8 +3610,8 @@ export interface MessageOptions {
      * Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged
      * into `_meta["com.github.copilot/turnId"]` on every MCP `tools/call` made while serving that
      * turn, including calls from sub-agents and Autopilot continuations. When a running turn
-     * consumes the message as visible user steering, the value (or its absence) replaces the
-     * turn's ID from the next model call onward. The `user.message` event for the message echoes
+     * consumes the message as steering of any source, the value (or, for visible user steering,
+     * its absence) replaces the turn's ID from the next model call onward. The `user.message` event for the message echoes
      * it as `clientTurnId` and is persisted like other events; the value stamped on MCP calls is
      * held in memory only and is not restored on resume.
      */
@@ -3990,6 +4073,19 @@ export interface SessionInferenceOptions {
      * the session to the long-context tier; omit or use "default" otherwise.
      */
     contextTier?: ContextTier;
+    /**
+     * Service tier preference for the session's model requests, such as
+     * `{ tier: "flex" }` for lower-priority, best-effort processing. Flex applies only
+     * to requests whose model lists `"flex"` in
+     * `ModelInfo.supportedServiceTiers`; other requests use the standard tier
+     * and the session emits a `service_tier_unsupported` warning when the
+     * effective tier changes. Omit on resume to keep the session's preference;
+     * pass `{ tier: "default" }` to turn flex off. Change it later with
+     * {@link CopilotSession.setServiceTier}.
+     *
+     * @experimental
+     */
+    serviceTier?: ServiceTierOptions;
     /** Per-property overrides for model capabilities, deep-merged over runtime defaults. */
     capabilities?: ModelCapabilitiesOverride;
     /**
@@ -4131,9 +4227,13 @@ export interface SessionToolOptions {
     search?: ToolSearchConfig;
     /**
      * Image generation opt-in. Re-supply after runtime restart.
-     * @experimental This API may change or be removed in a future release.
      */
     imageGeneration?: ImageGenerationConfig;
+    /**
+     * Programmatic tool calling opt-in, which exposes the `run_program` tool.
+     * Off by default. Re-supply after runtime restart.
+     */
+    programmaticToolCalling?: ProgrammaticToolCallingConfig;
     /**
      * List of tool names to allow. When specified, only these tools will be available.
      *
@@ -4548,12 +4648,16 @@ export interface SessionGitOptions {
     enableHostGitOperations?: boolean;
 }
 
-/** Permission decisions and sandboxing. Omitting onRequest preserves pending-request behavior. */
+/**
+ * Permission decisions and sandboxing. Omitting onRequest lets the runtime deny
+ * requests that need approval unless another connected client handles them.
+ */
 export interface SessionPermissionOptions {
     /**
      * Optional handler for permission requests from the server.
-     * When omitted, permission requests are surfaced as events and left pending for
-     * the consumer to resolve via the pending permission RPC.
+     * When omitted and no other connected client handles permissions, the runtime
+     * denies requests that need approval (`user-not-available`). Return
+     * `{ kind: "no-result" }` to leave a request pending for the pending permission RPC.
      */
     onRequest?: PermissionHandler;
     /**
@@ -4792,8 +4896,10 @@ export interface CreateSessionInstructionOptions extends SessionInstructionOptio
     /**
      * Invalidates the process-wide custom-instruction discovery cache before
      * creating this session. Use when instruction files changed in the same runtime.
-     * Other sessions in this runtime may observe updated instructions on later turns
-     * or discovery. This does not watch files or enable disabled instruction loading.
+     * Sessions already running in this runtime keep the instructions they resolved
+     * from the shared discovery cache until they reload them, even when resumed
+     * while still running; instruction discovery may report the updated files.
+     * This does not watch files or enable disabled instruction loading.
      * @default false
      */
     refreshCustomInstructions?: boolean;

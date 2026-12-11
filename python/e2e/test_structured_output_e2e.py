@@ -117,7 +117,7 @@ async def test_infers_typed_result_after_custom_tool(ctx):
         result = await session.send_and_wait_typed(
             "Call get_inventory, then report the widget count and color.",
             AliasedInventory,
-            timeout=30,
+            timeout=float("inf"),
         )
         assert result.count_value == 42
         assert result.color_value == "red"
@@ -125,7 +125,7 @@ async def test_infers_typed_result_after_custom_tool(ctx):
         assert deltas
         unsubscribe()
         ordinary = await session.send_and_wait(
-            "Now reply with exactly the plain text HELLO, not JSON.", timeout=30
+            "Now reply with exactly the plain text HELLO, not JSON.", timeout=float("inf")
         )
         assert ordinary.data.content.strip() == "HELLO"
         exchanges = await ctx.get_exchanges()
@@ -178,10 +178,10 @@ async def test_send_selects_correlated_response_after_idle(ctx):
                 "Call read_inventory once, then report the current widget count and color.",
                 response_schema=Inventory,
             )
-            await asyncio.wait_for(entered.wait(), 30)
+            await entered.wait()
             assert not idle.done()
             release.set()
-            await asyncio.wait_for(idle, 30)
+            await idle
             final = next(
                 reply for reply in reversed(replies) if reply.originating_message_id == origin
             )
@@ -200,11 +200,13 @@ async def test_rejects_invalid_formats_before_admission(ctx):
         unsubscribe = session.on(events.append)
         try:
             with pytest.raises(ValueError, match="immediate"):
-                await session.send_and_wait_typed("Must not be admitted", Answer, mode="immediate")
+                await session.send_and_wait_typed(
+                    "Must not be admitted", Answer, mode="immediate", timeout=float("inf")
+                )
             schema = {"type": "object", "description": "x" * (32 * 1024 * 1024)}
             with pytest.raises(Exception, match="32 MiB"):
                 await session.send_and_wait(
-                    "Must not be admitted", response_schema=schema, timeout=30
+                    "Must not be admitted", response_schema=schema, timeout=float("inf")
                 )
             with pytest.raises(Exception, match="32 MiB"):
                 await session.rpc.send_messages(
@@ -257,7 +259,7 @@ async def test_sends_explicit_schema_for_message_and_batch(ctx):
                     ),
                 )
             )
-            await asyncio.wait_for(idle, 30)
+            await idle
             final = next(
                 item
                 for item in reversed(replies)
@@ -269,7 +271,7 @@ async def test_sends_explicit_schema_for_message_and_batch(ctx):
         updated = await session.send_and_wait(
             "The inventory now has 21 blue widgets. Report the new count and color.",
             response_schema=schema,
-            timeout=30,
+            timeout=float("inf"),
         )
         assert Inventory.model_validate_json(updated.data.content) == Inventory(
             count=21, color="blue"
@@ -320,7 +322,7 @@ async def test_typed_wait_returns_stop_hook_correction_after_terminal_tool(ctx):
                 "Call lookup_number exactly once, then add 5 to the returned number. "
                 "Do not guess its result.",
                 Answer,
-                timeout=30,
+                timeout=float("inf"),
             )
             assert result.answer == 99
             assert calls == 1
@@ -354,7 +356,7 @@ async def test_typed_result_after_terminal_tool_and_steering(ctx):
             "Call lookup_number exactly once, then add 5 to the returned number. "
             "Do not guess its result.",
             ToolAnswer,
-            timeout=30,
+            timeout=float("inf"),
         )
         assert result == ToolAnswer(answer=63, contract="typed_tool")
         assert calls == 1
@@ -386,7 +388,7 @@ async def test_typed_wait_returns_late_steering_response(ctx):
         **config(ctx), hooks={"handlers": {"on_agent_stop": stop_hook}}
     ) as session:
         result = await session.send_and_wait_typed(
-            "What is 19 + 23? Do not use tools.", Answer, timeout=30
+            "What is 19 + 23? Do not use tools.", Answer, timeout=float("inf")
         )
         assert result.answer == 99
         assert stops == 2
@@ -406,13 +408,17 @@ async def test_concurrent_typed_sends_return_their_own_results(ctx):
     async with await ctx.client.create_session(**config(ctx, tools=[first_number])) as session:
         first = asyncio.create_task(
             session.send_and_wait_typed(
-                "Call first_number exactly once and report its returned number.", First, timeout=30
+                "Call first_number exactly once and report its returned number.",
+                First,
+                timeout=float("inf"),
             )
         )
         try:
-            await asyncio.wait_for(entered.wait(), 30)
+            await entered.wait()
             second = asyncio.create_task(
-                session.send_and_wait_typed("What is 30 + 7? Do not use tools.", Second, timeout=30)
+                session.send_and_wait_typed(
+                    "What is 30 + 7? Do not use tools.", Second, timeout=float("inf")
+                )
             )
             async with asyncio.timeout(30):
                 while not (await session.rpc.queue.pending_items()).items:

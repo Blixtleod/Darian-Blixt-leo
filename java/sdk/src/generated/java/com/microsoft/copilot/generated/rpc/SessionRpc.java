@@ -53,10 +53,8 @@ public final class SessionRpc {
     public final SessionSandboxApi sandbox;
     /** API methods for the {@code gitHubAuth} namespace. */
     public final SessionGitHubAuthApi gitHubAuth;
-    /** API methods for the {@code accounts} namespace. */
-    public final SessionAccountsApi accounts;
-    /** API methods for the {@code authProviders} namespace. */
-    public final SessionAuthProvidersApi authProviders;
+    /** API methods for the {@code account} namespace. */
+    public final SessionAccountApi account;
     /** API methods for the {@code debug} namespace. */
     public final SessionDebugApi debug;
     /** API methods for the {@code canvas} namespace. */
@@ -135,6 +133,8 @@ public final class SessionRpc {
     public final SessionShellApi shell;
     /** API methods for the {@code history} namespace. */
     public final SessionHistoryApi history;
+    /** API methods for the {@code memoryPressure} namespace. */
+    final SessionMemoryPressureApi memoryPressure;
     /** API methods for the {@code queue} namespace. */
     public final SessionQueueApi queue;
     /** API methods for the {@code usage} namespace. */
@@ -143,10 +143,14 @@ public final class SessionRpc {
     public final SessionQuotaApi quota;
     /** API methods for the {@code limitPrediction} namespace. */
     public final SessionLimitPredictionApi limitPrediction;
+    /** API methods for the {@code nextActionPrediction} namespace. */
+    public final SessionNextActionPredictionApi nextActionPrediction;
     /** API methods for the {@code visibility} namespace. */
     public final SessionVisibilityApi visibility;
     /** API methods for the {@code schedule} namespace. */
     public final SessionScheduleApi schedule;
+    /** API methods for the {@code prAuto} namespace. */
+    final SessionPrAutoApi prAuto;
     /** API methods for the {@code cafeMetrics} namespace. */
     final SessionCafeMetricsApi cafeMetrics;
     /** API methods for the {@code mcpSource} namespace. */
@@ -177,8 +181,7 @@ public final class SessionRpc {
         this.providers = new SessionProvidersApi(caller, sessionId);
         this.sandbox = new SessionSandboxApi(caller, sessionId);
         this.gitHubAuth = new SessionGitHubAuthApi(caller, sessionId);
-        this.accounts = new SessionAccountsApi(caller, sessionId);
-        this.authProviders = new SessionAuthProvidersApi(caller, sessionId);
+        this.account = new SessionAccountApi(caller, sessionId);
         this.debug = new SessionDebugApi(caller, sessionId);
         this.canvas = new SessionCanvasApi(caller, sessionId);
         this.canvasSource = new SessionCanvasSourceApi(caller, sessionId);
@@ -218,12 +221,15 @@ public final class SessionRpc {
         this.contentExclusion = new SessionContentExclusionApi(caller, sessionId);
         this.shell = new SessionShellApi(caller, sessionId);
         this.history = new SessionHistoryApi(caller, sessionId);
+        this.memoryPressure = new SessionMemoryPressureApi(caller, sessionId);
         this.queue = new SessionQueueApi(caller, sessionId);
         this.usage = new SessionUsageApi(caller, sessionId);
         this.quota = new SessionQuotaApi(caller, sessionId);
         this.limitPrediction = new SessionLimitPredictionApi(caller, sessionId);
+        this.nextActionPrediction = new SessionNextActionPredictionApi(caller, sessionId);
         this.visibility = new SessionVisibilityApi(caller, sessionId);
         this.schedule = new SessionScheduleApi(caller, sessionId);
+        this.prAuto = new SessionPrAutoApi(caller, sessionId);
         this.cafeMetrics = new SessionCafeMetricsApi(caller, sessionId);
         this.mcpSource = new SessionMcpSourceApi(caller, sessionId);
         this.research = new SessionResearchApi(caller, sessionId);
@@ -232,13 +238,31 @@ public final class SessionRpc {
 
     /**
      * Suspends the session while preserving persisted state for later resume.
+     * <p>
+     * Invokes the method with no params, applying the runtime defaults.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
     public CompletableFuture<Void> suspend() {
-        return caller.invoke("session.suspend", java.util.Map.of("sessionId", this.sessionId), Void.class);
+        return suspend(null);
+    }
+
+    /**
+     * Suspends the session while preserving persisted state for later resume.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    public CompletableFuture<Void> suspend(SessionSuspendParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = params == null ? MAPPER.createObjectNode() : MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.suspend", _p, Void.class);
     }
 
     /**

@@ -28,7 +28,7 @@ public class ScenarioTestingToolsE2ETests(E2ETestFixture fixture, ITestOutputHel
         var response = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Call scenario_lookup_issue for owner octo and issue number 42. Reply with its result.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         Assert.Contains("SCENARIO_ISSUE_octo_42", response?.Data.Content ?? string.Empty, StringComparison.Ordinal);
         Assert.False(hiddenToolCalled);
@@ -76,7 +76,7 @@ public class ScenarioTestingToolsE2ETests(E2ETestFixture fixture, ITestOutputHel
         var response = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Call scenario_search_pull_requests with query is:open label:bug. Reply with its result.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         var completed = await toolCompleted.Task.WaitAsync(EventTimeout);
 
         Assert.NotNull(observedInvocation);

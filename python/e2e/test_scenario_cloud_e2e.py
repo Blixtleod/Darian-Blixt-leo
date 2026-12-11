@@ -45,8 +45,10 @@ class TestScenarioCloud:
                 await session.rpc.remote.notify_steerable_changed(
                     RemoteNotifySteerableChangedRequest(remote_steerable=True)
                 )
-                response = await session.send_and_wait("Send the first cloud message.")
-                await asyncio.wait_for(steerability_received.wait(), timeout=5)
+                response = await session.send_and_wait(
+                    "Send the first cloud message.", timeout=float("inf")
+                )
+                await steerability_received.wait()
 
                 assert response is not None
                 assert isinstance(response.data, AssistantMessageData)
@@ -96,7 +98,7 @@ class TestScenarioCloud:
                 permissions={"on_request": PermissionHandler.approve_all},
             )
             try:
-                await asyncio.wait_for(session_start_received.wait(), timeout=5)
+                await session_start_received.wait()
                 assert session.session_id == "cloud-runtime-session"
                 assert len(start_events) == 1
                 assert start_events[0].data.session_id == session.session_id

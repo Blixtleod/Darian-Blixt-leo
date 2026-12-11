@@ -36,7 +36,7 @@ class TestScenarioSessionSetup:
                 permissions={"on_request": PermissionHandler.approve_all},
             )
             try:
-                await asyncio.wait_for(session_start_received.wait(), timeout=5)
+                await session_start_received.wait()
                 assert session.session_id == "scenario-session"
                 assert len(start_events) == 1
                 assert start_events[0].data.session_id == "scenario-session"

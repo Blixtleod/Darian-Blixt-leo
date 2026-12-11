@@ -1032,6 +1032,7 @@ public sealed partial class CopilotSession : IAsyncDisposable
             IsTerminal = definition.IsTerminal,
             Namespace = definition.Namespace,
             Idempotent = definition.Idempotent,
+            TargetBinding = definition.TargetBinding,
         };
     }
 
@@ -1319,7 +1320,8 @@ public sealed partial class CopilotSession : IAsyncDisposable
                             RuntimeRefreshSupported = data.RuntimeRefreshSupported ?? false,
                             WwwAuthenticateParams = data.WwwAuthenticateParams,
                             ResourceMetadata = data.ResourceMetadata,
-                            StaticClientConfig = data.StaticClientConfig
+                            StaticClientConfig = data.StaticClientConfig,
+                            ConfiguredScope = data.ConfiguredScope
                         }, handler);
                         break;
                     }
@@ -2267,7 +2269,7 @@ public sealed partial class CopilotSession : IAsyncDisposable
         lock (_callbackLock)
         {
             ThrowIfCallbacksRetired();
-            ClientSessionApis.Canvas = handler is null ? null : new CanvasHandlerAdapter(handler);
+            ClientSessionApis.Canvas = handler is null ? null : new CanvasHandlerAdapter(handler, this);
         }
     }
 
@@ -2288,13 +2290,15 @@ public sealed partial class CopilotSession : IAsyncDisposable
         return element ?? NullJsonElement;
     }
 
-    private sealed class CanvasHandlerAdapter(ICanvasHandler handler) : Rpc.ICanvasHandler
+    private sealed class CanvasHandlerAdapter(ICanvasHandler handler, CopilotSession session) : Rpc.ICanvasHandler
     {
         public async Task<CanvasProviderOpenResult> OpenAsync(CanvasProviderOpenRequest request, CancellationToken cancellationToken = default)
         {
             try
             {
-                return await handler.OnOpenAsync(request, cancellationToken).ConfigureAwait(false);
+                return await handler
+                    .OnOpenAsync(new CanvasOpenContext(request, session), cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (CanvasException ce)
             {
@@ -2310,7 +2314,9 @@ public sealed partial class CopilotSession : IAsyncDisposable
         {
             try
             {
-                await handler.OnCloseAsync(request, cancellationToken).ConfigureAwait(false);
+                await handler
+                    .OnCloseAsync(new CanvasCloseContext(request, session), cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (CanvasException ce)
             {
@@ -2326,7 +2332,9 @@ public sealed partial class CopilotSession : IAsyncDisposable
         {
             try
             {
-                var result = await handler.OnActionAsync(request, cancellationToken).ConfigureAwait(false);
+                var result = await handler
+                    .OnActionAsync(new CanvasActionContext(request, session), cancellationToken)
+                    .ConfigureAwait(false);
                 return SerializeActionResult(result);
             }
             catch (CanvasException ce)
@@ -3010,6 +3018,12 @@ public sealed partial class CopilotSession : IAsyncDisposable
     /// Changes the model for this session.
     /// The new model takes effect for the next message. Conversation history is preserved.
     /// </summary>
+    /// <remarks>
+    /// Like <see cref="SetModelAsync(string, SetModelOptions, CancellationToken)"/>, this throws
+    /// <see cref="ModelSwitchConfirmationRequiredException"/> when the runtime needs a compaction
+    /// decision before it switches models; use
+    /// <see cref="SwitchModelAsync(string, SetModelOptions, CancellationToken)"/> to answer it.
+    /// </remarks>
     /// <param name="model">Model ID to switch to (e.g., "gpt-5.4").</param>
     /// <param name="reasoningEffort">Reasoning effort level (e.g., "low", "medium", "high", "xhigh", "max").</param>
     /// <param name="modelCapabilities">Per-property overrides for model capabilities, deep-merged over runtime defaults.</param>
@@ -3037,10 +3051,69 @@ public sealed partial class CopilotSession : IAsyncDisposable
     /// Changes the model for this session.
     /// The new model takes effect for the next message. Conversation history is preserved.
     /// </summary>
+    /// <remarks>
+    /// When the runtime does not switch because the conversation needs a compaction decision
+    /// first, the model is unchanged and this method throws
+    /// <see cref="ModelSwitchConfirmationRequiredException"/> carrying the runtime's result. Use
+    /// <see cref="SwitchModelAsync(string, SetModelOptions, CancellationToken)"/> with
+    /// <see cref="SetModelOptions.CompactionDecision"/> to answer it. Any other outcome,
+    /// including a switch deferred until the active turn ends, completes normally.
+    /// </remarks>
     /// <param name="model">Model ID to switch to (e.g., "gpt-5.4").</param>
     /// <param name="options">Settings for the new model.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
+    /// <exception cref="ModelSwitchConfirmationRequiredException">
+    /// The runtime needs a compaction decision before it switches models.
+    /// </exception>
     public async Task SetModelAsync(string model, SetModelOptions options, CancellationToken cancellationToken = default)
+    {
+        var result = await SwitchModelAsync(model, options, cancellationToken);
+        if (result.Status == ModelSwitchConfirmationRequiredException.ConfirmationRequiredStatus)
+        {
+            throw new ModelSwitchConfirmationRequiredException(result);
+        }
+    }
+
+    /// <summary>
+    /// Changes the model for this session like
+    /// <see cref="SetModelAsync(string, SetModelOptions, CancellationToken)"/> and returns the
+    /// runtime's outcome.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="ModelSwitchToResult.Status"/> is <c>applied</c>, <c>unchanged</c>,
+    /// <c>confirmation_required</c> or <c>cancelled</c>, and
+    /// <see cref="ModelSwitchToResult.Deferred"/> is <see langword="true"/> when the switch
+    /// waits for the active turn to end.
+    /// </para>
+    /// <para>
+    /// A switch can need the conversation compacted first, for example when it no longer fits
+    /// the new model's context window. The switch is then not applied: the status is
+    /// <c>confirmation_required</c> and <see cref="ModelSwitchToResult.Confirmation"/>
+    /// describes the compaction. Call this method again with
+    /// <see cref="SetModelOptions.CompactionDecision"/> set to <c>"compact"</c> to compact and
+    /// switch, or <c>"cancel"</c> to keep the current model. A session created without
+    /// <see cref="SessionGitHubOptions.InteractiveUser"/> set to <see langword="true"/> whose earlier conversation is stored
+    /// as a native compaction item the new model cannot read does not get a confirmation: the
+    /// switch rewrites that item as a text summary, which takes one extra model request, and is
+    /// applied.
+    /// </para>
+    /// </remarks>
+    /// <param name="model">Model ID to switch to (e.g., "gpt-5.4").</param>
+    /// <param name="options">Settings for the new model.</param>
+    /// <param name="cancellationToken">Optional cancellation token.</param>
+    /// <returns>The runtime's outcome for the switch.</returns>
+    /// <example>
+    /// <code>
+    /// var result = await session.SwitchModelAsync("gpt-5.4-mini", new SetModelOptions());
+    /// if (result.Status == "confirmation_required")
+    /// {
+    ///     result = await session.SwitchModelAsync("gpt-5.4-mini", new SetModelOptions { CompactionDecision = "compact" });
+    /// }
+    /// </code>
+    /// </example>
+    [Experimental(Diagnostics.Experimental)]
+    public async Task<ModelSwitchToResult> SwitchModelAsync(string model, SetModelOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(model);
         ThrowIfDisposed();
@@ -3061,15 +3134,15 @@ public sealed partial class CopilotSession : IAsyncDisposable
                     nameof(options));
             }
 
-            await Rpc.Model.SwitchToAsync(
+            return await Rpc.Model.SwitchToAsync(
                 modelId: model,
                 fusionTier: fusionTier,
                 reasoningEffort: options.ReasoningEffort,
                 reasoningSummary: options.ReasoningSummary,
                 modelCapabilities: options.ModelCapabilities,
                 contextTier: options.ContextTier,
+                compactionDecision: options.CompactionDecision,
                 cancellationToken: cancellationToken);
-            return;
         }
 
         if (options.ResetAutoTier)
@@ -3082,16 +3155,16 @@ public sealed partial class CopilotSession : IAsyncDisposable
                 ReasoningSummary = options.ReasoningSummary,
                 ModelCapabilities = options.ModelCapabilities,
                 ContextTier = options.ContextTier,
+                CompactionDecision = options.CompactionDecision,
             };
-            await CopilotClient.InvokeRpcAsync(
+            return await CopilotClient.InvokeRpcAsync<ModelSwitchToResult>(
                 Rpc,
                 "session.model.switchTo",
                 [WithExplicitNullAutoTier(request, RpcJsonContext.Default.ModelSwitchToRequest)],
                 cancellationToken);
-            return;
         }
 
-        await Rpc.Model.SwitchToAsync(
+        return await Rpc.Model.SwitchToAsync(
             modelId: model,
             autoTier: options.AutoTier,
             reasoningEffort: options.ReasoningEffort,
@@ -3100,6 +3173,7 @@ public sealed partial class CopilotSession : IAsyncDisposable
             modelCapabilities: options.ModelCapabilities,
             contextTier: options.ContextTier,
             source: null,
+            compactionDecision: options.CompactionDecision,
             cancellationToken: cancellationToken);
     }
 
@@ -3182,6 +3256,37 @@ public sealed partial class CopilotSession : IAsyncDisposable
     }
 
     /// <summary>
+    /// Changes the service tier preference without changing the selected model or any other
+    /// model setting.
+    /// </summary>
+    /// <remarks>
+    /// The preference applies from the session's next model request, including tool
+    /// continuations and retries in a turn already running. Flex is used only while the
+    /// resolved model lists <c>flex</c> in <see cref="Microsoft.Copilot.Rpc.Model.SupportedServiceTiers"/>;
+    /// otherwise requests use the standard tier and the session emits a
+    /// <c>session.warning</c> with warning type <c>service_tier_unsupported</c> when the
+    /// effective tier changes. Pass a <see cref="ServiceTier.Default"/> tier to turn flex off.
+    /// </remarks>
+    /// <param name="serviceTier">Service tier preference to record.</param>
+    /// <param name="cancellationToken">Optional cancellation token.</param>
+    /// <returns>
+    /// The preference recorded on the session. This confirms the preference, not the tier of
+    /// any particular request.
+    /// </returns>
+    /// <example>
+    /// <code>
+    /// await session.SetServiceTierAsync(new ServiceTierOptions { Tier = ServiceTier.Flex });
+    /// </code>
+    /// </example>
+    [Experimental(Diagnostics.Experimental)]
+    public async Task<ModelSetServiceTierResult> SetServiceTierAsync(ServiceTierOptions serviceTier, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(serviceTier);
+        ThrowIfDisposed();
+        return await Rpc.Model.SetServiceTierAsync(serviceTier, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
     /// Serializes a generated request and restores the <c>autoTier</c> property as an explicit null.
     /// </summary>
     /// <remarks>
@@ -3200,6 +3305,12 @@ public sealed partial class CopilotSession : IAsyncDisposable
     /// <summary>
     /// Changes the model for this session.
     /// </summary>
+    /// <remarks>
+    /// Like <see cref="SetModelAsync(string, SetModelOptions, CancellationToken)"/>, this throws
+    /// <see cref="ModelSwitchConfirmationRequiredException"/> when the runtime needs a compaction
+    /// decision before it switches models; use
+    /// <see cref="SwitchModelAsync(string, SetModelOptions, CancellationToken)"/> to answer it.
+    /// </remarks>
     public Task SetModelAsync(string model, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();

@@ -69,7 +69,7 @@ rust_library(
             "@sdk_vendor__security-framework-3.7.0//:security_framework",  # cfg(target_os = "macos")
         ],
         "@rules_rust//rust/platform:aarch64-pc-windows-msvc": [
-            "@sdk_vendor__schannel-0.1.30//:schannel",  # cfg(windows)
+            "@sdk_vendor__schannel-0.1.31//:schannel",  # cfg(windows)
         ],
         "@rules_rust//rust/platform:aarch64-unknown-linux-gnu": [
             "@sdk_vendor__openssl-probe-0.2.2//:openssl_probe",  # cfg(all(unix, not(target_os = "macos")))
@@ -78,7 +78,7 @@ rust_library(
             "@sdk_vendor__security-framework-3.7.0//:security_framework",  # cfg(target_os = "macos")
         ],
         "@rules_rust//rust/platform:x86_64-pc-windows-msvc": [
-            "@sdk_vendor__schannel-0.1.30//:schannel",  # cfg(windows)
+            "@sdk_vendor__schannel-0.1.31//:schannel",  # cfg(windows)
         ],
         "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": [
             "@sdk_vendor__openssl-probe-0.2.2//:openssl_probe",  # cfg(all(unix, not(target_os = "macos")))

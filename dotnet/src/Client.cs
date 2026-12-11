@@ -89,6 +89,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
     private readonly Func<CancellationToken, Task<IList<Model>>>? _onListModels;
     private event Action<SessionLifecycleEvent>? LifecycleEvent;
     private readonly List<Func<string, Task>> _extensionHostStateHandlers = [];
+    private readonly List<Func<AccountAuthChangedNotification, Task>> _authChangedHandlers = [];
     private Task _lifecycleDispatchCompletion = Task.CompletedTask;
 
     private Task<Connection>? _connectionTask;
@@ -1249,10 +1250,10 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             }
             throw;
         }
-        return new AppliedSessionOptions(skipCustomInstructions, coauthorEnabled, manageScheduleEnabled);
+        return new AppliedSessionOptions(skipCustomInstructions, coauthorEnabled, manageScheduleEnabled, includedBuiltinSkills?.ToArray());
     }
 
-    private sealed record AppliedSessionOptions(bool? SkipCustomInstructions, bool? CoauthorEnabled, bool? ManageScheduleEnabled);
+    private sealed record AppliedSessionOptions(bool? SkipCustomInstructions, bool? CoauthorEnabled, bool? ManageScheduleEnabled, string[]? IncludedBuiltinSkills);
 
     /// <summary>
     /// Creates a new Copilot session with the specified configuration.
@@ -1366,6 +1367,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                     AllowMultipleToolCalls = config.Inference.AllowMultipleToolCalls,
                     ReasoningSummary = config.Inference.ReasoningSummary,
                     ContextTier = config.Inference.ContextTier,
+                    ServiceTier = config.Inference.ServiceTier,
                     EnableCitations = config.Inference.EnableCitations,
                     DefaultProvider = config.Inference.DefaultProviderForWire,
                     Capabilities = config.Inference.Capabilities,
@@ -1503,7 +1505,8 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                     ExcludedTools = toolFilter.ExcludedTools,
                     LargeOutput = config.Tools.LargeOutput,
                     Search = config.Tools.Search,
-                    ImageGeneration = config.Tools.ImageGeneration
+                    ImageGeneration = config.Tools.ImageGeneration,
+                    ProgrammaticToolCalling = config.Tools.ProgrammaticToolCalling
                 },
                 Hooks = new SessionHookRequest
                 {
@@ -1587,7 +1590,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             session.SetOpenCanvases(response.OpenCanvases);
 
             var appliedOptions = await UpdateSessionOptionsForModeAsync(session, config, cancellationToken).ConfigureAwait(false);
-            CaptureAhpSession(session, request, ClientJsonContext.Default.CreateSessionRequest, appliedOptions);
+            CaptureAhpSession(session, request, appliedOptions);
             if (registrationId is not null)
             {
                 session.SetGitHubTokenProviderRegistration(registrationId);
@@ -1756,6 +1759,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                     AllowMultipleToolCalls = config.Inference.AllowMultipleToolCalls,
                     ReasoningSummary = config.Inference.ReasoningSummary,
                     ContextTier = config.Inference.ContextTier,
+                    ServiceTier = config.Inference.ServiceTier,
                     EnableCitations = config.Inference.EnableCitations,
                     DefaultProvider = config.Inference.DefaultProviderForWire,
                     Capabilities = config.Inference.Capabilities,
@@ -1885,7 +1889,8 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                     ExcludedTools = toolFilter.ExcludedTools,
                     LargeOutput = config.Tools.LargeOutput,
                     Search = config.Tools.Search,
-                    ImageGeneration = config.Tools.ImageGeneration
+                    ImageGeneration = config.Tools.ImageGeneration,
+                    ProgrammaticToolCalling = config.Tools.ProgrammaticToolCalling
                 },
                 Hooks = new SessionHookRequest
                 {
@@ -1963,7 +1968,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             }
 
             var appliedOptions = await UpdateSessionOptionsForModeAsync(session, config, cancellationToken).ConfigureAwait(false);
-            CaptureAhpSession(session, request, ClientJsonContext.Default.ResumeSessionRequest, appliedOptions);
+            CaptureAhpSession(session, request, appliedOptions);
             if (registrationId is not null)
             {
                 session.SetGitHubTokenProviderRegistration(registrationId);
@@ -2492,6 +2497,71 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Observes changes to this connection's signed-in account. Notifications never carry a token.
+    /// </summary>
+    /// <returns>A subscription that removes only this observer when disposed.</returns>
+    internal IDisposable OnAuthChanged(Func<AccountAuthChangedNotification, Task> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        // Give duplicate delegates distinct subscription identities.
+        Func<AccountAuthChangedNotification, Task> subscription = notification => handler(notification);
+        lock (_authChangedHandlers)
+        {
+            _authChangedHandlers.Add(subscription);
+        }
+        return new ActionDisposable(() =>
+        {
+            lock (_authChangedHandlers)
+            {
+                _authChangedHandlers.Remove(subscription);
+            }
+        });
+    }
+
+    private void DispatchAuthChanged(
+        AccountAuthChangedNotification notification, Connection connection, CancellationToken connectionClosed)
+    {
+        lock (_authChangedHandlers)
+        {
+            var handlers = _authChangedHandlers.ToArray();
+            connection.AuthChangedTail = connection.AuthChangedTail.ContinueWith(
+                _ => NotifyAuthChangedAsync(notification, handlers, connectionClosed),
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default).Unwrap();
+        }
+    }
+
+    private async Task NotifyAuthChangedAsync(
+        AccountAuthChangedNotification notification,
+        Func<AccountAuthChangedNotification, Task>[] handlers,
+        CancellationToken connectionClosed)
+    {
+        foreach (var handler in handlers)
+        {
+            if (connectionClosed.IsCancellationRequested)
+            {
+                return;
+            }
+            lock (_authChangedHandlers)
+            {
+                if (!_authChangedHandlers.Contains(handler))
+                {
+                    continue;
+                }
+            }
+            try
+            {
+                await handler(notification).ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                _logger.LogWarning(error, "Account auth observer failed");
+            }
+        }
+    }
+
+    /// <summary>
     /// Subscribes to session lifecycle events of a specific kind.
     /// </summary>
     /// <typeparam name="T">
@@ -2548,6 +2618,11 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
 
     internal static async Task<T> InvokeRpcAsync<T>(JsonRpc rpc, string method, object?[]? args, StringBuilder? stderrBuffer, CancellationToken cancellationToken, Action<JsonElement>? onResponseInline = null)
     {
+        if (args is { Length: 1 } && args[0] is UserSettingsWriteAllIfUnchangedRequest request)
+        {
+            ValidateSettingsIntegers(request.Settings);
+        }
+
         try
         {
             return await rpc.InvokeAsync<T>(method, args, cancellationToken, onResponseInline);
@@ -2569,6 +2644,32 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             }
 
             throw new IOException($"Communication error with Copilot CLI: {ex.Message}", ex);
+        }
+    }
+
+    // The runtime rounds an integer outside the signed and unsigned 64-bit ranges when it saves settings.
+    private static void ValidateSettingsIntegers(JsonElement settings)
+    {
+        switch (settings.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in settings.EnumerateObject())
+                {
+                    ValidateSettingsIntegers(property.Value);
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in settings.EnumerateArray())
+                {
+                    ValidateSettingsIntegers(item);
+                }
+                break;
+            case JsonValueKind.Number:
+                if (settings.GetRawText().IndexOfAny(['.', 'e', 'E']) < 0 && !settings.TryGetInt64(out _) && !settings.TryGetUInt64(out _))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(settings), "Settings integer is outside the signed 64-bit and unsigned 64-bit range.");
+                }
+                break;
         }
     }
 
@@ -3540,6 +3641,10 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                 _clientGlobalApis = connectionApis;
                 ClientGlobalApiRegistration.RegisterClientGlobalApiHandlers(rpc, connectionApis);
             }
+            rpc.SetLocalRpcMethod("account.authChanged",
+                (Action<AccountAuthChangedNotification, CancellationToken>)((request, connectionClosed) =>
+                    DispatchAuthChanged(request, connection, connectionClosed)),
+                singleObjectParam: true);
             rpc.SetLocalRpcMethod("runtimeHost.extensionHostStateChanged",
                 (Action<HostRetainSessionRequest, CancellationToken>)((request, connectionClosed) =>
                     DispatchExtensionHostStateChanged(request, connection, connectionClosed)),
@@ -4235,6 +4340,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
         public LlmInferenceAdapter? LlmInference { get; set; }
         public LifecycleEventDispatcher? LifecycleEvents { get; set; }
         public Task ExtensionHostStateTail { get; set; } = Task.CompletedTask;
+        public Task AuthChangedTail { get; set; } = Task.CompletedTask;
         public Task CloseCleanup { get; set; } = Task.CompletedTask;
         public ServerRpc Server => field ?? Interlocked.CompareExchange(ref field, new(rpc), null) ?? field;
         public NetworkStream? NetworkStream => networkStream;
@@ -4354,7 +4460,8 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
         bool? IsTerminal = null,
         ProtocolExternalToolNamespace? Namespace = null,
         bool? Idempotent = null,
-        bool? OnlyOverridesBuiltInTool = null)
+        bool? OnlyOverridesBuiltInTool = null,
+        ProtocolExternalToolTargetBinding? TargetBinding = null)
     {
         public static ToolDefinition FromAIFunction(AIFunctionDeclaration function)
         {
@@ -4369,6 +4476,9 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
             var toolNamespace = function.AdditionalProperties.TryGetValue(CopilotTool.NamespaceKey, out var namespaceVal) && namespaceVal is ToolNamespace ns
                 ? new ProtocolExternalToolNamespace { Name = ns.Name, Description = ns.Description }
                 : null;
+            var targetBinding = function.AdditionalProperties.TryGetValue(CopilotTool.TargetBindingKey, out var bindingVal)
+                ? bindingVal as ProtocolExternalToolTargetBinding
+                : null;
             return new ToolDefinition(function.Name, function.Description, ToolSchemaDefaults.WithoutRoundedDefaults(function.JsonSchema),
                 overrides ? true : null,
                 skipPerm ? true : null,
@@ -4379,7 +4489,8 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                 isTerminal ? true : null,
                 toolNamespace,
                 idempotent ? true : null,
-                onlyOverrides ? true : null);
+                onlyOverrides ? true : null,
+                targetBinding);
         }
     }
 
@@ -4562,11 +4673,21 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
     internal record HooksInvokeResponse(
         object? Output);
 
+    internal sealed class AccountAuthChangedNotification
+    {
+        [JsonPropertyName("authInfo")]
+        public AuthIdentity? AuthInfo { get; set; }
+
+        [JsonPropertyName("selectionId")]
+        public string? SelectionId { get; set; }
+    }
+
     [JsonSourceGenerationOptions(
         JsonSerializerDefaults.Web,
         AllowOutOfOrderMetadataProperties = true,
         NumberHandling = JsonNumberHandling.AllowReadingFromString,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonSerializable(typeof(AccountAuthChangedNotification))]
     [JsonSerializable(typeof(CreateSessionRequest))]
     [JsonSerializable(typeof(CreateSessionOptions))]
     [JsonSerializable(typeof(ResumeSessionOptions))]
@@ -4697,6 +4818,9 @@ internal sealed class SessionInferenceRequest
     [JsonPropertyName("contextTier")]
     public ContextTier? ContextTier { get; init; }
 
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions? ServiceTier { get; init; }
+
     [JsonPropertyName("enableCitations")]
     public bool? EnableCitations { get; init; }
 
@@ -4731,6 +4855,9 @@ internal sealed class SessionToolRequest
 
     [JsonPropertyName("imageGeneration")]
     public ImageGenerationConfig? ImageGeneration { get; init; }
+
+    [JsonPropertyName("programmaticToolCalling")]
+    public ProgrammaticToolCallingConfig? ProgrammaticToolCalling { get; init; }
 }
 internal sealed class SessionFilesystemRequest
 {

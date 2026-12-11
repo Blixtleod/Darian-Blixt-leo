@@ -144,13 +144,17 @@ public class PermissionsTest {
      * @see Snapshot: permissions/should_handle_permission_handler_errors_gracefully
      */
     @Test
+    @CaptureExpectedExceptions
     void testShouldHandlePermissionHandlerErrorsGracefully(TestInfo testInfo) throws Exception {
         ctx.configureForTest("permissions", "should_handle_permission_handler_errors_gracefully");
 
+        var permissionFailure = new RuntimeException("Handler error");
+        var permissionRequests = new java.util.concurrent.atomic.AtomicInteger();
         var config = ctx.newSessionConfig()
                 .setPermissions(ctx.newSessionConfig().getPermissions().setOnRequest((request, invocation) -> {
                     // Throw an error in the handler
-                    throw new RuntimeException("Handler error");
+                    permissionRequests.incrementAndGet();
+                    throw permissionFailure;
                 }));
 
         try (CopilotClient client = ctx.createClient()) {
@@ -165,6 +169,8 @@ public class PermissionsTest {
             String content = response.getData().content().toLowerCase();
             assertTrue(content.contains("fail") || content.contains("cannot") || content.contains("unable")
                     || content.contains("permission"), "Response should indicate failure: " + content);
+            ExpectedExceptionLogs.verify(permissionFailure,
+                    () -> assertTrue(permissionRequests.get() > 0, "The failing handler must be invoked"));
 
             session.close();
         }

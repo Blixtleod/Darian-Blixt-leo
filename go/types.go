@@ -550,8 +550,6 @@ type PermissionInvocation struct {
 	ManagedSettingsEnabled bool
 	// ProgramToolCallID identifies the owning program invocation, or is nil for
 	// ordinary requests.
-	//
-	// Experimental: this API may change or be removed.
 	ProgramToolCallID *string
 }
 
@@ -721,6 +719,11 @@ type MCPAuthHandler func(request MCPAuthRequest, invocation MCPAuthInvocation) (
 // omitted. Return MCPAuthResultRuntimeRefresh only for an advertised Refresh.
 // Other requests retain the host's existing token or cancellation policy.
 type MCPAuthRuntimeRefreshHandler func(request MCPAuthRequest, invocation MCPAuthInvocation, runtimeRefreshSupported bool) (*MCPAuthResult, error)
+
+// MCPAuthConfiguredScopeHandler opts into receiving server-configured OAuth scopes
+// alongside runtime-owned refresh support without changing legacy MCPAuthRequest or
+// MCPAuthInvocation positional literals. configuredScope is nil when omitted.
+type MCPAuthConfiguredScopeHandler func(request MCPAuthRequest, invocation MCPAuthInvocation, runtimeRefreshSupported bool, configuredScope *string) (*MCPAuthResult, error)
 
 // UserInputRequest represents a request for user input from the agent
 type UserInputRequest struct {
@@ -1798,7 +1801,6 @@ type LargeToolOutputConfig struct {
 }
 
 // ImageGenerationConfig opts in to an authorized Copilot image model.
-// Experimental: this API may change or be removed in a future release.
 // Omission disables on create/cold resume and preserves resident resume state.
 // Not persisted: re-supply after runtime restart. Policy, permissions, offline
 // mode, and tool filters still apply. BYOK image generation is not supported.
@@ -1810,7 +1812,7 @@ type ImageGenerationConfig struct {
 	// false). Re-supply after cold resume. Does not enable image generation or
 	// enforce enterprise policy.
 	Watermark *bool `json:"watermark,omitempty"`
-	// SaveToDisk is experimental. It saves generated and edited images under the
+	// SaveToDisk saves generated and edited images under the
 	// session-state directory's images folder and gives the model each path as a
 	// "saved_to:" line in the tool result. Defaults to true; set false to opt
 	// out. Subagents follow
@@ -1818,6 +1820,17 @@ type ImageGenerationConfig struct {
 	// the image. Sessions without a local session-state directory never save.
 	// Re-supply after cold resume. Does not enable image generation.
 	SaveToDisk *bool `json:"saveToDisk,omitempty"`
+}
+
+// ProgrammaticToolCallingConfig opts in to programmatic tool calling, which
+// exposes the `run_program` tool so the model can call tools from a short
+// program.
+type ProgrammaticToolCallingConfig struct {
+	// Enabled opts in when true and disables programmatic tool calling when
+	// false. When omitted, it stays off unless a runtime feature flag or
+	// experiment enables it; set false to guarantee it is off. Not persisted:
+	// re-supply after runtime restart or cold resume.
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // ToolSearchConfig allows to configure tool search behavior.
@@ -1977,6 +1990,8 @@ type sessionOptions struct {
 	// OnPermissionRequestWithEnvelope overrides the other permission decision
 	// handlers when non-nil, preserving the complete permission envelope.
 	OnPermissionRequestWithEnvelope PermissionHandlerWithEnvelopeFunc
+	// OnMCPAuthWithConfiguredScope overrides OnMCPAuthRuntimeRefresh and OnMCPAuthRequest when non-nil.
+	OnMCPAuthWithConfiguredScope MCPAuthConfiguredScopeHandler
 	// OnMCPAuthRuntimeRefresh overrides OnMCPAuthRequest when non-nil.
 	OnMCPAuthRuntimeRefresh MCPAuthRuntimeRefreshHandler
 	// AutoModeRecovery enrolls in runtime-owned active-request recovery.
@@ -2012,6 +2027,13 @@ type sessionOptions struct {
 	// ContextTier pins the session to a context window tier for models that support it.
 	// Use ContextTierDefault or ContextTierLongContext for the currently known tiers.
 	ContextTier ContextTier
+	// ServiceTier sets the session's service tier preference. Nil omits the option,
+	// keeping the session's current preference on resume. Flex applies only to requests
+	// whose resolved model lists "flex" in ModelInfo.SupportedServiceTiers; otherwise
+	// requests use the standard tier.
+	//
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions
 	// ConfigDirectory overrides the default configuration directory location.
 	// When specified, the session will use this directory for storing config and state.
 	ConfigDirectory string
@@ -2101,8 +2123,11 @@ type sessionOptions struct {
 	// on warm resume. Not persisted; re-supply on resume after restart.
 	IncludedBuiltInAgents []string
 	// OnPermissionRequest is an optional handler for permission requests from the server.
-	// When nil, permission requests are surfaced as events and left pending for the
-	// consumer to resolve via pending permission RPCs.
+	// When it and OnPermissionRequestWithPrompt are both nil and no other connected
+	// client handles permissions, the runtime denies
+	// requests that need approval (user-not-available). Return
+	// &rpc.PermissionDecisionNoResult{} to leave a request pending for the pending
+	// permission RPC.
 	OnPermissionRequest PermissionHandlerFunc
 	// OnPermissionRequestWithPrompt receives the optional derived user-facing
 	// prompt supplied by newer runtimes. When both permission handlers are set,
@@ -2205,8 +2230,10 @@ type sessionOptions struct {
 	SkipCustomInstructions *bool
 	// RefreshCustomInstructions, when true, invalidates the process-wide custom-instruction
 	// discovery cache before constructing this new session. Nil or false retains the cache.
-	// Other sessions in this runtime may observe updated instructions on later turns
-	// or discovery. It does not watch files or enable disabled instruction loading.
+	// Sessions already running in this runtime keep the instructions they resolved from
+	// the shared discovery cache until they reload them, even when resumed while still
+	// running; instruction discovery may report the updated files. It does not watch
+	// files or enable disabled instruction loading.
 	RefreshCustomInstructions *bool
 	// CustomAgentsLocalOnly, when non-nil, restricts custom agents to those
 	// defined locally. See also [ClientOptions.Mode] = [ModeEmpty].
@@ -2303,8 +2330,11 @@ type sessionOptions struct {
 	// default applies.
 	ToolSearch *ToolSearchConfig
 	// ImageGeneration is the non-persisted image generation opt-in.
-	// Experimental: this API may change or be removed in a future release.
 	ImageGeneration *ImageGenerationConfig
+	// ProgrammaticToolCalling is the programmatic tool calling opt-in, which
+	// exposes the `run_program` tool so the model can call tools from a short
+	// program. Off by default. Re-supply after runtime restart.
+	ProgrammaticToolCalling *ProgrammaticToolCallingConfig
 	// Memory configures the memory feature for the session. When omitted, the
 	// runtime default applies.
 	Memory *MemoryConfiguration
@@ -2683,10 +2713,26 @@ type Tool struct {
 	//
 	// Experimental: this field may change or be removed.
 	Namespace *ToolNamespace `json:"namespace,omitempty"`
+	// TargetBinding declares that the tool acts on a target the host binds to
+	// the session, such as its pull request, unless the call's arguments name
+	// another one through the input parameters it lists. The session owner
+	// binds the target with the permissions.configure boundTargets option.
+	// Declaring it commits the handler to act only on that target when the
+	// arguments name no other, and to reject any identifier in the arguments,
+	// such as a review thread ID, that belongs to a different target.
+	//
+	// Experimental: this field may change or be removed.
+	TargetBinding *ToolTargetBinding `json:"targetBinding,omitempty"`
 	// Handler is optional. When nil, the SDK exposes the tool declaration but does
 	// not automatically invoke it.
 	Handler ToolHandler `json:"-"`
 }
+
+// ToolTargetBinding declares the host-bound target a tool acts on when its
+// call names none, and which input parameters name another target.
+//
+// Experimental: this type may change or be removed.
+type ToolTargetBinding = rpc.ProtocolExternalToolTargetBinding
 
 // ToolNamespace groups related tools for model tool discovery.
 //
@@ -2964,6 +3010,8 @@ type resumeOptions struct {
 	// OnPermissionRequestWithEnvelope overrides the other permission decision
 	// handlers when non-nil, preserving the complete permission envelope.
 	OnPermissionRequestWithEnvelope PermissionHandlerWithEnvelopeFunc
+	// OnMCPAuthWithConfiguredScope overrides OnMCPAuthRuntimeRefresh and OnMCPAuthRequest when non-nil.
+	OnMCPAuthWithConfiguredScope MCPAuthConfiguredScopeHandler
 	// OnMCPAuthRuntimeRefresh overrides OnMCPAuthRequest when non-nil.
 	OnMCPAuthRuntimeRefresh MCPAuthRuntimeRefreshHandler
 	// AutoModeRecovery enrolls in runtime-owned active-request recovery.
@@ -3086,9 +3134,19 @@ type resumeOptions struct {
 	// ContextTier pins the session to a context window tier for models that support it.
 	// Use ContextTierDefault or ContextTierLongContext for the currently known tiers.
 	ContextTier ContextTier
+	// ServiceTier sets the session's service tier preference. Nil omits the option,
+	// keeping the session's current preference on resume. Flex applies only to requests
+	// whose resolved model lists "flex" in ModelInfo.SupportedServiceTiers; otherwise
+	// requests use the standard tier.
+	//
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions
 	// OnPermissionRequest is an optional handler for permission requests from the server.
-	// When nil, permission requests are surfaced as events and left pending for the
-	// consumer to resolve via pending permission RPCs.
+	// When it and OnPermissionRequestWithPrompt are both nil and no other connected
+	// client handles permissions, the runtime denies
+	// requests that need approval (user-not-available). Return
+	// &rpc.PermissionDecisionNoResult{} to leave a request pending for the pending
+	// permission RPC.
 	OnPermissionRequest PermissionHandlerFunc
 	// OnPermissionRequestWithPrompt receives the optional derived user-facing
 	// prompt supplied by newer runtimes. When both permission handlers are set,
@@ -3263,8 +3321,11 @@ type resumeOptions struct {
 	// default applies.
 	ToolSearch *ToolSearchConfig
 	// ImageGeneration is the non-persisted image generation opt-in.
-	// Experimental: this API may change or be removed in a future release.
 	ImageGeneration *ImageGenerationConfig
+	// ProgrammaticToolCalling is the programmatic tool calling opt-in, which
+	// exposes the `run_program` tool so the model can call tools from a short
+	// program. Off by default. Re-supply after runtime restart.
+	ProgrammaticToolCalling *ProgrammaticToolCallingConfig
 	// Memory configures the memory feature for the session. When omitted, the
 	// runtime default applies.
 	Memory *MemoryConfiguration
@@ -3784,9 +3845,9 @@ type MessageOptions struct {
 	// starts. The runtime copies it unchanged into
 	// _meta["com.github.copilot/turnId"] on every MCP tools/call made while
 	// serving that turn, including calls from sub-agents and Autopilot
-	// continuations. When a running turn consumes the message as visible user
-	// steering, the value (or its absence) replaces the turn's ID from the next
-	// model call onward. The user.message event for the message echoes it as
+	// continuations. When a running turn consumes the message as steering of
+	// any source, the value (or, for visible user steering, its absence)
+	// replaces the turn's ID from the next model call onward. The user.message event for the message echoes it as
 	// clientTurnId and is persisted like other events; the value stamped on MCP
 	// calls is held in memory only and is not restored on resume. Nil omits it;
 	// an empty string is sent unchanged like any other opaque ID. Use [String]
@@ -3909,6 +3970,7 @@ type createSessionRequest struct {
 	ReasoningEffort                    string                         `json:"reasoningEffort,omitempty"`
 	ReasoningSummary                   ReasoningSummary               `json:"reasoningSummary,omitempty"`
 	ContextTier                        ContextTier                    `json:"contextTier,omitempty"`
+	ServiceTier                        *ServiceTierOptions            `json:"serviceTier,omitempty"`
 	Tools                              []sdkToolDefinition            `json:"tools,omitzero"`
 	SystemMessage                      *SystemMessageConfig           `json:"systemMessage,omitempty"`
 	AvailableTools                     []string                       `json:"availableTools"`
@@ -3982,6 +4044,7 @@ type createSessionRequest struct {
 	LargeOutput                        *LargeToolOutputConfig         `json:"largeOutput,omitempty"`
 	ToolSearch                         *ToolSearchConfig              `json:"toolSearch,omitempty"`
 	ImageGeneration                    *ImageGenerationConfig         `json:"imageGeneration,omitempty"`
+	ProgrammaticToolCalling            *ProgrammaticToolCallingConfig `json:"programmaticToolCalling,omitempty"`
 	Memory                             *MemoryConfiguration           `json:"memory,omitempty"`
 	Commands                           []wireCommand                  `json:"commands,omitzero"`
 	RequestElicitation                 *bool                          `json:"requestElicitation,omitempty"`
@@ -4032,6 +4095,7 @@ type resumeSessionRequest struct {
 	ReasoningEffort                    string                         `json:"reasoningEffort,omitempty"`
 	ReasoningSummary                   ReasoningSummary               `json:"reasoningSummary,omitempty"`
 	ContextTier                        ContextTier                    `json:"contextTier,omitempty"`
+	ServiceTier                        *ServiceTierOptions            `json:"serviceTier,omitempty"`
 	Tools                              []sdkToolDefinition            `json:"tools,omitzero"`
 	SystemMessage                      *SystemMessageConfig           `json:"systemMessage,omitempty"`
 	AvailableTools                     []string                       `json:"availableTools"`
@@ -4106,6 +4170,7 @@ type resumeSessionRequest struct {
 	LargeOutput                        *LargeToolOutputConfig         `json:"largeOutput,omitempty"`
 	ToolSearch                         *ToolSearchConfig              `json:"toolSearch,omitempty"`
 	ImageGeneration                    *ImageGenerationConfig         `json:"imageGeneration,omitempty"`
+	ProgrammaticToolCalling            *ProgrammaticToolCallingConfig `json:"programmaticToolCalling,omitempty"`
 	Memory                             *MemoryConfiguration           `json:"memory,omitempty"`
 	Commands                           []wireCommand                  `json:"commands,omitzero"`
 	RequestElicitation                 *bool                          `json:"requestElicitation,omitempty"`

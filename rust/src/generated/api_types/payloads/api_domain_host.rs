@@ -17,10 +17,10 @@ pub use session_events::{
     McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource,
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
-    PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
-    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
-    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
+    PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
+    ReasoningSummary, RemediationAction, SensitivityLabel, ServiceTierOptions, SessionLimitsConfig,
+    SessionMode, ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome,
+    UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use super::api_domain_shared::*;
@@ -35,18 +35,247 @@ use crate::types::{RequestId, SessionEvent, SessionId};
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default)]
 pub struct AccountAllUsers {
-    /// Authentication information for this user
-    pub auth_info: AuthInfo,
+    /// Credential-free authentication identity for this user
+    pub auth_info: AuthIdentity,
     /// Opaque identifier accepted by account and model selection APIs
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub selection_id: Option<String>,
     /// Associated token, if available
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
 }
+crate::record_serde::wire_record!(AccountAllUsers { auth_info: "authInfo", selection_id: "selectionId" if is_none, token: "token" if is_none });
+
+/// The runtime's new credential-free authentication state after its signed-in account changed.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AccountAuthChangedNotification {
+    /// New authentication information. Absent when no account is signed in.
+    pub auth_info: Option<AuthIdentity>,
+    /// Opaque credential selector for the signed-in account, as returned by `account.getAllUsers`. Absent when no account is signed in.
+    pub selection_id: Option<String>,
+}
+crate::record_serde::wire_record!(AccountAuthChangedNotification { auth_info: "authInfo" if is_none, selection_id: "selectionId" if is_none });
+
+/// Advance a flow, with a plaintext decision only when requested.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateAdvanceRequest {
+    /// Explicit decision after a plaintext-consent-required result.
+    pub allow_plaintext: Option<bool>,
+    /// Identifier returned by account.authenticate.begin.
+    pub flow_id: String,
+}
+crate::record_serde::wire_record!(AccountAuthenticateAdvanceRequest { allow_plaintext: "allowPlaintext" if is_none, flow_id: "flowId" });
+
+/// Authenticate to github.com.
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateBeginRequestGitHub {
+    /// Account provider to authenticate.
+    pub kind: AccountAuthenticateBeginRequestGitHubKind,
+    /// Authorization method; omitted means web.
+    pub method: Option<AuthenticateMethod>,
+}
+crate::record_serde::wire_record!(AccountAuthenticateBeginRequestGitHub { kind: "kind", method: "method" if is_none });
+
+/// Authenticate to a GitHub Enterprise Cloud host.
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateBeginRequestGitHubEnterpriseCloud {
+    /// GitHub Enterprise Cloud hostname or URL.
+    pub host: String,
+    /// Account provider to authenticate.
+    pub kind: AccountAuthenticateBeginRequestGitHubEnterpriseCloudKind,
+    /// Authorization method; omitted means web.
+    pub method: Option<AuthenticateMethod>,
+}
+crate::record_serde::wire_record!(AccountAuthenticateBeginRequestGitHubEnterpriseCloud { host: "host", kind: "kind", method: "method" if is_none });
+
+/// Establish a Microsoft Entra base identity.
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateBeginRequestEntra {
+    /// Existing Entra account to authenticate, if one was selected.
+    pub account_id: Option<String>,
+    /// When to prompt; omitted means silent then interactive.
+    pub interaction: Option<AuthenticateInteraction>,
+    /// Account provider to authenticate.
+    pub kind: AccountAuthenticateBeginRequestEntraKind,
+}
+crate::record_serde::wire_record!(AccountAuthenticateBeginRequestEntra { account_id: "accountId" if is_none, interaction: "interaction" if is_none, kind: "kind" });
+
+/// Authenticate a GitHub Enterprise Managed User linked to an Entra identity.
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateBeginRequestEntraEmu {
+    /// The saved Entra base account to use.
+    pub base_account_id: String,
+    /// When to prompt; omitted means silent then interactive.
+    pub interaction: Option<AuthenticateInteraction>,
+    /// Account provider to authenticate.
+    pub kind: AccountAuthenticateBeginRequestEntraEmuKind,
+}
+crate::record_serde::wire_record!(AccountAuthenticateBeginRequestEntraEmu { base_account_id: "baseAccountId", interaction: "interaction" if is_none, kind: "kind" });
+
+/// Silently authenticate Microsoft 365 Copilot with a saved Entra identity.
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateBeginRequestMicrosoft365Copilot {
+    /// The saved Entra base account to use.
+    pub base_account_id: String,
+    /// Account provider to authenticate.
+    pub kind: AccountAuthenticateBeginRequestMicrosoft365CopilotKind,
+}
+crate::record_serde::wire_record!(AccountAuthenticateBeginRequestMicrosoft365Copilot {
+    base_account_id: "baseAccountId",
+    kind: "kind"
+});
+
+/// An opaque authentication identifier owned by the SDK connection.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateFlow {
+    /// Identifier returned by account.authenticate.begin.
+    pub flow_id: String,
+}
+crate::record_serde::wire_record!(AccountAuthenticateFlow { flow_id: "flowId" });
+
+/// Open the GitHub authorization URL.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateStepOpenUrl {
+    /// Authentication step variant discriminator.
+    pub kind: AccountAuthenticateStepOpenUrlKind,
+    /// URL to open in a browser.
+    pub url: String,
+}
+crate::record_serde::wire_record!(AccountAuthenticateStepOpenUrl {
+    kind: "kind",
+    url: "url"
+});
+
+/// Show the authorization code and verification URL.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateStepDeviceCode {
+    /// Time until the code expires, in seconds.
+    pub expires_in: i64,
+    /// Minimum polling interval, in seconds.
+    pub interval: i64,
+    /// Authentication step variant discriminator.
+    pub kind: AccountAuthenticateStepDeviceCodeKind,
+    /// Short code the user enters in their browser.
+    pub user_code: String,
+    /// Verification URL for the code.
+    pub verification_uri: String,
+}
+crate::record_serde::wire_record!(AccountAuthenticateStepDeviceCode {
+    expires_in: "expiresIn",
+    interval: "interval",
+    kind: "kind",
+    user_code: "userCode",
+    verification_uri: "verificationUri"
+});
+
+/// Secure storage is unavailable; ask before saving plaintext.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateStepPlaintextConsentRequired {
+    /// Authentication step variant discriminator.
+    pub kind: AccountAuthenticateStepPlaintextConsentRequiredKind,
+}
+crate::record_serde::wire_record!(AccountAuthenticateStepPlaintextConsentRequired { kind: "kind" });
+
+/// The account was saved but was not activated.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateStepCompleted {
+    /// Credential-free metadata for the saved account.
+    pub account: Account,
+    /// Authentication step variant discriminator.
+    pub kind: AccountAuthenticateStepCompletedKind,
+}
+crate::record_serde::wire_record!(AccountAuthenticateStepCompleted {
+    account: "account",
+    kind: "kind"
+});
+
+/// Authentication ended without completing.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateStepFailed {
+    /// Authentication step variant discriminator.
+    pub kind: AccountAuthenticateStepFailedKind,
+    /// Human-readable explanation.
+    pub message: String,
+    /// Machine-readable failure reason.
+    pub reason: AccountAuthenticateFailure,
+}
+crate::record_serde::wire_record!(AccountAuthenticateStepFailed {
+    kind: "kind",
+    message: "message",
+    reason: "reason"
+});
+
+/// Selects the credential an account read uses.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AccountCredentialSessionRequest {
+    /// A session this connection owns. Its account supplies the credential. Omission selects the connection's account.
+    #[doc(hidden)]
+    pub(crate) session_id: Option<SessionId>,
+}
+crate::record_serde::wire_record!(AccountCredentialSessionRequest { session_id: "sessionId" if is_none });
 
 /// The authentication identity whose shared wording should be rendered.
 ///
@@ -85,53 +314,6 @@ crate::record_serde::wire_record!(AccountDescribeAuthInfoResult {
     message: "message"
 });
 
-/// Advances a device authorization flow. A plaintext decision is accepted only after the runtime requests consent.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AccountDeviceCodeLoginAdvanceRequest {
-    /// Explicit storage decision after a needs-plaintext-consent result.
-    pub allow_plaintext: Option<bool>,
-    /// Identifier returned by deviceCodeLogin.begin.
-    pub flow_id: String,
-}
-crate::record_serde::wire_record!(AccountDeviceCodeLoginAdvanceRequest { allow_plaintext: "allowPlaintext" if is_none, flow_id: "flowId" });
-
-/// The GitHub host to authorize through this connection's original account owner.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AccountDeviceCodeLoginBeginRequest {
-    /// GitHub host for device authorization.
-    pub host: String,
-}
-crate::record_serde::wire_record!(AccountDeviceCodeLoginBeginRequest { host: "host" });
-
-/// An opaque device authorization identifier owned by this connection.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AccountDeviceCodeLoginRequest {
-    /// Identifier returned by deviceCodeLogin.begin.
-    pub flow_id: String,
-}
-crate::record_serde::wire_record!(AccountDeviceCodeLoginRequest { flow_id: "flowId" });
-
 /// Current authentication state
 ///
 /// <div class="warning">
@@ -145,7 +327,7 @@ pub struct AccountGetCurrentAuthResult {
     /// Authentication errors from the last auth attempt, if any
     pub auth_errors: Option<Vec<String>>,
     /// Current authentication information, if authenticated
-    pub auth_info: Option<AuthInfo>,
+    pub auth_info: Option<AuthIdentity>,
 }
 crate::record_serde::wire_record!(AccountGetCurrentAuthResult { auth_errors: "authErrors" if is_none, auth_info: "authInfo" if is_none });
 
@@ -217,7 +399,7 @@ pub(crate) struct AccountGetHostUrlResult {
 }
 crate::record_serde::wire_record!(AccountGetHostUrlResult { url: "url" });
 
-/// Optional opaque account selection or compatibility GitHub token used to look up quota.
+/// Account, credential selector, or GitHub token used to look up quota. When omitted, the current account is used.
 ///
 /// <div class="warning">
 ///
@@ -227,12 +409,68 @@ crate::record_serde::wire_record!(AccountGetHostUrlResult { url: "url" });
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct AccountGetQuotaRequest {
-    /// GitHub token accepted for compatibility with existing SDK clients. When provided, resolves this token instead of using the current account.
+    /// GitHub token accepted for compatibility with existing SDK clients. When supported and provided, takes precedence over selectionId.
     pub git_hub_token: Option<String>,
-    /// Opaque account identifier returned by `account.getAllUsers`. When omitted, the current account is used.
+    /// Opaque credential selector returned by account.getAllUsers.
     pub selection_id: Option<String>,
 }
 crate::record_serde::wire_record!(AccountGetQuotaRequest { git_hub_token: "gitHubToken" if is_none, selection_id: "selectionId" if is_none });
+
+/// Extensible [`AccountGetQuotaRequest`], including inputs added after it was published.
+///
+/// Required inputs are [`AccountGetQuotaOptions::new`] arguments; optional inputs have fluent setters.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountGetQuotaOptions {
+    #[serde(flatten)]
+    legacy: AccountGetQuotaRequest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_id: Option<String>,
+}
+
+impl AccountGetQuotaOptions {
+    /// Creates options with the required inputs.
+    pub fn new() -> Self {
+        Self {
+            legacy: AccountGetQuotaRequest {
+                git_hub_token: None,
+                selection_id: None,
+            },
+            account_id: None,
+        }
+    }
+
+    /// GitHub token accepted for compatibility with existing SDK clients. When supported and provided, takes precedence over selectionId.
+    pub fn git_hub_token(mut self, value: impl Into<String>) -> Self {
+        self.legacy.git_hub_token = Some(value.into());
+        self
+    }
+
+    /// Opaque credential selector returned by account.getAllUsers.
+    pub fn selection_id(mut self, value: impl Into<String>) -> Self {
+        self.legacy.selection_id = Some(value.into());
+        self
+    }
+
+    /// Opaque account identifier from account.list. Do not combine with selectionId or gitHubToken.
+    pub fn account_id(mut self, value: impl Into<String>) -> Self {
+        self.account_id = Some(value.into());
+        self
+    }
+}
+
+impl Default for AccountGetQuotaOptions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// Quota usage snapshot for a Copilot quota type, including entitlement, used requests, overage, reset date, and remaining percentage.
 ///
@@ -685,7 +923,7 @@ crate::record_serde::wire_record!(AccountLoginResult {
     stored_in_vault: "storedInVault"
 });
 
-/// User to log out
+/// User to log out. Do not combine accountId with selectionId or authInfo. When both legacy fields are present, selectionId takes precedence.
 ///
 /// <div class="warning">
 ///
@@ -695,14 +933,16 @@ crate::record_serde::wire_record!(AccountLoginResult {
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct AccountLogoutRequest {
-    /// Authentication information for the user to log out
-    pub auth_info: Option<AuthInfo>,
-    /// Opaque account identifier returned by `account.getAllUsers`
+    /// Authentication identity accepted for compatibility with existing SDK clients
+    pub auth_info: Option<AuthIdentity>,
+    /// Opaque credential selector returned by `account.getAllUsers`
     pub selection_id: Option<String>,
 }
 crate::record_serde::wire_record!(AccountLogoutRequest { auth_info: "authInfo" if is_none, selection_id: "selectionId" if is_none });
 
-/// Logout result indicating if more users remain
+/// Extensible [`AccountLogoutRequest`], including inputs added after it was published.
+///
+/// Required inputs are [`AccountLogoutOptions::new`] arguments; optional inputs have fluent setters.
 ///
 /// <div class="warning">
 ///
@@ -710,14 +950,51 @@ crate::record_serde::wire_record!(AccountLogoutRequest { auth_info: "authInfo" i
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AccountLogoutResult {
-    /// Whether other authenticated users remain after logout
-    pub has_more_users: bool,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountLogoutOptions {
+    #[serde(flatten)]
+    legacy: AccountLogoutRequest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_id: Option<String>,
 }
-crate::record_serde::wire_record!(AccountLogoutResult {
-    has_more_users: "hasMoreUsers"
-});
+
+impl AccountLogoutOptions {
+    /// Creates options with the required inputs.
+    pub fn new() -> Self {
+        Self {
+            legacy: AccountLogoutRequest {
+                selection_id: None,
+                auth_info: None,
+            },
+            account_id: None,
+        }
+    }
+
+    /// Opaque credential selector returned by `account.getAllUsers`
+    pub fn selection_id(mut self, value: impl Into<String>) -> Self {
+        self.legacy.selection_id = Some(value.into());
+        self
+    }
+
+    /// Authentication identity accepted for compatibility with existing SDK clients
+    pub fn auth_info(mut self, value: AuthIdentity) -> Self {
+        self.legacy.auth_info = Some(value);
+        self
+    }
+
+    /// Opaque account identifier from account.list. Removes saved accounts even when their credentials are unavailable.
+    pub fn account_id(mut self, value: impl Into<String>) -> Self {
+        self.account_id = Some(value.into());
+        self
+    }
+}
+
+impl Default for AccountLogoutOptions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// Relay endpoints from the original account owner and its captured credential environment.
 ///
@@ -742,76 +1019,6 @@ crate::record_serde::wire_record!(AccountRelayBootstrapConfig {
     token_upgradeable: "tokenUpgradeable"
 });
 
-/// The selected account and its credential-free identity metadata.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AccountsGetActiveResult {
-    /// The selected account, or null when none is active.
-    pub account: Option<Account>,
-    /// Credential-free identity metadata for the active account, including resolved Copilot user information when available.
-    pub auth_info: Option<AuthIdentity>,
-}
-crate::record_serde::wire_record!(AccountsGetActiveResult { account: "account", auth_info: "authInfo" if is_none });
-
-/// Options for listing the canonical account inventory.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AccountsListRequest {
-    /// Whether to discard the cached inventory and re-run credential reads and availability checks for every account before returning the canonical account projection.
-    pub refresh: Option<bool>,
-}
-crate::record_serde::wire_record!(AccountsListRequest { refresh: "refresh" if is_none });
-
-/// Log out a signed-in account.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AccountsLogoutRequest {
-    /// Account id returned by accounts.list, including accounts that are not switchable. When omitted, logs out the active account. Removes runtime-owned credentials; externally owned credentials are not deleted.
-    pub account_id: Option<String>,
-}
-crate::record_serde::wire_record!(AccountsLogoutRequest { account_id: "accountId" if is_none });
-
-/// A GitHub credential to install and persist.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AccountsSetCredentialsRequest {
-    /// GitHub authentication host URL.
-    pub host: String,
-    /// GitHub login/username for the credential.
-    pub login: String,
-    /// GitHub authentication token to install.
-    pub token: String,
-}
-crate::record_serde::wire_record!(AccountsSetCredentialsRequest {
-    host: "host",
-    login: "login",
-    token: "token"
-});
-
 /// Select a signed-in account for this session.
 ///
 /// <div class="warning">
@@ -821,11 +1028,11 @@ crate::record_serde::wire_record!(AccountsSetCredentialsRequest {
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub struct AccountsSwitchActiveRequest {
-    /// Account id returned by accounts.list. The runtime selects the account's credentials.
+pub struct AccountSetActiveRequest {
+    /// Opaque account identifier from account.list. The runtime resolves the credential and checks its eligibility for this session.
     pub account_id: String,
 }
-crate::record_serde::wire_record!(AccountsSwitchActiveRequest {
+crate::record_serde::wire_record!(AccountSetActiveRequest {
     account_id: "accountId"
 });
 
@@ -865,7 +1072,7 @@ pub(crate) struct AccountSubscribeCopilotFreeResult {
 }
 crate::record_serde::wire_record!(AccountSubscribeCopilotFreeResult { kind: "kind", message: "message" if is_none, status: "status" if is_none });
 
-/// Advance an in-flight login flow, optionally fulfilling an input-required step.
+/// Advances a browser reauthorization flow. A plaintext decision is accepted only after the runtime requests consent.
 ///
 /// <div class="warning">
 ///
@@ -874,15 +1081,15 @@ crate::record_serde::wire_record!(AccountSubscribeCopilotFreeResult { kind: "kin
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub struct AuthLoginAdvanceRequest {
-    /// Opaque flow id from begin.
+pub(crate) struct AccountWebReauthorizeAdvanceRequest {
+    /// Explicit storage decision after a needs-plaintext-consent result.
+    pub allow_plaintext: Option<bool>,
+    /// Identifier returned by webReauthorize.begin.
     pub flow_id: String,
-    /// Neutral input fulfilling a preceding input-required step (e.g. a GHEC host); ignored otherwise.
-    pub input: Option<String>,
 }
-crate::record_serde::wire_record!(AuthLoginAdvanceRequest { flow_id: "flowId", input: "input" if is_none });
+crate::record_serde::wire_record!(AccountWebReauthorizeAdvanceRequest { allow_plaintext: "allowPlaintext" if is_none, flow_id: "flowId" });
 
-/// Begin an interactive login flow for a provider kind, optionally reusing a cached base identity or explicitly requesting provider account selection.
+/// The saved GitHub.com OAuth account to reauthorize through this connection's original account owner.
 ///
 /// <div class="warning">
 ///
@@ -891,17 +1098,207 @@ crate::record_serde::wire_record!(AuthLoginAdvanceRequest { flow_id: "flowId", i
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub struct AuthLoginBeginRequest {
-    /// Opaque accountId of a saved base identity returned by accounts.list. Valid only with default mode; consumers must not parse it.
-    pub account_id: Option<String>,
-    /// The provider kind to sign in with.
-    pub kind: LoginProviderKind,
-    /// How to authorize: `web` (default) or `device-code`. Device code is offered for `githubDotCom` and `proxima`; `proxima` still asks for its host through `input-required` first.
-    pub method: Option<AuthLoginMethod>,
-    /// Neutral identity-selection intent. Omitted is equivalent to default.
-    pub mode: Option<AuthLoginMode>,
+pub(crate) struct AccountWebReauthorizeBeginRequest {
+    /// Opaque credential selector returned by account.getAllUsers.
+    pub selection_id: String,
 }
-crate::record_serde::wire_record!(AuthLoginBeginRequest { account_id: "accountId" if is_none, kind: "kind", method: "method" if is_none, mode: "mode" if is_none });
+crate::record_serde::wire_record!(AccountWebReauthorizeBeginRequest {
+    selection_id: "selectionId"
+});
+
+/// An opaque browser reauthorization identifier owned by this connection.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AccountWebReauthorizeRequest {
+    /// Identifier returned by webReauthorize.begin.
+    pub flow_id: String,
+}
+crate::record_serde::wire_record!(AccountWebReauthorizeRequest { flow_id: "flowId" });
+
+/// A credential-free account choice after sign-in.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AuthLoginAccount {
+    /// Opaque identifier supplied to the next login step to select this account.
+    pub account_id: String,
+    /// Host coordinate owned by the selected account's provider.
+    pub host: String,
+    /// Provider kind that owns this account choice.
+    pub kind: AccountKind,
+    /// Human-readable login for the account choice.
+    pub login: String,
+}
+crate::record_serde::wire_record!(AuthLoginAccount {
+    account_id: "accountId",
+    host: "host",
+    kind: "kind",
+    login: "login"
+});
+
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AuthLoginStepOpenUrl {
+    /// Login flow step variant discriminator.
+    pub kind: AuthLoginStepOpenUrlKind,
+    /// Authorize URL the consumer should open in a browser (consumer-driven browser-open).
+    pub url: String,
+}
+crate::record_serde::wire_record!(AuthLoginStepOpenUrl {
+    kind: "kind",
+    url: "url"
+});
+
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AuthLoginStepInputRequired {
+    /// Login flow step variant discriminator.
+    pub kind: AuthLoginStepInputRequiredKind,
+    /// Prompt for the value the provider needs; the consumer supplies it as advance input (e.g. a GitHub Enterprise Cloud host, *.ghe.com).
+    pub prompt: String,
+}
+crate::record_serde::wire_record!(AuthLoginStepInputRequired {
+    kind: "kind",
+    prompt: "prompt"
+});
+
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AuthLoginStepAwaiting {
+    /// Login flow step variant discriminator.
+    pub kind: AuthLoginStepAwaitingKind,
+}
+crate::record_serde::wire_record!(AuthLoginStepAwaiting { kind: "kind" });
+
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AuthLoginStepNeedsInteraction {
+    /// Login flow step variant discriminator.
+    pub kind: AuthLoginStepNeedsInteractionKind,
+}
+crate::record_serde::wire_record!(AuthLoginStepNeedsInteraction { kind: "kind" });
+
+/// Result of an interactive login flow. Pending consent or account selection is not terminal.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AuthLoginResultDto {
+    /// Available accounts when sign-in is awaiting account selection, ordered with Microsoft 365 first.
+    pub accounts: Option<Vec<AuthLoginAccount>>,
+    /// Host that was signed in, when completed.
+    pub host: Option<String>,
+    /// Login that was signed in, when completed.
+    pub login: Option<String>,
+    /// Current disposition of the login, including pending user decisions.
+    pub status: AuthLoginResultStatus,
+}
+crate::record_serde::wire_record!(AuthLoginResultDto { accounts: "accounts" if is_none, host: "host" if is_none, login: "login" if is_none, status: "status" });
+
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AuthLoginStepCompleted {
+    /// Login flow step variant discriminator.
+    pub kind: AuthLoginStepCompletedKind,
+    /// Login result. When status is needs-plaintext-consent or needs-account-selection, advance with the user's decision to continue.
+    pub result: AuthLoginResultDto,
+}
+crate::record_serde::wire_record!(AuthLoginStepCompleted {
+    kind: "kind",
+    result: "result"
+});
+
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AuthLoginStepError {
+    /// Login flow step variant discriminator.
+    pub kind: AuthLoginStepErrorKind,
+    /// Human-readable failure message.
+    pub message: String,
+}
+crate::record_serde::wire_record!(AuthLoginStepError {
+    kind: "kind",
+    message: "message"
+});
+
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AuthLoginStepDeviceCode {
+    /// Seconds until the one-time code expires, measured from when this step was produced. Consumers can show a countdown or pick their own timeout instead of blocking until the provider rejects the code.
+    pub expires_in: i64,
+    /// Minimum seconds between authorization polls required by the provider. The runtime performs the polling itself for the duration of the single `advance` call, so this is informational (for example to drive a progress indicator); repeating `advance` is rejected as already advancing.
+    pub interval: i64,
+    /// Login flow step variant discriminator.
+    pub kind: AuthLoginStepDeviceCodeKind,
+    /// One-time code the user enters at the verification URI.
+    pub user_code: String,
+    /// Page where the user enters the one-time code (consumer-driven browser-open).
+    pub verification_uri: String,
+}
+crate::record_serde::wire_record!(AuthLoginStepDeviceCode {
+    expires_in: "expiresIn",
+    interval: "interval",
+    kind: "kind",
+    user_code: "userCode",
+    verification_uri: "verificationUri"
+});
 
 /// A started login flow: its opaque id and first step.
 ///
@@ -920,7 +1317,7 @@ pub struct AuthLoginBegun {
     pub step: AuthLoginStep,
 }
 
-/// Cancel an in-flight login flow.
+/// An authentication provider offered for interactive login.
 ///
 /// <div class="warning">
 ///
@@ -929,11 +1326,19 @@ pub struct AuthLoginBegun {
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
-pub struct AuthLoginCancelRequest {
-    /// Opaque flow id from begin.
-    pub flow_id: String,
+pub struct AuthProviderDescriptor {
+    /// Whether this transport currently supports signing in with this provider.
+    pub available: bool,
+    /// The authentication provider kind.
+    pub kind: LoginProviderKind,
+    /// Human-readable menu label, owned by the runtime so every consumer renders identical text.
+    pub label: String,
 }
-crate::record_serde::wire_record!(AuthLoginCancelRequest { flow_id: "flowId" });
+crate::record_serde::wire_record!(AuthProviderDescriptor {
+    available: "available",
+    kind: "kind",
+    label: "label"
+});
 
 /// Runtime-to-owner cancellation request for a client-owned task.
 ///
@@ -2146,6 +2551,8 @@ pub(crate) struct GitHubReleaseDownloadAssetRequest {
     pub asset_url: String,
     /// The credential the download runs under, carried opaquely because its shape is the host's own and the runtime only resolves a token from it. No credential travels: this selects one the runtime already holds. Omitted when the caller has no credential, which still succeeds against the public release repository at a lower rate limit.
     pub auth_info: Option<serde_json::Value>,
+    /// True runs the download under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo and snapshotRequestId. If the account cannot be captured, for example after a rejected login or revocation, the download continues anonymously. Omission preserves ordinary downloads.
+    pub connection_account: Option<bool>,
     /// Expected SHA-256 of the asset: 64 hex digits in either case, or the release asset's `digest` value as is (`sha256:` and the hex digits). When given and the downloaded bytes differ, the file is removed and the result is `digest-mismatch`.
     pub expected_sha256: Option<String>,
     /// Request id from `gitHubRelease.allocateRequestId`. An id that was never registered, or one already used, is refused rather than silently running uncancellable.
@@ -2153,7 +2560,7 @@ pub(crate) struct GitHubReleaseDownloadAssetRequest {
     /// Snapshot request id from this connection. The download retains that snapshot's original credential source instead of authInfo. Missing, foreign, canceled, or revoked references fail without fallback. Omission preserves ordinary downloads. The download still uses its own requestId for progress and cancellation.
     pub snapshot_request_id: Option<i64>,
 }
-crate::record_serde::wire_record!(GitHubReleaseDownloadAssetRequest { asset_url: "assetUrl", auth_info: "authInfo" if is_none, expected_sha256: "expectedSha256" if is_none, request_id: "requestId", snapshot_request_id: "snapshotRequestId" if is_none });
+crate::record_serde::wire_record!(GitHubReleaseDownloadAssetRequest { asset_url: "assetUrl", auth_info: "authInfo" if is_none, connection_account: "connectionAccount" if is_none, expected_sha256: "expectedSha256" if is_none, request_id: "requestId", snapshot_request_id: "snapshotRequestId" if is_none });
 
 /// Outcome of an asset download. Each field is present only for the kinds its description names.
 ///
@@ -2229,6 +2636,8 @@ crate::record_serde::wire_record!(GitHubReleaseDownloadProgressResult { received
 pub(crate) struct GitHubReleaseLookupRequest {
     /// The credential the lookup runs under, carried opaquely because its shape is the host's own and the runtime only resolves a token and a GitHub host from it. No credential travels: this selects one the runtime already holds. Omitted when the caller has no credential, which still succeeds against the public release repository at a lower rate limit.
     pub auth_info: Option<serde_json::Value>,
+    /// True runs the lookup under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo. If the account cannot be captured, for example after a rejected login or revocation, the lookup uses the standard environment token, else no credential. Omission preserves ordinary lookups.
+    pub connection_account: Option<bool>,
     /// Which release to look up.
     #[doc(hidden)]
     pub(crate) query: GitHubReleaseQuery,
@@ -2237,7 +2646,7 @@ pub(crate) struct GitHubReleaseLookupRequest {
     /// The tag to look up. Required by the `tag` query and ignored by the others.
     pub value: Option<String>,
 }
-crate::record_serde::wire_record!(GitHubReleaseLookupRequest { auth_info: "authInfo" if is_none, query: "query", request_id: "requestId", value: "value" if is_none });
+crate::record_serde::wire_record!(GitHubReleaseLookupRequest { auth_info: "authInfo" if is_none, connection_account: "connectionAccount" if is_none, query: "query", request_id: "requestId", value: "value" if is_none });
 
 /// Outcome of a release lookup. `releaseJson` is present only for `found`, and `message` only for the kinds that carry an explanation.
 ///
@@ -4986,6 +5395,21 @@ crate::record_serde::wire_record!(AccountGetRelayBootstrapConfigResult {
     token_upgradeable: "tokenUpgradeable"
 });
 
+/// An opaque authentication identifier owned by the SDK connection.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct AccountAuthenticateBeginResult {
+    /// Identifier returned by account.authenticate.begin.
+    pub flow_id: String,
+}
+crate::record_serde::wire_record!(AccountAuthenticateBeginResult { flow_id: "flowId" });
+
 /// A started login flow: its opaque id and first step.
 ///
 /// <div class="warning">
@@ -4996,7 +5420,7 @@ crate::record_serde::wire_record!(AccountGetRelayBootstrapConfigResult {
 /// </div>
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AccountDeviceCodeLoginBeginResult {
+pub struct AccountWebReauthorizeBeginResult {
     /// Opaque flow id used to advance or cancel this login.
     pub flow_id: String,
     /// The first step of the flow.
@@ -5534,7 +5958,7 @@ pub(crate) struct RemoteCheckSendAdmissionResult {
 }
 crate::record_serde::wire_record!(RemoteCheckSendAdmissionResult { allowed: "allowed" });
 
-/// Known accounts, including saved accounts when automatic authentication is disabled; empty when no accounts are known.
+/// The selected account, or null when none is active.
 ///
 /// <div class="warning">
 ///
@@ -5542,7 +5966,17 @@ crate::record_serde::wire_record!(RemoteCheckSendAdmissionResult { allowed: "all
 /// and may change or be removed in future SDK or CLI releases.
 ///
 /// </div>
-pub type AccountsList = Vec<Account>;
+pub type AccountGetActiveResult = Option<Account>;
+
+/// Known shared accounts, one entry per canonical account identifier.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub type AccountList = Vec<Account>;
 
 /// Authentication providers offered for interactive login.
 ///
@@ -5574,6 +6008,16 @@ pub type AuthValidationErrors = Vec<AuthValidationError>;
 /// </div>
 pub type ClientMetadata = HashMap<String, String>;
 
+/// The resolved credential-owner state, or null when no account is available.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type AccountResolveCurrentStateResult = Option<SessionAuthState>;
+
 /// List of all authenticated users
 ///
 /// <div class="warning">
@@ -5583,6 +6027,26 @@ pub type ClientMetadata = HashMap<String, String>;
 ///
 /// </div>
 pub type AccountGetAllUsersResult = Vec<AccountAllUsers>;
+
+/// Known shared accounts, one entry per canonical account identifier.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub type AccountListResult = Vec<Account>;
+
+/// Authentication providers offered for interactive login.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub type AccountAuthProviderListResult = Vec<AuthProviderDescriptor>;
 
 /// Whether an active Copilot-managed identity was signed out.
 ///
@@ -5603,6 +6067,381 @@ pub type AccountLogoutCurrentResult = bool;
 ///
 /// </div>
 pub type AccountGetGitHubApiUrlIfAuthenticatedResult = Option<String>;
+
+/// Account provider to authenticate.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateBeginRequestGitHubKind {
+    #[serde(rename = "gitHub")]
+    #[default]
+    GitHub,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateBeginRequestGitHubKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateBeginRequestGitHubKind",
+            &["gitHub"],
+            None,
+        )?;
+        Ok(Self::GitHub)
+    }
+}
+
+/// How to authorize a GitHub account; defaults to web.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AuthenticateMethod {
+    /// Browser authorization with a loopback callback.
+    #[serde(rename = "web")]
+    Web,
+    /// Authorize a code at the GitHub device verification URL.
+    #[serde(rename = "device-code")]
+    DeviceCode,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for AuthenticateMethod {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AuthenticateMethod",
+            &["web", "device-code", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Web,
+            1 => Self::DeviceCode,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Account provider to authenticate.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateBeginRequestGitHubEnterpriseCloudKind {
+    #[serde(rename = "gitHubEnterpriseCloud")]
+    #[default]
+    GitHubEnterpriseCloud,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateBeginRequestGitHubEnterpriseCloudKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateBeginRequestGitHubEnterpriseCloudKind",
+            &["gitHubEnterpriseCloud"],
+            None,
+        )?;
+        Ok(Self::GitHubEnterpriseCloud)
+    }
+}
+
+/// When Microsoft authentication can interact with the user; defaults to silentThenInteractive.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AuthenticateInteraction {
+    /// Do not prompt the user.
+    #[serde(rename = "silentOnly")]
+    SilentOnly,
+    /// Use a cached credential if possible, otherwise prompt.
+    #[serde(rename = "silentThenInteractive")]
+    SilentThenInteractive,
+    /// Prompt even if the credential is available silently.
+    #[serde(rename = "forceInteractive")]
+    ForceInteractive,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for AuthenticateInteraction {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AuthenticateInteraction",
+            &[
+                "silentOnly",
+                "silentThenInteractive",
+                "forceInteractive",
+                "Unknown",
+            ],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::SilentOnly,
+            1 => Self::SilentThenInteractive,
+            2 => Self::ForceInteractive,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Account provider to authenticate.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateBeginRequestEntraKind {
+    #[serde(rename = "entra")]
+    #[default]
+    Entra,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateBeginRequestEntraKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateBeginRequestEntraKind",
+            &["entra"],
+            None,
+        )?;
+        Ok(Self::Entra)
+    }
+}
+
+/// Account provider to authenticate.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateBeginRequestEntraEmuKind {
+    #[serde(rename = "entraEmu")]
+    #[default]
+    EntraEmu,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateBeginRequestEntraEmuKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateBeginRequestEntraEmuKind",
+            &["entraEmu"],
+            None,
+        )?;
+        Ok(Self::EntraEmu)
+    }
+}
+
+/// Account provider to authenticate.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateBeginRequestMicrosoft365CopilotKind {
+    #[serde(rename = "microsoft365Copilot")]
+    #[default]
+    Microsoft365Copilot,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateBeginRequestMicrosoft365CopilotKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateBeginRequestMicrosoft365CopilotKind",
+            &["microsoft365Copilot"],
+            None,
+        )?;
+        Ok(Self::Microsoft365Copilot)
+    }
+}
+
+/// Provider and optional identity for a connection-owned authentication flow.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AccountAuthenticateBeginRequest {
+    GitHub(AccountAuthenticateBeginRequestGitHub),
+    GitHubEnterpriseCloud(AccountAuthenticateBeginRequestGitHubEnterpriseCloud),
+    Entra(AccountAuthenticateBeginRequestEntra),
+    EntraEmu(AccountAuthenticateBeginRequestEntraEmu),
+    Microsoft365Copilot(AccountAuthenticateBeginRequestMicrosoft365Copilot),
+}
+
+/// The terminal authentication failure reason.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateFailure {
+    /// The provider needs user interaction.
+    #[serde(rename = "interaction-required")]
+    InteractionRequired,
+    /// The user or calling connection cancelled authentication.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    /// The user declined plaintext credential storage.
+    #[serde(rename = "storage-declined")]
+    StorageDeclined,
+    /// Tenant policy denies this provider.
+    #[serde(rename = "tenant-denied")]
+    TenantDenied,
+    /// GitHub could not verify the account due to a temporary failure.
+    #[serde(rename = "github-verification-unavailable")]
+    GitHubVerificationUnavailable,
+    /// The requested account or provider is unavailable.
+    #[serde(rename = "unavailable")]
+    Unavailable,
+    /// Authentication failed for another reason.
+    #[serde(rename = "other")]
+    Other,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateFailure {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateFailure",
+            &[
+                "interaction-required",
+                "cancelled",
+                "storage-declined",
+                "tenant-denied",
+                "github-verification-unavailable",
+                "unavailable",
+                "other",
+                "Unknown",
+            ],
+            Some(7),
+        )?;
+        Ok(match index {
+            0 => Self::InteractionRequired,
+            1 => Self::Cancelled,
+            2 => Self::StorageDeclined,
+            3 => Self::TenantDenied,
+            4 => Self::GitHubVerificationUnavailable,
+            5 => Self::Unavailable,
+            6 => Self::Other,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Authentication step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateStepOpenUrlKind {
+    #[serde(rename = "open-url")]
+    #[default]
+    OpenUrl,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateStepOpenUrlKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateStepOpenUrlKind",
+            &["open-url"],
+            None,
+        )?;
+        Ok(Self::OpenUrl)
+    }
+}
+
+/// Authentication step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateStepDeviceCodeKind {
+    #[serde(rename = "device-code")]
+    #[default]
+    DeviceCode,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateStepDeviceCodeKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateStepDeviceCodeKind",
+            &["device-code"],
+            None,
+        )?;
+        Ok(Self::DeviceCode)
+    }
+}
+
+/// Authentication step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateStepPlaintextConsentRequiredKind {
+    #[serde(rename = "plaintext-consent-required")]
+    #[default]
+    PlaintextConsentRequired,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateStepPlaintextConsentRequiredKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateStepPlaintextConsentRequiredKind",
+            &["plaintext-consent-required"],
+            None,
+        )?;
+        Ok(Self::PlaintextConsentRequired)
+    }
+}
+
+/// Authentication step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateStepCompletedKind {
+    #[serde(rename = "completed")]
+    #[default]
+    Completed,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateStepCompletedKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateStepCompletedKind",
+            &["completed"],
+            None,
+        )?;
+        Ok(Self::Completed)
+    }
+}
+
+/// Authentication step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AccountAuthenticateStepFailedKind {
+    #[serde(rename = "failed")]
+    #[default]
+    Failed,
+}
+impl<'de> Deserialize<'de> for AccountAuthenticateStepFailedKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AccountAuthenticateStepFailedKind",
+            &["failed"],
+            None,
+        )?;
+        Ok(Self::Failed)
+    }
+}
+
+/// The next action or terminal result of a connection-owned authentication flow.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AccountAuthenticateStep {
+    OpenUrl(AccountAuthenticateStepOpenUrl),
+    DeviceCode(AccountAuthenticateStepDeviceCode),
+    PlaintextConsentRequired(AccountAuthenticateStepPlaintextConsentRequired),
+    Completed(AccountAuthenticateStepCompleted),
+    Failed(AccountAuthenticateStepFailed),
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) enum AccountLoginProcessRequestOpenOperation {
@@ -5953,7 +6792,102 @@ pub(crate) enum AccountLoginProcessResult {
     Done(AccountLoginProcessResultDone),
 }
 
-/// How an interactive GitHub login is authorized.
+/// Login flow step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AuthLoginStepOpenUrlKind {
+    #[serde(rename = "open-url")]
+    #[default]
+    OpenUrl,
+}
+impl<'de> Deserialize<'de> for AuthLoginStepOpenUrlKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AuthLoginStepOpenUrlKind",
+            &["open-url"],
+            None,
+        )?;
+        Ok(Self::OpenUrl)
+    }
+}
+
+/// Login flow step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AuthLoginStepInputRequiredKind {
+    #[serde(rename = "input-required")]
+    #[default]
+    InputRequired,
+}
+impl<'de> Deserialize<'de> for AuthLoginStepInputRequiredKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AuthLoginStepInputRequiredKind",
+            &["input-required"],
+            None,
+        )?;
+        Ok(Self::InputRequired)
+    }
+}
+
+/// Login flow step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AuthLoginStepAwaitingKind {
+    #[serde(rename = "awaiting")]
+    #[default]
+    Awaiting,
+}
+impl<'de> Deserialize<'de> for AuthLoginStepAwaitingKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AuthLoginStepAwaitingKind",
+            &["awaiting"],
+            None,
+        )?;
+        Ok(Self::Awaiting)
+    }
+}
+
+/// Login flow step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AuthLoginStepNeedsInteractionKind {
+    #[serde(rename = "needs-interaction")]
+    #[default]
+    NeedsInteraction,
+}
+impl<'de> Deserialize<'de> for AuthLoginStepNeedsInteractionKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AuthLoginStepNeedsInteractionKind",
+            &["needs-interaction"],
+            None,
+        )?;
+        Ok(Self::NeedsInteraction)
+    }
+}
+
+/// Login flow step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AuthLoginStepCompletedKind {
+    #[serde(rename = "completed")]
+    #[default]
+    Completed,
+}
+impl<'de> Deserialize<'de> for AuthLoginStepCompletedKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AuthLoginStepCompletedKind",
+            &["completed"],
+            None,
+        )?;
+        Ok(Self::Completed)
+    }
+}
+
+/// Disposition of a login attempt, including pending user decisions.
 ///
 /// <div class="warning">
 ///
@@ -5962,35 +6896,107 @@ pub(crate) enum AccountLoginProcessResult {
 ///
 /// </div>
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginMethod {
-    /// Browser authorization with a loopback callback; the flow surfaces an `open-url` step.
-    #[serde(rename = "web")]
-    Web,
-    /// OAuth device authorization; the flow surfaces a `device-code` step with a one-time code, for terminals whose browser cannot reach a loopback callback.
-    #[serde(rename = "device-code")]
-    DeviceCode,
+pub enum AuthLoginResultStatus {
+    /// The credential was persisted and the selected account is signed in.
+    #[serde(rename = "completed")]
+    Completed,
+    /// Persistence needs explicit consent to store the token in plaintext.
+    #[serde(rename = "needs-plaintext-consent")]
+    NeedsPlaintextConsent,
+    /// Credentials are saved; select an account using a returned accountId as advance input to complete sign-in.
+    #[serde(rename = "needs-account-selection")]
+    NeedsAccountSelection,
+    /// The user declined plaintext persistence.
+    #[serde(rename = "declined")]
+    Declined,
     /// Unknown variant for forward compatibility.
     #[default]
     #[serde(other)]
     Unknown,
 }
-impl<'de> Deserialize<'de> for AuthLoginMethod {
+impl<'de> Deserialize<'de> for AuthLoginResultStatus {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let index = crate::enum_serde::deserialize_variant(
             deserializer,
-            "AuthLoginMethod",
-            &["web", "device-code", "Unknown"],
-            Some(2),
+            "AuthLoginResultStatus",
+            &[
+                "completed",
+                "needs-plaintext-consent",
+                "needs-account-selection",
+                "declined",
+                "Unknown",
+            ],
+            Some(4),
         )?;
         Ok(match index {
-            0 => Self::Web,
-            1 => Self::DeviceCode,
+            0 => Self::Completed,
+            1 => Self::NeedsPlaintextConsent,
+            2 => Self::NeedsAccountSelection,
+            3 => Self::Declined,
             _ => Self::Unknown,
         })
     }
 }
 
-/// How an interactive provider login should choose its base identity.
+/// Login flow step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AuthLoginStepErrorKind {
+    #[serde(rename = "error")]
+    #[default]
+    Error,
+}
+impl<'de> Deserialize<'de> for AuthLoginStepErrorKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AuthLoginStepErrorKind",
+            &["error"],
+            None,
+        )?;
+        Ok(Self::Error)
+    }
+}
+
+/// Login flow step variant discriminator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum AuthLoginStepDeviceCodeKind {
+    #[serde(rename = "device-code")]
+    #[default]
+    DeviceCode,
+}
+impl<'de> Deserialize<'de> for AuthLoginStepDeviceCodeKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "AuthLoginStepDeviceCodeKind",
+            &["device-code"],
+            None,
+        )?;
+        Ok(Self::DeviceCode)
+    }
+}
+
+/// One step in an interactive login flow. The consumer acts on the step and calls advance to proceed. Browser-open is encoded as two distinct steps by design: `open-url` is CONSUMER-driven (the provider surfaces the authorize URL and the consumer opens it — github.com/GHEC web), while `needs-interaction` is PROVIDER-driven (the provider opens the browser or broker UI itself and does not surface a URL — Entra). A device-code flow surfaces its one-time code as `device-code`; the consumer shows the code, may open the verification URI, and calls advance, which resolves once the user has authorized the device.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AuthLoginStep {
+    OpenUrl(AuthLoginStepOpenUrl),
+    InputRequired(AuthLoginStepInputRequired),
+    Awaiting(AuthLoginStepAwaiting),
+    NeedsInteraction(AuthLoginStepNeedsInteraction),
+    Completed(AuthLoginStepCompleted),
+    Error(AuthLoginStepError),
+    DeviceCode(AuthLoginStepDeviceCode),
+}
+
+/// A provider a consumer may interactively sign in with.
 ///
 /// <div class="warning">
 ///
@@ -5999,29 +7005,33 @@ impl<'de> Deserialize<'de> for AuthLoginMethod {
 ///
 /// </div>
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginMode {
-    /// Use normal provider behavior, optionally pinned to accountId.
-    #[serde(rename = "default")]
-    Default,
-    /// Explicitly ask the provider to present its account-selection UI instead of serving from a retained identity.
-    #[serde(rename = "selectAccount")]
-    SelectAccount,
+pub enum LoginProviderKind {
+    /// OAuth github.com sign-in, in the browser (web loopback + PKCE) or by device code — see the login method.
+    #[serde(rename = "gitHub")]
+    GitHub,
+    /// A GitHub Enterprise Cloud account on a non-github.com host, e.g. *.ghe.com; the host is supplied interactively through the input-required step.
+    #[serde(rename = "gitHubEnterpriseCloud")]
+    GitHubEnterpriseCloud,
+    /// Microsoft Entra sign-in that derives service accounts from a base identity.
+    #[serde(rename = "entra")]
+    Entra,
     /// Unknown variant for forward compatibility.
     #[default]
     #[serde(other)]
     Unknown,
 }
-impl<'de> Deserialize<'de> for AuthLoginMode {
+impl<'de> Deserialize<'de> for LoginProviderKind {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let index = crate::enum_serde::deserialize_variant(
             deserializer,
-            "AuthLoginMode",
-            &["default", "selectAccount", "Unknown"],
-            Some(2),
+            "LoginProviderKind",
+            &["gitHub", "gitHubEnterpriseCloud", "entra", "Unknown"],
+            Some(3),
         )?;
         Ok(match index {
-            0 => Self::Default,
-            1 => Self::SelectAccount,
+            0 => Self::GitHub,
+            1 => Self::GitHubEnterpriseCloud,
+            2 => Self::Entra,
             _ => Self::Unknown,
         })
     }
@@ -6404,6 +7414,9 @@ pub(crate) enum GitHubSecretGistUseCase {
     /// Export debug logs under the existing debug account policy.
     #[serde(rename = "debug")]
     Debug,
+    /// Export a prompt-mode session transcript and report upload errors without a share prefix.
+    #[serde(rename = "export")]
+    Export,
     /// Unknown variant for forward compatibility.
     #[default]
     #[serde(other)]
@@ -6414,13 +7427,14 @@ impl<'de> Deserialize<'de> for GitHubSecretGistUseCase {
         let index = crate::enum_serde::deserialize_variant(
             deserializer,
             "GitHubSecretGistUseCase",
-            &["session", "research", "debug", "Unknown"],
-            Some(3),
+            &["session", "research", "debug", "export", "Unknown"],
+            Some(4),
         )?;
         Ok(match index {
             0 => Self::Session,
             1 => Self::Research,
             2 => Self::Debug,
+            3 => Self::Export,
             _ => Self::Unknown,
         })
     }

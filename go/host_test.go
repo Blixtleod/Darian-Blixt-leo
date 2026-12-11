@@ -510,6 +510,80 @@ func TestAhpFactoriesPreserveSettingsAndReleaseExactOriginal(t *testing.T) {
 	}
 }
 
+func TestAhpFactoriesPreserveAppliedBuiltinSkills(t *testing.T) {
+	for _, mode := range []ClientMode{ModeCodingAgent, ModeEmpty} {
+		for _, resume := range []bool{false, true} {
+			for _, skills := range [][]string{{}, {"code-review"}} {
+				for _, mutation := range []string{"preserve", "change", "omit"} {
+					t.Run(fmt.Sprintf("mode=%s/resume=%t/skills=%v/%s", mode, resume, skills, mutation), func(t *testing.T) {
+						client, server, _ := ahpFixture(t)
+						client.options.Mode = mode
+						updates := make(chan map[string]any, 1)
+						server.SetRequestHandler("session.options.update", func(data json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
+							var patch map[string]any
+							if err := json.Unmarshal(data, &patch); err != nil {
+								t.Error(err)
+							}
+							updates <- patch
+							return []byte(`{}`), nil
+						})
+						configure := func() []string {
+							if mutation == "change" {
+								return []string{"different-skill"}
+							}
+							if mutation == "omit" {
+								return nil
+							}
+							return skills
+						}
+						host, err := client.StartAhpHost(t.Context(), &AhpHostOptions{
+							Authentication: AhpHostAuthentication{Mode: "github"},
+							LocalServer:    &rpc.HostLocalServerOptions{},
+							CreateSession: func(ctx context.Context, request AhpSessionCreateRequest) (*Session, error) {
+								request.Config.Skills.IncludedBuiltinSkills = configure()
+								return client.CreateSession(ctx, request.Config)
+							},
+							ResumeSession: func(ctx context.Context, request AhpSessionResumeRequest) (*Session, error) {
+								request.Config.Skills.IncludedBuiltinSkills = configure()
+								return client.ResumeSession(ctx, request.SessionID, request.Config)
+							},
+						})
+						if err != nil {
+							t.Fatal(err)
+						}
+						_, err = server.Request(t.Context(), "host.materializeSession", &rpc.HostSessionCreateCallback{
+							Authentication: rpc.HostSessionAuthenticationGitHub{Identity: "123"},
+							HostID:         host.HostID, HandoffID: "skills", Resume: Bool(resume),
+							Config: map[string]any{"sessionId": "skills", "includedBuiltinSkills": skills, "availableTools": []string{}},
+						})
+						if mutation == "preserve" || (mutation == "omit" && mode == ModeEmpty && len(skills) == 0) {
+							if err != nil {
+								t.Fatal(err)
+							}
+							patch := awaitAhpTest(t, updates)
+							group, ok := patch["skills"].(map[string]any)
+							if !ok {
+								t.Fatalf("missing skills options: %#v", patch)
+							}
+							actual, ok := group["includedBuiltinSkills"].([]any)
+							if !ok || len(actual) != len(skills) {
+								t.Fatalf("wrong applied allowlist: %#v", patch)
+							}
+							for i, skill := range skills {
+								if actual[i] != skill {
+									t.Fatalf("wrong applied allowlist: %#v", patch)
+								}
+							}
+						} else if err == nil || !strings.Contains(err.Error(), "preserve") {
+							t.Fatalf("expected configuration preservation error, got %v", err)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
 func TestAhpRejectsChangedBooleanSettings(t *testing.T) {
 	for _, setting := range []string{"streaming", "enableMcpApps", "suppressResumeEvent"} {
 		for _, expected := range []bool{false, true} {

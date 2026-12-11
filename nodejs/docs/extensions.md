@@ -128,6 +128,34 @@ const session = await joinSession({
 
 The `session` object provides methods for sending messages, logging to the timeline, listening to events, and accessing the RPC API. See the `.d.ts` files in the SDK package for full type information.
 
+### Canvas callbacks and `ctx.session`
+
+Canvas `open`, `onClose`, and action `handler` callbacks receive `ctx.session` — the live `CopilotSession` handle for the current connection (matching `createSessionFsProvider(session)` and `WorkflowContext.session`) — along with top-level `ctx.workingDirectory`:
+
+```js
+import { joinSession, createCanvas } from "@microsoft/copilot-sdk/extension";
+
+await joinSession({
+    canvases: {
+        definitions: [
+            createCanvas({
+                id: "timeline",
+                displayName: "Timeline",
+                description: "Show session events",
+                open: async ({ instanceId, session, workingDirectory }) => {
+                    const unsubscribe = session.on((event) => {
+                        /* stream events to the canvas */
+                    });
+                    return { title: "Timeline", url: `http://127.0.0.1:8080/${instanceId}` };
+                },
+            }),
+        ],
+    },
+});
+```
+
+Prefer `ctx.session` over capturing a module-level `const session = await joinSession(...)` variable: `ctx.session` is always populated during retained-canvas rehydration and reconnects. In Node.js, `ctx.session` is a `Proxy` over the underlying `CopilotSession` that also serves the deprecated `ctx.session?.workingDirectory` property for backwards compatibility, so `ctx.session` may not be `===` to the reference returned by `joinSession()`; compare `ctx.session.sessionId` for identity and prefer `ctx.workingDirectory` for the session's working directory.
+
 ## Selecting sources from an SDK host
 
 Session creation and owning resume accept `extensionSources` (`extension_sources` in Python and Rust).

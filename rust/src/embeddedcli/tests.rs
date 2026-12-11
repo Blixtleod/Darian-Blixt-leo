@@ -602,21 +602,11 @@ fn corrupt_or_unmarked_install_is_rejected() {
         &marker,
         bytes.len() as u64
     ));
-}
 
-#[test]
-fn invalid_image_header_is_rejected() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let final_path = dir.path().join("copilot-bin");
-    let marker = marker_path(dir.path());
-
-    // Right size, has a marker, but the bytes are not a valid image.
-    let garbage = vec![0u8; 4096];
-    fs::write(&final_path, &garbage).expect("write garbage");
-    write_marker(&marker, garbage.len() as u64).expect("marker");
-
+    // Full size with a matching marker, but not a valid executable image.
+    fs::write(&final_path, vec![0u8; bytes.len()]).expect("write garbage");
     assert!(
-        !existing_install_is_valid(&final_path, &marker, garbage.len() as u64),
+        !existing_install_is_valid(&final_path, &marker, bytes.len() as u64),
         "a non-executable image must be rejected even with a matching marker"
     );
 }

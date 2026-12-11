@@ -607,6 +607,7 @@ async fn recovered_client(dir: &Path, tcp: bool) -> crate::Client {
         }));
     });
     let script = node_fixture::shutdown_script(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+    let trace = dir.join("startup-trace.jsonl");
     let mut process = SpawnedProcessOptions::new()
         .with_program(crate::CliProgram::Path("node".into()))
         .with_args([
@@ -614,6 +615,8 @@ async fn recovered_client(dir: &Path, tcp: bool) -> crate::Client {
             dir.join("cleanup.jsonl").into_os_string(),
             "force".into(),
             dir.join("child.pid").into_os_string(),
+            "--fixture-trace".into(),
+            trace.clone().into_os_string(),
         ])
         .with_working_directory(dir)
         .with_owned(|owned| owned.with_base_directory(dir.join("state")));
@@ -633,7 +636,7 @@ async fn recovered_client(dir: &Path, tcp: bool) -> crate::Client {
         .with_runtime(runtime);
     let mut starting = std::pin::pin!(crate::Client::start(options));
     let client = tokio::time::timeout(
-        Duration::from_secs(10),
+        crate::test_support::default_test_timeout(),
         std::future::poll_fn(|cx| {
             // Restore on every Pending/Ready: never retain impersonation over an
             // async suspension, or change the process-wide token.
@@ -642,8 +645,18 @@ async fn recovered_client(dir: &Path, tcp: bool) -> crate::Client {
         }),
     )
     .await
-    .expect("bound fixture handshake")
-    .expect("Client::start must recover");
+    .unwrap_or_else(|error| {
+        panic!(
+            "fixture startup exceeded SDK hang watchdog (tcp={tcp}): {error}; trace: {:?}",
+            std::fs::read_to_string(&trace)
+        )
+    })
+    .unwrap_or_else(|error| {
+        panic!(
+            "Client::start must recover (tcp={tcp}): {error}; trace: {:?}",
+            std::fs::read_to_string(&trace)
+        )
+    });
     assert_exited(
         original
             .lock()

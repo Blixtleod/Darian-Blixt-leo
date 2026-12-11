@@ -14,7 +14,7 @@ import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
- * Identifies the target session.
+ * Options for suspending a session.
  *
  * @apiNote This method is experimental and may change in a future version.
  * @since 1.0.0
@@ -25,7 +25,9 @@ import javax.annotation.processing.Generated;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SessionSuspendParams(
     /** Target session identifier */
-    @JsonProperty("sessionId") String sessionId
+    @JsonProperty("sessionId") String sessionId,
+    /** When true, pending permission requests stay pending instead of being recorded as cancelled, so a later resume can surface them again. Defaults to false. */
+    @JsonProperty("preservePendingPermissions") Boolean preservePendingPermissions
 ) {
 
     /**
@@ -39,15 +41,18 @@ public record SessionSuspendParams(
      * @return a new builder
      * @since 2.0.0
      */
+    @com.microsoft.copilot.CopilotExperimental
     public static Builder builder() { return new Builder(); }
 
     /**
      * Named construction for this record.
      * @since 2.0.0
      */
+    @com.microsoft.copilot.CopilotExperimental
     public static final class Builder {
         private Builder() {}
         private String sessionId;
+        private Boolean preservePendingPermissions;
 
         /**
          * Sets the {@code sessionId} property.
@@ -55,8 +60,21 @@ public record SessionSuspendParams(
          * @return this builder
          * @since 2.0.0
          */
+        @com.microsoft.copilot.CopilotExperimental
         public Builder sessionId(String value) {
             this.sessionId = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code preservePendingPermissions} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder preservePendingPermissions(Boolean value) {
+            this.preservePendingPermissions = value;
             return this;
         }
 
@@ -67,7 +85,7 @@ public record SessionSuspendParams(
          * @since 2.0.0
          */
         public SessionSuspendParams build() {
-            return new SessionSuspendParams(sessionId);
+            return new SessionSuspendParams(sessionId, preservePendingPermissions);
         }
     }
 }

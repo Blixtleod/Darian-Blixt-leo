@@ -24,7 +24,7 @@ import javax.annotation.processing.Generated;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @javax.annotation.processing.Generated("copilot-sdk-codegen")
-public final class AuthLoginStepDeviceCode extends AuthLoginStep {
+final class AuthLoginStepDeviceCode extends AuthLoginStep {
 
     @JsonProperty("kind")
     private final String kind = "device-code";

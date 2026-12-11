@@ -17,9 +17,10 @@ import com.fasterxml.jackson.databind.JsonNode;
  * {@code _meta} (no-op).</li>
  * <li>Return a {@code PreMcpToolCallHookOutput} with {@code metaToUse} left as
  * {@code null}: drop hook-controlled {@code _meta}; the runtime still sends its
- * own keys, {@code com.github.copilot/toolCallId} and
- * {@code com.github.copilot/turnId} (present only when the turn was started
- * with a {@code clientTurnId}).</li>
+ * own keys when the call has them: {@code com.github.copilot/toolCallId} when
+ * the call serves a model tool call (not a {@code session.mcp.callTool} RPC
+ * call), and {@code com.github.copilot/turnId} when the turn was started with a
+ * {@code clientTurnId}.</li>
  * <li>Return a {@code PreMcpToolCallHookOutput} with {@code metaToUse} set to a
  * JSON object: replace {@code _meta} with that object.</li>
  * </ul>
@@ -66,9 +67,11 @@ public class PreMcpToolCallHookOutput {
 
     /**
      * Creates a hook output that removes hook-controlled metadata from the MCP
-     * request. The runtime still sends its own keys,
-     * {@code com.github.copilot/toolCallId} and {@code com.github.copilot/turnId}
-     * (present only when the turn was started with a {@code clientTurnId}).
+     * request. The runtime still sends its own keys when the call has them:
+     * {@code com.github.copilot/toolCallId} when the call serves a model tool call
+     * (not a {@code session.mcp.callTool} RPC call), and
+     * {@code com.github.copilot/turnId} when the turn was started with a
+     * {@code clientTurnId}.
      *
      * @return the hook output with {@code null} metaToUse
      */

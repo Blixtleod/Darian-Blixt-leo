@@ -2,14 +2,93 @@
 
 #![allow(clippy::unwrap_used)]
 
-use copilot_sdk::AutoTier;
 use copilot_sdk::rpc::{
-    AcceptedEnqueueCommandResult, ConnectorConnectResult, EnqueueCommandResult,
-    ModelSwitchAutoTierRequest, ProtocolExternalToolDefinition, ProviderModelConfig,
-    SavedProviderConfigurationReadResult, SessionsOpenCreate, SessionsOpenCreateKind,
-    SessionsOpenResume, SessionsOpenResumeKind, UnsupportedEnqueueCommandResult,
+    AcceptedEnqueueCommandResult, AccountGetQuotaOptions, AccountGetQuotaRequest, ClientRpcAccount,
+    ConnectorConnectResult, EnqueueCommandResult, ModelSwitchAutoTierRequest,
+    ProtocolExternalToolDefinition, ProviderModelConfig, SavedProviderConfigurationReadResult,
+    SessionAuthStatus, SessionAuthStatusDetails, SessionGitHubAuthGetStatusResult,
+    SessionRpcGitHubAuth, SessionsOpenCreate, SessionsOpenCreateKind, SessionsOpenResume,
+    SessionsOpenResumeKind, UnsupportedEnqueueCommandResult,
 };
 use copilot_sdk::session_events::{AssistantTurnStartData, RecommendedAutoTier};
+use copilot_sdk::{AutoTier, Error};
+
+#[test]
+fn account_quota_preserves_the_published_request_literal() {
+    let request = AccountGetQuotaRequest {
+        git_hub_token: Some("token".into()),
+        selection_id: Some("credential".into()),
+    };
+    assert_eq!(
+        serde_json::to_value(request).unwrap(),
+        serde_json::json!({"gitHubToken": "token", "selectionId": "credential"}),
+    );
+    assert_eq!(
+        serde_json::to_value(AccountGetQuotaOptions::new().account_id("saved-account")).unwrap(),
+        serde_json::json!({"accountId": "saved-account"}),
+    );
+}
+
+async fn _account_quota_entry_points_compile(
+    account: ClientRpcAccount<'_>,
+    request: AccountGetQuotaRequest,
+    options: AccountGetQuotaOptions,
+) -> Result<(), Error> {
+    account.get_quota().await?;
+    account.get_quota_with_params(request).await?;
+    account.get_quota_with_options(options).await?;
+    Ok(())
+}
+
+#[test]
+fn session_auth_status_preserves_published_record_shapes() {
+    let status = SessionAuthStatus {
+        auth_type: None,
+        copilot_plan: None,
+        has_git_hub_token: Some(true),
+        host: None,
+        is_authenticated: true,
+        login: Some("octocat".into()),
+        status_message: None,
+    };
+    let expected = serde_json::json!({
+        "isAuthenticated": true, "hasGitHubToken": true, "login": "octocat"
+    });
+    assert_eq!(serde_json::to_value(status).unwrap(), expected);
+
+    let mut wire = expected;
+    let metadata = serde_json::json!({
+        "copilot_plan": "business",
+        "quota_snapshots": {"other": {"remaining": 7}},
+    });
+    wire["copilotUser"] = metadata.clone();
+    let SessionGitHubAuthGetStatusResult {
+        auth_type: _,
+        copilot_plan: _,
+        has_git_hub_token,
+        host: _,
+        is_authenticated,
+        login,
+        status_message: _,
+    } = serde_json::from_value(wire.clone()).unwrap();
+    assert!(is_authenticated);
+    assert_eq!(has_git_hub_token, Some(true));
+    assert_eq!(login.as_deref(), Some("octocat"));
+
+    let details: SessionAuthStatusDetails = serde_json::from_value(wire).unwrap();
+    assert_eq!(
+        serde_json::to_value(details).unwrap()["copilotUser"],
+        metadata,
+    );
+}
+
+async fn _session_auth_status_entry_points_compile(
+    auth: SessionRpcGitHubAuth<'_>,
+) -> Result<(), Error> {
+    let _: SessionAuthStatus = auth.get_status().await?;
+    let _: SessionAuthStatusDetails = auth.get_status_details().await?;
+    Ok(())
+}
 
 #[test]
 fn host_requests_preserve_public_struct_update_syntax() {
@@ -122,9 +201,24 @@ fn released_client_options_preserve_complete_struct_literals() {
 }
 
 #[test]
+fn released_github_options_preserve_complete_struct_literals() {
+    let _: copilot_sdk::ClientGitHubOptions = copilot_sdk::ClientGitHubOptions {
+        client_id: None,
+        client_secret: None,
+        token: None,
+        use_logged_in_user: None,
+        on_telemetry: None,
+    };
+}
+
+#[test]
 fn released_in_process_options_preserve_complete_struct_literals() {
     let _: copilot_sdk::InProcessRuntimeOptions = copilot_sdk::InProcessRuntimeOptions {
-        owned: Default::default(),
+        owned: copilot_sdk::OwnedRuntimeOptions {
+            base_directory: None,
+            session_idle_timeout_seconds: None,
+            bundled_cli_extract_directory: None,
+        },
         run_on_ui_thread: None,
         runtime_library_path: None,
         auth_owner: None,
@@ -248,7 +342,7 @@ fn released_metadata_records_preserve_complete_struct_literals() {
 fn expanded_session_records_retain_the_current_wire_fields() {
     use copilot_sdk::rpc::{
         AutopilotObjectiveStateDetails, ExtensionDetails, SessionMetadataSnapshotDetails,
-        SessionMetadataSnapshotResultDetails,
+        SessionMetadataSnapshotResultDetails, SessionUiSnapshotResult, UISnapshot,
     };
 
     let objective: AutopilotObjectiveStateDetails = serde_json::from_value(serde_json::json!({
@@ -283,12 +377,32 @@ fn expanded_session_records_retain_the_current_wire_fields() {
         "runtimeInstanceId": "runtime-generation"
     });
     let details: SessionMetadataSnapshotDetails = serde_json::from_value(snapshot.clone()).unwrap();
-    let result: SessionMetadataSnapshotResultDetails = serde_json::from_value(snapshot).unwrap();
+    let result: SessionMetadataSnapshotResultDetails =
+        serde_json::from_value(snapshot.clone()).unwrap();
     assert_eq!(
         details.runtime_instance_id.as_deref(),
         Some("runtime-generation")
     );
     assert_eq!(result.runtime_instance_id, details.runtime_instance_id);
+    let ui_snapshot = serde_json::json!({
+        "agentTurnActive": false, "initializingServiceCount": 0,
+        "pendingElicitationRequests": [], "pendingExitPlanModeRequests": [],
+        "pendingUserInputRequests": [], "processing": false, "serviceTasks": [],
+        "sidekickBackgroundTasks": [], "startupPrompts": [], "supportsMcpApps": false,
+        "metadata": snapshot
+    });
+    let ui: UISnapshot = serde_json::from_value(ui_snapshot.clone()).unwrap();
+    let result: SessionUiSnapshotResult = serde_json::from_value(ui_snapshot).unwrap();
+    for metadata in [ui.metadata.unwrap(), result.metadata.unwrap()] {
+        assert_eq!(
+            metadata.runtime_instance_id.as_deref(),
+            Some("runtime-generation")
+        );
+        assert_eq!(
+            serde_json::to_value(metadata).unwrap()["runtimeInstanceId"],
+            "runtime-generation"
+        );
+    }
 }
 
 #[test]
@@ -837,6 +951,7 @@ fn external_tool_definitions_preserve_public_struct_literals() {
         overrides_built_in_tool: None,
         parameters: None,
         skip_permission: None,
+        target_binding: None,
         title: None,
     };
     let defaults = ProtocolExternalToolDefinition {

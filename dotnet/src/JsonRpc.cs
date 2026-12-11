@@ -10,6 +10,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -34,6 +36,13 @@ internal sealed partial class JsonRpc : IDisposable
     private const int MaxOutgoingMessageDepth = 64;
     private const int InitialReadBufferSize = 256;
     private const int MaximumRetainedReadBufferSize = 1024 * 1024;
+
+    // Frames carry UTF-8 JSON, not HTML. In particular, don't expand base64 '+' to "\u002B".
+    private static readonly JsonWriterOptions s_wireWriterOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        MaxDepth = MaxOutgoingMessageDepth,
+    };
 
     /// <summary>
     /// The deepest nesting of arrays and objects read from an incoming message, counting its envelope.
@@ -122,7 +131,8 @@ internal sealed partial class JsonRpc : IDisposable
     /// response is parsed but before the awaiter resumes. Use this when you
     /// need to mutate client-side state (for example, register a server-assigned
     /// session id) before any subsequent notification on the same connection is
-    /// dispatched. The callback receives the raw JSON-RPC <c>result</c> element.
+    /// dispatched. The callback borrows the raw JSON-RPC <c>result</c> element
+    /// for the duration of the call; it must clone the element to retain it.
     /// If the callback throws, the exception is propagated to the awaiter.
     /// </param>
     public async Task<T> InvokeAsync<T>(string method, object?[]? args, CancellationToken cancellationToken, Action<JsonElement>? onResponseInline = null)
@@ -401,7 +411,7 @@ internal sealed partial class JsonRpc : IDisposable
 
             var frame = _sendBuffer ??= new SendBuffer();
             frame.Reset();
-            var writer = _sendWriter ??= new Utf8JsonWriter(frame, new JsonWriterOptions { MaxDepth = MaxOutgoingMessageDepth });
+            var writer = _sendWriter ??= new Utf8JsonWriter(frame, s_wireWriterOptions);
             writer.Reset(frame);
             try
             {
@@ -518,6 +528,7 @@ internal sealed partial class JsonRpc : IDisposable
         var buffer = new ReceiveBuffer();
         int start = 0;
         int end = 0;
+        Exception? readError = null;
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -579,19 +590,21 @@ internal sealed partial class JsonRpc : IDisposable
         }
         catch (Exception ex)
         {
+            readError = ex;
             _logger.LogDebug(ex, "JSON-RPC read loop ended");
         }
         finally
         {
-            FailPendingRequests(new ConnectionLostException());
+            buffer.Dispose();
+            FailPendingRequests(readError as ConnectionLostException ?? new ConnectionLostException(readError));
             _ = CancelConnectionClosedAsync();
             _completionSource.TrySetResult();
         }
     }
 
-    private sealed class ReceiveBuffer
+    private sealed class ReceiveBuffer : IDisposable
     {
-        public byte[] Array { get; private set; } = new byte[InitialReadBufferSize];
+        public byte[] Array { get; private set; } = ArrayPool<byte>.Shared.Rent(InitialReadBufferSize);
 
         // Logical capacity preserves transport read sizes while spare backing capacity avoids growth copies.
         public int Length { get; private set; } = InitialReadBufferSize;
@@ -603,9 +616,7 @@ internal sealed partial class JsonRpc : IDisposable
                 int capacity = length <= MaximumRetainedReadBufferSize
                     ? Math.Min(MaximumRetainedReadBufferSize, Math.Max(length, Array.Length * 2))
                     : length;
-                var replacement = new byte[capacity];
-                Buffer.BlockCopy(Array, offset, replacement, 0, count);
-                Array = replacement;
+                Replace(capacity, offset, count);
             }
             else if (offset > 0)
             {
@@ -617,10 +628,25 @@ internal sealed partial class JsonRpc : IDisposable
 
         public void Shrink(int offset, int count)
         {
-            var replacement = new byte[Math.Max(InitialReadBufferSize, count)];
+            Length = Math.Max(InitialReadBufferSize, count);
+            Replace(Length, offset, count);
+        }
+
+        private void Replace(int capacity, int offset, int count)
+        {
+            var replacement = ArrayPool<byte>.Shared.Rent(capacity);
             Buffer.BlockCopy(Array, offset, replacement, 0, count);
+            var previous = Array;
             Array = replacement;
-            Length = replacement.Length;
+            ArrayPool<byte>.Shared.Return(previous);
+        }
+
+        public void Dispose()
+        {
+            var previous = Array;
+            Array = System.Array.Empty<byte>();
+            Length = 0;
+            ArrayPool<byte>.Shared.Return(previous);
         }
     }
 
@@ -802,13 +828,12 @@ internal sealed partial class JsonRpc : IDisposable
         {
             if (pending.OnResultInline is { } inline)
             {
-                var cloned = resultProp.Clone();
                 // Run the inline callback synchronously in the read loop so any
                 // state it mutates (e.g. session registration) is visible before
                 // the read loop dispatches the next message.
                 try
                 {
-                    inline(cloned);
+                    inline(resultProp);
                 }
                 catch (Exception ex)
                 {
@@ -1000,7 +1025,7 @@ internal sealed partial class JsonRpc : IDisposable
                 }
                 else if (i == 0)
                 {
-                    invokeArgs[i] = paramsProp.Deserialize(_incomingSerializerOptions.GetTypeInfo(parameters[i].ParameterType));
+                    invokeArgs[i] = DeserializeHandlerValue(paramsProp, parameters[i].ParameterType);
                 }
             }
         }
@@ -1038,14 +1063,14 @@ internal sealed partial class JsonRpc : IDisposable
         {
             if (jsonIndex < paramsProp.GetArrayLength())
             {
-                return paramsProp[jsonIndex++].Deserialize(_incomingSerializerOptions.GetTypeInfo(parameter.ParameterType));
+                return DeserializeHandlerValue(paramsProp[jsonIndex++], parameter.ParameterType);
             }
         }
         else if (paramsProp.ValueKind == JsonValueKind.Object)
         {
             if (parameter.Name is { } name && TryGetPropertyCaseInsensitive(paramsProp, name, out var value))
             {
-                return value.Deserialize(_incomingSerializerOptions.GetTypeInfo(parameter.ParameterType));
+                return DeserializeHandlerValue(value, parameter.ParameterType);
             }
         }
         else
@@ -1055,6 +1080,17 @@ internal sealed partial class JsonRpc : IDisposable
         }
 
         return parameter.HasDefaultValue ? parameter.DefaultValue : null;
+    }
+
+    private object? DeserializeHandlerValue(JsonElement value, Type parameterType)
+    {
+        var typeInfo = _incomingSerializerOptions.GetTypeInfo(parameterType);
+        if (typeInfo.Converter is SessionEventJsonConverter)
+        {
+            // The read loop owns the document until argument materialization finishes.
+            return SessionEventJsonConverter.Deserialize(JsonMarshal.GetRawUtf8Value(value));
+        }
+        return value.Deserialize(typeInfo);
     }
 
     private ValueTask<object?> InvokeHandlerAsync(
@@ -1165,7 +1201,7 @@ internal sealed partial class JsonRpc : IDisposable
         // so build the JSON array manually, serializing each element with a TypeInfo
         // looked up by its runtime type from the merged resolver.
         var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { MaxDepth = MaxOutgoingMessageDepth }))
+        using (var writer = new Utf8JsonWriter(buffer, s_wireWriterOptions))
         {
             writer.WriteStartArray();
             foreach (var arg in args)
@@ -1502,7 +1538,7 @@ internal sealed partial class JsonRpc : IDisposable
 /// <summary>
 /// Thrown when the JSON-RPC connection is lost unexpectedly.
 /// </summary>
-internal sealed class ConnectionLostException() : IOException("The JSON-RPC connection was lost.");
+internal sealed class ConnectionLostException(Exception? innerException = null) : IOException("The JSON-RPC connection was lost.", innerException);
 
 /// <summary>
 /// Thrown when the remote side returns a JSON-RPC error response.

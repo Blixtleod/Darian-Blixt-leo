@@ -38,6 +38,10 @@ public record ConnectorCatalogEntry(
     @JsonProperty("tier") String tier,
     /** Optional catalog release tag. */
     @JsonProperty("releaseTag") String releaseTag,
+    /** Provider documentation HTTPS URL without userinfo, query, or fragment. */
+    @JsonProperty("documentation") String documentation,
+    /** Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment; connections still use the GitHub proxy. */
+    @JsonProperty("endpoints") ConnectorEndpoints endpoints,
     /** Current authoritative service connection state. */
     @JsonProperty("status") ConnectorCatalogStatus status,
     /** Opaque stable runtime IDs currently projected into the session for this Connector. */
@@ -71,6 +75,8 @@ public record ConnectorCatalogEntry(
         private String logo;
         private String tier;
         private String releaseTag;
+        private String documentation;
+        private ConnectorEndpoints endpoints;
         private ConnectorCatalogStatus status;
         private List<String> runtimeServerIds;
 
@@ -147,6 +153,30 @@ public record ConnectorCatalogEntry(
         }
 
         /**
+         * Sets the {@code documentation} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder documentation(String value) {
+            this.documentation = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code endpoints} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder endpoints(ConnectorEndpoints value) {
+            this.endpoints = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code status} property.
          * @param value the property value
          * @return this builder
@@ -181,7 +211,7 @@ public record ConnectorCatalogEntry(
             if (displayName == null) throw new IllegalStateException("Missing required property: displayName");
             if (status == null) throw new IllegalStateException("Missing required property: status");
             if (runtimeServerIds == null) throw new IllegalStateException("Missing required property: runtimeServerIds");
-            return new ConnectorCatalogEntry(name, displayName, description, logo, tier, releaseTag, status, runtimeServerIds);
+            return new ConnectorCatalogEntry(name, displayName, description, logo, tier, releaseTag, documentation, endpoints, status, runtimeServerIds);
         }
     }
 }

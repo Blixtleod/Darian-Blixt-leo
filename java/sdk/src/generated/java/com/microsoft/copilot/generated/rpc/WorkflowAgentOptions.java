@@ -36,6 +36,8 @@ public record WorkflowAgentOptions(
     @JsonProperty("reasoningEffort") String reasoningEffort,
     /** Optional context tier override for the subagent. */
     @JsonProperty("contextTier") ContextTier contextTier,
+    /** Optional service-tier preference for the subagent. When omitted, the parent session's preference is inherited. */
+    @JsonProperty("serviceTier") ServiceTierOptions serviceTier,
     /** Optional built-in or custom agent name whose definition configures the subagent. */
     @JsonProperty("agent") String agent,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
@@ -68,6 +70,7 @@ public record WorkflowAgentOptions(
         private String model;
         private String reasoningEffort;
         private ContextTier contextTier;
+        private ServiceTierOptions serviceTier;
         private String agent;
 
         /**
@@ -132,6 +135,18 @@ public record WorkflowAgentOptions(
         }
 
         /**
+         * Sets the {@code serviceTier} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder serviceTier(ServiceTierOptions value) {
+            this.serviceTier = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code agent} property.
          * @param value the property value
          * @return this builder
@@ -152,7 +167,7 @@ public record WorkflowAgentOptions(
         public WorkflowAgentOptions build() {
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence1 && schema == null) $explicitNulls.add("schema");
-            return new WorkflowAgentOptions(label, schema, model, reasoningEffort, contextTier, agent, $explicitNulls);
+            return new WorkflowAgentOptions(label, schema, model, reasoningEffort, contextTier, serviceTier, agent, $explicitNulls);
         }
     }
 
@@ -172,7 +187,7 @@ public record WorkflowAgentOptions(
             if (!tree.isObject()) return context.reportInputMismatch(WorkflowAgentOptions.class, "Expected a JSON object");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("schema") && tree.get("schema").isNull()) $explicitNulls.add("schema");
-            return new WorkflowAgentOptions(readProperty(context, tree, "label", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "schema", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "model", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffort", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "contextTier", new com.fasterxml.jackson.core.type.TypeReference<ContextTier>() {}), readProperty(context, tree, "agent", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), $explicitNulls);
+            return new WorkflowAgentOptions(readProperty(context, tree, "label", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "schema", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "model", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffort", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "contextTier", new com.fasterxml.jackson.core.type.TypeReference<ContextTier>() {}), readProperty(context, tree, "serviceTier", new com.fasterxml.jackson.core.type.TypeReference<ServiceTierOptions>() {}), readProperty(context, tree, "agent", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

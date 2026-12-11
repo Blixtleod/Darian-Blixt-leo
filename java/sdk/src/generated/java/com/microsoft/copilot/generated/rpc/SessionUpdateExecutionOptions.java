@@ -10,6 +10,7 @@ package com.microsoft.copilot.generated.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
@@ -28,6 +29,9 @@ public record SessionUpdateExecutionOptions(
     @JsonProperty("limits") SessionLimitsConfig limits,
     /** Patch the Autopilot policy. Omitted fields retain their current values; an empty object makes no changes. Does not change the session mode. */
     @JsonProperty("autopilot") AutopilotOptions autopilot,
+    /** Patches the Next Action Prediction policy; the last update wins across clients. */
+    @CopilotExperimental
+    @JsonProperty("nextActionPrediction") NextActionPredictionOptions nextActionPrediction,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -54,6 +58,7 @@ public record SessionUpdateExecutionOptions(
         private SessionLimitsConfig limits;
         private boolean $presence1;
         private AutopilotOptions autopilot;
+        private NextActionPredictionOptions nextActionPrediction;
 
         /**
          * Sets the {@code continueOnAutoMode} property.
@@ -90,6 +95,18 @@ public record SessionUpdateExecutionOptions(
         }
 
         /**
+         * Sets the {@code nextActionPrediction} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder nextActionPrediction(NextActionPredictionOptions value) {
+            this.nextActionPrediction = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -98,7 +115,7 @@ public record SessionUpdateExecutionOptions(
         public SessionUpdateExecutionOptions build() {
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence1 && limits == null) $explicitNulls.add("limits");
-            return new SessionUpdateExecutionOptions(continueOnAutoMode, limits, autopilot, $explicitNulls);
+            return new SessionUpdateExecutionOptions(continueOnAutoMode, limits, autopilot, nextActionPrediction, $explicitNulls);
         }
     }
 
@@ -118,7 +135,7 @@ public record SessionUpdateExecutionOptions(
             if (!tree.isObject()) return context.reportInputMismatch(SessionUpdateExecutionOptions.class, "Expected a JSON object");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("limits") && tree.get("limits").isNull()) $explicitNulls.add("limits");
-            return new SessionUpdateExecutionOptions(readProperty(context, tree, "continueOnAutoMode", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "limits", new com.fasterxml.jackson.core.type.TypeReference<SessionLimitsConfig>() {}), readProperty(context, tree, "autopilot", new com.fasterxml.jackson.core.type.TypeReference<AutopilotOptions>() {}), $explicitNulls);
+            return new SessionUpdateExecutionOptions(readProperty(context, tree, "continueOnAutoMode", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "limits", new com.fasterxml.jackson.core.type.TypeReference<SessionLimitsConfig>() {}), readProperty(context, tree, "autopilot", new com.fasterxml.jackson.core.type.TypeReference<AutopilotOptions>() {}), readProperty(context, tree, "nextActionPrediction", new com.fasterxml.jackson.core.type.TypeReference<NextActionPredictionOptions>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

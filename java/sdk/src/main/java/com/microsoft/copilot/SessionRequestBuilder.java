@@ -165,7 +165,8 @@ final class SessionRequestBuilder {
                 .onlyOverridesBuiltInTool(tool.onlyOverridesBuiltInTool()).skipPermission(tool.skipPermission())
                 .hasHandler(tool.handler() != null).defer(toProtocolDefer(tool.defer())).isTerminal(tool.isTerminal())
                 .metadata(tool.metadata()).namespace(toProtocolNamespace(tool.namespace(), substituteRequiredNulls))
-                .idempotent(tool.idempotent()).exposure(toProtocolExposure(tool.exposure())).build();
+                .idempotent(tool.idempotent()).exposure(toProtocolExposure(tool.exposure()))
+                .targetBinding(tool.targetBinding()).build();
     }
 
     private static ProtocolExternalToolNamespace toProtocolNamespace(ToolNamespace namespace) {
@@ -218,8 +219,8 @@ final class SessionRequestBuilder {
     static CreateSessionRequest buildCreateRequest(CreateSessionOptions config, String sessionId,
             CopilotClientMode mode) {
         var request = new CreateSessionRequest();
-        // Always request permission callbacks to enable deny-by-default behavior
-        request.setPermissions(request.getPermissions().setRequest(true));
+        request.setPermissions(
+                request.getPermissions().setRequest(config != null && config.getPermissions().getOnRequest() != null));
         // Always send envValueMode=direct for MCP servers
         request.setMcp(request.getMcp().setEnvValueMode("direct"));
         request.setSessionId(sessionId);
@@ -235,6 +236,7 @@ final class SessionRequestBuilder {
         config.getInference().getAllowMultipleToolCalls().ifPresent(request.getInference()::setAllowMultipleToolCalls);
         request.setInference(request.getInference().setReasoningSummary(config.getInference().getReasoningSummary()));
         request.setInference(request.getInference().setContextTier(config.getInference().getContextTier()));
+        request.setInference(request.getInference().setServiceTier(config.getInference().getServiceTier()));
         request.setInteraction(request.getInteraction().setAskUserVariant(config.getInteraction().getAskUserVariant()));
         request.setTools(request.getTools().setDefinitions(config.getTools().getDefinitions()));
         request.setSystemMessage(config.getSystemMessage());
@@ -291,6 +293,7 @@ final class SessionRequestBuilder {
         request.setTools(request.getTools().setLargeOutput(config.getTools().getLargeOutput()));
         request.setTools(request.getTools().setSearch(config.getTools().getSearch()));
         request.setTools(request.getTools().setImageGeneration(config.getTools().getImageGeneration()));
+        request.setTools(request.getTools().setProgrammaticToolCalling(config.getTools().getProgrammaticToolCalling()));
         request.setState(request.getState().setMemory(config.getState().getMemory()));
         request.setSkills(request.getSkills().setDisabledSkills(config.getSkills().getDisabledSkills()));
         request.setMcp(request.getMcp().setDisabledServers(config.getMcp().getDisabledServers()));
@@ -384,8 +387,8 @@ final class SessionRequestBuilder {
             CopilotClientMode mode) {
         var request = new ResumeSessionRequest();
         request.setSessionId(sessionId);
-        // Always request permission callbacks to enable deny-by-default behavior
-        request.setPermissions(request.getPermissions().setRequest(true));
+        request.setPermissions(
+                request.getPermissions().setRequest(config != null && config.getPermissions().getOnRequest() != null));
         // Always send envValueMode=direct for MCP servers
         request.setMcp(request.getMcp().setEnvValueMode("direct"));
 
@@ -402,6 +405,7 @@ final class SessionRequestBuilder {
         config.getInference().getAllowMultipleToolCalls().ifPresent(request.getInference()::setAllowMultipleToolCalls);
         request.setInference(request.getInference().setReasoningSummary(config.getInference().getReasoningSummary()));
         request.setInference(request.getInference().setContextTier(config.getInference().getContextTier()));
+        request.setInference(request.getInference().setServiceTier(config.getInference().getServiceTier()));
         request.setInteraction(request.getInteraction().setAskUserVariant(config.getInteraction().getAskUserVariant()));
         request.setTools(request.getTools().setDefinitions(config.getTools().getDefinitions()));
         request.setSystemMessage(config.getSystemMessage());
@@ -488,6 +492,7 @@ final class SessionRequestBuilder {
         request.setTools(request.getTools().setLargeOutput(config.getTools().getLargeOutput()));
         request.setTools(request.getTools().setSearch(config.getTools().getSearch()));
         request.setTools(request.getTools().setImageGeneration(config.getTools().getImageGeneration()));
+        request.setTools(request.getTools().setProgrammaticToolCalling(config.getTools().getProgrammaticToolCalling()));
         request.setState(request.getState().setMemory(config.getState().getMemory()));
         request.setSkills(request.getSkills().setDisabledSkills(config.getSkills().getDisabledSkills()));
         request.setMcp(request.getMcp().setDisabledServers(config.getMcp().getDisabledServers()));

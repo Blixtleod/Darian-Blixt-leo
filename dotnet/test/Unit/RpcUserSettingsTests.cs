@@ -48,6 +48,39 @@ public sealed partial class ClientSessionLifetimeTests
         Assert.Same(maximum, settings["maximum"]);
     }
 
+    [Theory]
+    [InlineData("-9223372036854775809")]
+    [InlineData("18446744073709551616")]
+    public async Task Settings_WriteAllIfUnchanged_Rejects_Nested_Oversized_Integers_Before_Sending(string integer)
+    {
+        await using var server = await FakeCopilotServer.StartAsync();
+        server.ResponseFactory = _ => true;
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = RuntimeConnection.ForTcp(server.Host, server.Port)
+        });
+        await client.StartAsync();
+        server.ClearRequests();
+        var settings = JsonElement.Parse($$"""{"nested":[{"value":{{integer}}}]}""");
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => WriteAllIfUnchangedAsync(client, settings));
+        Assert.Empty(server.Requests);
+
+        var supported = JsonElement.Parse("""{"minimum":-9223372036854775808,"maximum":18446744073709551615,"floating":1e100}""");
+        Assert.True(await WriteAllIfUnchangedAsync(client, supported));
+        var sent = Assert.Single(server.Requests).Params.GetProperty("settings");
+        Assert.Equal(ulong.MaxValue, sent.GetProperty("maximum").GetUInt64());
+    }
+
+    // The conditional writer is internal; call it the way the SDK's own callers do.
+    private static Task<bool> WriteAllIfUnchangedAsync(CopilotClient client, JsonElement settings)
+    {
+        var api = client.Rpc.User.Settings;
+        var method = api.GetType().GetMethod("WriteAllIfUnchangedAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        return (Task<bool>)method.Invoke(api, [settings, "{}\n", null, CancellationToken.None])!;
+    }
+
     [JsonConverter(typeof(SettingsIntegerValueConverter))]
     private sealed class SettingsIntegerValue(string value)
     {

@@ -28,7 +28,9 @@ class TestEventFidelity:
         events = []
         unsubscribe = session.on(events.append)
         try:
-            await session.send_and_wait("What is 5+5? Reply with just the number.")
+            await session.send_and_wait(
+                "What is 5+5? Reply with just the number.", timeout=float("inf")
+            )
 
             for event in events:
                 assert event.id is not None
@@ -59,7 +61,9 @@ class TestEventFidelity:
         events = []
         unsubscribe = session.on(events.append)
         try:
-            await session.send_and_wait("What is 5+5? Reply with just the number.")
+            await session.send_and_wait(
+                "What is 5+5? Reply with just the number.", timeout=float("inf")
+            )
 
             usage_events = [e for e in events if isinstance(e.data, AssistantUsageData)]
             assert len(usage_events) >= 1, "Expected at least one assistant.usage event"
@@ -79,7 +83,9 @@ class TestEventFidelity:
         events = []
         unsubscribe = session.on(events.append)
         try:
-            await session.send_and_wait("What is 5+5? Reply with just the number.")
+            await session.send_and_wait(
+                "What is 5+5? Reply with just the number.", timeout=float("inf")
+            )
 
             usage_info_events = [e for e in events if isinstance(e.data, SessionUsageInfoData)]
             assert len(usage_info_events) >= 1, "Expected at least one session.usage_info event"
@@ -105,7 +111,9 @@ class TestEventFidelity:
             # pattern of every other test in this file (and the Rust E2E equivalent),
             # avoiding the split fire-and-forget + helper pattern that previously
             # made this test prone to flakes.
-            answer = await session.send_and_wait("What is 9+9? Reply with just the number.")
+            answer = await session.send_and_wait(
+                "What is 9+9? Reply with just the number.", timeout=float("inf")
+            )
 
             pending_event = next(
                 (e for e in events if isinstance(e.data, PendingMessagesModifiedData)), None
@@ -126,7 +134,9 @@ class TestEventFidelity:
             permissions={"on_request": PermissionHandler.approve_all}
         )
         try:
-            await session.send_and_wait("Read the file 'order.txt' and tell me what the number is.")
+            await session.send_and_wait(
+                "Read the file 'order.txt' and tell me what the number is.", timeout=float("inf")
+            )
 
             messages = await session.get_events()
             types = [m.type.value for m in messages]

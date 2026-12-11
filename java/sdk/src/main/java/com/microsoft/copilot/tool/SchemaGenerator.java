@@ -5,13 +5,20 @@
 package com.microsoft.copilot.tool;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
@@ -326,27 +333,20 @@ public class SchemaGenerator {
         List<String> propertyEntries = new ArrayList<>();
         List<String> requiredNames = new ArrayList<>();
 
-        for (Element enclosed : typeElement.getEnclosedElements()) {
-            if (enclosed.getKind() == ElementKind.FIELD) {
-                VariableElement field = (VariableElement) enclosed;
-                // Skip static fields
-                if (field.getModifiers().contains(javax.lang.model.element.Modifier.STATIC)) {
-                    continue;
-                }
-                String name = field.getSimpleName().toString();
-                TypeMirror fieldType = field.asType();
+        for (VariableElement field : instanceFields(typeElement)) {
+            String name = field.getSimpleName().toString();
+            TypeMirror fieldType = field.asType();
 
-                boolean isOptional = isOptionalType(fieldType);
-                String schema;
-                if (isOptional) {
-                    schema = generateSchema(unwrapOptional(fieldType, typeUtils), typeUtils, elementUtils);
-                } else {
-                    schema = generateSchema(fieldType, typeUtils, elementUtils);
-                    requiredNames.add("\"" + name + "\"");
-                }
-
-                propertyEntries.add("Map.entry(\"" + name + "\", " + schema + ")");
+            boolean isOptional = isOptionalType(fieldType);
+            String schema;
+            if (isOptional) {
+                schema = generateSchema(unwrapOptional(fieldType, typeUtils), typeUtils, elementUtils);
+            } else {
+                schema = generateSchema(fieldType, typeUtils, elementUtils);
+                requiredNames.add("\"" + name + "\"");
             }
+
+            propertyEntries.add("Map.entry(\"" + name + "\", " + schema + ")");
         }
 
         if (propertyEntries.isEmpty()) {
@@ -357,6 +357,152 @@ public class SchemaGenerator {
         String required = "List.of(" + String.join(", ", requiredNames) + ")";
 
         return objectSchema(properties, required);
+    }
+
+    /**
+     * Returns the non-static fields of a class including inherited ones, in the
+     * order Jackson binds them: superclass fields first, and a field hides a
+     * same-named superclass field. Platform ({@code java.*}) superclasses
+     * contribute no fields. Inherited fields marked ignored or read-only are
+     * excluded. Other inherited fields are included if public and non-transient,
+     * exposed by a public getter or a setter of any visibility (including default
+     * interface methods), or explicitly annotated with {@code @JsonProperty}. The
+     * class's own fields are all included.
+     */
+    private static Collection<VariableElement> instanceFields(TypeElement typeElement) {
+        List<TypeElement> hierarchy = new ArrayList<>();
+        for (TypeElement current = typeElement; current != null; current = userSuperclass(current)) {
+            hierarchy.add(0, current);
+        }
+        Set<TypeElement> accessorTypes = new LinkedHashSet<>();
+        for (TypeElement type : hierarchy) {
+            addWithInterfaces(type, accessorTypes);
+        }
+        Set<String> accessorProperties = new HashSet<>();
+        for (TypeElement type : accessorTypes) {
+            for (Element enclosed : type.getEnclosedElements()) {
+                if (enclosed.getKind() == ElementKind.METHOD && !enclosed.getModifiers().contains(Modifier.STATIC)) {
+                    addJacksonAccessor((ExecutableElement) enclosed, accessorProperties);
+                }
+            }
+        }
+        Map<String, VariableElement> fields = new LinkedHashMap<>();
+        for (TypeElement type : hierarchy) {
+            for (Element enclosed : type.getEnclosedElements()) {
+                if (enclosed.getKind() != ElementKind.FIELD || enclosed.getModifiers().contains(Modifier.STATIC)) {
+                    continue;
+                }
+                VariableElement field = (VariableElement) enclosed;
+                String name = field.getSimpleName().toString();
+                if (type == typeElement || bindableInheritedField(field, accessorProperties)) {
+                    fields.put(name, field);
+                } else {
+                    // A skipped field still hides a same-named superclass field
+                    fields.remove(name);
+                }
+            }
+        }
+        return fields.values();
+    }
+
+    private static void addWithInterfaces(TypeElement type, Set<TypeElement> types) {
+        if (!types.add(type)) {
+            return;
+        }
+        for (TypeMirror implemented : type.getInterfaces()) {
+            if (implemented.getKind() == TypeKind.DECLARED) {
+                addWithInterfaces((TypeElement) ((DeclaredType) implemented).asElement(), types);
+            }
+        }
+    }
+
+    /**
+     * Records the property name Jackson's default naming derives from a getter or
+     * setter: the prefix is dropped and the leading run of upper-case letters is
+     * lower-cased, so {@code getURL} names {@code url}. An is-getter counts only
+     * when it returns {@code boolean} or {@code Boolean}; the schema has no boolean
+     * mapping for {@code AtomicBoolean}, so such a field stays out.
+     */
+    private static void addJacksonAccessor(ExecutableElement method, Set<String> properties) {
+        String name = method.getSimpleName().toString();
+        int parameters = method.getParameters().size();
+        boolean isPublic = method.getModifiers().contains(Modifier.PUBLIC);
+        TypeMirror returnType = method.getReturnType();
+        String property = null;
+        if (parameters == 1 && name.startsWith("set")) {
+            property = jacksonPropertyName(name, 3);
+        } else if (parameters == 0 && isPublic && name.startsWith("get") && returnType.getKind() != TypeKind.VOID) {
+            property = jacksonPropertyName(name, 3);
+        } else if (parameters == 0 && isPublic && name.startsWith("is") && isBooleanType(returnType)) {
+            property = jacksonPropertyName(name, 2);
+        }
+        if (property != null) {
+            properties.add(property);
+        }
+    }
+
+    private static String jacksonPropertyName(String accessor, int offset) {
+        if (accessor.length() == offset) {
+            return null;
+        }
+        StringBuilder name = new StringBuilder(accessor.length() - offset);
+        int i = offset;
+        while (i < accessor.length() && Character.isUpperCase(accessor.charAt(i))) {
+            name.append(Character.toLowerCase(accessor.charAt(i)));
+            i++;
+        }
+        return name.append(accessor, i, accessor.length()).toString();
+    }
+
+    private static boolean isBooleanType(TypeMirror type) {
+        if (type.getKind() == TypeKind.BOOLEAN) {
+            return true;
+        }
+        if (type.getKind() != TypeKind.DECLARED) {
+            return false;
+        }
+        return "java.lang.Boolean"
+                .equals(((TypeElement) ((DeclaredType) type).asElement()).getQualifiedName().toString());
+    }
+
+    private static boolean bindableInheritedField(VariableElement field, Set<String> properties) {
+        if (hasJsonIgnore(field)) {
+            return false;
+        }
+        for (AnnotationMirror annotation : field.getAnnotationMirrors()) {
+            TypeElement annotationType = (TypeElement) annotation.getAnnotationType().asElement();
+            if ("com.fasterxml.jackson.annotation.JsonProperty".equals(annotationType.getQualifiedName().toString())) {
+                return annotation.getElementValues().entrySet().stream()
+                        .noneMatch(entry -> "access".contentEquals(entry.getKey().getSimpleName())
+                                && "READ_ONLY".equals(String.valueOf(entry.getValue().getValue())));
+            }
+        }
+        return (field.getModifiers().contains(Modifier.PUBLIC) && !field.getModifiers().contains(Modifier.TRANSIENT))
+                || properties.contains(field.getSimpleName().toString());
+    }
+
+    /**
+     * Whether the field carries {@code @JsonIgnore} that is in effect: Jackson
+     * skips it unless written as {@code @JsonIgnore(false)}.
+     */
+    private static boolean hasJsonIgnore(VariableElement field) {
+        for (AnnotationMirror annotation : field.getAnnotationMirrors()) {
+            TypeElement annotationType = (TypeElement) annotation.getAnnotationType().asElement();
+            if ("com.fasterxml.jackson.annotation.JsonIgnore".equals(annotationType.getQualifiedName().toString())) {
+                return annotation.getElementValues().values().stream()
+                        .noneMatch(value -> Boolean.FALSE.equals(value.getValue()));
+            }
+        }
+        return false;
+    }
+
+    private static TypeElement userSuperclass(TypeElement typeElement) {
+        TypeMirror superclass = typeElement.getSuperclass();
+        if (superclass.getKind() != TypeKind.DECLARED) {
+            return null;
+        }
+        TypeElement superElement = (TypeElement) ((DeclaredType) superclass).asElement();
+        return superElement.getQualifiedName().toString().startsWith("java.") ? null : superElement;
     }
 
     private String objectSchema(String properties, String required) {

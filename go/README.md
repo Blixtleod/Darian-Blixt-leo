@@ -691,7 +691,7 @@ Event types: `SessionLifecycleCreated`, `SessionLifecycleDeleted`, `SessionLifec
 - `WorkingDirectory` (string): Working directory for the session (default: runtime process working directory)
 - `State.EnableCrossSessionStore` (\*bool): Enables the cross-session store for search and retrieval across sessions. When unset in `ModeCodingAgent`, the runtime default applies (enabled). In `ModeEmpty`, defaults to disabled.
 - `GitHub.TokenProvider` (GitHubTokenProvider): Acquires session-scoped GitHub tokens on demand. Return `GitHubTokenResult` with an `ExpiresIn` value that leaves more than one hour after the runtime validates the token (production GitHub tokens typically use `8 * 60 * 60` seconds), or `GitHubTokenCancelled`. Cannot be combined with `GitHub.Token`.
-- `Permissions.OnRequest` (PermissionHandlerFunc): Optional handler called before each tool execution to approve or deny it. When nil, permission requests are emitted as events and left pending for manual resolution. `copilot.PermissionHandler.ApproveAll` approves requests when managed settings are disabled and returns an error when `GitHub.FetchManagedSettings` is true. Custom handlers can inspect `RequiresManagedApproval()` for human-facing confirmation logic. See [Permission Handling](#permission-handling) section.
+- `Permissions.OnRequest` (PermissionHandlerFunc): Optional handler called before each tool execution to approve or deny it. When it, `Permissions.OnRequestWithPrompt`, and `Permissions.OnRequestWithEnvelope` are all nil and no other connected client handles permissions, the runtime denies requests that need approval (`user-not-available`). `copilot.PermissionHandler.ApproveAll` approves requests when managed settings are disabled and returns an error when `GitHub.FetchManagedSettings` is true. Custom handlers can inspect `RequiresManagedApproval()` for human-facing confirmation logic. See [Permission Handling](#permission-handling) section.
 - `Permissions.OnRequestWithPrompt` (PermissionHandlerWithPromptFunc): Optional compatibility-preserving alternative that also receives the derived user-facing prompt. Takes precedence when both permission handlers are set. See [Permission Handling](#permission-handling) section.
 - `Interaction.OnUserInputRequest` (UserInputHandler): Handler for legacy question-and-answer requests from the agent. Enables the legacy `ask_user` tool. See [User Input Requests](#user-input-requests) section.
 - `Interaction.OnAttributedUserInputRequest` (AttributedUserInputHandler): Same as `Interaction.OnUserInputRequest`, but its result can say a person answered. Takes precedence when both are set. See [Reporting a person's answers](#reporting-a-persons-answers).
@@ -1657,7 +1657,7 @@ Dependency: `go.opentelemetry.io/otel`
 
 ## Permission Handling
 
-Permission handlers are optional when you create or resume a session. The selected handler returns a decision before each tool executes. With no handler, permission requests remain pending as events for manual resolution.
+Permission handlers are optional when you create or resume a session. The selected handler returns a decision before each tool executes. With no permission handler set, this client doesn't handle permission requests; if no other connected client does, the runtime denies requests that need approval with `user-not-available` and doesn't emit `permission.requested`. To leave requests pending for later resolution with the pending permission RPC, provide a handler that returns `&rpc.PermissionDecisionNoResult{}`.
 
 Use `Permissions.OnRequestWithPrompt` when the callback needs optional derived prompt context as `invocation.PromptRequest`, matching `PermissionRequestedData.PromptRequest`. Both callbacks expose `ProgramToolCallID` (nil for ordinary requests); positional `PermissionInvocation` literals need updating. The raw request's managed-approval marker remains managed-policy provenance and enforces one-shot restrictions. Only derived `commands`, `read`, `write`, `url`, and `workflow` prompts can clear the human requirement after Assisted approval; for missing or other prompt kinds, keep the raw marker authoritative.
 
@@ -1666,6 +1666,9 @@ The handler receives a `*copilot.PermissionRequestEnvelope` and `PermissionHandl
 It overrides the config's permission handlers; a nil handler retains their existing behavior without changing the config.
 
 Set `config.MCP.OnAuthRuntimeRefresh` alongside the permission handler to compose both callbacks.
+Set `config.MCP.OnAuthWithConfiguredScope` when an MCP OAuth handler also needs server-configured `oauthScopes` (`configuredScope *string`) for dynamic OAuth servers without a static client ID; it overrides `OnAuthRuntimeRefresh` and `OnAuthRequest` while leaving `MCPAuthRequest` positional literals unchanged.
+**Migration note:** `SessionMCPOptions` adds `OnAuthWithConfiguredScope` and `MCPOauthRequiredData` adds `ConfiguredScope`, so any existing unkeyed struct literals for either type must switch to keyed literals.
+**Migration note:** `rpc.SandboxConfigUserPolicySeatbelt` adds `ExtraMachRegisters`, so any existing unkeyed struct literals for that type must switch to keyed literals.
 Enable `config.Interaction.AutoModeRecovery` with `config.Interaction.OnAutoModeSwitchRequest` for recovery-aware decisions.
 Each nil handler retains the corresponding config callbacks without changing the config.
 

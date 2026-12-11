@@ -181,17 +181,24 @@ pub enum JsonRpcMessage {
 enum IncomingMessage {
     Message(JsonRpcMessage),
     RawResponse(Response),
-    InvalidResponse { id: u64, error: serde_json::Error },
-    InvalidRequest { id: u64, error: serde_json::Error },
+    InvalidResponse {
+        id: u64,
+        error: serde_json::Error,
+    },
+    InvalidRequest {
+        id: u64,
+        error: serde_json::Error,
+    },
+    InvalidNotification {
+        method: String,
+        error: serde_json::Error,
+    },
 }
 
 impl IncomingMessage {
-    /// Names the request or response in a frame that did not decode, so the read loop
-    /// fails only that operation instead of the connection. The envelope is read
-    /// without its payloads, which serde_json skips without a depth limit, so a
-    /// payload nested past [`PEER_MAX_NESTING`] does not hide the message it
-    /// belongs to. Returns `error` otherwise: skipping an unreadable notification
-    /// could silently lose a session event without notifying its subscribers.
+    /// Isolates a frame that did not decode when its envelope still identifies
+    /// the message. Serde skips unknown payloads without a depth limit, so a
+    /// payload nested past [`PEER_MAX_NESTING`] does not hide its envelope.
     fn invalid(body: &[u8], error: serde_json::Error) -> Result<Self, serde_json::Error> {
         // A struct also deserializes from an array, which is no envelope.
         if body
@@ -209,6 +216,7 @@ impl IncomingMessage {
         match (id.as_ref().map(Value::as_u64), method) {
             (Some(Some(id)), Some(Value::String(_))) => Ok(Self::InvalidRequest { id, error }),
             (Some(Some(id)), None) => Ok(Self::InvalidResponse { id, error }),
+            (None, Some(Value::String(method))) => Ok(Self::InvalidNotification { method, error }),
             _ => Err(error),
         }
     }
@@ -1078,13 +1086,14 @@ impl JsonRpcClient {
         ),
     ) {
         let mut reader = BufReader::new(reader);
+        let mut header_line = String::with_capacity(FRAME_PREFIX);
         let (connection_closed, cancellable_requests, raw_requests) = connection;
 
         loop {
             let message = tokio::select! {
                 biased;
                 _ = connection_closed.cancelled() => break,
-                message = Self::read_message(&mut reader, &pending_requests, &raw_requests) => message,
+                message = Self::read_message(&mut reader, &mut header_line, &pending_requests, &raw_requests) => message,
             };
             match message {
                 Ok(Some(IncomingMessage::Message(message))) => match message {
@@ -1314,6 +1323,9 @@ impl JsonRpcClient {
                         }
                     });
                 }
+                Ok(Some(IncomingMessage::InvalidNotification { method, error })) => {
+                    warn!(method, %error, "dropping unreadable notification");
+                }
                 Ok(None) => {
                     break;
                 }
@@ -1391,15 +1403,15 @@ impl JsonRpcClient {
 
     async fn read_message(
         reader: &mut BufReader<impl AsyncRead + Unpin>,
+        line: &mut String,
         pending_requests: &RwLock<HashMap<u64, PendingRequest>>,
         raw_requests: &AtomicUsize,
     ) -> Result<Option<IncomingMessage>, Error> {
-        let mut line = String::new();
         let mut content_length = None;
 
         loop {
             line.clear();
-            if reader.read_line(&mut line).await? == 0 {
+            if reader.read_line(line).await? == 0 {
                 return Ok(None);
             }
 
@@ -1417,6 +1429,8 @@ impl JsonRpcClient {
             }
         }
 
+        // Don't retain an unusually large peer header for the lifetime of the connection.
+        line.shrink_to(FRAME_PREFIX);
         let Some(length) = content_length else {
             return Err(ErrorKind::Protocol(ProtocolErrorKind::MissingContentLength).into());
         };
@@ -1724,8 +1738,10 @@ impl JsonRpcClient {
                 | "session.resume"
                 | "host.telemetry.prepare"
         );
-        let retain_callback_on_drop = matches!(method, "session.delete" | "host.telemetry.prepare")
-            && matches!(mode, ResponseMode::Parsed(Some(_)));
+        let retain_callback_on_drop = matches!(
+            method,
+            "session.delete" | "host.telemetry.prepare" | "session.detach"
+        ) && matches!(mode, ResponseMode::Parsed(Some(_)));
         let frame = encode_frame(&request)?;
         let method = request.method;
         let (tx, rx) = oneshot::channel();

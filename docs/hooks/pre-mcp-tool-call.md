@@ -13,7 +13,7 @@ The hook cannot allow, deny or change the call itself: to control whether a tool
 | `sessionId` | string | Session reported by the hook input, not necessarily the callback owner's session |
 | `timestamp` | date/time | Time the hook was invoked |
 | `workingDirectory` | string | Current working directory |
-| `toolCallId` | string (optional) | Tool call ID; matches the ID on `preToolUse` and `postToolUse` for the same call. Absent on older runtimes |
+| `toolCallId` | string (optional) | Tool call ID; matches the ID on `preToolUse` and `postToolUse` for the same call. Absent when the call serves no model tool call, such as a `session.mcp.callTool` RPC call (runtimes before this change send `null` for those), and absent on runtimes that predate the field |
 | `serverName` | string | Name of the MCP server being called |
 | `toolName` | string | Name of the MCP tool being called |
 | `arguments` | JSON value | Arguments for the MCP tool call |
@@ -44,10 +44,9 @@ The value applies to every model request and tool call the send drives:
 
 * A send takes effect when it starts a turn. A send without `clientTurnId` clears the value.
   A slash command or model change that runs between turns leaves it unchanged.
-* A send that steers the running turn (`mode: "immediate"`) replaces the value when the turn consumes it, from the next model request onward.
-  A steering send without `clientTurnId` clears it.
-  This matches a host that opens a successor turn when a user steers.
-* Steering with a non-user `source` or an empty `displayPrompt` leaves the value unchanged.
+* A send that steers the running turn (`mode: "immediate"`) with a `clientTurnId` replaces the value when the turn consumes it, from the next model request onward, whatever the send's `source`.
+  This matches a host that opens a successor turn for the steering.
+* A user steering send without `clientTurnId` clears the value. Steering without one that has a non-user `source` or an empty `displayPrompt` leaves it unchanged.
 * If the turn ends before taking a steering send, the send starts its own turn with its own value.
 * Autopilot continuations keep the current value: that of the send that started the turn, or of the last steering send it consumed.
 * A sub-agent's calls carry the value of the turn that started the sub-agent, even after that turn ends or is steered while a background sub-agent keeps running.
@@ -61,7 +60,7 @@ Session events are persisted, so the echo survives a resume. The value the runti
 The runtime adds both keys before the hooks run, so every hook's input `_meta` contains them, even after an earlier hook replaced `_meta` or set it to `null`.
 A hook that sets a key keeps its own value. A hook can't remove a key: if `metaToUse` leaves it out or is `null`, the runtime adds it back.
 
-Requests without a model tool call, such as a tool call an MCP App's UI starts, carry neither key.
+Requests without a model tool call, such as a `session.mcp.callTool` RPC call or a tool call an MCP App's UI starts, carry neither key.
 Runtimes released before a key was added don't send it, and they reject a `send` that sets `clientTurnId`.
 
 ## Examples

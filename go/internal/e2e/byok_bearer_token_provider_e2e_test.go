@@ -116,7 +116,7 @@ func TestBYOKBearerTokenProvider(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to create session: %v", err)
 		}
-		_, _ = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: prompt})
+		_, _ = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: prompt})
 		_ = session.Disconnect()
 	}
 

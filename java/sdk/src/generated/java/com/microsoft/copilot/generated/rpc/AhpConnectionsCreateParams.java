@@ -14,7 +14,7 @@ import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
- * Creates an inert outgoing connection under the caller's existing runtime auth owner.
+ * Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.
  *
  * @apiNote This method is experimental and may change in a future version.
  * @since 1.0.0
@@ -31,6 +31,8 @@ record AhpConnectionsCreateParams(
     @JsonProperty("clientId") String clientId,
     /** Optional connection-owned diagnostic log created before authentication. */
     @JsonProperty("logId") String logId,
+    /** A session this SDK connection owns. Its account supplies the GitHub credential. Omission selects the original owner or server auth context. */
+    @JsonProperty("sessionId") String sessionId,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -58,6 +60,8 @@ record AhpConnectionsCreateParams(
         private boolean $presence1;
         private String logId;
         private boolean $presence2;
+        private String sessionId;
+        private boolean $presence3;
 
         /**
          * Sets the {@code transport} property.
@@ -95,6 +99,18 @@ record AhpConnectionsCreateParams(
         }
 
         /**
+         * Sets the {@code sessionId} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder sessionId(String value) {
+            this.sessionId = value;
+            this.$presence3 = true;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -105,7 +121,8 @@ record AhpConnectionsCreateParams(
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence1 && clientId == null) $explicitNulls.add("clientId");
             if ($presence2 && logId == null) $explicitNulls.add("logId");
-            return new AhpConnectionsCreateParams(transport, clientId, logId, $explicitNulls);
+            if ($presence3 && sessionId == null) $explicitNulls.add("sessionId");
+            return new AhpConnectionsCreateParams(transport, clientId, logId, sessionId, $explicitNulls);
         }
     }
 
@@ -115,6 +132,7 @@ record AhpConnectionsCreateParams(
         java.util.Map<String, Object> values = new java.util.LinkedHashMap<>();
         if ($explicitNulls.contains("clientId") && clientId == null) values.put("clientId", null);
         if ($explicitNulls.contains("logId") && logId == null) values.put("logId", null);
+        if ($explicitNulls.contains("sessionId") && sessionId == null) values.put("sessionId", null);
         return values;
     }
 
@@ -127,7 +145,8 @@ record AhpConnectionsCreateParams(
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("clientId") && tree.get("clientId").isNull()) $explicitNulls.add("clientId");
             if (tree.has("logId") && tree.get("logId").isNull()) $explicitNulls.add("logId");
-            return new AhpConnectionsCreateParams(readProperty(context, tree, "transport", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "clientId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "logId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), $explicitNulls);
+            if (tree.has("sessionId") && tree.get("sessionId").isNull()) $explicitNulls.add("sessionId");
+            return new AhpConnectionsCreateParams(readProperty(context, tree, "transport", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "clientId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "logId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "sessionId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

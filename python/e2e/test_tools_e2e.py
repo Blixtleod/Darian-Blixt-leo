@@ -39,7 +39,7 @@ class TestTools:
             tools={"definitions": [apply_patch]},
         )
         response = await session.send_and_wait(
-            "Use apply_patch to apply the supplied patch.", timeout=10.0
+            "Use apply_patch to apply the supplied patch.", timeout=float("inf")
         )
 
         assert calls == [(patch, patch)]
@@ -84,7 +84,7 @@ class TestTools:
             "First, set the current phase to 'analyzing'. Then search for items with "
             "keyword 'copilot'. Report the phase and search results."
         )
-        assistant_message = await session.send_and_wait(prompt, timeout=10.0)
+        assistant_message = await session.send_and_wait(prompt, timeout=float("inf"))
         assert assistant_message is not None
         content = assistant_message.data.content or ""
         assert content != ""
@@ -103,7 +103,7 @@ class TestTools:
         )
 
         answer = await session.send_and_wait(
-            "What is my location? If you can't find out, just say 'unknown'.", timeout=10.0
+            "What is my location? If you can't find out, just say 'unknown'.", timeout=float("inf")
         )
         assert answer is not None
 
@@ -172,7 +172,7 @@ class TestTools:
         assistant_message = await session.send_and_wait(
             "Perform a DB query for the 'cities' table using IDs 12 and 19, "
             "sorting ascending. Reply only with lines of the form: [cityname] [population]",
-            timeout=10.0,
+            timeout=float("inf"),
         )
 
         assert assistant_message is not None
@@ -208,7 +208,7 @@ class TestTools:
         )
 
         assistant_message = await session.send_and_wait(
-            "Use safe_lookup to look up 'test123'", timeout=10.0
+            "Use safe_lookup to look up 'test123'", timeout=float("inf")
         )
         assert assistant_message is not None
         assert "RESULT: test123" in assistant_message.data.content
@@ -232,7 +232,7 @@ class TestTools:
         )
 
         assistant_message = await session.send_and_wait(
-            "Use grep to search for the word 'hello'", timeout=10.0
+            "Use grep to search for the word 'hello'", timeout=float("inf")
         )
         assert assistant_message is not None
         assert "CUSTOM_GREP_RESULT" in assistant_message.data.content
@@ -257,7 +257,7 @@ class TestTools:
         )
 
         assistant_message = await session.send_and_wait(
-            "Use encrypt_string to encrypt this string: Hello", timeout=10.0
+            "Use encrypt_string to encrypt this string: Hello", timeout=float("inf")
         )
         assert assistant_message is not None
         assert "HELLO" in assistant_message.data.content
@@ -288,7 +288,7 @@ class TestTools:
         )
 
         assistant_message = await session.send_and_wait(
-            "Use encrypt_string to encrypt this string: Hello", timeout=10.0
+            "Use encrypt_string to encrypt this string: Hello", timeout=float("inf")
         )
         assert assistant_message is not None
 
@@ -350,11 +350,11 @@ class TestTools:
             assistant_message = await session.send_and_wait(
                 "Use lookup_city with 'Paris' and lookup_country with 'France' at the same time,"
                 " then combine both results in your reply.",
-                timeout=60.0,
+                timeout=float("inf"),
             )
 
-            city_result = await asyncio.wait_for(city_called, timeout=60.0)
-            country_result = await asyncio.wait_for(country_called, timeout=60.0)
+            city_result = await city_called
+            country_result = await country_called
             assert city_result == "Paris"
             assert country_result == "France"
 

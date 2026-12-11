@@ -45,6 +45,7 @@ import {
     registerClientSessionApiHandlers,
 } from "./generated/rpc.js";
 import type {
+    AccountAuthChangedNotification,
     ConnectClientInfo,
     GitHubTelemetryNotification,
     GitHubTokenAcquireRequest,
@@ -152,6 +153,9 @@ interface ExtensionOrchestrationContributions {
  */
 const MIN_PROTOCOL_VERSION = 4;
 const RUNTIME_SHUTDOWN_TIMEOUT_MS = 10_000;
+// A CLI that exits right after announcing its TCP port can refuse the connection before
+// Node observes its exit; a live runtime that refuses must not delay startup failure long.
+const REFUSED_CONNECTION_EXIT_GRACE_MS = 1_000;
 const CLOUD_SESSION_CLEANUP_TIMEOUT_MS = 10_000;
 const AUTO_MODE_RECOVERY_CLEANUP_TIMEOUT_MS = 10_000;
 
@@ -185,6 +189,7 @@ function groupHostSessionSettings(
         memory: ["state", "memory"],
         pluginDirectories: ["plugins", "directories"],
         skillDirectories: ["skills", "directories"],
+        includedBuiltinSkills: ["skills", "includedBuiltinSkills"],
         agentDirectories: ["agents", "directories"],
         hookDirectories: ["hooks", "directories"],
         instructionDirectories: ["instructions", "directories"],
@@ -985,6 +990,8 @@ function walkPhysicalPath(absolutePath: string): string {
     return resolved;
 }
 
+class CliExitedBeforePortError extends Error {}
+
 export class CopilotClient {
     private cliStartTimeout: ReturnType<typeof setTimeout> | null = null;
     private cliProcess: ChildProcess | null = null;
@@ -996,7 +1003,9 @@ export class CopilotClient {
     private requestAdapter: ReturnType<typeof createCopilotRequestAdapter> | null = null;
     private pendingMemoryStores = new Set<AbortController>();
     private messageWriter: TeardownResilientStreamMessageWriter | null = null;
+    private runtimeShutdownComplete: Promise<void> | null = null;
     private connectionClosed: boolean = false;
+    private connectionRefused: boolean = false;
     // Disconnects the current connection without waiting for its reader to reach EOF.
     private retireClosedConnection: (() => Promise<void>) | null = null;
     private connectionEpoch = 0;
@@ -1098,6 +1107,7 @@ export class CopilotClient {
     };
     private isExternalServer: boolean = false;
     private forceStopping: boolean = false;
+    private endStartupDiagnosticWait: (() => void) | null = null;
     /** Token sent in `connect`; auto-generated when the SDK spawns its own CLI in TCP mode. */
     private effectiveConnectionToken?: string;
     private onListModels?: () => Promise<Model[]> | Model[];
@@ -1110,6 +1120,9 @@ export class CopilotClient {
     private extensionHostStateHandlers = new Set<{
         handler: (sessionId: string) => void | Promise<void>;
     }>();
+    private authChangedHandlers = new Set<{
+        handler: (event: AccountAuthChangedNotification) => void | Promise<void>;
+    }>();
     private typedLifecycleHandlers: Map<
         SessionLifecycleEventType,
         Set<(event: SessionLifecycleEvent) => void>
@@ -1117,6 +1130,7 @@ export class CopilotClient {
     private _rpc: ReturnType<typeof createServerRpc> | null = null;
     private _internalRpc: ReturnType<typeof createInternalServerRpc> | null = null;
     private processExitPromise: Promise<never> | null = null; // Rejects when CLI process exits
+    private processClosePromise: Promise<Error> | null = null;
     private processTransportError: Error | null = null;
     private negotiatedProtocolVersion: number | null = null;
     /** Connection-level session filesystem config, set via constructor option. */
@@ -1659,6 +1673,7 @@ export class CopilotClient {
         this.forceStopping = false;
         this.connectionEpoch++;
         this.connectionClosed = false;
+        this.connectionRefused = false;
         this.processTransportError = null;
         this.state = "connecting";
 
@@ -1735,8 +1750,62 @@ export class CopilotClient {
             signal.throwIfAborted();
             this.state = "connected";
         } catch (error) {
-            const startupError =
+            let startupError =
                 this.processTransportError ?? (signal.aborted ? signal.reason : error);
+            const child = this.cliProcess;
+            const childExited = () => child?.exitCode !== null || child?.signalCode !== null;
+            if (
+                child &&
+                this.processClosePromise &&
+                (this.connectionClosed ||
+                    this.connectionRefused ||
+                    error instanceof CliExitedBeforePortError) &&
+                !this.stopPromise &&
+                !this.forceStopping
+            ) {
+                // Connection close can beat process exit, and exit can beat the last stderr
+                // chunk. Use the existing shutdown budget to collect the child's failure;
+                // a child that stays alive keeps the original error.
+                // stop() and forceStop() end the wait so shutdown never waits on inherited pipes.
+                const shutdownRequested = new Promise<undefined>((resolve) => {
+                    this.endStartupDiagnosticWait = () => resolve(undefined);
+                });
+                const processClosed = this.processClosePromise;
+                let closeError: Error | undefined;
+                try {
+                    let childFailed = this.connectionClosed || childExited();
+                    if (!childFailed && this.processExitPromise) {
+                        // A refused TCP connection only means the child failed if it exits.
+                        const exited = this.processExitPromise.then(
+                            () => true,
+                            () => true
+                        );
+                        childFailed =
+                            (await withTimeout(
+                                Promise.race([exited, shutdownRequested.then(() => false)]),
+                                REFUSED_CONNECTION_EXIT_GRACE_MS,
+                                "timed out waiting for CLI process exit"
+                            ).catch(() => false)) === true;
+                    }
+                    if (childFailed && !this.stopPromise && !this.forceStopping) {
+                        closeError = await withTimeout(
+                            Promise.race([processClosed, shutdownRequested]),
+                            RUNTIME_SHUTDOWN_TIMEOUT_MS,
+                            "timed out waiting for CLI process output"
+                        ).catch(() => undefined);
+                    }
+                } finally {
+                    this.endStartupDiagnosticWait = null;
+                }
+                if (this.stopPromise || this.forceStopping) {
+                    startupError = signal.reason;
+                } else if (closeError) {
+                    startupError = closeError;
+                } else if (childExited()) {
+                    // A descendant can hold the output pipes open after the child exits.
+                    startupError = this.describeCliExit(child.exitCode, child.signalCode);
+                }
+            }
             if (!signal.aborted) {
                 this.invalidateSessionInitializations();
             }
@@ -1788,6 +1857,7 @@ export class CopilotClient {
         }
         this.invalidateSessionInitializations();
         this.stopPromise = this.doStop(this.startPromise);
+        this.endStartupDiagnosticWait?.();
         try {
             return await this.stopPromise;
         } finally {
@@ -1882,14 +1952,20 @@ export class CopilotClient {
             !this.isExternalServer
         ) {
             const runtimeShutdownStart = Date.now();
-            const shutdownPromise = this.rpc.runtime.shutdown();
-            void shutdownPromise.catch(() => undefined);
-            try {
-                await withTimeout(
-                    shutdownPromise,
-                    RUNTIME_SHUTDOWN_TIMEOUT_MS,
-                    `runtime.shutdown timed out after ${RUNTIME_SHUTDOWN_TIMEOUT_MS}ms`
+            const shutdownPromise = withTimeout(
+                this.rpc.runtime.shutdown(),
+                RUNTIME_SHUTDOWN_TIMEOUT_MS,
+                `runtime.shutdown timed out after ${RUNTIME_SHUTDOWN_TIMEOUT_MS}ms`
+            );
+            if (this.connectionConfig.kind === "spawned-stdio") {
+                // stop() reports the result; connection teardown only needs its completion.
+                this.runtimeShutdownComplete = shutdownPromise.then(
+                    () => undefined,
+                    () => undefined
                 );
+            }
+            try {
+                await shutdownPromise;
                 this.logDebugTiming(
                     "CopilotClient.stop runtime shutdown complete",
                     runtimeShutdownStart
@@ -1904,6 +1980,8 @@ export class CopilotClient {
                         `Failed to gracefully shut down runtime: ${error instanceof Error ? error.message : String(error)}`
                     )
                 );
+            } finally {
+                this.runtimeShutdownComplete = null;
             }
         }
 
@@ -2054,6 +2132,7 @@ export class CopilotClient {
         this.runtimePort = null;
         this.stderrBuffer = "";
         this.processExitPromise = null;
+        this.processClosePromise = null;
         this.disconnectHosts();
         this.connectionClosed = false;
 
@@ -2117,6 +2196,7 @@ export class CopilotClient {
         }
         this.invalidateSessionInitializations();
         this.forceStopPromise = this.doForceStop();
+        this.endStartupDiagnosticWait?.();
         try {
             await this.forceStopPromise;
         } finally {
@@ -2187,6 +2267,7 @@ export class CopilotClient {
         this.runtimePort = null;
         this.stderrBuffer = "";
         this.processExitPromise = null;
+        this.processClosePromise = null;
         await this.killCliProcess();
         this.connectionClosed = false;
     }
@@ -2424,10 +2505,10 @@ export class CopilotClient {
      * in empty mode. `skills.includedBuiltinSkills` defaults to `[]`, but callers can
      * explicitly allow selected runtime-bundled skills.
      */
-    private async updateSessionOptionsForMode(
+    private async updateSessionOptionsForMode<T extends SessionOptionsBase>(
         session: CopilotSession,
-        config: SessionOptionsBase
-    ): Promise<void> {
+        config: T
+    ): Promise<T> {
         const patch: SessionUpdateOptionsParams = {};
         if (this.options.mode === "empty") {
             patch.instructions = {
@@ -2455,7 +2536,7 @@ export class CopilotClient {
                 patch.skills = { includedBuiltinSkills: [...config.skills.includedBuiltinSkills] };
         }
         if (Object.keys(patch).length === 0) {
-            return;
+            return config;
         }
         try {
             await session.rpc.options.update(patch);
@@ -2471,6 +2552,33 @@ export class CopilotClient {
             }
             throw e;
         }
+        if (this.hostHandoffs.size === 0) {
+            return config;
+        }
+        // Handoff validation must observe applied defaults, not just caller input.
+        return {
+            ...config,
+            instructions: {
+                ...config.instructions,
+                skipCustomInstructions:
+                    patch.instructions?.skipCustomInstructions ??
+                    config.instructions?.skipCustomInstructions,
+            },
+            git: {
+                ...config.git,
+                coauthorEnabled: patch.git?.coauthorEnabled ?? config.git?.coauthorEnabled,
+            },
+            tools: {
+                ...config.tools,
+                manageScheduleEnabled:
+                    patch.tools?.manageScheduleEnabled ?? config.tools?.manageScheduleEnabled,
+            },
+            skills: {
+                ...config.skills,
+                includedBuiltinSkills:
+                    patch.skills?.includedBuiltinSkills ?? config.skills?.includedBuiltinSkills,
+            },
+        };
     }
 
     async createSession(config: CreateSessionOptions): Promise<CopilotSession> {
@@ -2738,6 +2846,7 @@ export class CopilotClient {
                     allowMultipleToolCalls: config.inference?.allowMultipleToolCalls,
                     reasoningSummary: config.inference?.reasoningSummary,
                     contextTier: config.inference?.contextTier,
+                    serviceTier: config.inference?.serviceTier,
                     defaultProvider: config.inference?.defaultProvider,
                     providers: bearerWireProviders,
                     models: config.inference?.models,
@@ -2767,9 +2876,11 @@ export class CopilotClient {
                         isTerminal: tool.isTerminal,
                         idempotent: tool.idempotent,
                         namespace: tool.namespace,
+                        targetBinding: tool.targetBinding,
                     })),
                     search: config.tools?.search,
                     imageGeneration: config.tools?.imageGeneration,
+                    programmaticToolCalling: config.tools?.programmaticToolCalling,
                     availableTools: toolFilterOptions.availableTools,
                     excludedTools: toolFilterOptions.excludedTools,
                     largeOutput: toWireLargeOutput(config.tools?.largeOutput),
@@ -2970,7 +3081,7 @@ export class CopilotClient {
             session["_workspacePath"] = workspacePath;
             session.setPermissionModeResult(permissionModeResult);
 
-            await this.updateSessionOptionsForMode(session, config);
+            config = await this.updateSessionOptionsForMode(session, config);
             signal.throwIfAborted();
             uninitializedCloudSessionId = undefined;
             this.commitGitHubTokenProvider(returnedSessionId, gitHubTokenProviderRegistrationId);
@@ -3273,6 +3384,7 @@ export class CopilotClient {
                     allowMultipleToolCalls: config.inference?.allowMultipleToolCalls,
                     reasoningSummary: config.inference?.reasoningSummary,
                     contextTier: config.inference?.contextTier,
+                    serviceTier: config.inference?.serviceTier,
                     enableCitations: config.inference?.enableCitations,
                     defaultProvider: config.inference?.defaultProvider,
                     providers: bearerWireProviders,
@@ -3305,9 +3417,11 @@ export class CopilotClient {
                         isTerminal: tool.isTerminal,
                         idempotent: tool.idempotent,
                         namespace: tool.namespace,
+                        targetBinding: tool.targetBinding,
                     })),
                     search: config.tools?.search,
                     imageGeneration: config.tools?.imageGeneration,
+                    programmaticToolCalling: config.tools?.programmaticToolCalling,
                     largeOutput: toWireLargeOutput(config.tools?.largeOutput),
                 },
                 github: {
@@ -3382,7 +3496,9 @@ export class CopilotClient {
                         : {}),
                 },
                 permissions: {
-                    request: config.permissions?.onRequest !== defaultJoinSessionPermissionHandler,
+                    request:
+                        !!config.permissions?.onRequest &&
+                        config.permissions.onRequest !== defaultJoinSessionPermissionHandler,
                     sandbox: config.permissions?.sandbox,
                     mode: config.permissions?.mode,
                 },
@@ -3541,7 +3657,7 @@ export class CopilotClient {
                 });
             }
 
-            await this.updateSessionOptionsForMode(session, config);
+            config = await this.updateSessionOptionsForMode(session, config);
             signal.throwIfAborted();
             this.commitGitHubTokenProvider(sessionId, gitHubTokenProviderRegistrationId);
         } catch (e) {
@@ -4594,6 +4710,21 @@ export class CopilotClient {
     }
 
     /**
+     * Observes changes to this connection's signed-in account (credential-free, never a token).
+     * Internal: used by the CLI and SDK hosts; not part of the public API.
+     * @internal
+     */
+    onAuthChanged(
+        handler: (event: AccountAuthChangedNotification) => void | Promise<void>
+    ): () => void {
+        const subscription = { handler };
+        this.authChangedHandlers.add(subscription);
+        return () => {
+            this.authChangedHandlers.delete(subscription);
+        };
+    }
+
+    /**
      * Observes extension-state changes on the original SDK runtime controller.
      * Subscribe before calling {@link setExtensionHostStateNotificationsEnabled}.
      * Subscription does not start the client or enable runtime notifications.
@@ -4715,6 +4846,14 @@ export class CopilotClient {
             }
         }
         return env;
+    }
+
+    private describeCliExit(code: number | null, signal: NodeJS.Signals | null): Error {
+        const stderrOutput = this.stderrBuffer.trim();
+        return new Error(
+            `CLI server exited with ${signal ? `signal ${signal}` : `code ${code}`}` +
+                (stderrOutput ? `\nstderr: ${stderrOutput}` : "")
+        );
     }
 
     /**
@@ -4871,7 +5010,7 @@ export class CopilotClient {
 
             this.cliProcess.stderr?.on("data", (data: Buffer) => {
                 // Capture stderr for error messages
-                this.stderrBuffer += data.toString();
+                this.stderrBuffer = (this.stderrBuffer + data.toString()).slice(-8192);
                 // Forward CLI stderr to parent's stderr so debug logs are visible
                 const lines = data.toString().split("\n");
                 for (const line of lines) {
@@ -4897,43 +5036,30 @@ export class CopilotClient {
                 }
             });
 
-            // Set up a promise that rejects when the process exits (used to race against RPC calls)
+            // Process exit can precede pipe close when a descendant inherits the output.
             this.processExitPromise = new Promise<never>((_, rejectProcessExit) => {
                 this.cliProcess!.on("exit", (code) => {
                     if (this.messageWriter) {
                         this.messageWriter.suppressWriteErrors = true;
                     }
                     const stderrOutput = this.stderrBuffer.trim();
-                    if (stderrOutput) {
-                        rejectProcessExit(
-                            new Error(
-                                `CLI server exited with code ${code}\nstderr: ${stderrOutput}`
-                            )
-                        );
-                    } else {
-                        rejectProcessExit(
-                            new Error(`CLI server exited unexpectedly with code ${code}`)
-                        );
+                    const error = new Error(
+                        `CLI server exited with code ${code}${stderrOutput ? `\nstderr: ${stderrOutput}` : ""}`
+                    );
+                    rejectProcessExit(error);
+                    if (!resolved) {
+                        resolved = true;
+                        reject(new CliExitedBeforePortError(error.message));
                     }
                 });
             });
             // Prevent unhandled rejection when process exits normally (we only use this in Promise.race)
             this.processExitPromise.catch(() => {});
 
-            this.cliProcess.on("close", (code) => {
-                if (!resolved) {
-                    resolved = true;
-                    const stderrOutput = this.stderrBuffer.trim();
-                    if (stderrOutput) {
-                        reject(
-                            new Error(
-                                `CLI server exited with code ${code}\nstderr: ${stderrOutput}`
-                            )
-                        );
-                    } else {
-                        reject(new Error(`CLI server exited with code ${code}`));
-                    }
-                }
+            this.processClosePromise = new Promise((resolve) => {
+                this.cliProcess!.once("close", (code, signal) => {
+                    resolve(this.describeCliExit(code, signal));
+                });
             });
 
             // Timeout after 30 seconds (Windows CI runners can be slow to spawn processes)
@@ -5178,6 +5304,11 @@ export class CopilotClient {
 
             socket.on("error", (error) => {
                 settle();
+                if (!this.connection) {
+                    // A CLI that announced its port and then exited refuses the connection;
+                    // startup collects its exit diagnostic if the child is exiting.
+                    this.connectionRefused = true;
+                }
                 reject(new Error(`Failed to connect to CLI server: ${error.message}`));
             });
         });
@@ -5198,6 +5329,25 @@ export class CopilotClient {
         this.connection.onNotification("session.lifecycle", (notification: unknown) => {
             this.handleSessionLifecycleNotification(notification);
         });
+
+        // account.authChanged is internal, so the generated client-global registration omits it.
+        this.connection.onNotification(
+            "account.authChanged",
+            async (event: AccountAuthChangedNotification) => {
+                // Invoke every observer before awaiting any, so later notifications cannot overtake this one.
+                await Promise.all(
+                    [...this.authChangedHandlers].map(async (subscription) => {
+                        // An earlier observer can unsubscribe a later one during this delivery.
+                        if (!this.authChangedHandlers.has(subscription)) return;
+                        try {
+                            await subscription.handler(event);
+                        } catch (error) {
+                            console.error("Account auth observer failed", error);
+                        }
+                    })
+                );
+            }
+        );
 
         this.connection.onRequest(
             "userInput.request",
@@ -5533,7 +5683,13 @@ export class CopilotClient {
             if (messageWriter) messageWriter.suppressWriteErrors = true;
             // jsonrpc dispatches parsed messages asynchronously, one per event-loop
             // turn. Drain them before clearing callbacks and rejecting unanswered RPCs.
-            disconnected = connection.drain().then(markDisconnected);
+            // Stdio can close before its final reply is read or decoded. The
+            // owned shutdown's existing deadline, not close, decides that RPC's result.
+            const shutdownComplete = this.runtimeShutdownComplete;
+            const drained = connection.drain();
+            disconnected = (shutdownComplete ? drained.then(() => shutdownComplete) : drained).then(
+                markDisconnected
+            );
             return disconnected;
         };
         this.retireClosedConnection = disconnectAfterDrain;

@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -94,7 +95,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		assistantMessage, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is your full name?"})
+		assistantMessage, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is your full name?"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -352,7 +353,7 @@ func TestSessionE2E(t *testing.T) {
 		}
 
 		// Can continue the conversation statefully
-		answer3, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Now if you double that, what do you get?"})
+		answer3, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Now if you double that, what do you get?"})
 		if err != nil {
 			t.Fatalf("Failed to send follow-up message: %v", err)
 		}
@@ -431,7 +432,7 @@ func TestSessionE2E(t *testing.T) {
 		}
 
 		// Can continue the conversation statefully
-		answer3, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Now if you double that, what do you get?"})
+		answer3, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Now if you double that, what do you get?"})
 		if err != nil {
 			t.Fatalf("Failed to send follow-up message: %v", err)
 		}
@@ -456,7 +457,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Expected explicit session ID %q, got %q", sessionID, session1.SessionID)
 		}
 
-		answer, err := session1.SendAndWait(t.Context(), copilot.MessageOptions{
+		answer, err := session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: `Please remember this exact secret marker for later - MARKER-7f3ac21e. Reply with only the single word "Acknowledged".`,
 		})
 		if err != nil {
@@ -482,7 +483,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Errorf("Expected resumed session ID to match, got %q vs %q", session2.SessionID, sessionID)
 		}
 
-		answer2, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{
+		answer2, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "What was the exact secret marker I asked you to remember earlier? Reply with only that marker value and nothing else.",
 		})
 		if err != nil {
@@ -502,8 +503,7 @@ func TestSessionE2E(t *testing.T) {
 		}
 
 		// Install subscriptions synchronously; starting a goroutine is not a fence.
-		abortCtx, cancelAbort := context.WithTimeout(t.Context(), 60*time.Second)
-		defer cancelAbort()
+		abortCtx := testDeadlineContext(t)
 		toolStart := testharness.SubscribeToEvent(session, copilot.SessionEventTypeToolExecutionStart)
 		defer toolStart.Close()
 		sessionIdle := testharness.SubscribeToEvent(session, copilot.SessionEventTypeSessionIdle)
@@ -553,8 +553,7 @@ func TestSessionE2E(t *testing.T) {
 		}
 
 		// We should be able to send another message
-		answerCtx, cancelAnswer := context.WithTimeout(t.Context(), 60*time.Second)
-		defer cancelAnswer()
+		answerCtx := testDeadlineContext(t)
 		answerWaiter := testharness.SubscribeToEvent(session, copilot.SessionEventTypeAssistantMessage)
 		defer answerWaiter.Close()
 
@@ -628,8 +627,7 @@ func TestSessionE2E(t *testing.T) {
 			err     error
 		}
 		result := make(chan sendResult, 1)
-		sendCtx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
-		defer cancel()
+		sendCtx := testDeadlineContext(t)
 		go func() {
 			message, err := session.SendAndWait(sendCtx, copilot.MessageOptions{Prompt: "What is 100+200?"})
 			result <- sendResult{message, err}
@@ -723,7 +721,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session1: %v", err)
 		}
 
-		_, err = session1.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say hello"})
+		_, err = session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message to session1: %v", err)
 		}
@@ -733,7 +731,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session2: %v", err)
 		}
 
-		_, err = session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say goodbye"})
+		_, err = session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say goodbye"})
 		if err != nil {
 			t.Fatalf("Failed to send message to session2: %v", err)
 		}
@@ -793,7 +791,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Hello"})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -848,7 +846,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say hello"})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -902,7 +900,7 @@ func TestSessionE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say hello"})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say hello"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -1134,7 +1132,7 @@ func TestSessionAttachmentsE2E(t *testing.T) {
 
 		displayName := "attached-file.txt"
 		path := filePath
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Read the attached file and reply with its contents.",
 			Attachments: []copilot.Attachment{&copilot.AttachmentFile{
 				DisplayName: displayName,
@@ -1179,7 +1177,7 @@ func TestSessionAttachmentsE2E(t *testing.T) {
 
 		displayName := "attached-directory"
 		path := directoryPath
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "List the attached directory.",
 			Attachments: []copilot.Attachment{&copilot.AttachmentDirectory{
 				DisplayName: displayName,
@@ -1218,7 +1216,7 @@ func TestSessionAttachmentsE2E(t *testing.T) {
 		displayName := "selected-file.cs"
 		filePathCopy := filePath
 		text := `string Value = "SELECTION_SENTINEL";`
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Summarize the selected code.",
 			Attachments: []copilot.Attachment{&copilot.AttachmentSelection{
 				DisplayName: displayName,
@@ -1268,7 +1266,7 @@ func TestSessionAttachmentsE2E(t *testing.T) {
 		state := "open"
 		title := "Add E2E attachment coverage"
 		url := "https://github.com/github/copilot-sdk/issues/1234"
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Using only the GitHub reference metadata in this message, summarize the reference. Do not call any tools.",
 			Attachments: []copilot.Attachment{&copilot.AttachmentGitHubReference{
 				Number:        number,
@@ -1347,7 +1345,7 @@ func TestSessionMessageOptionsE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt:    "Say mode ok.",
 			AgentMode: copilot.AgentModePlan,
 		})
@@ -1391,4 +1389,137 @@ func exchangeHasHeader(exchange testharness.ParsedHttpExchange, name, expectedVa
 		}
 	}
 	return false
+}
+
+// The snapshot gives gpt-5.4 a 1,000-token prompt limit, so switching to it
+// needs the conversation compacted first.
+func TestSessionModelSwitchConfirmationE2E(t *testing.T) {
+	t.Parallel()
+	ctx := testharness.NewTestContext(t)
+	client := ctx.NewClient()
+	t.Cleanup(func() { client.ForceStop() })
+
+	t.Run("should report a model switch confirmation and apply the decision", func(t *testing.T) {
+		// Replay the hand-written fixture without rewriting it: a re-recording
+		// would drop its modelCatalog limit.
+		ctx.ConfigureSnapshot(t, "session/should_report_a_model_switch_confirmation_and_apply_the_decision")
+
+		session, err := client.CreateSession(t.Context(), &copilot.CreateSessionOptions{Model: "claude-sonnet-5", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
+		if err != nil {
+			t.Fatalf("CreateSession failed: %v", err)
+		}
+		t.Cleanup(func() { _ = session.Disconnect() })
+
+		var mu sync.Mutex
+		var compactions []*copilot.SessionCompactionCompleteData
+		session.On(func(event copilot.SessionEvent) {
+			if data, ok := event.Data.(*copilot.SessionCompactionCompleteData); ok {
+				mu.Lock()
+				compactions = append(compactions, data)
+				mu.Unlock()
+			}
+		})
+		compactionCount := func() int {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(compactions)
+		}
+		currentModel := func() string {
+			current, err := session.RPC.Model.GetCurrent(t.Context())
+			if err != nil {
+				t.Fatalf("Model.GetCurrent failed: %v", err)
+			}
+			if current.ModelID == nil {
+				return ""
+			}
+			return *current.ModelID
+		}
+		statusText := func(status *string) string {
+			if status == nil {
+				return "<nil>"
+			}
+			return *status
+		}
+
+		answer, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 1+1?"})
+		if err != nil {
+			t.Fatalf("SendAndWait failed: %v", err)
+		}
+		if data, ok := answer.Data.(*copilot.AssistantMessageData); !ok || !strings.Contains(data.Content, "2") {
+			t.Fatalf("Expected the seeded answer, got %v", answer.Data)
+		}
+		// The switch preflight reads the target's limit from the session's model
+		// list; refetch it and wait until the session sees this snapshot's limit.
+		skipCache := true
+		if _, err := session.RPC.Model.List(t.Context(), &rpc.SessionModelListRequest{SkipCache: &skipCache}); err != nil {
+			t.Fatalf("Model.List failed: %v", err)
+		}
+		target := "gpt-5.4"
+		var targetLimit int64
+		for deadline := time.Now().Add(30 * time.Second); targetLimit != 1000; time.Sleep(100 * time.Millisecond) {
+			info, err := session.RPC.Metadata.ContextInfo(t.Context(), &rpc.MetadataContextInfoRequest{SelectedModel: &target})
+			if err != nil {
+				t.Fatalf("Metadata.ContextInfo failed: %v", err)
+			}
+			if info.ContextInfo != nil {
+				targetLimit = info.ContextInfo.PromptTokenLimit
+			}
+			if targetLimit != 1000 && time.Now().After(deadline) {
+				t.Fatalf("gpt-5.4 prompt limit = %d, want the snapshot's 1000", targetLimit)
+			}
+		}
+
+		err = session.SetModel(t.Context(), "gpt-5.4", nil)
+		var confirmation *copilot.ModelSwitchConfirmationRequiredError
+		if !errors.As(err, &confirmation) {
+			t.Fatalf("SetModel error = %v, want *ModelSwitchConfirmationRequiredError", err)
+		}
+		if status := confirmation.Result.Status; status == nil || *status != "confirmation_required" {
+			t.Fatalf("status = %q, want confirmation_required", statusText(status))
+		}
+		details := confirmation.Result.Confirmation
+		if details == nil || details.TargetModelDisplayName == "" || details.TargetLimit <= 0 || details.CurrentTokens <= details.TargetLimit {
+			t.Fatalf("confirmation = %+v, want the target model and a conversation over its limit", details)
+		}
+		if model := currentModel(); model != "claude-sonnet-5" {
+			t.Fatalf("model after the typed error = %q, want claude-sonnet-5", model)
+		}
+
+		cancelled, err := session.SwitchModel(t.Context(), "gpt-5.4", nil, new("cancel"))
+		if err != nil {
+			t.Fatalf("SwitchModel(cancel) failed: %v", err)
+		}
+		if cancelled.Status == nil || *cancelled.Status != "cancelled" {
+			t.Fatalf("cancel status = %q, want cancelled", statusText(cancelled.Status))
+		}
+		if model := currentModel(); model != "claude-sonnet-5" {
+			t.Fatalf("model after cancel = %q, want claude-sonnet-5", model)
+		}
+		if count := compactionCount(); count != 0 {
+			t.Fatalf("compactions after cancel = %d, want 0", count)
+		}
+
+		applied, err := session.SwitchModel(t.Context(), "gpt-5.4", nil, new("compact"))
+		if err != nil {
+			t.Fatalf("SwitchModel(compact) failed: %v", err)
+		}
+		if applied.Status == nil || *applied.Status != "applied" {
+			t.Fatalf("compact status = %q, want applied", statusText(applied.Status))
+		}
+		if model := currentModel(); model != "gpt-5.4" {
+			t.Fatalf("model after compact = %q, want gpt-5.4", model)
+		}
+		deadline := time.Now().Add(30 * time.Second)
+		for compactionCount() == 0 && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(compactions) != 1 {
+			t.Fatalf("compactions after compact = %d, want 1", len(compactions))
+		}
+		if !compactions[0].Success || compactions[0].SummaryContent == nil || !strings.Contains(*compactions[0].SummaryContent, "MODEL_SWITCH_SUMMARY") {
+			t.Fatalf("compaction = %+v, want the summarized history", compactions[0])
+		}
+	})
 }

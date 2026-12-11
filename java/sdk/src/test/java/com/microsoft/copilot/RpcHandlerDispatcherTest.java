@@ -4,6 +4,8 @@
 
 package com.microsoft.copilot;
 
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.InputStream;
@@ -67,6 +69,7 @@ import com.microsoft.copilot.rpc.GitHubTokenProviderResult;
  * cases for each handler method.
  */
 @AllowCopilotExperimental
+@CaptureExpectedExceptions
 class RpcHandlerDispatcherTest {
 
     private static final ObjectMapper MAPPER = JsonRpcClient.getObjectMapper();
@@ -254,14 +257,16 @@ class RpcHandlerDispatcherTest {
         invokeHandler("gitHubToken.getToken", "81", cancelledParams);
         assertEquals("cancelled", readResponse().at("/result/kind").asText());
 
-        var failed = gitHubTokenProviders.register(
-                args -> CompletableFuture.failedFuture(new IllegalStateException("credential service unavailable")));
+        var providerFailure = new IllegalStateException("credential service unavailable");
+        var failed = gitHubTokenProviders.register(args -> CompletableFuture.failedFuture(providerFailure));
         ObjectNode failedParams = cancelledParams.deepCopy();
         failedParams.put("registrationId", failed.id());
         invokeHandler("gitHubToken.getToken", "82", failedParams);
         JsonNode error = readResponse();
-        assertEquals(-32603, error.at("/error/code").asInt());
-        assertTrue(error.at("/error/message").asText().contains("credential service unavailable"));
+        ExpectedExceptionLogs.verify(providerFailure, () -> {
+            assertEquals(-32603, error.at("/error/code").asInt());
+            assertTrue(error.at("/error/message").asText().contains("credential service unavailable"));
+        });
 
         failedParams.put("registrationId", "unknown");
         invokeHandler("gitHubToken.getToken", "83", failedParams);
@@ -273,7 +278,10 @@ class RpcHandlerDispatcherTest {
     @ParameterizedTest
     @ValueSource(strings = {"throws-error", "throws-exception", "fails-with-error"})
     void gitHubTokenCallbackAnswersAFailedProvider(String failure) throws Exception {
-        var registration = gitHubTokenProviders.register(args -> failedTokenProvider(failure, "gh-token-boom"));
+        Throwable providerFailure = "throws-exception".equals(failure)
+                ? new IllegalStateException("gh-token-boom")
+                : new AssertionError("gh-token-boom");
+        var registration = gitHubTokenProviders.register(args -> failedTokenProvider(failure, providerFailure));
         ObjectNode params = MAPPER.createObjectNode();
         params.put("registrationId", registration.id());
         params.put("host", "github.com");
@@ -282,16 +290,21 @@ class RpcHandlerDispatcherTest {
         invokeHandler("gitHubToken.getToken", "84", params);
 
         JsonNode error = readResponse();
-        assertEquals(-32603, error.at("/error/code").asInt(), error.toString());
-        assertTrue(error.at("/error/message").asText().contains("gh-token-boom"), error.toString());
+        ExpectedExceptionLogs.verify(providerFailure, () -> {
+            assertEquals(-32603, error.at("/error/code").asInt(), error.toString());
+            assertTrue(error.at("/error/message").asText().contains("gh-token-boom"), error.toString());
+        });
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"returns-token", "throws-error", "throws-exception", "fails-with-error"})
     void providerTokenCallbackAnswersEveryProviderOutcome(String outcome) throws Exception {
+        Throwable providerFailure = "throws-exception".equals(outcome)
+                ? new IllegalStateException("bearer-boom")
+                : new AssertionError("bearer-boom");
         BearerTokenProvider provider = args -> "returns-token".equals(outcome)
                 ? CompletableFuture.completedFuture("tok-ok")
-                : failedTokenProvider(outcome, "bearer-boom");
+                : failedTokenProvider(outcome, providerFailure);
         createSession("s1").registerBearerTokenProviders(Map.of("mi", provider));
         ObjectNode params = MAPPER.createObjectNode();
         params.put("sessionId", "s1");
@@ -303,8 +316,10 @@ class RpcHandlerDispatcherTest {
         if ("returns-token".equals(outcome)) {
             assertEquals("tok-ok", response.at("/result/token").asText(), response.toString());
         } else {
-            assertEquals(-32603, response.at("/error/code").asInt(), response.toString());
-            assertTrue(response.at("/error/message").asText().contains("bearer-boom"), response.toString());
+            ExpectedExceptionLogs.verify(providerFailure, () -> {
+                assertEquals(-32603, response.at("/error/code").asInt(), response.toString());
+                assertTrue(response.at("/error/message").asText().contains("bearer-boom"), response.toString());
+            });
         }
     }
 
@@ -313,11 +328,13 @@ class RpcHandlerDispatcherTest {
     void tokenCallbacksRethrowAFatalProviderError(String method) throws Exception {
         // A fatal error is rethrown, as on every other callback path, not answered.
         var called = new CountDownLatch(1);
+        var providerFailure = new LinkageError(
+                method.equals("gitHubToken.getToken") ? "gh-token-fatal" : "bearer-fatal");
         ObjectNode params = MAPPER.createObjectNode();
         if (method.equals("gitHubToken.getToken")) {
             var registration = gitHubTokenProviders.register(args -> {
                 called.countDown();
-                return failedTokenProvider("throws-fatal-error", "gh-token-fatal");
+                return failedTokenProvider("throws-fatal-error", providerFailure);
             });
             params.put("registrationId", registration.id());
             params.put("host", "github.com");
@@ -325,7 +342,7 @@ class RpcHandlerDispatcherTest {
         } else {
             BearerTokenProvider provider = args -> {
                 called.countDown();
-                return failedTokenProvider("throws-fatal-error", "bearer-fatal");
+                return failedTokenProvider("throws-fatal-error", providerFailure);
             };
             createSession("s1").registerBearerTokenProviders(Map.of("mi", provider));
             params.put("sessionId", "s1");
@@ -335,20 +352,21 @@ class RpcHandlerDispatcherTest {
         runHandlersInline();
         invokeHandler(method, "86", params);
 
-        assertEquals(0, called.getCount(), "The provider must be called");
-        assertNoResponseSent();
+        ExpectedExceptionLogs.verify(providerFailure, () -> {
+            assertEquals(0, called.getCount(), "The provider must be called");
+            assertNoResponseSent();
+        });
     }
 
     /**
      * A token provider that fails before returning its future, or returns a failed
      * one.
      */
-    private static <T> CompletableFuture<T> failedTokenProvider(String failure, String message) {
+    private static <T> CompletableFuture<T> failedTokenProvider(String failure, Throwable providerFailure) {
         return switch (failure) {
-            case "throws-error" -> throw new AssertionError(message);
-            case "throws-fatal-error" -> throw new LinkageError(message);
-            case "throws-exception" -> throw new IllegalStateException(message);
-            case "fails-with-error" -> CompletableFuture.failedFuture(new AssertionError(message));
+            case "throws-error", "throws-fatal-error" -> throw (Error) providerFailure;
+            case "throws-exception" -> throw (RuntimeException) providerFailure;
+            case "fails-with-error" -> CompletableFuture.failedFuture(providerFailure);
             default -> throw new IllegalArgumentException(failure);
         };
     }
@@ -412,11 +430,12 @@ class RpcHandlerDispatcherTest {
     @ValueSource(strings = {"default", "inline", "rejected"})
     void sessionEventHandlerCanWaitForAnRpcResponse(String executorKind) throws Exception {
         CopilotSession session = createSession("s1");
+        var rejection = new java.util.concurrent.RejectedExecutionException("Controlled executor rejection");
         if (executorKind.equals("inline")) {
             session.setExecutor(Runnable::run);
         } else if (executorKind.equals("rejected")) {
             session.setExecutor(task -> {
-                throw new java.util.concurrent.RejectedExecutionException("Controlled executor rejection");
+                throw rejection;
             });
         }
         var outcome = new CompletableFuture<JsonNode>();
@@ -432,8 +451,13 @@ class RpcHandlerDispatcherTest {
         sendSessionEvent("s1");
         answerNextRequest();
 
-        assertDoesNotThrow(() -> outcome.get(10, TimeUnit.SECONDS),
-                "A handler waiting for an RPC response must receive it");
+        if (executorKind.equals("rejected")) {
+            ExpectedExceptionLogs.verify(rejection, () -> assertDoesNotThrow(() -> outcome.get(10, TimeUnit.SECONDS),
+                    "A handler waiting for an RPC response must receive it"));
+        } else {
+            assertDoesNotThrow(() -> outcome.get(10, TimeUnit.SECONDS),
+                    "A handler waiting for an RPC response must receive it");
+        }
     }
 
     @Test
@@ -533,11 +557,12 @@ class RpcHandlerDispatcherTest {
         CopilotSession session = createSession("s1");
         var received = new CopyOnWriteArrayList<String>();
         var delivered = new CountDownLatch(2);
+        var handlerFailure = new AssertionError("handler failure");
         session.on(event -> {
             received.add(event.getId().toString());
             delivered.countDown();
             if (received.size() == 1) {
-                throw new AssertionError("handler failure");
+                throw handlerFailure;
             }
         });
 
@@ -545,7 +570,8 @@ class RpcHandlerDispatcherTest {
         String second = sendSessionEvent("s1");
 
         delivered.await();
-        assertEquals(List.of(first, second), received, "an event after a handler error should still be delivered");
+        ExpectedExceptionLogs.verify(handlerFailure, () -> assertEquals(List.of(first, second), received,
+                "an event after a handler error should still be delivered"));
     }
 
     // ===== session.lifecycle tests =====
@@ -662,8 +688,9 @@ class RpcHandlerDispatcherTest {
     @Test
     void toolCallHandlerFails() throws Exception {
         CopilotSession session = createSession("s1");
+        var handlerFailure = new RuntimeException("tool error");
         var tool = ToolDefinition.create("fail_tool", "Fails", Map.of("type", "object"),
-                invocation -> CompletableFuture.failedFuture(new RuntimeException("tool error")));
+                invocation -> CompletableFuture.failedFuture(handlerFailure));
         session.registerTools(List.of(tool));
 
         ObjectNode params = MAPPER.createObjectNode();
@@ -676,7 +703,7 @@ class RpcHandlerDispatcherTest {
 
         JsonNode response = readResponse();
         JsonNode result = response.get("result").get("result");
-        assertEquals("failure", result.get("resultType").asText());
+        ExpectedExceptionLogs.verify(handlerFailure, () -> assertEquals("failure", result.get("resultType").asText()));
     }
 
     // ===== permission.request tests =====
@@ -714,8 +741,8 @@ class RpcHandlerDispatcherTest {
     @Test
     void permissionRequestHandlerFails() throws Exception {
         CopilotSession session = createSession("s1");
-        session.registerPermissionHandler(
-                (request, invocation) -> CompletableFuture.failedFuture(new RuntimeException("permission error")));
+        var handlerFailure = new RuntimeException("permission error");
+        session.registerPermissionHandler((request, invocation) -> CompletableFuture.failedFuture(handlerFailure));
 
         ObjectNode params = MAPPER.createObjectNode();
         params.put("sessionId", "s1");
@@ -726,7 +753,8 @@ class RpcHandlerDispatcherTest {
         JsonNode response = readResponse();
         // CopilotSession catches the exception and returns a denied result
         JsonNode result = response.get("result").get("result");
-        assertEquals("user-not-available", result.get("kind").asText());
+        ExpectedExceptionLogs.verify(handlerFailure,
+                () -> assertEquals("user-not-available", result.get("kind").asText()));
     }
 
     @Test
@@ -791,21 +819,24 @@ class RpcHandlerDispatcherTest {
         params.put("sessionId", "s1");
         params.put("question", "What?");
 
-        invokeHandler("userInput.request", "23", params);
-
-        JsonNode response = readResponse();
-        // No handler → CopilotSession returns failedFuture → dispatcher's
-        // .exceptionally() fires
-        assertNotNull(response.get("error"));
-        assertEquals(-32603, response.get("error").get("code").asInt());
-        assertTrue(response.get("error").get("message").asText().contains("User input handler error"));
+        new RpcHandlerDispatcher(sessions, lifecycleEvents::add, Runnable::run, gitHubTokenProviders, sessions.values())
+                .registerHandlers(rpc);
+        ExpectedExceptionLogs.verifyInlineDiagnostic(
+                java.util.logging.Logger.getLogger(RpcHandlerDispatcher.class.getName()), IllegalStateException.class,
+                () -> {
+                    invokeHandler("userInput.request", "23", params);
+                    JsonNode response = readResponse();
+                    assertNotNull(response.get("error"));
+                    assertEquals(-32603, response.get("error").get("code").asInt());
+                    assertTrue(response.get("error").get("message").asText().contains("User input handler error"));
+                }, error -> assertEquals("No user input handler registered", error.getMessage()));
     }
 
     @Test
     void userInputRequestHandlerFails() throws Exception {
         CopilotSession session = createSession("s1");
-        session.registerUserInputHandler(
-                (request, invocation) -> CompletableFuture.failedFuture(new RuntimeException("handler failed")));
+        var handlerFailure = new RuntimeException("handler failed");
+        session.registerUserInputHandler((request, invocation) -> CompletableFuture.failedFuture(handlerFailure));
 
         ObjectNode params = MAPPER.createObjectNode();
         params.put("sessionId", "s1");
@@ -814,15 +845,18 @@ class RpcHandlerDispatcherTest {
         invokeHandler("userInput.request", "24", params);
 
         JsonNode response = readResponse();
-        assertNotNull(response.get("error"));
-        assertEquals(-32603, response.get("error").get("code").asInt());
+        ExpectedExceptionLogs.verify(handlerFailure, () -> {
+            assertNotNull(response.get("error"));
+            assertEquals(-32603, response.get("error").get("code").asInt());
+        });
     }
 
     @Test
     void userInputRequestHandlerThatThrowsAnErrorIsAnswered() throws Exception {
         CopilotSession session = createSession("s1");
+        var handlerFailure = new AssertionError("boom");
         session.registerUserInputHandler((request, invocation) -> {
-            throw new AssertionError("boom");
+            throw handlerFailure;
         });
 
         ObjectNode params = MAPPER.createObjectNode();
@@ -832,8 +866,10 @@ class RpcHandlerDispatcherTest {
         invokeHandler("userInput.request", "29", params);
 
         JsonNode response = readResponse();
-        assertEquals(29, response.path("id").asInt());
-        assertEquals(-32603, response.at("/error/code").asInt());
+        ExpectedExceptionLogs.verify(handlerFailure, () -> {
+            assertEquals(29, response.path("id").asInt());
+            assertEquals(-32603, response.at("/error/code").asInt());
+        });
     }
 
     // ===== memoryStore.store tests =====
@@ -876,20 +912,23 @@ class RpcHandlerDispatcherTest {
         invokeHandler("memoryStore.store", "92", params);
         assertEquals("No memory store is registered", readResponse().at("/error/message").asText());
 
-        session.registerMemoryStore(
-                item -> CompletableFuture.failedFuture(new IllegalStateException("secret backend detail")));
+        var callbackFailure = new IllegalStateException("secret backend detail");
+        session.registerMemoryStore(item -> CompletableFuture.failedFuture(callbackFailure));
         invokeHandler("memoryStore.store", "93", params);
         JsonNode failure = readResponse();
-        assertEquals(-32603, failure.at("/error/code").asInt());
-        assertEquals("Memory store callback failed", failure.at("/error/message").asText());
-        assertFalse(failure.toString().contains("secret backend detail"));
+        ExpectedExceptionLogs.verify(callbackFailure, () -> {
+            assertEquals(-32603, failure.at("/error/code").asInt());
+            assertEquals("Memory store callback failed", failure.at("/error/message").asText());
+            assertFalse(failure.toString().contains("secret backend detail"));
+        });
     }
 
     @Test
     void memoryStoreCallbackThatThrowsAnErrorIsAnswered() throws Exception {
         CopilotSession session = createSession("s1");
+        var callbackFailure = new AssertionError("secret assertion detail");
         session.registerMemoryStore(item -> {
-            throw new AssertionError("secret assertion detail");
+            throw callbackFailure;
         });
 
         ObjectNode params = MAPPER.createObjectNode();
@@ -897,10 +936,12 @@ class RpcHandlerDispatcherTest {
         invokeHandler("memoryStore.store", "95", params);
 
         JsonNode response = readResponse();
-        assertEquals(95, response.path("id").asInt());
-        assertEquals(-32603, response.at("/error/code").asInt());
-        assertEquals("Memory store callback failed", response.at("/error/message").asText());
-        assertFalse(response.toString().contains("secret assertion detail"));
+        ExpectedExceptionLogs.verify(callbackFailure, () -> {
+            assertEquals(95, response.path("id").asInt());
+            assertEquals(-32603, response.at("/error/code").asInt());
+            assertEquals("Memory store callback failed", response.at("/error/message").asText());
+            assertFalse(response.toString().contains("secret assertion detail"));
+        });
     }
 
     @Test
@@ -1020,8 +1061,9 @@ class RpcHandlerDispatcherTest {
     @Test
     void exitPlanModeRequestHandlerThatThrowsAnErrorIsAnswered() throws Exception {
         CopilotSession session = createSession("s1");
+        var handlerFailure = new AssertionError("boom");
         session.registerExitPlanModeHandler((request, invocation) -> {
-            throw new AssertionError("boom");
+            throw handlerFailure;
         });
 
         ObjectNode params = MAPPER.createObjectNode();
@@ -1031,8 +1073,10 @@ class RpcHandlerDispatcherTest {
         invokeHandler("exitPlanMode.request", "35", params);
 
         JsonNode response = readResponse();
-        assertEquals(35, response.path("id").asInt());
-        assertEquals(-32603, response.at("/error/code").asInt());
+        ExpectedExceptionLogs.verify(handlerFailure, () -> {
+            assertEquals(35, response.path("id").asInt());
+            assertEquals(-32603, response.at("/error/code").asInt());
+        });
     }
 
     @Test
@@ -1089,8 +1133,9 @@ class RpcHandlerDispatcherTest {
     @Test
     void autoModeSwitchRequestHandlerThatThrowsAnErrorIsAnswered() throws Exception {
         CopilotSession session = createSession("s1");
+        var handlerFailure = new AssertionError("boom");
         session.registerAutoModeSwitchHandler((request, invocation) -> {
-            throw new AssertionError("boom");
+            throw handlerFailure;
         });
 
         ObjectNode params = MAPPER.createObjectNode();
@@ -1100,8 +1145,10 @@ class RpcHandlerDispatcherTest {
         invokeHandler("autoModeSwitch.request", "36", params);
 
         JsonNode response = readResponse();
-        assertEquals(36, response.path("id").asInt());
-        assertEquals(-32603, response.at("/error/code").asInt());
+        ExpectedExceptionLogs.verify(handlerFailure, () -> {
+            assertEquals(36, response.path("id").asInt());
+            assertEquals(-32603, response.at("/error/code").asInt());
+        });
     }
 
     // ===== skillProvider.* tests =====
@@ -1175,27 +1222,63 @@ class RpcHandlerDispatcherTest {
     @Test
     void skillProviderFailuresUseStableMessagesWithoutData() throws Exception {
         CopilotSession session = createSession("s1");
-        session.registerSkillProvider(skillProvider(
-                () -> CompletableFuture.failedFuture(new IllegalStateException("secret list failure")), name -> {
-                    throw new IllegalStateException("secret read failure");
-                }));
+        var listFailure = new IllegalStateException("secret list failure");
+        var readFailure = new IllegalStateException("secret read failure");
+        session.registerSkillProvider(skillProvider(() -> CompletableFuture.failedFuture(listFailure), name -> {
+            throw readFailure;
+        }));
 
         ObjectNode listParams = MAPPER.createObjectNode();
         listParams.put("sessionId", "s1");
         invokeHandler("skillProvider.list", "64", listParams);
         JsonNode listResponse = readResponse();
-        assertEquals(-32603, listResponse.at("/error/code").asInt());
-        assertEquals("Skill provider listSkills failed", listResponse.at("/error/message").asText());
-        assertFalse(listResponse.path("error").has("data"));
+        ExpectedExceptionLogs.verify(listFailure, () -> {
+            assertEquals(-32603, listResponse.at("/error/code").asInt());
+            assertEquals("Skill provider listSkills failed", listResponse.at("/error/message").asText());
+            assertFalse(listResponse.path("error").has("data"));
+        });
 
         ObjectNode readParams = MAPPER.createObjectNode();
         readParams.put("sessionId", "s1");
         readParams.put("name", "docs");
         invokeHandler("skillProvider.read", "65", readParams);
         JsonNode readResponse = readResponse();
-        assertEquals(-32603, readResponse.at("/error/code").asInt());
-        assertEquals("Skill provider readSkill failed", readResponse.at("/error/message").asText());
-        assertFalse(readResponse.path("error").has("data"));
+        ExpectedExceptionLogs.verify(readFailure, () -> {
+            assertEquals(-32603, readResponse.at("/error/code").asInt());
+            assertEquals("Skill provider readSkill failed", readResponse.at("/error/message").asText());
+            assertFalse(readResponse.path("error").has("data"));
+        });
+    }
+
+    @Test
+    void skillProviderThatThrowsAnErrorIsAnswered() throws Exception {
+        CopilotSession session = createSession("s1");
+        var listFailure = new AssertionError("list failure");
+        var readFailure = new AssertionError("read failure");
+        session.registerSkillProvider(skillProvider(() -> {
+            throw listFailure;
+        }, name -> {
+            throw readFailure;
+        }));
+
+        ObjectNode listParams = MAPPER.createObjectNode();
+        listParams.put("sessionId", "s1");
+        invokeHandler("skillProvider.list", "69", listParams);
+        JsonNode listResponse = readResponse();
+        ExpectedExceptionLogs.verify(listFailure, () -> {
+            assertEquals(-32603, listResponse.at("/error/code").asInt());
+            assertEquals("Skill provider listSkills failed", listResponse.at("/error/message").asText());
+        });
+
+        ObjectNode readParams = MAPPER.createObjectNode();
+        readParams.put("sessionId", "s1");
+        readParams.put("name", "docs");
+        invokeHandler("skillProvider.read", "70", readParams);
+        JsonNode readResponse = readResponse();
+        ExpectedExceptionLogs.verify(readFailure, () -> {
+            assertEquals(-32603, readResponse.at("/error/code").asInt());
+            assertEquals("Skill provider readSkill failed", readResponse.at("/error/message").asText());
+        });
     }
 
     @Test
@@ -1374,8 +1457,9 @@ class RpcHandlerDispatcherTest {
     @Test
     void hooksInvokeHandlerFails() throws Exception {
         CopilotSession session = createSession("s1");
-        session.registerHooks(new SessionHooks().setOnPreToolUse(
-                (input, invocation) -> CompletableFuture.failedFuture(new RuntimeException("hook error"))));
+        var handlerFailure = new RuntimeException("hook error");
+        session.registerHooks(new SessionHooks()
+                .setOnPreToolUse((input, invocation) -> CompletableFuture.failedFuture(handlerFailure)));
 
         ObjectNode params = MAPPER.createObjectNode();
         params.put("sessionId", "s1");
@@ -1387,56 +1471,65 @@ class RpcHandlerDispatcherTest {
         invokeHandler("hooks.invoke", "33", params);
 
         JsonNode response = readResponse();
-        assertNotNull(response.get("error"));
-        assertEquals(-32603, response.get("error").get("code").asInt());
-        assertTrue(response.get("error").get("message").asText().contains("Hooks handler error"));
+        ExpectedExceptionLogs.verify(handlerFailure, () -> {
+            assertNotNull(response.get("error"));
+            assertEquals(-32603, response.get("error").get("code").asInt());
+            assertTrue(response.get("error").get("message").asText().contains("Hooks handler error"));
+        });
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"preToolUse", "userPromptSubmitted"})
     void hooksInvokeHandlerThatThrowsAnErrorIsAnswered(String hookType) throws Exception {
         CopilotSession session = createSession("s1");
+        var handlerFailure = new AssertionError("policy invariant broken");
         session.registerHooks(new SessionHooks().setOnPreToolUse((input, invocation) -> {
-            throw new AssertionError("policy invariant broken");
+            throw handlerFailure;
         }).setOnUserPromptSubmitted((input, invocation) -> {
-            throw new AssertionError("policy invariant broken");
+            throw handlerFailure;
         }));
 
         invokeHandler("hooks.invoke", "35", hookParams("s1", hookType));
 
         JsonNode response = readResponse();
-        assertEquals(35, response.path("id").asInt());
-        assertEquals(-32603, response.at("/error/code").asInt());
-        String message = response.at("/error/message").asText();
-        assertTrue(message.startsWith("Hooks handler error: "), message);
-        assertTrue(message.contains("policy invariant broken"), message);
+        ExpectedExceptionLogs.verify(handlerFailure, () -> {
+            assertEquals(35, response.path("id").asInt());
+            assertEquals(-32603, response.at("/error/code").asInt());
+            String message = response.at("/error/message").asText();
+            assertTrue(message.startsWith("Hooks handler error: "), message);
+            assertTrue(message.contains("policy invariant broken"), message);
+        });
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"preToolUse", "userPromptSubmitted"})
     void hooksInvokeHandlerThatThrowsAnExceptionIsAnswered(String hookType) throws Exception {
         CopilotSession session = createSession("s1");
+        var handlerFailure = new IllegalStateException("policy service failed");
         session.registerHooks(new SessionHooks().setOnPreToolUse((input, invocation) -> {
-            throw new IllegalStateException("policy service failed");
+            throw handlerFailure;
         }).setOnUserPromptSubmitted((input, invocation) -> {
-            throw new IllegalStateException("policy service failed");
+            throw handlerFailure;
         }));
 
         invokeHandler("hooks.invoke", "36", hookParams("s1", hookType));
 
         JsonNode response = readResponse();
-        assertEquals(36, response.path("id").asInt());
-        assertEquals(-32603, response.at("/error/code").asInt());
-        String message = response.at("/error/message").asText();
-        assertTrue(message.startsWith("Hooks handler error: "), message);
-        assertTrue(message.contains("policy service failed"), message);
+        ExpectedExceptionLogs.verify(handlerFailure, () -> {
+            assertEquals(36, response.path("id").asInt());
+            assertEquals(-32603, response.at("/error/code").asInt());
+            String message = response.at("/error/message").asText();
+            assertTrue(message.startsWith("Hooks handler error: "), message);
+            assertTrue(message.contains("policy service failed"), message);
+        });
     }
 
     @Test
     void hooksInvokeRethrowsAFatalErrorFromTheHook() {
         CopilotSession session = createSession("s1");
+        var handlerFailure = new LinkageError("class failed to load");
         session.registerHooks(new SessionHooks().setOnPreToolUse((input, invocation) -> {
-            throw new LinkageError("class failed to load");
+            throw handlerFailure;
         }));
 
         var error = assertThrows(LinkageError.class,
@@ -1496,10 +1589,12 @@ class RpcHandlerDispatcherTest {
         // null future keeps its own section; other sections still transform and the
         // request is still answered
         CopilotSession session = createSession("s1");
+        var identityFailure = new AssertionError("transform assertion");
+        var toneFailure = new IllegalStateException("transform failed");
         Map<String, Function<String, CompletableFuture<String>>> callbacks = Map.of("identity", content -> {
-            throw new AssertionError("transform assertion");
+            throw identityFailure;
         }, "tone", content -> {
-            throw new IllegalStateException("transform failed");
+            throw toneFailure;
         }, "style", content -> null, "safety",
                 content -> CompletableFuture.completedFuture(content + " (transformed)"));
         session.registerTransformCallbacks(callbacks);
@@ -1517,8 +1612,10 @@ class RpcHandlerDispatcherTest {
         JsonNode response = readResponse();
         assertEquals(45, response.path("id").asInt());
         JsonNode resultSections = response.get("result").get("sections");
-        assertEquals("Original identity", resultSections.get("identity").get("content").asText());
-        assertEquals("Original tone", resultSections.get("tone").get("content").asText());
+        ExpectedExceptionLogs.verify(identityFailure,
+                () -> assertEquals("Original identity", resultSections.get("identity").get("content").asText()));
+        ExpectedExceptionLogs.verify(toneFailure,
+                () -> assertEquals("Original tone", resultSections.get("tone").get("content").asText()));
         assertEquals("Original style", resultSections.get("style").get("content").asText());
         assertEquals("Original safety (transformed)", resultSections.get("safety").get("content").asText());
     }
@@ -1528,9 +1625,10 @@ class RpcHandlerDispatcherTest {
         // A fatal error is rethrown, as on every other callback path, not answered.
         var called = new CountDownLatch(1);
         CopilotSession session = createSession("s1");
+        var callbackFailure = new LinkageError("class failed to load");
         session.registerTransformCallbacks(Map.of("identity", content -> {
             called.countDown();
-            throw new LinkageError("class failed to load");
+            throw callbackFailure;
         }));
 
         ObjectNode params = MAPPER.createObjectNode();
@@ -1540,8 +1638,10 @@ class RpcHandlerDispatcherTest {
         runHandlersInline();
         invokeHandler("systemMessage.transform", "46", params);
 
-        assertEquals(0, called.getCount(), "The callback must be called");
-        assertNoResponseSent();
+        ExpectedExceptionLogs.verify(callbackFailure, () -> {
+            assertEquals(0, called.getCount(), "The callback must be called");
+            assertNoResponseSent();
+        });
     }
 
     @Test

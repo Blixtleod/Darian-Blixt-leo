@@ -5,7 +5,6 @@ Test helper functions for E2E tests.
 import asyncio
 import inspect
 import os
-import time
 from collections.abc import Awaitable, Callable
 
 from _session_test_helpers import get_next_event_of_type as get_next_event_of_type
@@ -49,23 +48,13 @@ def read_file(work_dir: str, filename: str) -> str:
 async def wait_for_condition(
     condition: Callable[[], bool | Awaitable[bool]],
     *,
-    timeout: float = 120.0,
     poll_interval: float = 0.1,
-    timeout_message: str = "Timed out waiting for condition.",
 ) -> None:
-    """Poll until condition returns true, with timeout only as a failsafe."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    """Wait for authoritative state; pytest bounds the whole scenario."""
+    while True:
         result = condition()
         if inspect.isawaitable(result):
             result = await result
         if result:
             return
         await asyncio.sleep(poll_interval)
-
-    result = condition()
-    if inspect.isawaitable(result):
-        result = await result
-    if result:
-        return
-    raise TimeoutError(timeout_message)

@@ -394,7 +394,7 @@ public class ScenarioTestingSessionSetupE2ETests(E2ETestFixture fixture, ITestOu
     private sealed class NoOpCanvasHandler : CanvasHandlerBase
     {
         public override Task<CanvasProviderOpenResult> OnOpenAsync(
-            CanvasProviderOpenRequest request,
+            CanvasOpenContext request,
             CancellationToken cancellationToken) =>
             Task.FromResult(new CanvasProviderOpenResult { Status = "ready" });
     }
@@ -402,7 +402,7 @@ public class ScenarioTestingSessionSetupE2ETests(E2ETestFixture fixture, ITestOu
     private sealed class CallbackCanvasHandler(Action callback) : CanvasHandlerBase
     {
         public override Task<CanvasProviderOpenResult> OnOpenAsync(
-            CanvasProviderOpenRequest request,
+            CanvasOpenContext request,
             CancellationToken cancellationToken)
         {
             callback();

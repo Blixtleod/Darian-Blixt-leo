@@ -21,6 +21,9 @@ func TestSession_RetirementClearsCallbackRoots(t *testing.T) {
 		func(MCPAuthRequest, MCPAuthInvocation) (*MCPAuthResult, error) { return nil, nil },
 		func(MCPAuthRequest, MCPAuthInvocation, bool) (*MCPAuthResult, error) { return nil, nil },
 	)
+	session.registerMCPAuthConfiguredScopeHandler(
+		func(MCPAuthRequest, MCPAuthInvocation, bool, *string) (*MCPAuthResult, error) { return nil, nil },
+	)
 	session.registerUserInputHandler(func(UserInputRequest, UserInputInvocation) (UserInputResponse, error) {
 		return UserInputResponse{}, nil
 	})
@@ -55,6 +58,7 @@ func TestSession_RetirementClearsCallbackRoots(t *testing.T) {
 		"permissions":          session.permissionHandler != nil,
 		"MCP auth":             session.mcpAuthHandler != nil,
 		"MCP runtime refresh":  session.mcpAuthRefreshHandler != nil,
+		"MCP configured scope": session.mcpAuthConfiguredScopeHandler != nil,
 		"user input":           session.userInputHandler != nil,
 		"exit plan mode":       session.exitPlanModeHandler != nil,
 		"auto mode switch":     session.autoModeSwitchHandler != nil,

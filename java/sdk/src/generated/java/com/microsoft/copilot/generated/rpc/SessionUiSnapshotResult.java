@@ -27,10 +27,14 @@ import javax.annotation.processing.Generated;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = SessionUiSnapshotResult.$NullableDeserializer.class)
 public record SessionUiSnapshotResult(
+    /** Canonical identifying state and retained workspace metadata without a disk read. Older runtimes can omit it. */
+    @JsonProperty("metadata") SessionMetadataSnapshot metadata,
     /** Startup prompts from the runtime-owned hook configuration. */
     @JsonProperty("startupPrompts") List<String> startupPrompts,
     /** Whether the current hook generation has repository hooks left to load. */
     @JsonProperty("hasPendingRepoHooks") Boolean hasPendingRepoHooks,
+    /** Repository roots the current hook generation uses, absent without a hook processor. */
+    @JsonProperty("repoHookRoots") List<String> repoHookRoots,
     /** Unanswered user-input requests, including their runtime request IDs. */
     @JsonProperty("pendingUserInputRequests") List<UIPendingUserInput> pendingUserInputRequests,
     /** Unanswered elicitation requests, including their source and runtime request IDs. */
@@ -85,8 +89,10 @@ public record SessionUiSnapshotResult(
      */
     public static final class Builder {
         private Builder() {}
+        private SessionMetadataSnapshot metadata;
         private List<String> startupPrompts;
         private Boolean hasPendingRepoHooks;
+        private List<String> repoHookRoots;
         private List<UIPendingUserInput> pendingUserInputRequests;
         private List<UIPendingElicitation> pendingElicitationRequests;
         private List<UIPendingPlanApproval> pendingExitPlanModeRequests;
@@ -102,9 +108,20 @@ public record SessionUiSnapshotResult(
         private Long workingDirectoryRevision;
         private Boolean supportsMcpApps;
         private UIPluginActivationSnapshot pluginActivationSnapshot;
-        private boolean $presence16;
+        private boolean $presence18;
         private UIPluginActivationPolicy pluginActivationPolicy;
-        private boolean $presence17;
+        private boolean $presence19;
+
+        /**
+         * Sets the {@code metadata} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder metadata(SessionMetadataSnapshot value) {
+            this.metadata = value;
+            return this;
+        }
 
         /**
          * Sets the {@code startupPrompts} property.
@@ -125,6 +142,17 @@ public record SessionUiSnapshotResult(
          */
         public Builder hasPendingRepoHooks(Boolean value) {
             this.hasPendingRepoHooks = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code repoHookRoots} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder repoHookRoots(List<String> value) {
+            this.repoHookRoots = value;
             return this;
         }
 
@@ -290,7 +318,7 @@ public record SessionUiSnapshotResult(
          */
         public Builder pluginActivationSnapshot(UIPluginActivationSnapshot value) {
             this.pluginActivationSnapshot = value;
-            this.$presence16 = true;
+            this.$presence18 = true;
             return this;
         }
 
@@ -302,7 +330,7 @@ public record SessionUiSnapshotResult(
          */
         public Builder pluginActivationPolicy(UIPluginActivationPolicy value) {
             this.pluginActivationPolicy = value;
-            this.$presence17 = true;
+            this.$presence19 = true;
             return this;
         }
 
@@ -324,9 +352,9 @@ public record SessionUiSnapshotResult(
             if (processing == null) throw new IllegalStateException("Missing required property: processing");
             if (supportsMcpApps == null) throw new IllegalStateException("Missing required property: supportsMcpApps");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
-            if ($presence16 && pluginActivationSnapshot == null) $explicitNulls.add("pluginActivationSnapshot");
-            if ($presence17 && pluginActivationPolicy == null) $explicitNulls.add("pluginActivationPolicy");
-            return new SessionUiSnapshotResult(startupPrompts, hasPendingRepoHooks, pendingUserInputRequests, pendingElicitationRequests, pendingExitPlanModeRequests, serviceTasks, initializingServiceCount, sidekickBackgroundTasks, agentTurnActive, processing, isExperimentalMode, isSessionTelemetryEnabled, hasActiveResumeWork, primaryEventCounts, workingDirectoryRevision, supportsMcpApps, pluginActivationSnapshot, pluginActivationPolicy, $explicitNulls);
+            if ($presence18 && pluginActivationSnapshot == null) $explicitNulls.add("pluginActivationSnapshot");
+            if ($presence19 && pluginActivationPolicy == null) $explicitNulls.add("pluginActivationPolicy");
+            return new SessionUiSnapshotResult(metadata, startupPrompts, hasPendingRepoHooks, repoHookRoots, pendingUserInputRequests, pendingElicitationRequests, pendingExitPlanModeRequests, serviceTasks, initializingServiceCount, sidekickBackgroundTasks, agentTurnActive, processing, isExperimentalMode, isSessionTelemetryEnabled, hasActiveResumeWork, primaryEventCounts, workingDirectoryRevision, supportsMcpApps, pluginActivationSnapshot, pluginActivationPolicy, $explicitNulls);
         }
     }
 
@@ -348,7 +376,7 @@ public record SessionUiSnapshotResult(
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("pluginActivationSnapshot") && tree.get("pluginActivationSnapshot").isNull()) $explicitNulls.add("pluginActivationSnapshot");
             if (tree.has("pluginActivationPolicy") && tree.get("pluginActivationPolicy").isNull()) $explicitNulls.add("pluginActivationPolicy");
-            return new SessionUiSnapshotResult(readProperty(context, tree, "startupPrompts", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "hasPendingRepoHooks", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "pendingUserInputRequests", new com.fasterxml.jackson.core.type.TypeReference<List<UIPendingUserInput>>() {}), readProperty(context, tree, "pendingElicitationRequests", new com.fasterxml.jackson.core.type.TypeReference<List<UIPendingElicitation>>() {}), readProperty(context, tree, "pendingExitPlanModeRequests", new com.fasterxml.jackson.core.type.TypeReference<List<UIPendingPlanApproval>>() {}), readProperty(context, tree, "serviceTasks", new com.fasterxml.jackson.core.type.TypeReference<List<UIServiceTask>>() {}), readProperty(context, tree, "initializingServiceCount", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "sidekickBackgroundTasks", new com.fasterxml.jackson.core.type.TypeReference<List<UIBackgroundAgentTask>>() {}), readProperty(context, tree, "agentTurnActive", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "processing", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "isExperimentalMode", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "isSessionTelemetryEnabled", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "hasActiveResumeWork", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "primaryEventCounts", new com.fasterxml.jackson.core.type.TypeReference<Map<String, Long>>() {}), readProperty(context, tree, "workingDirectoryRevision", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "supportsMcpApps", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "pluginActivationSnapshot", new com.fasterxml.jackson.core.type.TypeReference<UIPluginActivationSnapshot>() {}), readProperty(context, tree, "pluginActivationPolicy", new com.fasterxml.jackson.core.type.TypeReference<UIPluginActivationPolicy>() {}), $explicitNulls);
+            return new SessionUiSnapshotResult(readProperty(context, tree, "metadata", new com.fasterxml.jackson.core.type.TypeReference<SessionMetadataSnapshot>() {}), readProperty(context, tree, "startupPrompts", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "hasPendingRepoHooks", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "repoHookRoots", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "pendingUserInputRequests", new com.fasterxml.jackson.core.type.TypeReference<List<UIPendingUserInput>>() {}), readProperty(context, tree, "pendingElicitationRequests", new com.fasterxml.jackson.core.type.TypeReference<List<UIPendingElicitation>>() {}), readProperty(context, tree, "pendingExitPlanModeRequests", new com.fasterxml.jackson.core.type.TypeReference<List<UIPendingPlanApproval>>() {}), readProperty(context, tree, "serviceTasks", new com.fasterxml.jackson.core.type.TypeReference<List<UIServiceTask>>() {}), readProperty(context, tree, "initializingServiceCount", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "sidekickBackgroundTasks", new com.fasterxml.jackson.core.type.TypeReference<List<UIBackgroundAgentTask>>() {}), readProperty(context, tree, "agentTurnActive", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "processing", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "isExperimentalMode", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "isSessionTelemetryEnabled", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "hasActiveResumeWork", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "primaryEventCounts", new com.fasterxml.jackson.core.type.TypeReference<Map<String, Long>>() {}), readProperty(context, tree, "workingDirectoryRevision", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "supportsMcpApps", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "pluginActivationSnapshot", new com.fasterxml.jackson.core.type.TypeReference<UIPluginActivationSnapshot>() {}), readProperty(context, tree, "pluginActivationPolicy", new com.fasterxml.jackson.core.type.TypeReference<UIPluginActivationPolicy>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

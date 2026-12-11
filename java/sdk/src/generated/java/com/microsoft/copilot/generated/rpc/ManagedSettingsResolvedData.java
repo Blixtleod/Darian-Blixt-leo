@@ -13,6 +13,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.microsoft.copilot.CopilotExperimental;
 import com.microsoft.copilot.generated.ManagedPermissionsContext;
 import com.microsoft.copilot.generated.PolicyHelperCapabilities;
+import com.microsoft.copilot.generated.PolicyHelperDiagnostic;
 import com.microsoft.copilot.generated.PolicyHelperFailure;
 import java.util.List;
 import javax.annotation.processing.Generated;
@@ -44,6 +45,8 @@ public record ManagedSettingsResolvedData(
     @JsonProperty("policyHelperManaged") Boolean policyHelperManaged,
     /** The latest unresolved Policy Helper failure for this exact policy context. It remains present across retained-policy refresh failures and clears only after fresh success or authoritative removal. */
     @JsonProperty("policyHelperFailure") PolicyHelperFailure policyHelperFailure,
+    /** User-facing warnings the Policy Helper reported with the helper-derived policy in this snapshot. Read only when policyHelperCapabilities.diagnostics is true. Diagnostics never change which managed settings apply. */
+    @JsonProperty("policyHelperDiagnostics") List<PolicyHelperDiagnostic> policyHelperDiagnostics,
     /** Explicit Policy Helper structured-failure and recheck capabilities supported by this runtime. */
     @JsonProperty("policyHelperCapabilities") PolicyHelperCapabilities policyHelperCapabilities,
     /** Whether managed policy could not be determined (e.g. a failed server fetch) and unresolved-policy safeguards remain active. This does not by itself disable bypass-permissions; `bypassPermissionsDisabled` reports only an explicit policy restriction. */
@@ -89,6 +92,7 @@ public record ManagedSettingsResolvedData(
         private Boolean clientManaged;
         private Boolean policyHelperManaged;
         private PolicyHelperFailure policyHelperFailure;
+        private List<PolicyHelperDiagnostic> policyHelperDiagnostics;
         private PolicyHelperCapabilities policyHelperCapabilities;
         private Boolean failClosed;
         private Boolean sandboxEnabledByUndeterminedPolicy;
@@ -96,7 +100,7 @@ public record ManagedSettingsResolvedData(
         private Boolean permissionsAllowIntersected;
         private List<String> managedKeys;
         private Object settings;
-        private boolean $presence13;
+        private boolean $presence14;
 
         /**
          * Sets the {@code permissionsContext} property.
@@ -183,6 +187,18 @@ public record ManagedSettingsResolvedData(
         }
 
         /**
+         * Sets the {@code policyHelperDiagnostics} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder policyHelperDiagnostics(List<PolicyHelperDiagnostic> value) {
+            this.policyHelperDiagnostics = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code policyHelperCapabilities} property.
          * @param value the property value
          * @return this builder
@@ -263,7 +279,7 @@ public record ManagedSettingsResolvedData(
         @com.microsoft.copilot.CopilotExperimental
         public Builder settings(Object value) {
             this.settings = value;
-            this.$presence13 = true;
+            this.$presence14 = true;
             return this;
         }
 
@@ -281,8 +297,8 @@ public record ManagedSettingsResolvedData(
             if (bypassPermissionsDisabled == null) throw new IllegalStateException("Missing required property: bypassPermissionsDisabled");
             if (managedKeys == null) throw new IllegalStateException("Missing required property: managedKeys");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
-            if ($presence13 && settings == null) $explicitNulls.add("settings");
-            return new ManagedSettingsResolvedData(permissionsContext, source, serverManaged, deviceManaged, clientManaged, policyHelperManaged, policyHelperFailure, policyHelperCapabilities, failClosed, sandboxEnabledByUndeterminedPolicy, bypassPermissionsDisabled, permissionsAllowIntersected, managedKeys, settings, $explicitNulls);
+            if ($presence14 && settings == null) $explicitNulls.add("settings");
+            return new ManagedSettingsResolvedData(permissionsContext, source, serverManaged, deviceManaged, clientManaged, policyHelperManaged, policyHelperFailure, policyHelperDiagnostics, policyHelperCapabilities, failClosed, sandboxEnabledByUndeterminedPolicy, bypassPermissionsDisabled, permissionsAllowIntersected, managedKeys, settings, $explicitNulls);
         }
     }
 
@@ -302,7 +318,7 @@ public record ManagedSettingsResolvedData(
             if (!tree.isObject()) return context.reportInputMismatch(ManagedSettingsResolvedData.class, "Expected a JSON object");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("settings") && tree.get("settings").isNull()) $explicitNulls.add("settings");
-            return new ManagedSettingsResolvedData(readProperty(context, tree, "permissionsContext", new com.fasterxml.jackson.core.type.TypeReference<ManagedPermissionsContext>() {}), readProperty(context, tree, "source", new com.fasterxml.jackson.core.type.TypeReference<ManagedSettingsResolvedSource>() {}), readProperty(context, tree, "serverManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "deviceManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "clientManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperFailure", new com.fasterxml.jackson.core.type.TypeReference<PolicyHelperFailure>() {}), readProperty(context, tree, "policyHelperCapabilities", new com.fasterxml.jackson.core.type.TypeReference<PolicyHelperCapabilities>() {}), readProperty(context, tree, "failClosed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "sandboxEnabledByUndeterminedPolicy", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "bypassPermissionsDisabled", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "permissionsAllowIntersected", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "managedKeys", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "settings", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), $explicitNulls);
+            return new ManagedSettingsResolvedData(readProperty(context, tree, "permissionsContext", new com.fasterxml.jackson.core.type.TypeReference<ManagedPermissionsContext>() {}), readProperty(context, tree, "source", new com.fasterxml.jackson.core.type.TypeReference<ManagedSettingsResolvedSource>() {}), readProperty(context, tree, "serverManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "deviceManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "clientManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "policyHelperFailure", new com.fasterxml.jackson.core.type.TypeReference<PolicyHelperFailure>() {}), readProperty(context, tree, "policyHelperDiagnostics", new com.fasterxml.jackson.core.type.TypeReference<List<PolicyHelperDiagnostic>>() {}), readProperty(context, tree, "policyHelperCapabilities", new com.fasterxml.jackson.core.type.TypeReference<PolicyHelperCapabilities>() {}), readProperty(context, tree, "failClosed", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "sandboxEnabledByUndeterminedPolicy", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "bypassPermissionsDisabled", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "permissionsAllowIntersected", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "managedKeys", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "settings", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

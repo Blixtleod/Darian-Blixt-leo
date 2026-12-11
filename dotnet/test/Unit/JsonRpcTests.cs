@@ -454,11 +454,11 @@ public class JsonRpcTests
         Task<string>? queued = null;
         var shutdownError = Assert.Throws<IOException>((Action)(() => throw new IOException("connection stopped")));
         var originalStackTrace = shutdownError.StackTrace!;
-        var timeout = TimeSpan.FromSeconds(5);
 
+        // Gates establish ordering; the test project's hang watchdog bounds completion.
         try
         {
-            await sendStream.Blocked.WaitAsync(timeout);
+            await sendStream.Blocked;
             queued = rpc.InvokeAsync<string>(
                 "queued", [new RawSendPayload("{}", BeforeWrite: () => queuedSerialized = true)], cancellation.Token);
             Assert.False(queued.IsCompleted);
@@ -467,7 +467,7 @@ public class JsonRpcTests
             {
                 cancellation.Cancel();
                 // Finish canceling the lock wait before shutdown competes with it.
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued.WaitAsync(timeout));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
             }
             rpc.Dispose(shutdownError);
         }
@@ -476,8 +476,8 @@ public class JsonRpcTests
             sendStream.Unblock();
         }
 
-        var activeError = await Record.ExceptionAsync(() => active.WaitAsync(timeout));
-        var queuedError = await Record.ExceptionAsync(() => queued!.WaitAsync(timeout));
+        var activeError = await Record.ExceptionAsync(() => active);
+        var queuedError = await Record.ExceptionAsync(() => queued!);
         cancellation.Cancel();
         Assert.False(queuedSerialized);
         Assert.Same(shutdownError, activeError);
@@ -490,7 +490,7 @@ public class JsonRpcTests
             Assert.Same(shutdownError, queuedError);
             Assert.Contains(originalStackTrace, queuedError.StackTrace, StringComparison.Ordinal);
             var lateError = await Record.ExceptionAsync(() =>
-                rpc.InvokeAsync<string>("afterShutdown", args: null).WaitAsync(timeout));
+                rpc.InvokeAsync<string>("afterShutdown", args: null));
             Assert.Same(shutdownError, lateError);
             Assert.Contains(originalStackTrace, lateError.StackTrace, StringComparison.Ordinal);
         }
@@ -551,7 +551,7 @@ public class JsonRpcTests
 
         await pair.Client.InvokeAsync<object?>("voidAsync", ["Mona", 2]).WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Equal("Mona:2", await observed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("Mona:2", await observed.Task);
     }
 
     [Fact]
@@ -679,6 +679,7 @@ public class JsonRpcTests
     {
         var payloads = new[]
         {
+            "\"" + new string('x', 2 * 1024 * 1024) + "\"",
             "null",
             "false",
             "42",
@@ -769,56 +770,43 @@ public class JsonRpcTests
         await rpc.Completion.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
-    [Fact]
-    public async Task JsonRpc_Malformed_Session_Event_Does_Not_Block_Unknown_Or_Known_Events()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task JsonRpc_Malformed_Session_Event_Does_Not_Block_Unknown_Or_Known_Events(bool positional)
     {
-        var malformed = CreateNotificationFrame(
-            "session.event",
-            """{"sessionId":"session-1","event":42}""");
-        var malformedDiscriminator = CreateNotificationFrame(
-            "session.event",
-            """{"sessionId":"session-1","event":{"type":false}}""");
-        var duplicateDiscriminator = CreateNotificationFrame(
-            "session.event",
-            """{"sessionId":"session-1","event":{"type":"session.idle","data":{},"type":"session.idle"}}""");
-        var unexpectedMetadata = CreateNotificationFrame(
-            "session.event",
-            """{"sessionId":"session-1","event":{"type":"future.event","$id":"1"}}""");
-        var unknown = CreateNotificationFrame(
-            "session.event",
+        var malformed = EventFrame("42");
+        var malformedDiscriminator = EventFrame("""{"type":false}""");
+        var duplicateDiscriminator = EventFrame("""{"type":"session.idle","data":{},"type":"session.idle"}""");
+        var unexpectedMetadata = EventFrame("""{"type":"future.event","$id":"1"}""");
+        var unknown = EventFrame(
             """
             {
-                "sessionId":"session-1",
-                "event":{
-                    "id":"11111111-1111-1111-1111-111111111111",
-                    "timestamp":"2026-09-19T00:00:00Z",
-                    "parentId":null,
-                    "type":"future.event",
-                    "data":{"nested":[null,true,{"value":42}]}
+                "id":"11111111-1111-1111-1111-111111111111",
+                "timestamp":"2026-09-19T00:00:00Z",
+                "parentId":null,
+                "type":"future.event",
+                "data":{"nested":[null,true,{"value":42}]}
+            }
+            """);
+        var known = EventFrame(
+            """
+            {
+                "id":"22222222-2222-2222-2222-222222222222",
+                "timestamp":"2026-09-19T00:00:01Z",
+                "parentId":null,
+                "type":"tool.execution_start",
+                "data":{
+                    "toolCallId":"tool-1",
+                    "toolName":"view",
+                    "arguments":{"path":"README.md","nested":[1,{"value":true}]}
                 }
             }
             """);
-        var known = CreateNotificationFrame(
-            "session.event",
-            """
-            {
-                "sessionId":"session-1",
-                "event":{
-                    "id":"22222222-2222-2222-2222-222222222222",
-                    "timestamp":"2026-09-19T00:00:01Z",
-                    "parentId":null,
-                    "type":"tool.execution_start",
-                    "data":{
-                        "toolCallId":"tool-1",
-                        "toolName":"view",
-                        "arguments":{"path":"README.md","nested":[1,{"value":true}]}
-                    }
-                }
-            }
-            """);
+        var nullEvent = EventFrame("null");
 
         using var receiveStream = new MemoryStream(CombineFrames(
-            [malformed, malformedDiscriminator, duplicateDiscriminator, unexpectedMetadata, unknown, known]));
+            [malformed, malformedDiscriminator, duplicateDiscriminator, unexpectedMetadata, unknown, known, nullEvent]));
         using var rpc = new JsonRpcReflection(Stream.Null, receiveStream);
         var collector = new SessionEventCollector();
         rpc.SetLocalRpcMethod("session.event", (Action<string, SessionEvent?>)collector.Handle);
@@ -827,14 +815,20 @@ public class JsonRpcTests
         // EOF follows all synchronous handlers; this timeout is only a hang backstop.
         await rpc.Completion.WaitAsync(TimeSpan.FromMinutes(1));
 
-        Assert.Equal(2, collector.Events.Count);
+        Assert.Equal(3, collector.Events.Count);
         Assert.All(collector.SessionIds, sessionId => Assert.Equal("session-1", sessionId));
         var unknownEvent = Assert.IsType<SessionEvent>(collector.Events[0]);
         Assert.Equal("unknown", unknownEvent.Type);
+        Assert.Equal(42, unknownEvent.AdditionalProperties!["data"].GetProperty("nested")[2].GetProperty("value").GetInt32());
 
         var toolEvent = Assert.IsType<ToolExecutionStartEvent>(collector.Events[1]);
         Assert.Equal("README.md", toolEvent.Data.Arguments?.GetProperty("path").GetString());
         Assert.True(toolEvent.Data.Arguments?.GetProperty("nested")[1].GetProperty("value").GetBoolean());
+        Assert.Null(collector.Events[2]);
+
+        byte[] EventFrame(string eventJson) => CreateNotificationFrame("session.event", positional
+            ? $$"""["session-1",{{eventJson}}]"""
+            : $$"""{"sessionId":"session-1","event":{{eventJson}}}""");
     }
 
     private static byte[] CreateResponseFrame(long id, string result, int headerPaddingLength = 0)

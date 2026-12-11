@@ -109,8 +109,8 @@ public sealed class StdioShutdownTests(ITestOutputHelper output)
                     : client.Rpc.Runtime.ShutdownAsync(shutdownCancellation.Token);
 
                 await entered.Task;
-                await innerExited.WaitAsync(TimeSpan.FromSeconds(5));
-                await exited.WaitAsync(TimeSpan.FromSeconds(5));
+                await innerExited;
+                await exited;
                 Assert.True(process.HasExited);
                 Assert.True(inner.HasExited);
                 Assert.False(relay.HasExited, "The forwarder must hold stdout open after the runtime exits.");

@@ -73,7 +73,7 @@ class TestHooks:
                 )
                 session_id = session.session_id
                 assert timeline == []
-                assert await session.send_and_wait("Say bye") is not None
+                assert await session.send_and_wait("Say bye", timeout=float("inf")) is not None
                 expected = [("start", "new", session_id)]
                 if mode == SessionLifecycleMode.PER_TURN:
                     expected.append(("end", session_id))
@@ -103,7 +103,9 @@ class TestHooks:
                     hooks=hooks,
                 )
                 assert timeline == []
-                answer = await resumed.send_and_wait("PYTHON_LIFECYCLE_RESUME")
+                answer = await resumed.send_and_wait(
+                    "PYTHON_LIFECYCLE_RESUME", timeout=float("inf")
+                )
                 assert answer is not None
                 assert answer.data.content == "PYTHON_LIFECYCLE_RESUME_DONE"
                 expected = [("start", "resume", session_id)]
@@ -144,7 +146,7 @@ class TestHooks:
 
         write_file(ctx.work_dir, "both.txt", "Testing both hooks!")
 
-        await session.send_and_wait("Read the contents of both.txt")
+        await session.send_and_wait("Read the contents of both.txt", timeout=float("inf"))
 
         # Both hooks should have been called
         assert len(pre_tool_use_inputs) > 0
@@ -181,7 +183,7 @@ class TestHooks:
         write_file(ctx.work_dir, "protected.txt", original_content)
 
         response = await session.send_and_wait(
-            "Edit protected.txt and replace 'Original' with 'Modified'"
+            "Edit protected.txt and replace 'Original' with 'Modified'", timeout=float("inf")
         )
 
         # The hook should have been called

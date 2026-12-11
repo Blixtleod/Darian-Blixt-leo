@@ -61,7 +61,7 @@ final class ServerAhpConnectionsApi {
     }
 
     /**
-     * Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses its existing original auth owner and never accepts a setup bearer.
+     * Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses the account of the named session that this connection owns, else the connection's original auth owner or server auth context. Never accepts a setup bearer.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0

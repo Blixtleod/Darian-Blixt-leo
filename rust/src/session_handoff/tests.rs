@@ -8,6 +8,73 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::jsonrpc::JsonRpcClient;
 
+#[tokio::test]
+async fn progress_completion_drains_both_queues_and_awaits_the_callback() {
+    struct GatedHandler {
+        reached: mpsc::UnboundedSender<String>,
+        release: tokio::sync::Semaphore,
+    }
+
+    #[async_trait]
+    impl SessionHandoffHandler for GatedHandler {
+        async fn progress(&self, update: SessionHandoffProgressNotification) -> Result<()> {
+            self.reached.send(update.callback_id.clone()).unwrap();
+            if update.callback_id == "first" {
+                self.release.acquire().await.unwrap().forget();
+            }
+            Ok(())
+        }
+    }
+
+    let (transport, peer) = tokio::io::duplex(8192);
+    let (read, write) = tokio::io::split(transport);
+    let client = Client::from_streams(
+        crate::ClientMode::CodingAgent,
+        read,
+        write,
+        PathBuf::from("."),
+    )
+    .unwrap();
+    let (read, write) = tokio::io::split(peer);
+    let (notifications, _notifications) = mpsc::unbounded_channel();
+    let (requests, mut received) = mpsc::unbounded_channel();
+    let peer = JsonRpcClient::new(write, read, notifications, requests);
+    let (reached, mut observed) = mpsc::unbounded_channel();
+    let handler = Arc::new(GatedHandler {
+        reached,
+        release: tokio::sync::Semaphore::new(0),
+    });
+    client
+        .register_session_handoff_handler(handler.clone())
+        .unwrap();
+    let response = client.call("ping", None);
+    tokio::pin!(response);
+    assert!(response.as_mut().now_or_never().is_none());
+    let request = received.recv().await.unwrap();
+    for id in ["first", "second"] {
+        peer.write(&json!({
+            "jsonrpc": "2.0", "method": "sessionHandoff.progress",
+            "params": { "callbackId": id, "update": { "step": "load-session", "status": "complete" } }
+        })).await.unwrap();
+    }
+    peer.write(&json!({"jsonrpc": "2.0", "id": request.id, "result": {}}))
+        .await
+        .unwrap();
+    response.await.unwrap();
+    assert_eq!(observed.recv().await.as_deref(), Some("first"));
+    let drained = client.drain_session_handoff_progress();
+    tokio::pin!(drained);
+    assert!(
+        drained.as_mut().now_or_never().is_none(),
+        "completion overtook the active callback"
+    );
+    handler.release.add_permits(1);
+    drained.await.unwrap();
+    assert_eq!(observed.try_recv().unwrap(), "second");
+    client.force_stop();
+    peer.force_close();
+}
+
 struct Handler {
     reached: mpsc::UnboundedSender<String>,
     progress_dropped: CancellationToken,

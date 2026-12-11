@@ -60,6 +60,6 @@ rust_library(
     }),
     version = "0.2.6",
     deps = [
-        "@sdk_vendor__hybrid-array-0.4.15//:hybrid_array",
+        "@sdk_vendor__hybrid-array-0.4.16//:hybrid_array",
     ],
 )

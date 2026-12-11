@@ -24,9 +24,6 @@ If your application must use text from providers that watermark it, control whic
 
 Image generation is disabled by default for SDK sessions. When you opt in with `imageGeneration.enabled`, you can also set `imageGeneration.watermark` to request a visible "Made with AI" label on images the agent generates or edits.
 
-> [!WARNING]
-> Image generation and the `watermark` option are experimental. The option names and behavior can change in a future release.
-
 The `watermark` option behaves as follows:
 
 * It overrides the user's `imageGenerationWatermark` setting for this session. That setting defaults to `false`.
@@ -122,8 +119,6 @@ session, err := client.CreateSession(ctx, &copilot.CreateSessionOptions{
 ```csharp
 await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent });
 
-#pragma warning disable MCPSDK001 // Image generation is experimental.
-
 var session = await client.CreateSessionAsync(new CreateSessionOptions
 {
     Tools = new SessionToolOptions
@@ -139,8 +134,6 @@ var session = await client.CreateSessionAsync(new CreateSessionOptions
 <!-- /docs-validate: hidden -->
 
 ```csharp
-#pragma warning disable MCPSDK001 // Image generation is experimental.
-
 var session = await client.CreateSessionAsync(new CreateSessionOptions
 {
     Tools = new SessionToolOptions

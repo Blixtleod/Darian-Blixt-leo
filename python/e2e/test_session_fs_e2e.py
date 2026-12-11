@@ -156,7 +156,8 @@ class TestSessionFs:
 
             msg = await session.send_and_wait(
                 "Use the view tool to view /sdk-provider-image.png, "
-                "then reply with exactly SDK_PROVIDER_IMAGE_DONE."
+                "then reply with exactly SDK_PROVIDER_IMAGE_DONE.",
+                timeout=float("inf"),
             )
             assert msg is not None and "SDK_PROVIDER_IMAGE_DONE" in (msg.data.content or "")
             assert image_path in read_paths
@@ -191,7 +192,7 @@ class TestSessionFs:
         )
         session_id = session1.session_id
 
-        msg = await session1.send_and_wait("What is 50 + 50?")
+        msg = await session1.send_and_wait("What is 50 + 50?", timeout=float("inf"))
         assert msg is not None
         assert msg.data.content is not None
         assert "100" in msg.data.content
@@ -206,7 +207,7 @@ class TestSessionFs:
             state={"create_session_fs_provider": create_session_fs_handler},
         )
 
-        msg2 = await session2.send_and_wait("What is that times 3?")
+        msg2 = await session2.send_and_wait("What is that times 3?", timeout=float("inf"))
         assert msg2 is not None
         assert msg2.data.content is not None
         assert "300" in msg2.data.content
@@ -233,7 +234,7 @@ class TestSessionFs:
             client2 = CopilotClient(
                 mode="coding-agent",
                 session_fs=SESSION_FS_CONFIG,
-                runtime=RuntimeConnection.for_tcp("localhost", actual_port),
+                runtime=RuntimeConnection.for_tcp("127.0.0.1", actual_port),
             )
 
             with pytest.raises(Exception):

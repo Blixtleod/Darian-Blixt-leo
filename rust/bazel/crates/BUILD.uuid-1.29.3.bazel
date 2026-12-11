@@ -64,6 +64,6 @@ rust_library(
     }),
     version = "1.29.3",
     deps = [
-        "@sdk_vendor__getrandom-0.4.3//:getrandom",
+        "@sdk_vendor__getrandom-0.4.4//:getrandom",
     ],
 )

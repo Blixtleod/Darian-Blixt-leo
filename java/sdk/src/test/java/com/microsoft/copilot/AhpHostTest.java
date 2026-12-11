@@ -8,6 +8,7 @@ import com.microsoft.copilot.rpc.CopilotClientMode;
 import com.microsoft.copilot.rpc.RuntimeConnection;
 import com.microsoft.copilot.rpc.SessionPermissionOptions;
 import static org.junit.jupiter.api.Assertions.*;
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.microsoft.copilot.generated.rpc.HostGitHubEnvironmentOptions;
@@ -34,12 +35,24 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @AllowCopilotExperimental
+@ExtendWith(ExpectedExceptionLogs.class)
 class AhpHostTest {
+
+    @Test
+    void normalSessionCleanupIsAcknowledged() throws Exception {
+        try (var server = new FakeRuntime();
+                var client = server.client();
+                var session = await(client.createSession(new CreateSessionOptions().setSessionId("cleanup")
+                        .setPermissions(new SessionPermissionOptions().setOnRequest(PermissionHandler.APPROVE_ALL))))) {
+            assertEquals("cleanup", session.getSessionId());
+        }
+    }
 
     @Test
     void nullPublicationIdsPreserveOmittedWireFields() throws Exception {
@@ -49,7 +62,10 @@ class AhpHostTest {
             var publish = assertDoesNotThrow(() -> host.publishSession(null));
             var unpublish = assertDoesNotThrow(() -> host.unpublishSession(null));
 
-            assertThrows(Exception.class, () -> await(publish));
+            var failure = assertThrows(Exception.class, () -> await(publish));
+            var rpcFailure = assertInstanceOf(JsonRpcException.class, failure.getCause());
+            assertEquals(-32602, rpcFailure.getCode());
+            assertEquals("sessionId is required", rpcFailure.getMessage());
             assertTrue(await(unpublish).unpublished());
             assertFalse(server.unpublicationRequests.get(0).has("sessionId"));
             await(host.dispose());
@@ -401,6 +417,8 @@ class AhpHostTest {
             assertEquals(0, server.disposals.get());
             server.finishStart.complete(null);
             assertEquals(hostId, await(server.disposedHost));
+            // A later response proves the disposal response was read before teardown.
+            await(client.ping("disposal acknowledged"));
             assertTrue(pending.isCancelled());
             assertEquals(1, server.disposals.get());
         }
@@ -541,6 +559,47 @@ class AhpHostTest {
             };
             assertEquals(expected, server.optionsRequests.get(0).get(group).get(setting).booleanValue());
             await(host.dispose());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false,false", "false,false,true", "false,true,false", "false,true,true", "true,false,false",
+            "true,false,true", "true,true,false", "true,true,true"})
+    void preservesAppliedBuiltinSkills(boolean emptyMode, boolean resume, boolean populated) throws Exception {
+        List<String> skills = populated ? List.of("code-review") : List.of();
+        for (var mutation : List.of("preserve", "change", "omit")) {
+            try (var server = new FakeRuntime();
+                    var client = new CopilotClient(new CopilotClientOptions()
+                            .setMode(emptyMode ? CopilotClientMode.EMPTY : CopilotClientMode.CODING_AGENT)
+                            .setRuntime(RuntimeConnection.forTcp("127.0.0.1", server.listener.getLocalPort())))) {
+                var host = await(client.startAhpHost(localOptions().setCreateSession(request -> {
+                    if (mutation.equals("change"))
+                        request.config().getSkills().setIncludedBuiltinSkills(List.of("different-skill"));
+                    if (mutation.equals("omit"))
+                        request.config().getSkills().setIncludedBuiltinSkills(null);
+                    return client.createSession(request.config().setPermissions(
+                            request.config().getPermissions().setOnRequest(PermissionHandler.APPROVE_ALL)));
+                }).setResumeSession(request -> {
+                    if (mutation.equals("change"))
+                        request.config().getSkills().setIncludedBuiltinSkills(List.of("different-skill"));
+                    if (mutation.equals("omit"))
+                        request.config().getSkills().setIncludedBuiltinSkills(null);
+                    return client.resumeSession(request.sessionId(), request.config().setPermissions(
+                            request.config().getPermissions().setOnRequest(PermissionHandler.APPROVE_ALL)));
+                })));
+                var pending = server.materialize(host, "skills", resume,
+                        Map.of("sessionId", "skills", "includedBuiltinSkills", skills, "availableTools", List.of()));
+                if (mutation.equals("preserve") || (mutation.equals("omit") && emptyMode && skills.isEmpty())) {
+                    assertEquals("skills", await(pending).get("sessionId").asText());
+                    assertEquals(1, server.optionsRequests.size());
+                    assertEquals(JsonRpcClient.getObjectMapper().valueToTree(skills),
+                            server.optionsRequests.get(0).path("skills").path("includedBuiltinSkills"));
+                } else {
+                    var error = assertThrows(Exception.class, () -> await(pending));
+                    assertTrue(error.getMessage().contains("config.skills"), error.getMessage());
+                }
+                await(host.dispose());
+            }
         }
     }
 
@@ -710,6 +769,8 @@ class AhpHostTest {
                             finishConnect.thenRun(() -> respond(transport, id,
                                     Map.of("ok", true, "protocolVersion", 4, "version", "test")));
                         });
+                        transport.registerMethodHandler("ping", (id, params) -> respond(transport, id,
+                                Map.of("message", params.path("message").asText())));
                         for (String method : List.of("session.create", "session.resume")) {
                             transport.registerMethodHandler(method, (id, params) -> {
                                 sessionRequests.add(params);
@@ -719,6 +780,8 @@ class AhpHostTest {
                         }
                         transport.registerMethodHandler("session.disconnect",
                                 (id, params) -> respond(transport, id, Map.of()));
+                        transport.registerMethodHandler("session.detach",
+                                (id, params) -> respond(transport, id, Map.of("success", true)));
                         transport.registerMethodHandler("session.options.update", (id, params) -> {
                             optionsRequests.add(params);
                             respond(transport, id, Map.of());
@@ -737,10 +800,18 @@ class AhpHostTest {
                             }
                             finishStart.thenRun(() -> respond(transport, id, result));
                         });
-                        transport.registerMethodHandler("host.publishSession",
-                                (id, params) -> respond(transport, id,
-                                        Map.of("sessionId", params.get("sessionId").asText(), "sessionUri",
-                                                "ahp-session:/" + params.get("sessionId").asText())));
+                        transport.registerMethodHandler("host.publishSession", (id, params) -> {
+                            if (!params.hasNonNull("sessionId")) {
+                                try {
+                                    transport.sendErrorResponse(Long.valueOf(id), -32602, "sessionId is required");
+                                } catch (IOException error) {
+                                    throw new IllegalStateException(error);
+                                }
+                                return;
+                            }
+                            respond(transport, id, Map.of("sessionId", params.get("sessionId").asText(), "sessionUri",
+                                    "ahp-session:/" + params.get("sessionId").asText()));
+                        });
                         transport.registerMethodHandler("host.unpublishSession", (id, params) -> {
                             unpublicationRequests.add(params);
                             respond(transport, id, Map.of("unpublished", unpublicationRequests.size() == 1));

@@ -11,7 +11,7 @@
 #![allow(dead_code)]
 
 use super::cli_api_types::{rpc_methods, *};
-use crate::session::Session;
+use crate::session::SessionRpcTarget;
 use crate::{Client, Error};
 
 /// Session method paths for in-process host adapters.
@@ -49,6 +49,13 @@ impl<'a> ClientRpc<'a> {
     /// `cafeMetrics.*` sub-namespace.
     pub fn cafe_metrics(&self) -> ClientRpcCafeMetrics<'a> {
         ClientRpcCafeMetrics {
+            client: self.client,
+        }
+    }
+
+    /// `catalog.*` sub-namespace.
+    pub fn catalog(&self) -> ClientRpcCatalog<'a> {
+        ClientRpcCatalog {
             client: self.client,
         }
     }
@@ -513,13 +520,13 @@ impl<'a> ClientRpcAhpConnections<'a> {
         Ok(())
     }
 
-    /// Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses its existing original auth owner and never accepts a setup bearer.
+    /// Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses the account of the named session that this connection owns, else the connection's original auth owner or server auth context. Never accepts a setup bearer.
     ///
     /// Wire method: `ahp.connections.create`.
     ///
     /// # Parameters
     ///
-    /// * `params` - Creates an inert outgoing connection under the caller's existing runtime auth owner.
+    /// * `params` - Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.
     ///
     /// # Returns
     ///
@@ -535,6 +542,37 @@ impl<'a> ClientRpcAhpConnections<'a> {
     pub async fn create(
         &self,
         params: AhpConnectionCreateRequest,
+    ) -> Result<AhpConnectionStateResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::AHP_CONNECTIONS_CREATE, Some(wire_params))
+            .await
+    }
+
+    /// Creates an inert outgoing AHP connection owned by this admitted SDK connection. Uses the account of the named session that this connection owns, else the connection's original auth owner or server auth context. Never accepts a setup bearer.
+    ///
+    /// Wire method: `ahp.connections.create`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.
+    ///
+    /// # Returns
+    ///
+    /// The connection's current protocol snapshot and negotiated client identity.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    ///
+    /// Accepts [`AhpConnectionCreateOptions`], including inputs added after [`AhpConnectionCreateRequest`].
+    pub async fn create_with_options(
+        &self,
+        params: AhpConnectionCreateOptions,
     ) -> Result<AhpConnectionStateResult, Error> {
         let wire_params = serde_json::to_value(params)?;
         self.client
@@ -944,6 +982,43 @@ impl<'a> ClientRpcCafeMetrics<'a> {
     }
 }
 
+/// `catalog.*` RPCs.
+#[derive(Clone, Copy)]
+pub struct ClientRpcCatalog<'a> {
+    pub(crate) client: &'a Client,
+}
+
+impl<'a> ClientRpcCatalog<'a> {
+    /// Discards a collection of unconsumed candidate or installation-plan handles in one operation. Returns one boolean per input in the same order: true only when that handle was removed; absent, consumed, foreign or wrong-kind handles return false. Repeated handles return true at most once. Does not install anything, cancel an installation, or release selection references. Server-scoped because catalog handles also exist before a session is created.
+    ///
+    /// Wire method: `catalog.releaseHandles`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Discards unconsumed catalog handles in one collection without installing anything.
+    ///
+    /// # Returns
+    ///
+    /// Whether each matching unconsumed handle was removed, in request order.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn release_handles(
+        &self,
+        params: CatalogReleaseHandlesRequest,
+    ) -> Result<CatalogReleaseHandlesResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(rpc_methods::CATALOG_RELEASEHANDLES, Some(wire_params))
+            .await
+    }
+}
+
 /// `mcpSource.*` RPCs.
 #[derive(Clone, Copy)]
 pub struct ClientRpcMcpSource<'a> {
@@ -1191,6 +1266,13 @@ impl<'a> ClientRpcSession<'a> {
     /// `session.mcpSource.*` sub-namespace.
     pub fn mcp_source(&self) -> ClientRpcSessionMcpSource<'a> {
         ClientRpcSessionMcpSource {
+            client: self.client,
+        }
+    }
+
+    /// `session.memoryPressure.*` sub-namespace.
+    pub fn memory_pressure(&self) -> ClientRpcSessionMemoryPressure<'a> {
+        ClientRpcSessionMemoryPressure {
             client: self.client,
         }
     }
@@ -1788,6 +1870,108 @@ impl<'a> ClientRpcSessionMcpSource<'a> {
     }
 }
 
+/// `session.memoryPressure.*` RPCs.
+#[derive(Clone, Copy)]
+pub struct ClientRpcSessionMemoryPressure<'a> {
+    pub(crate) client: &'a Client,
+}
+
+impl<'a> ClientRpcSessionMemoryPressure<'a> {
+    /// Decides whether host memory pressure that the host's own relief did not clear warrants an emergency compaction of this session. Retires delivered idle agents first, then applies the session's compaction eligibility and cooldown and the process-wide gate that admits one emergency compaction at a time. A returned attempt holds the gate until the host reports it with `memoryPressure.finishCompaction`. Requires the trusted in-process CLI host.
+    ///
+    /// Wire method: `session.memoryPressure.respond`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Host heap reading for a memory-pressure response that host relief did not clear.
+    ///
+    /// # Returns
+    ///
+    /// The runtime's decision for a memory-pressure response.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn respond(
+        &self,
+        params: SessionMemoryPressureRespondParams,
+    ) -> Result<MemoryPressureRespondResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::SESSION_MEMORYPRESSURE_RESPOND,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Records how an emergency compaction attempt from `memoryPressure.respond` ended, releases the process-wide gate, and reports the outcome to telemetry. Requires the trusted in-process CLI host.
+    ///
+    /// Wire method: `session.memoryPressure.finishCompaction`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - Outcome of an emergency compaction attempt that `memoryPressure.respond` started.
+    ///
+    /// # Returns
+    ///
+    /// Result of finishing an emergency compaction attempt.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn finish_compaction(
+        &self,
+        params: SessionMemoryPressureFinishCompactionParams,
+    ) -> Result<MemoryPressureFinishCompactionResult, Error> {
+        let wire_params = serde_json::to_value(params)?;
+        self.client
+            .call_typed(
+                rpc_methods::SESSION_MEMORYPRESSURE_FINISHCOMPACTION,
+                Some(wire_params),
+            )
+            .await
+    }
+
+    /// Reports to telemetry a memory-pressure response that the host ended before it called `memoryPressure.respond`. Repeated outcomes are thinned. Requires the trusted in-process CLI host.
+    ///
+    /// Wire method: `session.memoryPressure.reportRelief`.
+    ///
+    /// # Parameters
+    ///
+    /// * `params` - A memory-pressure response that the host ended before it asked for a runtime decision.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This API is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases. Pin both the
+    /// SDK and CLI versions if your code depends on it.
+    ///
+    /// </div>
+    pub async fn report_relief(
+        &self,
+        params: SessionMemoryPressureReportReliefParams,
+    ) -> Result<(), Error> {
+        let wire_params = serde_json::to_value(params)?;
+        let _: serde::de::IgnoredAny = self
+            .client
+            .call_typed(
+                rpc_methods::SESSION_MEMORYPRESSURE_REPORTRELIEF,
+                Some(wire_params),
+            )
+            .await?;
+        Ok(())
+    }
+}
+
 /// `session.remote.*` RPCs.
 #[derive(Clone, Copy)]
 pub struct ClientRpcSessionRemote<'a> {
@@ -2031,10 +2215,10 @@ impl<'a> ClientRpcSessionTaskAnalytics<'a> {
     }
 }
 
-/// Typed view over a [`Session`]'s RPC namespace.
+/// Typed view over a [`crate::session::Session`]'s RPC namespace.
 #[derive(Clone, Copy)]
 pub(crate) struct SessionRpc<'a> {
-    pub(crate) session: &'a Session,
+    pub(crate) session: &'a dyn SessionRpcTarget,
 }
 
 impl<'a> SessionRpc<'a> {}

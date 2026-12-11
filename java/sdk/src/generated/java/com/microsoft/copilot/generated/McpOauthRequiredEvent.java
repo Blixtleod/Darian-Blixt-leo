@@ -42,6 +42,8 @@ public final class McpOauthRequiredEvent extends SessionEvent {
         @JsonProperty("serverUrl") String serverUrl,
         /** Static OAuth client configuration, if the server specifies one */
         @JsonProperty("staticClientConfig") McpOauthRequiredStaticClientConfig staticClientConfig,
+        /** Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope */
+        @JsonProperty("configuredScope") String configuredScope,
         /** OAuth WWW-Authenticate parameters parsed from the auth challenge, if available */
         @JsonProperty("wwwAuthenticateParams") McpOauthWWWAuthenticateParams wwwAuthenticateParams,
         /** Raw HTTP response details from the OAuth auth challenge, as observed by the runtime. Header order and casing are transport-dependent, and duplicate header names may appear multiple times. */
@@ -77,6 +79,7 @@ public final class McpOauthRequiredEvent extends SessionEvent {
             private String serverName;
             private String serverUrl;
             private McpOauthRequiredStaticClientConfig staticClientConfig;
+            private String configuredScope;
             private McpOauthWWWAuthenticateParams wwwAuthenticateParams;
             private McpOauthHttpResponse httpResponse;
             private String resourceMetadata;
@@ -124,6 +127,17 @@ public final class McpOauthRequiredEvent extends SessionEvent {
              */
             public Builder staticClientConfig(McpOauthRequiredStaticClientConfig value) {
                 this.staticClientConfig = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code configuredScope} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder configuredScope(String value) {
+                this.configuredScope = value;
                 return this;
             }
 
@@ -193,7 +207,7 @@ public final class McpOauthRequiredEvent extends SessionEvent {
                 if (serverName == null) throw new IllegalStateException("Missing required property: serverName");
                 if (serverUrl == null) throw new IllegalStateException("Missing required property: serverUrl");
                 if (reason == null) throw new IllegalStateException("Missing required property: reason");
-                return new McpOauthRequiredEventData(requestId, serverName, serverUrl, staticClientConfig, wwwAuthenticateParams, httpResponse, resourceMetadata, reason, runtimeRefreshSupported);
+                return new McpOauthRequiredEventData(requestId, serverName, serverUrl, staticClientConfig, configuredScope, wwwAuthenticateParams, httpResponse, resourceMetadata, reason, runtimeRefreshSupported);
             }
         }
     }

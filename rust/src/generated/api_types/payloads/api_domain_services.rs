@@ -17,10 +17,10 @@ pub use session_events::{
     McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource,
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
-    PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
-    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
-    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
+    PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
+    ReasoningSummary, RemediationAction, SensitivityLabel, ServiceTierOptions, SessionLimitsConfig,
+    SessionMode, ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome,
+    UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use super::api_domain_shared::*;
@@ -207,7 +207,7 @@ pub struct AcpTelemetryRequest {
 }
 crate::record_serde::wire_record!(AcpTelemetryRequest { action: "action", preparation_id: "preparationId" if is_none, session_id: "sessionId" if is_none });
 
-/// Already loaded custom-agent definitions without discovery, plugin admission, or events.
+/// Already loaded and selected custom-agent definitions without discovery, plugin admission, or events.
 ///
 /// <div class="warning">
 ///
@@ -219,8 +219,10 @@ crate::record_serde::wire_record!(AcpTelemetryRequest { action: "action", prepar
 pub(crate) struct AgentAvailableSnapshotResult {
     /// Available custom-agent definitions in session order, after the agents lockdown filter. Each record keeps the runtime-owned definition fields, including `hasPromptCallback` and `hasBuildSystemPrompt` markers for host-registered callbacks.
     pub agents: Vec<serde_json::Value>,
+    /// Selected custom-agent definition record as the session stores it, with the same callback markers. Omitted when no custom agent is selected, or when the agents lockdown blocks the selected agent.
+    pub selected_agent: Option<serde_json::Value>,
 }
-crate::record_serde::wire_record!(AgentAvailableSnapshotResult { agents: "agents" });
+crate::record_serde::wire_record!(AgentAvailableSnapshotResult { agents: "agents", selected_agent: "selectedAgent" if is_none });
 
 /// Canonical directory where custom agents can be discovered or created, with scope, preference, and optional project path.
 ///
@@ -1496,12 +1498,14 @@ pub struct AhpConnectionTransportMissionControl {
     pub base_url: Option<String>,
     /// Target environment identifier.
     pub environment_id: String,
+    /// Saved GitHub.com account to use for this connection's reauthorization retry.
+    pub git_hub_account_id: Option<String>,
     /// Outgoing AHP transport discriminator.
     pub kind: AhpConnectionTransportMissionControlKind,
 }
-crate::record_serde::wire_record!(AhpConnectionTransportMissionControl { base_url: "baseUrl" if is_none, environment_id: "environmentId", kind: "kind" });
+crate::record_serde::wire_record!(AhpConnectionTransportMissionControl { base_url: "baseUrl" if is_none, environment_id: "environmentId", git_hub_account_id: "gitHubAccountId" if is_none, kind: "kind" });
 
-/// Creates an inert outgoing connection under the caller's existing runtime auth owner.
+/// Creates an inert outgoing connection under the named owned session's account, else the caller's original auth owner or server auth context.
 ///
 /// <div class="warning">
 ///
@@ -1520,6 +1524,57 @@ pub struct AhpConnectionCreateRequest {
     pub log_id: Option<String>,
     /// The one transport this connection uses.
     pub transport: AhpConnectionTransport,
+}
+
+/// Extensible [`AhpConnectionCreateRequest`], including inputs added after it was published.
+///
+/// Required inputs are [`AhpConnectionCreateOptions::new`] arguments; optional inputs have fluent setters.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AhpConnectionCreateOptions {
+    #[serde(flatten)]
+    legacy: AhpConnectionCreateRequest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_id: Option<SessionId>,
+}
+
+impl AhpConnectionCreateOptions {
+    /// Creates options with the required inputs.
+    pub fn new(transport: AhpConnectionTransport) -> Self {
+        Self {
+            legacy: AhpConnectionCreateRequest {
+                transport,
+                client_id: None,
+                log_id: None,
+            },
+            session_id: None,
+        }
+    }
+
+    /// Optional stable client identity. Omission uses Mission Control's assigned identity or the engine default.
+    pub fn client_id(mut self, value: impl Into<String>) -> Self {
+        self.legacy.client_id = Some(value.into());
+        self
+    }
+
+    /// Optional connection-owned diagnostic log created before authentication.
+    pub fn log_id(mut self, value: impl Into<String>) -> Self {
+        self.legacy.log_id = Some(value.into());
+        self
+    }
+
+    /// A session this SDK connection owns. Its account supplies the GitHub credential. Omission selects the original owner or server auth context.
+    pub(crate) fn session_id(mut self, value: SessionId) -> Self {
+        self.session_id = Some(value);
+        self
+    }
 }
 
 /// Seeds a model selection on a newly created AHP session.
@@ -4324,6 +4379,49 @@ pub struct CatalogReferenceInstallationResultOutcome {
     pub outcome: CatalogReferenceInstallationOutcome,
 }
 
+/// One unconsumed search candidate or installation plan to discard.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CatalogReleasableHandle {
+    /// Opaque handle returned by a catalog search or installation plan. Never log this value.
+    pub handle: String,
+    /// Kind of disposable handle. Selection references require catalog.select instead.
+    #[doc(hidden)]
+    pub(crate) kind: CatalogReleasableHandleKind,
+}
+
+impl std::fmt::Debug for CatalogReleasableHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CatalogReleasableHandle")
+            .field("handle", &"<redacted>")
+            .field("kind", &self.kind)
+            .finish()
+    }
+}
+
+/// Discards unconsumed catalog handles in one collection without installing anything.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CatalogReleaseHandlesRequest {
+    /// Handles to discard. Results retain this order, including repeated handles.
+    #[doc(hidden)]
+    pub(crate) handles: Vec<CatalogReleasableHandle>,
+}
+crate::record_serde::wire_record!(CatalogReleaseHandlesRequest { handles: "handles" });
+
 /// An explicit numbered-page request. SDK consumers treat the token as opaque. For bound search, the runtime unwraps an expiring owner-bound reference to the private authority token; only the runtime changes the authority token's targetPage. Legacy unbound navigation keeps its authority-issued token semantics. No snapshot stability is promised.
 ///
 /// <div class="warning">
@@ -4927,6 +5025,58 @@ impl CatalogTrustSnapshotUnsupported {
     }
 }
 
+/// Recorded Mission Control logs and the prompt for one remote session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksSessionLogsInput {
+    /// JSON array of Mission Control logs, as returned by cloudTasks.getSessionLogs. Use [] for absent logs.
+    pub logs_json: String,
+    /// Prompt to insert before this session's events. Missing, null, or empty inserts no prompt.
+    pub prompt: Option<String>,
+}
+crate::record_serde::wire_record!(CloudTasksSessionLogsInput { logs_json: "logsJson", prompt: "prompt" if is_none });
+
+/// Recorded remote sessions in the order their events must appear.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksAssembleSessionEventsParams {
+    /// Ordered sessions. Sessions with empty logs contribute no events or prompt.
+    #[doc(hidden)]
+    pub(crate) sessions: Vec<CloudTasksSessionLogsInput>,
+}
+crate::record_serde::wire_record!(CloudTasksAssembleSessionEventsParams {
+    sessions: "sessions"
+});
+
+/// The event timeline assembled from recorded remote sessions.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksAssembleSessionEventsResult {
+    /// JSON event array with one session.start, followed by ordered prompts and converted logs. Empty when no logs produce events.
+    pub events_json: String,
+}
+crate::record_serde::wire_record!(CloudTasksAssembleSessionEventsResult {
+    events_json: "eventsJson"
+});
+
 /// Inputs for reconstructing host metadata from an accepted cloud task.
 ///
 /// <div class="warning">
@@ -5369,6 +5519,98 @@ pub(crate) struct CloudTasksLookupCloudHistoryIdResult {
     pub task_id: Option<String>,
 }
 crate::record_serde::wire_record!(CloudTasksLookupCloudHistoryIdResult { diagnostic: "diagnostic" if is_none, kind: "kind", session_id: "sessionId", task_id: "taskId" if is_none });
+
+/// Selects the recorded sessions a host will read for a remote task.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksPlanSessionLogsParams {
+    /// Remote resource identifier included in the diagnostic result.
+    pub resource_id: String,
+    /// Explicit session order. An empty list falls back to the task's sessions.
+    pub session_ids: Option<Vec<String>>,
+    /// Service-owned task record, or null when the task lookup produced no record.
+    pub task: serde_json::Value,
+}
+crate::record_serde::wire_record!(CloudTasksPlanSessionLogsParams { resource_id: "resourceId", session_ids: "sessionIds" if is_none, task: "task" });
+
+/// One selected session and the prompt to insert before its recorded events.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksSessionLog {
+    /// Task-session prompt, or null when that session has no recorded prompt.
+    pub prompt: Option<String>,
+    /// Session whose logs the host reads.
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(CloudTasksSessionLog { prompt: "prompt" if is_none, session_id: "sessionId" });
+
+/// Ordered session-log requests without fetching logs or opening a session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksPlanSessionLogsResult {
+    /// Diagnostic for the selected sessions, or null when no diagnostic exists.
+    pub debug_message: Option<String>,
+    /// Whether at least one underlying session was selected.
+    pub found: bool,
+    /// Explicit caller order, or task sessions ordered by creation time.
+    pub session_ids: Vec<String>,
+    /// Session identifiers and prompts in the selected order.
+    #[doc(hidden)]
+    pub(crate) session_logs: Vec<CloudTasksSessionLog>,
+    /// Task name, then the first task-session name, or null when neither exists.
+    pub session_name: Option<String>,
+}
+crate::record_serde::wire_record!(CloudTasksPlanSessionLogsResult { debug_message: "debugMessage" if is_none, found: "found", session_ids: "sessionIds", session_logs: "sessionLogs", session_name: "sessionName" if is_none });
+
+/// A cloud task's recorded event timeline to replay.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksReplaySessionEventsParams {
+    /// JSON event array, as cloudTasks.assembleSessionEvents returns in eventsJson or cloudTasks.getSessionReplay returns in replayEventsJson.
+    pub events_json: String,
+}
+crate::record_serde::wire_record!(CloudTasksReplaySessionEventsParams {
+    events_json: "eventsJson"
+});
+
+/// The event log a session resumed from the timeline holds.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CloudTasksReplaySessionEventsResult {
+    /// Every event, in order, as session.eventLog.read returns it for the resumed session.
+    pub events: Vec<SessionEvent>,
+}
+crate::record_serde::wire_record!(CloudTasksReplaySessionEventsResult { events: "events" });
 
 /// Repository context of the working directory that would host a resumed remote session.
 ///
@@ -6246,6 +6488,10 @@ pub struct ConnectorDiscoveryCatalogEntry {
     pub description: Option<String>,
     /// Display name.
     pub display_name: String,
+    /// Provider documentation HTTPS URL without userinfo, query, or fragment.
+    pub documentation: Option<String>,
+    /// Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment; connections still use the GitHub proxy.
+    pub endpoints: Option<ConnectorEndpoints>,
     /// Logo.
     pub logo: Option<String>,
     /// Name.
@@ -6257,7 +6503,7 @@ pub struct ConnectorDiscoveryCatalogEntry {
     /// Tier.
     pub tier: Option<String>,
 }
-crate::record_serde::wire_record!(ConnectorDiscoveryCatalogEntry { description: "description" if is_none, display_name: "displayName", logo: "logo" if is_none, name: "name", release_tag: "releaseTag" if is_none, status: "status", tier: "tier" if is_none });
+crate::record_serde::wire_record!(ConnectorDiscoveryCatalogEntry { description: "description" if is_none, display_name: "displayName", documentation: "documentation" if is_none, endpoints: "endpoints" if is_none, logo: "logo" if is_none, name: "name", release_tag: "releaseTag" if is_none, status: "status", tier: "tier" if is_none });
 
 /// Entries for the selected account.
 ///
@@ -6284,6 +6530,68 @@ crate::record_serde::wire_record!(ConnectorDiscoveryCatalogResult {
     refreshed_at_ms: "refreshedAtMs",
     revision: "revision"
 });
+
+/// Starts GitHub CLI scope expansion for the session's current GitHub CLI account.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorGitHubCliAuthorizationBeginRequest {
+    /// Opaque selection ID of the session's current credential. The flow fails when the session uses another credential.
+    pub selection_id: String,
+}
+crate::record_serde::wire_record!(ConnectorGitHubCliAuthorizationBeginRequest {
+    selection_id: "selectionId"
+});
+
+/// A started GitHub CLI scope expansion.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorGitHubCliAuthorizationBegun {
+    /// Opaque flow ID, owned by the session and the connection that started it.
+    pub flow_id: String,
+}
+crate::record_serde::wire_record!(ConnectorGitHubCliAuthorizationBegun { flow_id: "flowId" });
+
+/// Transient GitHub CLI instructions.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorGitHubCliAuthorizationOutput {
+    /// Output gh has written so far. It can contain a one-time code; do not persist or log it.
+    pub output: String,
+}
+crate::record_serde::wire_record!(ConnectorGitHubCliAuthorizationOutput { output: "output" });
+
+/// Identifies one GitHub CLI scope expansion.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorGitHubCliAuthorizationRequest {
+    /// Flow ID returned by begin.
+    pub flow_id: String,
+}
+crate::record_serde::wire_record!(ConnectorGitHubCliAuthorizationRequest { flow_id: "flowId" });
 
 /// Requests authoritative Connector-to-MCP reconciliation for the pinned account.
 ///
@@ -6674,6 +6982,35 @@ pub struct DebugCollectLogsInclude {
     pub shell_logs: Option<bool>,
 }
 crate::record_serde::wire_record!(DebugCollectLogsInclude { current_process_log_path: "currentProcessLogPath" if is_none, events: "events" if is_none, events_path: "eventsPath" if is_none, previous_process_log_limit: "previousProcessLogLimit" if is_none, process_log_directory: "processLogDirectory" if is_none, process_logs: "processLogs" if is_none, shell_logs: "shellLogs" if is_none });
+
+/// Collects host diagnostics without creating or looking up a live session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DebugCollectLogsForHostRequest {
+    /// Caller-provided server-local files or directories to include.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub additional_entries: Option<Vec<DebugCollectLogsEntry>>,
+    /// Child environment snapshots whose selected secrets must also be redacted. Values are not registered globally.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub additional_environments: Option<Vec<HashMap<String, String>>>,
+    /// Where the bundle should be written.
+    pub destination: DebugCollectLogsDestination,
+    /// Caller environment snapshot. Only runtime-selected sensitive values affect this collection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<HashMap<String, String>>,
+    /// Explicit diagnostic paths and selection. No session defaults are inferred.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include: Option<DebugCollectLogsInclude>,
+    /// Archive metadata and process-log selection identity, not a live session reference.
+    pub session_id: SessionId,
+}
 
 /// Options for collecting a session debug bundle with configurable redaction.
 ///
@@ -8009,6 +8346,23 @@ crate::record_serde::wire_record!(FeedbackUploadCancelResult {
     cancel_requested: "cancelRequested"
 });
 
+/// Feedback upload destination resolved from the connection's credential environment. Exactly one field is present.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedbackUploadConfigurationResult {
+    /// Validated feedback upload service origin.
+    pub api_url: Option<String>,
+    /// Fixed safe text that explains why the configured destination is invalid.
+    pub error_message: Option<String>,
+}
+crate::record_serde::wire_record!(FeedbackUploadConfigurationResult { api_url: "apiUrl" if is_none, error_message: "errorMessage" if is_none });
+
 /// Identifies the upload owned by this connection.
 ///
 /// <div class="warning">
@@ -8089,7 +8443,7 @@ pub(crate) struct FeedbackUploadReadRequest {
 }
 crate::record_serde::wire_record!(FeedbackUploadReadRequest { after_revision: "afterRevision" if is_none, operation_id: "operationId" });
 
-/// Connection-owned upload state retained until host shutdown.
+/// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
 ///
 /// <div class="warning">
 ///
@@ -8099,7 +8453,7 @@ crate::record_serde::wire_record!(FeedbackUploadReadRequest { after_revision: "a
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FeedbackUploadSnapshot {
-    /// Opaque identifier scoped to the launch-authorized owner.
+    /// Opaque identifier scoped to the owning connection.
     pub operation_id: String,
     /// Present exactly when the operation is terminal.
     #[doc(hidden)]
@@ -8111,6 +8465,29 @@ pub(crate) struct FeedbackUploadSnapshot {
     pub revision: i64,
 }
 crate::record_serde::wire_record!(FeedbackUploadSnapshot { operation_id: "operationId", outcome: "outcome" if is_none, progress: "progress", revision: "revision" });
+
+/// Fresh consent to upload one saved CLI feedback archive with one saved GitHub.com account of this connection's original account owner.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedbackUploadStartForAccountRequest {
+    /// True only after the user has reviewed and affirmatively accepted the upload disclosure.
+    pub affirmative_consent: bool,
+    /// Path of the saved gzip-compressed tar archive to upload. The runtime never deletes it.
+    pub archive_path: String,
+    /// Opaque credential selector returned by account.getAllUsers.
+    pub selection_id: String,
+}
+crate::record_serde::wire_record!(FeedbackUploadStartForAccountRequest {
+    affirmative_consent: "affirmativeConsent",
+    archive_path: "archivePath",
+    selection_id: "selectionId"
+});
 
 /// Fresh consent to upload the one archive and account authorized at host launch.
 ///
@@ -8686,6 +9063,75 @@ pub struct ForgeProposalScope {
 }
 crate::record_serde::wire_record!(ForgeProposalScope { branch_name: "branch_name", git_root_path: "git_root_path", repo_name: "repo_name" if is_none, repo_owner: "repo_owner" if is_none });
 
+/// Starts an on-demand or automatic Forge proposal generation.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalBeginRequest {
+    /// Repository and branch that own the new generation.
+    pub scope: ForgeProposalScope,
+    /// Generation trigger.
+    pub trigger_mode: ForgeProposalTriggerMode,
+    /// Original path-to-content workspace capture.
+    pub workspace_before_by_path: Option<HashMap<String, String>>,
+    /// Exact path-to-base64 workspace capture. An empty map still marks an exact capture.
+    pub workspace_binary_before_by_path: Option<HashMap<String, String>>,
+}
+crate::record_serde::wire_record!(ForgeProposalBeginRequest { scope: "scope", trigger_mode: "triggerMode", workspace_before_by_path: "workspaceBeforeByPath" if is_none, workspace_binary_before_by_path: "workspaceBinaryBeforeByPath" if is_none });
+
+/// Generating proposal created by the runtime.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalBeginResult {
+    /// New proposal in the generating state, with its runtime-assigned identifier.
+    pub proposal: ForgeProposalRecord,
+}
+crate::record_serde::wire_record!(ForgeProposalBeginResult {
+    proposal: "proposal"
+});
+
+/// Proposal identifier whose exact binary before-generation capture is requested.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalBinaryBeforeRequest {
+    /// Canonical proposal identifier.
+    pub id: String,
+}
+crate::record_serde::wire_record!(ForgeProposalBinaryBeforeRequest { id: "id" });
+
+/// Exact binary before-generation capture of one proposal.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalBinaryBeforeResult {
+    /// Path-to-base64 capture. Absent when the proposal has no exact capture; an empty map still
+    /// marks an exact capture.
+    pub contents: Option<HashMap<String, String>>,
+}
+crate::record_serde::wire_record!(ForgeProposalBinaryBeforeResult { contents: "contents" if is_none });
+
 /// Fails stale generations in one canonical proposal scope.
 ///
 /// <div class="warning">
@@ -8717,6 +9163,40 @@ pub struct ForgeProposalFailStaleResult {
     pub count: i64,
 }
 crate::record_serde::wire_record!(ForgeProposalFailStaleResult { count: "count" });
+
+/// Lists canonical Forge proposals in one scope.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalListRequest {
+    /// Repository and branch to list.
+    pub scope: ForgeProposalScope,
+    /// Statuses to include. Absent or empty includes every status.
+    pub statuses: Option<Vec<ForgeProposalStatus>>,
+}
+crate::record_serde::wire_record!(ForgeProposalListRequest { scope: "scope", statuses: "statuses" if is_none });
+
+/// Canonical Forge proposals in one scope.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalListResult {
+    /// Matching proposals, most recently updated first.
+    pub proposals: Vec<ForgeProposalRecord>,
+}
+crate::record_serde::wire_record!(ForgeProposalListResult {
+    proposals: "proposals"
+});
 
 /// Reconciles a generated artifact with the configured canonical store.
 ///
@@ -8760,6 +9240,44 @@ pub struct ForgeProposalReconcileResult {
 }
 crate::record_serde::wire_record!(ForgeProposalReconcileResult {
     proposal: "proposal"
+});
+
+/// Moves one canonical Forge proposal to another status.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalTransitionRequest {
+    /// Current statuses that permit the transition. Absent or empty permits any status.
+    pub expected_statuses: Option<Vec<ForgeProposalStatus>>,
+    /// Failure classification to store with the new status.
+    pub failure_reason: Option<String>,
+    /// Canonical proposal identifier.
+    pub id: String,
+    /// New status.
+    pub status: ForgeProposalStatus,
+}
+crate::record_serde::wire_record!(ForgeProposalTransitionRequest { expected_statuses: "expectedStatuses" if is_none, failure_reason: "failureReason" if is_none, id: "id", status: "status" });
+
+/// Whether the canonical store changed the proposal.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ForgeProposalTransitionResult {
+    /// False when the proposal does not exist or its status was not expected.
+    pub transitioned: bool,
+}
+crate::record_serde::wire_record!(ForgeProposalTransitionResult {
+    transitioned: "transitioned"
 });
 
 /// Proposal identifier whose before-generation capture is requested.
@@ -9061,6 +9579,46 @@ pub struct HistoryCompactResult {
 }
 crate::record_serde::wire_record!(HistoryCompactResult { context_window: "contextWindow" if is_none, messages_removed: "messagesRemoved", success: "success", summary_content: "summaryContent" if is_none, tokens_removed: "tokensRemoved" });
 
+/// Where deferred shell output is written while the chat history is hydrated.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HistoryGetChatMessagesRequest {
+    /// Session filesystem directory that receives deferred shell output that is too large to return inline.
+    #[doc(hidden)]
+    pub(crate) output_dir: String,
+    /// Path separator of the session filesystem.
+    #[doc(hidden)]
+    pub(crate) path_separator: String,
+}
+crate::record_serde::wire_record!(HistoryGetChatMessagesRequest {
+    output_dir: "outputDir",
+    path_separator: "pathSeparator"
+});
+
+/// The session's chat history with deferred shell output hydrated.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HistoryGetChatMessagesResult {
+    /// Chat completion messages in conversation order, without runtime-private fields.
+    #[doc(hidden)]
+    pub(crate) messages: Vec<serde_json::Value>,
+}
+crate::record_serde::wire_record!(HistoryGetChatMessagesResult {
+    messages: "messages"
+});
+
 /// Conversation history to append through the session's canonical event writer.
 ///
 /// <div class="warning">
@@ -9194,8 +9752,9 @@ pub struct HistorySetCompactionConfigRequest {
     /// named provider, another of that provider's model selection IDs. An Azure
     /// provider, a model from a different provider, or a model the session's
     /// catalog or allowed-model policy rejects leaves compaction on the
-    /// session's model. Takes precedence over any runtime experiment that picks
-    /// a compaction model. Blank values are ignored.
+    /// session's model. Takes precedence over the model the runtime picks for
+    /// some session models, such as GPT-6 Luna for GPT-6 Astra. Blank values
+    /// are ignored.
     pub model: Option<String>,
     /// Summarization instruction sent as the final user message of a
     /// compaction request, replacing the built-in prompt entirely; the caller
@@ -9575,6 +10134,23 @@ crate::record_serde::wire_record!(HostAuthenticationResult {
     identity: "identity"
 });
 
+/// Callback file sinks currently stored for the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HostCallbackFileSinksResult {
+    /// Session events log directory override, when one is set.
+    pub events_log_directory: Option<String>,
+    /// Trajectory output file, when one is set.
+    pub trajectory_file: Option<String>,
+}
+crate::record_serde::wire_record!(HostCallbackFileSinksResult { events_log_directory: "eventsLogDirectory" if is_none, trajectory_file: "trajectoryFile" if is_none });
+
 /// Callbacks supplied by the original SDK-owned runtime controller.
 ///
 /// <div class="warning">
@@ -9855,6 +10431,29 @@ pub struct HostExitedNotification {
 }
 crate::record_serde::wire_record!(HostExitedNotification { error: "error" if is_none, exit_code: "exitCode" if is_none, host_id: "hostId", reason: "reason" });
 
+/// Runtime identity of one foreground publication.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HostForegroundSessionPublication {
+    /// Identity of this publication, including repeated selection of the same session.
+    pub selection_id: i64,
+    /// Canonical session incarnation admitted by this publication.
+    pub session_generation: i64,
+    /// Session displayed by this view.
+    pub session_id: SessionId,
+}
+crate::record_serde::wire_record!(HostForegroundSessionPublication {
+    selection_id: "selectionId",
+    session_generation: "sessionGeneration",
+    session_id: "sessionId"
+});
+
 /// A request to select a session in the controller's user interface.
 ///
 /// <div class="warning">
@@ -9891,6 +10490,24 @@ pub struct HostForegroundSessionResult {
     pub success: bool,
 }
 crate::record_serde::wire_record!(HostForegroundSessionResult { error: "error" if is_none, success: "success" });
+
+/// Outcome of an explicit foreground publication or conditional clear.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HostForegroundSessionUpdate {
+    /// False when the expected publication or session incarnation has changed.
+    pub applied: bool,
+    /// New identity when returnPublication is enabled.
+    #[doc(hidden)]
+    pub(crate) publication: Option<HostForegroundSessionPublication>,
+}
+crate::record_serde::wire_record!(HostForegroundSessionUpdate { applied: "applied", publication: "publication" if is_none });
 
 /// Foreground-session inputs for a locally discoverable background host.
 ///
@@ -10625,12 +11242,16 @@ crate::record_serde::wire_record!(HostSessionReleaseRequest {
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HostSetForegroundSessionRequest {
+    /// Clear only this matching publication and session incarnation. Requires a null sessionId.
+    #[doc(hidden)]
+    pub(crate) expected_publication: Option<HostForegroundSessionPublication>,
+    /// Return a new publication identity for conditional cleanup. Requires a non-null sessionId. Defaults to false.
+    #[doc(hidden)]
+    pub(crate) return_publication: Option<bool>,
     /// Existing local session, or null to clear the foreground selection.
     pub session_id: Option<SessionId>,
 }
-crate::record_serde::wire_record!(HostSetForegroundSessionRequest {
-    session_id: "sessionId"
-});
+crate::record_serde::wire_record!(HostSetForegroundSessionRequest { expected_publication: "expectedPublication" if is_none, return_publication: "returnPublication" if is_none, session_id: "sessionId" });
 
 /// Changes remote session creation admission without disconnecting clients.
 ///
@@ -12697,6 +13318,95 @@ crate::record_serde::wire_record!(MemoryImportResult {
     records: "records"
 });
 
+/// Outcome of an emergency compaction attempt that `memoryPressure.respond` started.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureFinishCompactionRequest {
+    /// Attempt that `memoryPressure.respond` returned.
+    pub attempt: i64,
+    /// Why the attempt failed. Allowed only with a `failure` outcome.
+    #[doc(hidden)]
+    pub(crate) failure_kind: Option<MemoryPressureFailureKind>,
+    /// How the attempt ended.
+    #[doc(hidden)]
+    pub(crate) outcome: MemoryPressureCompactionOutcome,
+}
+crate::record_serde::wire_record!(MemoryPressureFinishCompactionRequest { attempt: "attempt", failure_kind: "failureKind" if is_none, outcome: "outcome" });
+
+/// Result of finishing an emergency compaction attempt.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureFinishCompactionResult {
+    /// Outcome the session's governor recorded.
+    #[doc(hidden)]
+    pub(crate) recorded_outcome: MemoryPressureRecordedOutcome,
+}
+crate::record_serde::wire_record!(MemoryPressureFinishCompactionResult {
+    recorded_outcome: "recordedOutcome"
+});
+
+/// A memory-pressure response that the host ended before it asked for a runtime decision.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureReportReliefRequest {
+    /// How the host ended the response.
+    #[doc(hidden)]
+    pub(crate) outcome: MemoryPressureReliefOutcome,
+    /// Number of host cache items released, for a `relieved_by_host` outcome.
+    pub released_count: Option<i64>,
+}
+crate::record_serde::wire_record!(MemoryPressureReportReliefRequest { outcome: "outcome", released_count: "releasedCount" if is_none });
+
+/// Host heap reading for a memory-pressure response that host relief did not clear.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureRespondRequest {
+    /// Whether the host heap is at or above its critical threshold. Critical pressure skips the wait for retired agents to finish tearing down and the session's compaction cooldown.
+    pub critical_pressure: bool,
+}
+crate::record_serde::wire_record!(MemoryPressureRespondRequest {
+    critical_pressure: "criticalPressure"
+});
+
+/// The runtime's decision for a memory-pressure response.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MemoryPressureRespondResult {
+    /// Emergency compaction attempt the host must run and then finish with `memoryPressure.finishCompaction`. Absent when the runtime started no compaction.
+    pub attempt: Option<i64>,
+}
+crate::record_serde::wire_record!(MemoryPressureRespondResult { attempt: "attempt" if is_none });
+
 /// A memory the agent stored after validation, secret filtering and approval.
 ///
 /// <div class="warning">
@@ -13474,6 +14184,117 @@ pub struct NetworkSetProviderRequest {
 }
 crate::record_serde::wire_record!(NetworkSetProviderRequest { authenticate_basic: "authenticateBasic" if is_none, authenticate_negotiate: "authenticateNegotiate" if is_none, resolve_proxy: "resolveProxy" if is_none, scope: "scope" if is_none });
 
+/// What the user did with a Next Action Prediction suggestion.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionPredictionReportInteractionRequest {
+    /// What the user did.
+    pub action: NextActionInteractionAction,
+    /// For `applied` to a message, the ordinary send's message ID. Report after its `user.message` event.
+    pub message_id: Option<String>,
+    /// Optional explanation for a dismissal, retained only in private learning.
+    pub reason: Option<String>,
+    /// For `applied` to a question or plan, its completed request ID. Mutually exclusive with `messageId`.
+    pub request_id: Option<RequestId>,
+    /// The suggestion's `id`.
+    pub suggestion_id: String,
+}
+crate::record_serde::wire_record!(NextActionPredictionReportInteractionRequest { action: "action", message_id: "messageId" if is_none, reason: "reason" if is_none, request_id: "requestId" if is_none, suggestion_id: "suggestionId" });
+
+/// A turn of a reported session: what the user sent and the agent's reply.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionReportedTurn {
+    /// The agent's final reply, once it gave one.
+    pub assistant_response: Option<String>,
+    /// When the user sent it, in milliseconds since the Unix epoch.
+    pub at: f64,
+    /// What the user sent.
+    pub user_message: String,
+}
+crate::record_serde::wire_record!(NextActionReportedTurn { assistant_response: "assistantResponse" if is_none, at: "at", user_message: "userMessage" });
+
+/// A session the client lists that the runtime doesn't run.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionReportedSession {
+    /// Its branch.
+    pub branch: Option<String>,
+    /// The client's ID for it.
+    pub id: String,
+    /// Its repository, as `owner/name`.
+    pub repository: Option<String>,
+    /// Its title.
+    pub title: String,
+    /// Its first turn and its latest ones, oldest first.
+    pub turns: Vec<NextActionReportedTurn>,
+    /// When it was last active, in milliseconds since the Unix epoch.
+    pub updated_at: f64,
+}
+crate::record_serde::wire_record!(NextActionReportedSession { branch: "branch" if is_none, id: "id", repository: "repository" if is_none, title: "title", turns: "turns", updated_at: "updatedAt" });
+
+/// The user's sessions the client lists that the runtime doesn't run. This session keeps them in memory only.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionPredictionReportSessionsRequest {
+    /// Every such session active in the last 7 days, replacing the last list.
+    pub sessions: Vec<NextActionReportedSession>,
+}
+crate::record_serde::wire_record!(NextActionPredictionReportSessionsRequest {
+    sessions: "sessions"
+});
+
+/// The state of one of the client's inputs, keyed by connection and `inputId`; debounce updates to about 0.4 s.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionPredictionUpdateInputRequest {
+    /// Whether the input has focus.
+    pub focused: bool,
+    /// The client's name for the input box.
+    pub input_id: String,
+    /// In characters; zero reports the input empty.
+    pub length: i64,
+    /// For a question's answer box, its form field or the request's only question.
+    pub question_id: Option<String>,
+    /// For a question's answer box, the pending request's ID; absent for the chat composer.
+    pub request_id: Option<RequestId>,
+    /// The input's text; omit it only for a secret field.
+    pub text: Option<String>,
+    /// Bumped on every change; an older version never overwrites a newer one.
+    pub version: i64,
+}
+crate::record_serde::wire_record!(NextActionPredictionUpdateInputRequest { focused: "focused", input_id: "inputId", length: "length", question_id: "questionId" if is_none, request_id: "requestId" if is_none, text: "text" if is_none, version: "version" });
+
 /// External tool calls still waiting for a result.
 ///
 /// <div class="warning">
@@ -13650,6 +14471,51 @@ pub struct PlanUpdateRequest {
     pub content: String,
 }
 crate::record_serde::wire_record!(PlanUpdateRequest { content: "content" });
+
+/// Start or replace the runtime-owned pull request automation controller for the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct PrAutoStartRequest {
+    /// Target goal for the pull request automation loop.
+    pub goal: PrAutoGoal,
+    /// Optional GitHub host name (defaults to github.com).
+    pub host: Option<String>,
+    /// Optional additional user instructions carried into bounded action turns.
+    pub instructions: Option<String>,
+    /// Pull request number.
+    pub number: i64,
+    /// GitHub repository owner (organization or user login).
+    pub owner: String,
+    /// GitHub repository name.
+    pub repo: String,
+}
+crate::record_serde::wire_record!(PrAutoStartRequest { goal: "goal", host: "host" if is_none, instructions: "instructions" if is_none, number: "number", owner: "owner", repo: "repo" });
+
+/// Result of stopping the session's runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct PrAutoStopResult {
+    /// Controller status after stop.
+    pub status: PrAutoStatusResult,
+    /// Whether an active controller was running and stopped by this call.
+    pub stopped: bool,
+}
+crate::record_serde::wire_record!(PrAutoStopResult {
+    status: "status",
+    stopped: "stopped"
+});
 
 ///
 /// <div class="warning">
@@ -15681,7 +16547,7 @@ crate::record_serde::wire_record!(SendMessagesRequestResponseFormat {
 pub struct SendMessagesRequest {
     /// The UI mode the agent was in when these messages were sent. Defaults to the session's current mode.
     pub agent_mode: Option<SendAgentMode>,
-    /// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+    /// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
     pub client_turn_id: Option<String>,
     /// Messages to append in order before running one agent loop. The last user message initiates the turn. An empty array runs over existing history. Batches with host instructions require a user message and do not support immediate delivery.
     pub messages: Vec<SendMessageItem>,
@@ -15719,6 +16585,8 @@ pub struct SendMessagesOptions {
     legacy: SendMessagesRequest,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_tool_turns: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    send_admission_id: Option<String>,
 }
 
 impl SendMessagesOptions {
@@ -15738,6 +16606,7 @@ impl SendMessagesOptions {
                 wait: None,
             },
             max_tool_turns: None,
+            send_admission_id: None,
         }
     }
 
@@ -15783,7 +16652,7 @@ impl SendMessagesOptions {
         self
     }
 
-    /// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+    /// Opaque caller-chosen ID for the turn this batch starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
     pub fn client_turn_id(mut self, value: impl Into<String>) -> Self {
         self.legacy.client_turn_id = Some(value.into());
         self
@@ -15798,6 +16667,12 @@ impl SendMessagesOptions {
     /// Overrides the maximum logical model turns for the entire batch, including an empty batch. Zero permits no model turns. Not supported for immediate steering.
     pub fn max_tool_turns(mut self, value: i64) -> Self {
         self.max_tool_turns = Some(value);
+        self
+    }
+
+    /// SDK-owned invocation identifier for an embedder.sendAdmission callback after canonical queue admission. Only the original trusted in-process host may request it. Does not change wait or turn completion semantics.
+    pub(crate) fn send_admission_id(mut self, value: impl Into<String>) -> Self {
+        self.send_admission_id = Some(value.into());
         self
     }
 }
@@ -15849,7 +16724,7 @@ pub struct SendRequest {
     pub attachments: Option<Vec<serde_json::Value>>,
     /// If false, this message will not trigger a Premium Request Unit charge. User messages default to billable.
     pub billable: Option<bool>,
-    /// Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+    /// Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
     pub client_turn_id: Option<String>,
     /// If provided, this is shown in the timeline instead of `prompt`
     pub display_prompt: Option<String>,
@@ -16004,7 +16879,7 @@ impl SendOptions {
         self
     }
 
-    /// Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Visible user steering (`mode: "immediate"`) that a running turn consumes hands it to a successor turn: the steering's value replaces the running turn's from the next model call onward, and steering without one clears it. System and hidden steering leave it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
+    /// Opaque caller-chosen ID for the turn this message starts. The runtime copies it unchanged into `params._meta["com.github.copilot/turnId"]` on every MCP `tools/call` the agent makes while serving that turn, including calls from sub-agents it spawns and from Autopilot continuations of it. Steering (`mode: "immediate"`) that a running turn consumes hands its value, whatever the steering's source, to a successor turn: the value replaces the running turn's from the next model call onward. Visible user steering without one clears it; other steering without one leaves it unchanged. A turn started without one, including one the runtime starts itself, carries no turn ID. The `user.message` event for each message the send delivers echoes it as `clientTurnId` when the message is consumed, and is persisted like other events; the value stamped on MCP calls is held in memory only and is not restored on resume.
     pub fn client_turn_id(mut self, value: impl Into<String>) -> Self {
         self.legacy.client_turn_id = Some(value.into());
         self
@@ -17207,6 +18082,8 @@ pub struct UISnapshot {
     pub is_experimental_mode: Option<bool>,
     /// Whether the session's current telemetry pipeline accepts events.
     pub is_session_telemetry_enabled: Option<bool>,
+    /// Canonical identifying state and retained workspace metadata without a disk read. Older runtimes can omit it.
+    pub metadata: Option<SessionMetadataSnapshotDetails>,
     /// Unanswered elicitation requests, including their source and runtime request IDs.
     pub pending_elicitation_requests: Vec<UIPendingElicitation>,
     /// Unanswered plan-approval requests, including their runtime request IDs.
@@ -17232,7 +18109,7 @@ pub struct UISnapshot {
     /// Canonical working-directory revision for this live session.
     pub working_directory_revision: Option<i64>,
 }
-crate::record_serde::wire_record!(UISnapshot { agent_turn_active: "agentTurnActive", has_active_resume_work: "hasActiveResumeWork" if is_none, has_pending_repo_hooks: "hasPendingRepoHooks" if is_none, initializing_service_count: "initializingServiceCount", is_experimental_mode: "isExperimentalMode" if is_none, is_session_telemetry_enabled: "isSessionTelemetryEnabled" if is_none, pending_elicitation_requests: "pendingElicitationRequests", pending_exit_plan_mode_requests: "pendingExitPlanModeRequests", pending_user_input_requests: "pendingUserInputRequests", plugin_activation_policy: "pluginActivationPolicy" if is_none, plugin_activation_snapshot: "pluginActivationSnapshot" if is_none, primary_event_counts: "primaryEventCounts" if is_none, processing: "processing", service_tasks: "serviceTasks", sidekick_background_tasks: "sidekickBackgroundTasks", startup_prompts: "startupPrompts", supports_mcp_apps: "supportsMcpApps", working_directory_revision: "workingDirectoryRevision" if is_none });
+crate::record_serde::wire_record!(UISnapshot { agent_turn_active: "agentTurnActive", has_active_resume_work: "hasActiveResumeWork" if is_none, has_pending_repo_hooks: "hasPendingRepoHooks" if is_none, initializing_service_count: "initializingServiceCount", is_experimental_mode: "isExperimentalMode" if is_none, is_session_telemetry_enabled: "isSessionTelemetryEnabled" if is_none, metadata: "metadata" if is_none, pending_elicitation_requests: "pendingElicitationRequests", pending_exit_plan_mode_requests: "pendingExitPlanModeRequests", pending_user_input_requests: "pendingUserInputRequests", plugin_activation_policy: "pluginActivationPolicy" if is_none, plugin_activation_snapshot: "pluginActivationSnapshot" if is_none, primary_event_counts: "primaryEventCounts" if is_none, processing: "processing", service_tasks: "serviceTasks", sidekick_background_tasks: "sidekickBackgroundTasks", startup_prompts: "startupPrompts", supports_mcp_apps: "supportsMcpApps", working_directory_revision: "workingDirectoryRevision" if is_none });
 
 /// Identifies one runtime-owned native action for an in-process SDK UI dispatcher.
 ///
@@ -18077,7 +18954,7 @@ pub struct AhpConnectionLogsOpenResult {
 }
 crate::record_serde::wire_record!(AhpConnectionLogsOpenResult { log_id: "logId" });
 
-/// Connection-owned upload state retained until host shutdown.
+/// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
 ///
 /// <div class="warning">
 ///
@@ -18087,7 +18964,7 @@ crate::record_serde::wire_record!(AhpConnectionLogsOpenResult { log_id: "logId" 
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FeedbackUploadStartResult {
-    /// Opaque identifier scoped to the launch-authorized owner.
+    /// Opaque identifier scoped to the owning connection.
     pub operation_id: String,
     /// Present exactly when the operation is terminal.
     #[doc(hidden)]
@@ -18100,7 +18977,47 @@ pub(crate) struct FeedbackUploadStartResult {
 }
 crate::record_serde::wire_record!(FeedbackUploadStartResult { operation_id: "operationId", outcome: "outcome" if is_none, progress: "progress", revision: "revision" });
 
-/// Connection-owned upload state retained until host shutdown.
+/// Feedback upload destination resolved from the connection's credential environment. Exactly one field is present.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedbackUploadGetConfigurationResult {
+    /// Validated feedback upload service origin.
+    pub api_url: Option<String>,
+    /// Fixed safe text that explains why the configured destination is invalid.
+    pub error_message: Option<String>,
+}
+crate::record_serde::wire_record!(FeedbackUploadGetConfigurationResult { api_url: "apiUrl" if is_none, error_message: "errorMessage" if is_none });
+
+/// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedbackUploadStartForAccountResult {
+    /// Opaque identifier scoped to the owning connection.
+    pub operation_id: String,
+    /// Present exactly when the operation is terminal.
+    #[doc(hidden)]
+    pub(crate) outcome: Option<FeedbackUploadOutcome>,
+    /// Current local upload progress.
+    #[doc(hidden)]
+    pub(crate) progress: FeedbackUploadProgress,
+    /// Monotonically increasing revision of the local snapshot.
+    pub revision: i64,
+}
+crate::record_serde::wire_record!(FeedbackUploadStartForAccountResult { operation_id: "operationId", outcome: "outcome" if is_none, progress: "progress", revision: "revision" });
+
+/// Connection-owned upload state. A launch-bound upload is retained until host shutdown; an account upload until its connection closes.
 ///
 /// <div class="warning">
 ///
@@ -18110,7 +19027,7 @@ crate::record_serde::wire_record!(FeedbackUploadStartResult { operation_id: "ope
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FeedbackUploadReadResult {
-    /// Opaque identifier scoped to the launch-authorized owner.
+    /// Opaque identifier scoped to the owning connection.
     pub operation_id: String,
     /// Present exactly when the operation is terminal.
     #[doc(hidden)]
@@ -18701,6 +19618,16 @@ pub type ConnectorSessionAccountResult = Option<ConnectorSessionAccount>;
 /// </div>
 pub type HostAuthenticateResult = Option<HostAuthenticationResult>;
 
+/// Null by default, or the outcome of an explicit publication or conditional clear.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type HostSetForegroundSessionResult = Option<HostForegroundSessionUpdate>;
+
 /// HTTP headers as a map from lowercased header name to a list of values. Multi-valued headers (e.g. Set-Cookie) preserve all values.
 ///
 /// <div class="warning">
@@ -18750,6 +19677,16 @@ pub type UIElicitationResponseContent = HashMap<String, serde_json::Value>;
 ///
 /// </div>
 pub type AhpConnectionsAuthenticateResult = Vec<AhpConnectionResourceAuthResult>;
+
+/// Whether each matching unconsumed handle was removed, in request order.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type CatalogReleaseHandlesResult = Vec<bool>;
 
 /// Indicates whether the command was accepted into the local execution queue.
 ///
@@ -21820,6 +22757,43 @@ pub enum CatalogReferenceInstallationResult {
     NegotiationRefused(CatalogNegotiationRefusedError),
     InvalidRequest(CatalogInvalidRequestError),
     NetworkFailure(CatalogNetworkFailureError),
+}
+
+/// Kind of unconsumed catalog handle to discard.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum CatalogReleasableHandleKind {
+    /// A search candidate handle.
+    #[serde(rename = "candidate")]
+    Candidate,
+    /// An installation plan handle.
+    #[serde(rename = "plan")]
+    Plan,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for CatalogReleasableHandleKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "CatalogReleasableHandleKind",
+            &["candidate", "plan", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Candidate,
+            1 => Self::Plan,
+            _ => Self::Unknown,
+        })
+    }
 }
 
 /// Outcome of catalog.getGeneratedFeed: the feed with its entries, or one typed refusal. An entry that cannot be presented never fails the feed.
@@ -25713,6 +26687,51 @@ impl<'de> Deserialize<'de> for NetworkScope {
         Ok(match index {
             0 => Self::Connection,
             1 => Self::Runtime,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// What the user did with a Next Action Prediction suggestion.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum NextActionInteractionAction {
+    /// The client showed it.
+    #[serde(rename = "shown")]
+    Shown,
+    /// The user copied it into their input; this does not claim it was sent.
+    #[serde(rename = "accepted")]
+    Accepted,
+    /// The user dismissed it.
+    #[serde(rename = "dismissed")]
+    Dismissed,
+    /// The user sent or answered with it. Supply exactly one ordinary messageId or requestId; actual text is recovered from authoritative history, including for a recently ended suggestion.
+    #[serde(rename = "applied")]
+    Applied,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for NextActionInteractionAction {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "NextActionInteractionAction",
+            &["shown", "accepted", "dismissed", "applied", "Unknown"],
+            Some(4),
+        )?;
+        Ok(match index {
+            0 => Self::Shown,
+            1 => Self::Accepted,
+            2 => Self::Dismissed,
+            3 => Self::Applied,
             _ => Self::Unknown,
         })
     }

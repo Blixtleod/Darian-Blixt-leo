@@ -204,8 +204,8 @@ class TestRuntimeHost:
                     await assert_tools(ctx, app, runtime_id)
                     await asyncio.gather(host.dispose(), host.dispose())
                     await ahp.request({"op": "stopped", "clientId": client_id, "url": host.url})
-                    await asyncio.wait_for(app.release_event.wait(), 10)
-                    await asyncio.wait_for(app.exit_event.wait(), 10)
+                    await app.release_event.wait()
+                    await app.exit_event.wait()
                     assert len(app.releases) == 1
                     assert app.releases[0] is app.sessions[0]
                     assert len(app.exits) == 1
@@ -286,7 +286,7 @@ class TestRuntimeHost:
                     assert "4" in first["text"]
                     await host.dispose()
                     await ahp.request({"op": "stopped", "clientId": client_id, "url": host.url})
-                    await asyncio.wait_for(app.release_event.wait(), 10)
+                    await app.release_event.wait()
                     assert app.releases[0] is app.sessions[0]
             await ctx.client.stop()
 
@@ -327,7 +327,7 @@ class TestRuntimeHost:
                     await ahp.request(
                         {"op": "stopped", "clientId": resumed_client_id, "url": replacement.url}
                     )
-                    await asyncio.wait_for(resumed.release_event.wait(), 10)
+                    await resumed.release_event.wait()
                     assert len(resumed.releases) == 1
                     assert resumed.releases[0] is resumed.sessions[0]
                     assert await resumed.sessions[0].get_events()

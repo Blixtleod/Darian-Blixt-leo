@@ -29,8 +29,9 @@ use crate::types::{
     AskUserVariant, CanvasProviderIdentity, CapiSessionOptions, CloudSessionOptions,
     CustomAgentConfig, DefaultAgentConfig, ExtensionInfo, GitHubMcpToolConfig,
     ImageGenerationConfig, InfiniteSessionConfig, LargeToolOutputConfig, McpServerConfig,
-    MemoryConfiguration, NamedProviderConfig, ProviderModelConfig, SessionId, SessionLimitsConfig,
-    SystemMessageConfig, Tool, ToolSearchConfig, WorkingDirectoryTrust,
+    MemoryConfiguration, NamedProviderConfig, ProgrammaticToolCallingConfig, ProviderModelConfig,
+    SessionId, SessionLimitsConfig, SystemMessageConfig, Tool, ToolSearchConfig,
+    WorkingDirectoryTrust,
 };
 
 /// Wire representation of a slash command (name + description only). The
@@ -172,6 +173,8 @@ pub(crate) struct SessionInferenceWire {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_tier: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<crate::generated::session_events::ServiceTierOptions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub default_provider: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub providers: Option<Vec<NamedProviderConfig>>,
@@ -237,6 +240,8 @@ pub(crate) struct SessionToolWire {
     pub search: Option<ToolSearchConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image_generation: Option<ImageGenerationConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub programmatic_tool_calling: Option<ProgrammaticToolCallingConfig>,
 }
 
 #[derive(Debug, Serialize)]

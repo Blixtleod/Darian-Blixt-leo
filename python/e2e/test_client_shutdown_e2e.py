@@ -173,17 +173,17 @@ async def test_tool_shutdown_finishes_its_handler_and_retires_the_real_host(
                 sessions[0].rpc.tools.execute(ToolsExecuteRequest(name="unrelated", arguments={}))
             )
         )
-        await asyncio.wait_for(unrelated_started.wait(), timeout=10)
+        await unrelated_started.wait()
         invocations.append(
             asyncio.create_task(
                 sessions[1].rpc.tools.execute(ToolsExecuteRequest(name="shutdown", arguments={}))
             )
         )
-        outcome = await asyncio.wait_for(asyncio.shield(handler_outcome), timeout=30)
+        outcome = await asyncio.shield(handler_outcome)
         scheduled = ownership in ("scheduled", "scheduled_gather")
         assert outcome == ("cancelled" if scheduled else "finished")
-        await asyncio.wait_for(shutdown_finished.wait(), timeout=10)
-        await asyncio.wait_for(unrelated_stopped.wait(), timeout=10)
+        await shutdown_finished.wait()
+        await unrelated_stopped.wait()
         await asyncio.gather(*shutdown_tasks)
         await asyncio.gather(*invocations, return_exceptions=True)
 

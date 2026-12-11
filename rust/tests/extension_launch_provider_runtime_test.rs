@@ -8,11 +8,16 @@
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
 
+#[cfg(feature = "in-process")]
+use copilot_sdk::InProcessRuntimeOptions;
 use copilot_sdk::{OwnedRuntimeOptions, RuntimeConnection, SpawnedProcessOptions};
 use std::collections::HashMap;
+#[cfg(feature = "in-process")]
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -27,7 +32,7 @@ use copilot_sdk::rpc::{
 };
 use copilot_sdk::{CliProgram, Client, ClientOptions, CreateSessionOptions};
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tokio::time::{sleep, timeout};
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -37,6 +42,7 @@ struct RecordingProvider {
     executable: PathBuf,
     state_path: PathBuf,
     requests: mpsc::UnboundedSender<ExtensionLaunchProviderResolveRequest>,
+    first_launch_gate: Option<(Arc<AtomicBool>, Arc<Semaphore>)>,
 }
 
 #[async_trait]
@@ -46,6 +52,11 @@ impl ExtensionLaunchProvider for RecordingProvider {
         request: ExtensionLaunchProviderResolveRequest,
     ) -> copilot_sdk::Result<ExtensionLaunchProviderResolveResult> {
         self.requests.send(request.clone()).unwrap();
+        if let Some((first, gate)) = &self.first_launch_gate
+            && first.swap(false, Ordering::AcqRel)
+        {
+            gate.acquire().await.unwrap().forget();
+        }
         Ok(ExtensionLaunchProviderResolveResult {
             launch: Some(ExtensionLaunchProfile {
                 executable: self.executable.to_string_lossy().into_owned(),
@@ -96,6 +107,10 @@ async fn real_wrapper_installs_and_runs_hostless_extensions() {
     let module_path = std::fs::canonicalize(module_path).unwrap();
     let sdk_path = home.path().join("extension-sdk");
     std::fs::create_dir_all(&sdk_path).unwrap();
+    // The Rust child needs no JS modules, but the SDK override validates their presence.
+    for module in ["index.js", "extension.js"] {
+        std::fs::write(sdk_path.join(module), "").unwrap();
+    }
     let sdk_path = std::fs::canonicalize(sdk_path).unwrap();
     let state_path = home.path().join("extension-state.jsonl");
     let (request_tx, mut request_rx) = mpsc::unbounded_channel();
@@ -116,6 +131,7 @@ async fn real_wrapper_installs_and_runs_hostless_extensions() {
                     .unwrap(),
                 state_path: state_path.clone(),
                 requests: request_tx,
+                first_launch_gate: None,
             })
         });
     let client = Client::start(options).await.unwrap();
@@ -195,6 +211,335 @@ async fn real_wrapper_installs_and_runs_hostless_extensions() {
     wait_for_process_exit(second_pid).await;
     wait_for_process_exit(wrapper_pid).await;
     assert!(request_rx.try_recv().is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[cfg(feature = "in-process")]
+#[ignore = "requires COPILOT_RUNTIME_E2E_PATH to name a real wrapper/runtime.node pair"]
+async fn accepted_extension_reload_survives_same_owner_host_reconstruction() {
+    let runtime_path = std::env::var_os(RUNTIME_PATH_ENV)
+        .map(PathBuf::from)
+        .expect("COPILOT_RUNTIME_E2E_PATH must name a copilot-runtime executable");
+    assert_runtime_pair(&runtime_path);
+    assert_eq!(
+        PathBuf::from(std::env::var_os("COPILOT_CLI_PATH").expect("COPILOT_CLI_PATH"))
+            .canonicalize()
+            .unwrap(),
+        runtime_path.canonicalize().unwrap(),
+        "The in-process SDK must load the selected same-checkout runtime"
+    );
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let sdk_path = home.path().join("extension-sdk");
+    std::fs::create_dir_all(&sdk_path).unwrap();
+    let state_path = home.path().join("reconstructed-extension.jsonl");
+    let (request_tx, mut request_rx) = mpsc::unbounded_channel();
+    let gate = Arc::new(Semaphore::new(0));
+    struct ReleaseGate(Arc<Semaphore>);
+    impl Drop for ReleaseGate {
+        fn drop(&mut self) {
+            self.0.add_permits(1);
+        }
+    }
+    let release = ReleaseGate(Arc::clone(&gate));
+    let client = Client::start(
+        ClientOptions::new(copilot_sdk::ClientMode::CodingAgent)
+            .with_runtime(RuntimeConnection::for_in_process(
+                InProcessRuntimeOptions::new()
+                    .with_owned(|_| OwnedRuntimeOptions::new().with_base_directory(home.path())),
+            ))
+            .with_github(|group| group.with_use_logged_in_user(false))
+            .with_extensions(|group| {
+                group.with_launch_provider(RecordingProvider {
+                    executable: PathBuf::from(env!("CARGO_BIN_EXE_copilot-extension-test-fixture"))
+                        .canonicalize()
+                        .unwrap(),
+                    state_path: state_path.clone(),
+                    requests: request_tx,
+                    first_launch_gate: Some((Arc::new(AtomicBool::new(true)), Arc::clone(&gate))),
+                })
+            }),
+    )
+    .await
+    .unwrap();
+    client
+        .call(
+            "host.configureSessionDefaults",
+            Some(json!({
+                "featureFlags": {"EXTENSIONS": true},
+                "bundledExtensionSdkPath": sdk_path,
+            })),
+        )
+        .await
+        .unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let payload = json!({
+        "sessionId": id,
+        "isLocalSession": true,
+        "sessionFsIsLocal": true,
+        "processWorkingDirectory": workspace.path(),
+        "sessionStatePath": home.path().join("session-state").join(&id),
+        "workingDirectoryConventions": "posix",
+        "defaultIntegrationId": "extension-reconstruction-test",
+        "creationOrigin": "intentional_fresh",
+        "updateOptionsJson": json!({"options": {}}).to_string(),
+        "options": {
+            "configDirectory": home.path(),
+            "workingDirectory": workspace.path(),
+            "enableConfigDiscovery": false,
+            "lifecycleDiagnostics": {"expose": true},
+        },
+    })
+    .to_string();
+    client.create_host_session(&payload).await.unwrap();
+    client
+        .call(
+            "session.permissions.configure",
+            Some(json!({
+                "sessionId": id,
+                "rules": {
+                    "approved": [{"kind": "extension-launch", "argument": "project:lifecycle"}],
+                    "denied": [],
+                },
+            })),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "session.extensions.configure",
+            Some(json!({
+                "sessionId": id,
+                "homeDirectory": home.path(),
+                "projectRoot": workspace.path(),
+                "workingDirectory": workspace.path(),
+                "sdkPath": sdk_path,
+                "includeSources": ["project"],
+                "disabledIds": [],
+                "disabledIdsFromSettings": true,
+                "blockedEnv": [],
+                "launchProcesses": true,
+                "retainProcessesIfUnchanged": true,
+                "managementToolsEnabled": false,
+                "exposeManagementTools": true,
+                "settingsPath": home.path().join("settings.json"),
+            })),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "session.extensions.reconcile",
+            Some(json!({"sessionId": id, "hostReadiness": {"trusted": true, "permissionsReady": true}})),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "session.extensions.reload",
+            Some(json!({"sessionId": id, "hostOptions": {"globalConfigUnchanged": true}})),
+        )
+        .await
+        .unwrap();
+    let extension_dir = workspace.path().join(".github/extensions/lifecycle");
+    std::fs::create_dir_all(&extension_dir).unwrap();
+    std::fs::write(extension_dir.join("extension.mjs"), "export default {};\n").unwrap();
+    let reload_client = client.clone();
+    let reload_id = id.clone();
+    let mut reloading = tokio::spawn(async move {
+        reload_client
+            .call(
+                "session.extensions.reload",
+                Some(
+                    json!({"sessionId": reload_id, "hostOptions": {"globalConfigUnchanged": true}}),
+                ),
+            )
+            .await
+    });
+    tokio::select! {
+        request = request_rx.recv() => {
+            assert!(request.is_some(), "The launch provider closed before the reload");
+        }
+        result = &mut reloading => {
+            let state = client
+                .call("session.extensions.getHostState", Some(json!({"sessionId": id})))
+                .await
+                .unwrap();
+            let inventory = client
+                .call("session.extensions.inspectService", Some(json!({"sessionId": id})))
+                .await;
+            panic!("The reload ended before its launch callback: {result:?}; state={state}; inventory={inventory:?}");
+        }
+    }
+    let pending = client
+        .call(
+            "session.extensions.getHostState",
+            Some(json!({"sessionId": id})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pending["reconciliation"]["pending"], true, "{pending}");
+
+    let mut lifecycle_cursor = None;
+    let mut before_reconstruction = Vec::new();
+    drain_extension_lifecycle(
+        &client,
+        &id,
+        &mut lifecycle_cursor,
+        &mut before_reconstruction,
+    )
+    .await;
+    let previous_incarnations: HashSet<_> = before_reconstruction
+        .iter()
+        .filter_map(|event| event["data"]["incarnationId"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(previous_incarnations.len(), 1, "{before_reconstruction:?}");
+    let mut reconstruction_events = Vec::new();
+    client.create_host_session(&payload).await.unwrap();
+    // Each incarnation owns a separate diagnostics cursor and retained buffer.
+    lifecycle_cursor = None;
+    let (successor_identity, _) = timeout(TEST_TIMEOUT, async {
+        loop {
+            drain_extension_lifecycle(
+                &client,
+                &id,
+                &mut lifecycle_cursor,
+                &mut reconstruction_events,
+            )
+            .await;
+            let reserved =
+                replacement_configure_operations(&reconstruction_events, &previous_incarnations);
+            assert!(reserved.len() <= 1, "{reconstruction_events:?}");
+            if reserved.len() == 1 {
+                break reserved.into_iter().next().unwrap();
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "The reconstruction did not reserve a configure operation: {reconstruction_events:?}"
+        )
+    });
+    let waiting_revisions: HashSet<_> = reconstruction_events
+        .iter()
+        .filter_map(|event| {
+            let data = &event["data"];
+            let operation = &data["changedOperation"];
+            (data["system"] == "extensions"
+                && data["incarnationId"].as_str() == Some(successor_identity.0.as_str())
+                && operation["operationId"].as_str() == Some(successor_identity.1.as_str())
+                && operation["trigger"] == "configure"
+                && operation["step"] == "awaiting-lifecycle-lock"
+                && operation.get("disposition").is_none())
+            .then(|| operation["operationRevision"].as_i64().unwrap())
+        })
+        .collect();
+    assert!(!waiting_revisions.is_empty(), "{reconstruction_events:?}");
+    drop(release);
+    reloading.await.unwrap().unwrap();
+    timeout(TEST_TIMEOUT, async {
+        loop {
+            drain_extension_lifecycle(
+                &client,
+                &id,
+                &mut lifecycle_cursor,
+                &mut reconstruction_events,
+            )
+            .await;
+            let operations =
+                replacement_configure_operations(&reconstruction_events, &previous_incarnations);
+            assert_eq!(operations.len(), 1, "{reconstruction_events:?}");
+            let successor = &operations[&successor_identity];
+            if let Some(disposition) = successor["disposition"].as_str() {
+                assert_eq!(disposition, "succeeded", "{successor}");
+                assert!(
+                    waiting_revisions.iter().all(|waiting_revision| {
+                        successor["operationRevision"].as_i64().unwrap() > *waiting_revision
+                    }),
+                    "{successor}"
+                );
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!("The reserved configure operation did not settle: {reconstruction_events:?}")
+    });
+    loop {
+        let state = client
+            .call(
+                "session.extensions.getHostState",
+                Some(json!({"sessionId": id})),
+            )
+            .await
+            .unwrap();
+        if state["reconciliation"]["pending"] == false {
+            assert_eq!(state["reconciliation"]["runningCount"], 1, "{state}");
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    let inventory = client
+        .call("session.extensions.list", Some(json!({"sessionId": id})))
+        .await
+        .unwrap();
+    assert_eq!(inventory["extensions"][0]["id"], "project:lifecycle");
+    assert_eq!(inventory["extensions"][0]["status"], "running");
+    client.stop().await.unwrap();
+}
+
+#[cfg(feature = "in-process")]
+async fn drain_extension_lifecycle(
+    client: &Client,
+    session_id: &str,
+    cursor: &mut Option<Value>,
+    events: &mut Vec<Value>,
+) {
+    loop {
+        let mut request = json!({"sessionId": session_id, "max": 500});
+        if let Some(cursor) = cursor.as_ref() {
+            request["cursor"] = cursor.clone();
+        }
+        let page = client
+            .call("session.diagnostics.lifecycle.read", Some(request))
+            .await
+            .unwrap();
+        assert_eq!(page["cursorStatus"], "ok", "{page}");
+        events.extend(page["events"].as_array().unwrap().iter().cloned());
+        *cursor = Some(page["cursor"].clone());
+        if page["hasMore"] == false {
+            break;
+        }
+    }
+}
+
+#[cfg(feature = "in-process")]
+fn replacement_configure_operations(
+    events: &[Value],
+    previous_incarnations: &HashSet<String>,
+) -> HashMap<(String, String), Value> {
+    let mut operations = HashMap::new();
+    for event in events {
+        let data = &event["data"];
+        let operation = &data["changedOperation"];
+        if data["system"] != "extensions" || operation["trigger"] != "configure" {
+            continue;
+        }
+        let incarnation = data["incarnationId"].as_str().unwrap();
+        if previous_incarnations.contains(incarnation) {
+            continue;
+        }
+        let operation_id = operation["operationId"].as_str().unwrap();
+        operations.insert(
+            (incarnation.to_owned(), operation_id.to_owned()),
+            operation.clone(),
+        );
+    }
+    operations
 }
 
 fn assert_runtime_pair(runtime_path: &Path) {

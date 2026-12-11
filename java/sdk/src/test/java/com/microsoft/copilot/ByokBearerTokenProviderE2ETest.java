@@ -49,6 +49,7 @@ import com.microsoft.copilot.rpc.ProviderModelConfig;
  * request.
  */
 @Tag("e2e")
+@CaptureExpectedExceptions
 public class ByokBearerTokenProviderE2ETest {
 
     private static final String RED_HOST = "byok-red.invalid";
@@ -121,23 +122,16 @@ public class ByokBearerTokenProviderE2ETest {
     private void runTurn(List<NamedProviderConfig> providers, List<ProviderModelConfig> models, String selectionId,
             String prompt) throws Exception {
         try (CopilotClient client = newLlmClient(ctx, handler)) {
-            CopilotSession session = client
+            try (CopilotSession session = client
                     .createSession(ctx.newSessionConfig().setModel(selectionId)
                             .setPermissions(
                                     ctx.newSessionConfig().getPermissions().setOnRequest(PermissionHandler.APPROVE_ALL))
                             .setInference(
                                     ctx.newSessionConfig().getInference().setProviders(providers).setModels(models)))
-                    .get(60, TimeUnit.SECONDS);
-            try {
-                session.sendAndWait(new MessageOptions().setPrompt(prompt)).get(60, TimeUnit.SECONDS);
-            } catch (Exception ignored) {
-                // The fake BYOK endpoint returns 404 after capturing the token-bearing request.
-            } finally {
-                try {
-                    session.close();
-                } catch (Exception ignored) {
-                    // Ignore disconnect errors for the fake BYOK endpoint.
-                }
+                    .get(60, TimeUnit.SECONDS)) {
+                var failure = ExpectedExceptionLogs.assertThrows(java.util.concurrent.ExecutionException.class,
+                        () -> session.sendAndWait(new MessageOptions().setPrompt(prompt)).get(60, TimeUnit.SECONDS));
+                assertTrue(failure.getCause().getMessage().contains("HTTP 404"), failure.toString());
             }
         }
     }

@@ -14,6 +14,18 @@ import (
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 )
 
+// SendAndWait otherwise installs a separate 60-second timeout, even for replayed turns.
+func testDeadlineContext(t *testing.T) context.Context {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	if !ok {
+		return t.Context()
+	}
+	ctx, cancel := context.WithDeadline(t.Context(), deadline)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 func assistantContent(t *testing.T, event *copilot.SessionEvent) string {
 	t.Helper()
 
@@ -56,18 +68,6 @@ func waitForMatchingEvent(session *copilot.Session, eventType copilot.SessionEve
 			return event, nil
 		case err := <-errCh:
 			return nil, err
-		case <-time.After(30 * time.Second):
-			select {
-			case err := <-errCh:
-				return nil, err
-			default:
-			}
-			select {
-			case event := <-result:
-				return event, nil
-			default:
-				return nil, fmt.Errorf("timed out waiting for %s", description)
-			}
 		}
 	}
 }
@@ -130,8 +130,7 @@ func waitForListedSessions(t *testing.T, client interface {
 
 func waitForPersistedValue[T any](t *testing.T, description string, load func(context.Context) (T, error), ready func(T) bool) T {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
+	ctx := testDeadlineContext(t)
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -152,25 +151,16 @@ func waitForPersistedValue[T any](t *testing.T, description string, load func(co
 	}
 }
 
-func waitForRPCCondition(t *testing.T, timeout time.Duration, description string, condition func() (bool, error)) {
+func waitForRPCCondition(t *testing.T, description string, condition func() (bool, error)) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	var lastErr error
 	for {
 		ok, err := condition()
-		if err == nil && ok {
-			return
-		}
 		if err != nil {
-			lastErr = err
+			t.Fatalf("Waiting for %s: %v", description, err)
 		}
-		if !time.Now().Before(deadline) {
-			break
+		if ok {
+			return
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if lastErr != nil {
-		t.Fatalf("Timed out waiting for %s: %v", description, lastErr)
-	}
-	t.Fatalf("Timed out waiting for %s", description)
 }

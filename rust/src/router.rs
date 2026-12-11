@@ -37,6 +37,10 @@ pub(crate) struct SessionRegistration {
 pub(crate) struct RegistrationState {
     ready: AtomicBool,
     cancelled: AtomicBool,
+    #[cfg(feature = "local-runtime")]
+    pub(crate) resumed_from_persisted: AtomicBool,
+    #[cfg(feature = "local-runtime")]
+    terminal_attachment: Mutex<Option<(String, Option<ReplacedRegistration>)>>,
 }
 
 impl RegistrationState {
@@ -46,6 +50,42 @@ impl RegistrationState {
 
     pub(crate) fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
+    }
+
+    #[cfg(feature = "local-runtime")]
+    pub(crate) fn retain_terminal_attachment(
+        &self,
+        attachment_id: String,
+        replaced: Option<ReplacedRegistration>,
+    ) {
+        *self.terminal_attachment.lock() = Some((attachment_id, replaced));
+    }
+
+    #[cfg(feature = "local-runtime")]
+    fn complete_terminal_attachment(
+        &self,
+        attachment_id: &str,
+        accepted: bool,
+    ) -> Option<Option<ReplacedRegistration>> {
+        let mut pending = self.terminal_attachment.lock();
+        let (id, replaced) = pending.as_mut()?;
+        if id == attachment_id {
+            let (_, replaced) = pending.take().expect("matching terminal attachment");
+            if !accepted {
+                self.cancel();
+            }
+            return Some(replaced);
+        }
+        let previous = replaced.as_ref()?;
+        if let Some(displaced) = previous
+            .0
+            .state
+            .complete_terminal_attachment(attachment_id, accepted)
+            && !accepted
+        {
+            *replaced = displaced;
+        }
+        None
     }
 
     fn is_active(&self) -> bool {
@@ -74,6 +114,9 @@ pub(crate) enum DispatcherInput {
     /// still current, so later events (the runtime sends them only after a
     /// rejoin) are held for the next one.
     Detached(SessionId, Option<RegistrationToken>),
+    /// Forward completion behind every progress notification already read.
+    #[cfg(any(feature = "local-runtime", test))]
+    HandoffProgressBarrier(tokio::sync::oneshot::Sender<()>),
 }
 
 /// Where a successful detach or deletion reply was read, until the dispatcher
@@ -777,6 +820,13 @@ impl SessionRouter {
         self.dispatcher.get()?.upgrade()
     }
 
+    #[cfg(any(feature = "local-runtime", test))]
+    pub(crate) fn handoff_progress_barrier(&self, completed: tokio::sync::oneshot::Sender<()>) {
+        if let Some(dispatcher) = self.dispatcher() {
+            let _ = dispatcher.send(DispatcherInput::HandoffProgressBarrier(completed));
+        }
+    }
+
     pub(crate) fn event_sink(&self) -> SessionEventSink {
         SessionEventSink(self.state.clone())
     }
@@ -989,6 +1039,37 @@ impl SessionRouter {
         session_id: &SessionId,
         token: RegistrationToken,
     ) -> bool {
+        #[cfg(feature = "local-runtime")]
+        {
+            let mut state = self.state.lock();
+            if let Some(current) = state.sessions.get(session_id.as_str())
+                && current.token == token
+            {
+                let attachment_id = current
+                    .state
+                    .terminal_attachment
+                    .lock()
+                    .as_ref()
+                    .map(|(id, _)| id.clone());
+                if let Some(attachment_id) = attachment_id {
+                    let replaced = current
+                        .state
+                        .complete_terminal_attachment(&attachment_id, false)
+                        .expect("current terminal attachment");
+                    match replaced.filter(|replaced| {
+                        replaced.0.state.is_active() && !replaced.0.requests.is_closed()
+                    }) {
+                        Some(ReplacedRegistration(senders)) => {
+                            state.insert(session_id, senders, self.dispatcher().as_ref());
+                        }
+                        None => {
+                            state.remove(session_id, false);
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
         self.restore_owned(session_id, token, None)
     }
 
@@ -1045,6 +1126,40 @@ impl SessionRouter {
             }
         }
         true
+    }
+
+    #[cfg(feature = "local-runtime")]
+    pub(crate) fn complete_terminal_attachment(
+        &self,
+        session_id: &SessionId,
+        attachment_id: &str,
+        accepted: bool,
+    ) -> bool {
+        let mut state = self.state.lock();
+        let Some(current) = state.sessions.get(session_id.as_str()) else {
+            return false;
+        };
+        let resumed_from_persisted = current.state.resumed_from_persisted.load(Ordering::Acquire);
+        let Some(replaced) = current
+            .state
+            .complete_terminal_attachment(attachment_id, accepted)
+        else {
+            return false;
+        };
+        if accepted {
+            return resumed_from_persisted;
+        }
+        match replaced
+            .filter(|replaced| replaced.0.state.is_active() && !replaced.0.requests.is_closed())
+        {
+            Some(ReplacedRegistration(senders)) => {
+                state.insert(session_id, senders, self.dispatcher().as_ref());
+            }
+            None => {
+                state.remove(session_id, false);
+            }
+        }
+        false
     }
 
     /// Snapshot every currently-registered session ID.

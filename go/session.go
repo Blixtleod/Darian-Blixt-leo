@@ -61,6 +61,7 @@ type sessionHandler struct {
 type Session struct {
 	// SessionID is the unique identifier for this session.
 	SessionID                          string
+	resumeStateMu                      sync.RWMutex
 	workspacePath                      string
 	transcriptRecovery                 *TranscriptRecoveryReport
 	permissionModeResult               *rpc.PermissionsSetModeResult
@@ -82,6 +83,7 @@ type Session struct {
 	managedSettings                    bool
 	mcpAuthHandler                     MCPAuthHandler
 	mcpAuthRefreshHandler              MCPAuthRuntimeRefreshHandler
+	mcpAuthConfiguredScopeHandler      MCPAuthConfiguredScopeHandler
 	mcpAuthMu                          sync.RWMutex
 	userInputHandler                   AttributedUserInputHandler
 	userInputMux                       sync.RWMutex
@@ -146,12 +148,22 @@ type pendingExternalTool struct {
 // sessions are enabled. Contains checkpoints/, plan.md, and files/ subdirectories.
 // Returns empty string if infinite sessions are disabled.
 func (s *Session) WorkspacePath() string {
+	s.resumeStateMu.RLock()
+	defer s.resumeStateMu.RUnlock()
 	return s.workspacePath
+}
+
+func (s *Session) setWorkspacePath(path string) {
+	s.resumeStateMu.Lock()
+	s.workspacePath = path
+	s.resumeStateMu.Unlock()
 }
 
 // TranscriptRecovery returns the report from session.resume, or nil if no
 // transcript repair was reported. The returned value is independent of session state.
 func (s *Session) TranscriptRecovery() *TranscriptRecoveryReport {
+	s.resumeStateMu.RLock()
+	defer s.resumeStateMu.RUnlock()
 	if s.transcriptRecovery == nil {
 		return nil
 	}
@@ -160,11 +172,19 @@ func (s *Session) TranscriptRecovery() *TranscriptRecoveryReport {
 	return &report
 }
 
+func (s *Session) setTranscriptRecovery(report *TranscriptRecoveryReport) {
+	s.resumeStateMu.Lock()
+	s.transcriptRecovery = report
+	s.resumeStateMu.Unlock()
+}
+
 // PermissionModeResult reports the outcome of the PermissionMode requested when
 // the session was created or resumed: whether it was applied, and the
 // authoritative mode the session started in. It returns nil when no mode was
 // requested. The returned value is independent of session state.
 func (s *Session) PermissionModeResult() *rpc.PermissionsSetModeResult {
+	s.resumeStateMu.RLock()
+	defer s.resumeStateMu.RUnlock()
 	if s.permissionModeResult == nil {
 		return nil
 	}
@@ -174,6 +194,12 @@ func (s *Session) PermissionModeResult() *rpc.PermissionsSetModeResult {
 		result.Reason = &reason
 	}
 	return &result
+}
+
+func (s *Session) setPermissionModeResult(result *rpc.PermissionsSetModeResult) {
+	s.resumeStateMu.Lock()
+	s.permissionModeResult = result
+	s.resumeStateMu.Unlock()
 }
 
 // OpenCanvases returns the open-canvas snapshot last reported by the runtime.
@@ -364,6 +390,13 @@ func newCanvasClientSessionAdapter(session *Session) rpc.CanvasHandler {
 	return &canvasClientSessionAdapter{session: session}
 }
 
+func canvasWorkingDirectory(wire *rpc.CanvasSessionContext) string {
+	if wire != nil && wire.WorkingDirectory != nil {
+		return *wire.WorkingDirectory
+	}
+	return ""
+}
+
 func (a *canvasClientSessionAdapter) Close(request *rpc.CanvasProviderCloseRequest) (*rpc.CanvasCloseResult, error) {
 	if request == nil {
 		return nil, canvasJSONRPCError(NewCanvasError("canvas_handler_unset", "missing canvas close request"))
@@ -372,8 +405,13 @@ func (a *canvasClientSessionAdapter) Close(request *rpc.CanvasProviderCloseReque
 	if err != nil {
 		return nil, err
 	}
-	if err := handler.OnClose(context.Background(), *request); err != nil {
-		return nil, canvasResultError(err)
+	closeErr := handler.OnClose(context.Background(), CanvasCloseContext{
+		CanvasProviderCloseRequest: *request,
+		WorkingDirectory:           canvasWorkingDirectory(request.Session),
+		Session:                    a.session,
+	})
+	if closeErr != nil {
+		return nil, canvasResultError(closeErr)
 	}
 	return nil, nil
 }
@@ -386,7 +424,11 @@ func (a *canvasClientSessionAdapter) Invoke(request *rpc.CanvasProviderInvokeAct
 	if err != nil {
 		return nil, err
 	}
-	result, actionErr := handler.OnAction(context.Background(), *request)
+	result, actionErr := handler.OnAction(context.Background(), CanvasActionContext{
+		CanvasProviderInvokeActionRequest: *request,
+		WorkingDirectory:                  canvasWorkingDirectory(request.Session),
+		Session:                           a.session,
+	})
 	if actionErr != nil {
 		return nil, canvasResultError(actionErr)
 	}
@@ -421,7 +463,11 @@ func (a *canvasClientSessionAdapter) Open(request *rpc.CanvasProviderOpenRequest
 	if err != nil {
 		return nil, err
 	}
-	result, openErr := handler.OnOpen(context.Background(), *request)
+	result, openErr := handler.OnOpen(context.Background(), CanvasOpenContext{
+		CanvasProviderOpenRequest: *request,
+		WorkingDirectory:          canvasWorkingDirectory(request.Session),
+		Session:                   a.session,
+	})
 	if openErr != nil {
 		return nil, canvasResultError(openErr)
 	}
@@ -600,9 +646,10 @@ func (s *Session) SendPrompt(ctx context.Context, prompt string) (string, error)
 // Sub-agent events with a non-empty AgentID do not complete the wait or supply its reply.
 //
 // Parameters:
+//   - ctx: Controls how long to wait. If ctx has no deadline, a 60-second
+//     timeout applies. Cancellation and timeout stop waiting; they do not abort
+//     in-flight agent work.
 //   - options: The message options including the prompt and optional attachments.
-//   - timeout: How long to wait for completion. Defaults to 60 seconds if zero.
-//     Controls how long to wait; does not abort in-flight agent work.
 //
 // Returns the final assistant message event, or nil if none was received.
 // Returns an error if the request is aborted, the timeout is reached, the
@@ -1696,15 +1743,21 @@ func (s *Session) registerMCPAuthHandlers(handler MCPAuthHandler, refreshHandler
 	s.mcpAuthRefreshHandler = refreshHandler
 }
 
-func (s *Session) getMCPAuthHandlers() (MCPAuthHandler, MCPAuthRuntimeRefreshHandler) {
-	s.mcpAuthMu.RLock()
-	defer s.mcpAuthMu.RUnlock()
-	return s.mcpAuthHandler, s.mcpAuthRefreshHandler
+func (s *Session) registerMCPAuthConfiguredScopeHandler(handler MCPAuthConfiguredScopeHandler) {
+	s.mcpAuthMu.Lock()
+	defer s.mcpAuthMu.Unlock()
+	s.mcpAuthConfiguredScopeHandler = handler
 }
 
-func (s *Session) handleMCPAuthRequest(request MCPAuthRequest, runtimeRefreshSupported bool) {
-	handler, refreshHandler := s.getMCPAuthHandlers()
-	if handler == nil && refreshHandler == nil {
+func (s *Session) getMCPAuthHandlers() (MCPAuthHandler, MCPAuthRuntimeRefreshHandler, MCPAuthConfiguredScopeHandler) {
+	s.mcpAuthMu.RLock()
+	defer s.mcpAuthMu.RUnlock()
+	return s.mcpAuthHandler, s.mcpAuthRefreshHandler, s.mcpAuthConfiguredScopeHandler
+}
+
+func (s *Session) handleMCPAuthRequest(request MCPAuthRequest, runtimeRefreshSupported bool, configuredScope *string) {
+	handler, refreshHandler, configuredScopeHandler := s.getMCPAuthHandlers()
+	if handler == nil && refreshHandler == nil && configuredScopeHandler == nil {
 		log.Printf(
 			"Received MCP OAuth request without a registered MCP auth handler. SessionID=%s, RequestId=%s",
 			s.SessionID,
@@ -1718,7 +1771,9 @@ func (s *Session) handleMCPAuthRequest(request MCPAuthRequest, runtimeRefreshSup
 	invocation := MCPAuthInvocation{SessionID: s.SessionID}
 	var result *MCPAuthResult
 	var err error
-	if refreshHandler != nil {
+	if configuredScopeHandler != nil {
+		result, err = configuredScopeHandler(request, invocation, runtimeRefreshSupported, configuredScope)
+	} else if refreshHandler != nil {
 		result, err = refreshHandler(request, invocation, runtimeRefreshSupported)
 	} else {
 		result, err = handler(request, invocation)
@@ -2371,6 +2426,7 @@ func (s *Session) retireEventProcessing(graceful bool) {
 		s.mcpAuthMu.Lock()
 		s.mcpAuthHandler = nil
 		s.mcpAuthRefreshHandler = nil
+		s.mcpAuthConfiguredScopeHandler = nil
 		s.mcpAuthMu.Unlock()
 
 		s.userInputMux.Lock()
@@ -2480,7 +2536,7 @@ func (s *Session) handleBroadcastEvent(event SessionEvent, envelope *PermissionR
 				Error:               d.WwwAuthenticateParams.Error,
 			}
 		}
-		s.handleMCPAuthRequest(request, d.RuntimeRefreshSupported != nil && *d.RuntimeRefreshSupported)
+		s.handleMCPAuthRequest(request, d.RuntimeRefreshSupported != nil && *d.RuntimeRefreshSupported, d.ConfiguredScope)
 
 	case *CommandExecuteData:
 		s.executeCommandAndRespond(d.RequestID, d.CommandName, d.Command, d.Args)
@@ -3100,6 +3156,13 @@ type SetModelOptions struct {
 // SetModel changes the model for this session.
 // The new model takes effect for the next message. Conversation history is preserved.
 //
+// When the runtime does not switch because the conversation needs a
+// compaction decision first, the model is unchanged and SetModel returns a
+// [*ModelSwitchConfirmationRequiredError] carrying the runtime's result. Use
+// [Session.SwitchModel] with a compaction decision to answer it.
+// Any other outcome, including a switch deferred until the active turn ends,
+// returns nil.
+//
 // Example:
 //
 //	if err := session.SetModel(context.Background(), "gpt-5.4", nil); err != nil {
@@ -3113,13 +3176,76 @@ type SetModelOptions struct {
 //	    log.Printf("Failed to set model: %v", err)
 //	}
 func (s *Session) SetModel(ctx context.Context, model string, opts *SetModelOptions) error {
-	params := &rpc.ModelSwitchToRequest{ModelID: model}
+	result, err := s.SwitchModel(ctx, model, opts, nil)
+	if err != nil {
+		return err
+	}
+	if result != nil && result.Status != nil && *result.Status == modelSwitchConfirmationRequired {
+		return &ModelSwitchConfirmationRequiredError{Result: result}
+	}
+	return nil
+}
+
+const modelSwitchConfirmationRequired = "confirmation_required"
+
+// ModelSwitchConfirmationRequiredError is returned by [Session.SetModel] when
+// the runtime did not switch models because the conversation needs a
+// compaction decision first. The selected model is unchanged. Use
+// [errors.As] to detect it, then call [Session.SwitchModel] with the
+// compaction decision "compact" to compact and switch, or "cancel" to keep the
+// current model.
+type ModelSwitchConfirmationRequiredError struct {
+	// Result is the runtime's outcome: Status is "confirmation_required" and
+	// Confirmation describes the compaction.
+	//
+	// Experimental: Result is an experimental RPC result type and may change
+	// or be removed.
+	Result *rpc.ModelSwitchToResult
+}
+
+// Error implements the error interface.
+func (e *ModelSwitchConfirmationRequiredError) Error() string {
+	return "failed to set model: the switch needs a compaction decision; " +
+		"call SwitchModel with a compaction decision to answer it"
+}
+
+// SwitchModel changes the model for this session like [Session.SetModel] and
+// returns the runtime's outcome: Status is "applied", "unchanged",
+// "confirmation_required" or "cancelled", and Deferred is true when the
+// switch waits for the active turn to end.
+//
+// A switch can need the conversation compacted first, for example when it no
+// longer fits the new model's context window. The switch is then not applied:
+// Status is "confirmation_required" and Confirmation describes the compaction.
+//
+// compactionDecision answers such a confirmation: "compact" compacts the
+// conversation and switches, "cancel" keeps the current model and
+// conversation and reports Status "cancelled". When it is nil, a switch that
+// needs compaction returns a "confirmation_required" result and changes
+// nothing, except in a session created without
+// [SessionGitHubOptions.InteractiveUser] set to true whose conversation holds
+// a native compaction item the new model cannot read: there a nil decision
+// counts as "compact", so the switch rewrites that item as a text summary,
+// which takes one extra model request, and is applied. Pass "cancel" to leave
+// such a session unchanged without that request.
+//
+// Experimental: SwitchModel returns an experimental RPC result type and may
+// change or be removed.
+//
+// Example:
+//
+//	result, err := session.SwitchModel(context.Background(), "gpt-5.4-mini", nil, nil)
+//	if err == nil && result.Status != nil && *result.Status == "confirmation_required" {
+//	    result, err = session.SwitchModel(context.Background(), "gpt-5.4-mini", nil, new("compact"))
+//	}
+func (s *Session) SwitchModel(ctx context.Context, model string, opts *SetModelOptions, compactionDecision *string) (*rpc.ModelSwitchToResult, error) {
+	params := &rpc.ModelSwitchToRequest{ModelID: model, CompactionDecision: compactionDecision}
 	if opts != nil {
 		if opts.AutoTier != nil && opts.ResetAutoTier {
-			return errors.New("failed to set model: AutoTier and ResetAutoTier are mutually exclusive")
+			return nil, errors.New("failed to set model: AutoTier and ResetAutoTier are mutually exclusive")
 		}
 		if opts.FusionTier != nil && (opts.AutoTier != nil || opts.ResetAutoTier) {
-			return errors.New("failed to set model: FusionTier cannot be combined with AutoTier or ResetAutoTier")
+			return nil, errors.New("failed to set model: FusionTier cannot be combined with AutoTier or ResetAutoTier")
 		}
 		params.FusionTier = opts.FusionTier
 		params.ReasoningEffort = opts.ReasoningEffort
@@ -3139,12 +3265,12 @@ func (s *Session) SetModel(ctx context.Context, model string, opts *SetModelOpti
 			params.AutoTier = &providerDefault
 		}
 	}
-	_, err := s.RPC.Model.SwitchTo(ctx, params)
+	result, err := s.RPC.Model.SwitchTo(ctx, params)
 	if err != nil {
-		return fmt.Errorf("failed to set model: %w", err)
+		return nil, fmt.Errorf("failed to set model: %w", err)
 	}
 
-	return nil
+	return result, nil
 }
 
 func (s *Session) setToolsSemaphore() chan struct{} {
@@ -3203,6 +3329,7 @@ func toolDefinitionsForWire(tools []Tool) []sdkToolDefinition {
 			}
 			definition.Namespace = &namespace
 		}
+		definition.TargetBinding = tool.TargetBinding
 		definitions = append(definitions, definition)
 	}
 	return definitions
@@ -3339,6 +3466,36 @@ func (s *Session) SetFusionTier(ctx context.Context, fusionTier FusionTier) (*rp
 	result, err := s.RPC.Model.SwitchFusionTier(ctx, &rpc.ModelSwitchFusionTierRequest{FusionTier: fusionTier})
 	if err != nil {
 		return nil, fmt.Errorf("failed to set Fusion tier: %w", err)
+	}
+
+	return result, nil
+}
+
+// SetServiceTier changes the service tier preference without changing the selected
+// model or any other model setting.
+//
+// The preference applies from the session's next model request, including tool
+// continuations and retries in a turn already running. Flex is used only while the
+// resolved model lists "flex" in ModelInfo.SupportedServiceTiers; otherwise requests
+// use the standard tier and the session emits a session.warning with warningType
+// "service_tier_unsupported" when the effective tier changes. Pass
+// ServiceTierOptions{Tier: rpc.ServiceTierDefault} to turn flex off.
+//
+// The result confirms the recorded preference, not the tier of any particular request.
+//
+// Experimental: SetServiceTier is part of an experimental service tier surface and
+// may change or be removed.
+//
+// Example:
+//
+//	result, err := session.SetServiceTier(context.Background(), copilot.ServiceTierOptions{Tier: rpc.ServiceTierFlex})
+//	if err != nil {
+//	    log.Printf("Failed to set service tier: %v", err)
+//	}
+func (s *Session) SetServiceTier(ctx context.Context, serviceTier ServiceTierOptions) (*rpc.ModelSetServiceTierResult, error) {
+	result, err := s.RPC.Model.SetServiceTier(ctx, &rpc.ModelSetServiceTierRequest{ServiceTier: serviceTier})
+	if err != nil {
+		return nil, fmt.Errorf("failed to set service tier: %w", err)
 	}
 
 	return result, nil

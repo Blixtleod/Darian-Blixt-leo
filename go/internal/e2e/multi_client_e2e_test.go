@@ -35,7 +35,7 @@ func TestMultiClientE2E(t *testing.T) {
 		t.Fatalf("Expected non-zero port from TCP mode client")
 	}
 
-	client2 := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: "localhost", Port: runtimePort, ConnectionToken: sharedTCPToken}})
+	client2 := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: "127.0.0.1", Port: runtimePort, ConnectionToken: sharedTCPToken}})
 	t.Cleanup(func() { client2.ForceStop() })
 
 	t.Run("both clients see tool request and completion events", func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestMultiClientE2E(t *testing.T) {
 		})
 
 		// Send a prompt that triggers the custom tool
-		response, err := session1.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the magic_number tool with seed 'hello' and tell me the result",
 		})
 		if err != nil {
@@ -168,7 +168,7 @@ func TestMultiClientE2E(t *testing.T) {
 		})
 
 		// Send a prompt that triggers a write operation (requires permission)
-		response, err := session1.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Create a file called hello.txt containing the text 'hello world'",
 		})
 		if err != nil {
@@ -269,7 +269,7 @@ func TestMultiClientE2E(t *testing.T) {
 			t.Fatalf("Failed to write test file: %v", err)
 		}
 
-		_, err = session1.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Edit protected.txt and replace 'protected' with 'hacked'.",
 		})
 		if err != nil {
@@ -354,7 +354,7 @@ func TestMultiClientE2E(t *testing.T) {
 		}
 
 		// Verify both tools work before disconnect (sequential to avoid nondeterministic tool_call ordering)
-		stableResponse, err := session1.SendAndWait(t.Context(), copilot.MessageOptions{
+		stableResponse, err := session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the stable_tool with input 'test1' and tell me the result.",
 		})
 		if err != nil {
@@ -372,7 +372,7 @@ func TestMultiClientE2E(t *testing.T) {
 			t.Errorf("Expected response to contain 'STABLE_test1', got '%s'", srd.Content)
 		}
 
-		ephemeralResponse, err := session1.SendAndWait(t.Context(), copilot.MessageOptions{
+		ephemeralResponse, err := session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the ephemeral_tool with input 'test2' and tell me the result.",
 		})
 		if err != nil {
@@ -402,10 +402,10 @@ func TestMultiClientE2E(t *testing.T) {
 		}
 
 		// Recreate client2 for cleanup (but don't rejoin the session)
-		client2 = copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: "localhost", Port: runtimePort, ConnectionToken: sharedTCPToken}})
+		client2 = copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: "127.0.0.1", Port: runtimePort, ConnectionToken: sharedTCPToken}})
 
 		// Now only stable_tool should be available
-		afterResponse, err := session1.SendAndWait(t.Context(), copilot.MessageOptions{
+		afterResponse, err := session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the stable_tool with input 'still_here'. Also try using ephemeral_tool if it is available.",
 		})
 		if err != nil {

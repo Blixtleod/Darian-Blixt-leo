@@ -189,9 +189,6 @@ async fn resume_rejects_superseded_retained_original() {
     assert_eq!(request["method"], "session.resume");
     peer.respond(&request, json!({"sessionId": "retained"}))
         .await;
-    let reload = peer.request().await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    peer.respond(&reload, json!({})).await;
     let current = timeout(TIMEOUT, resuming).await.unwrap().unwrap().unwrap();
     let original_retired = original.cancellation_token();
     timeout(TIMEOUT, original_retired.cancelled())
@@ -287,9 +284,6 @@ async fn resume_factory_registered_before_start_retains_original_and_preserves_s
     assert_eq!(resume["params"]["sessionLifecycleMode"], "interactive");
     assert_eq!(resume["params"]["suppressResumeEvent"], true);
     peer.respond(&resume, json!({"sessionId": "durable"})).await;
-    let reload = peer.request().await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    peer.respond(&reload, json!({})).await;
     let response = peer.request().await;
     assert_eq!(
         response["result"],
@@ -366,9 +360,6 @@ async fn cancelled_resume_releases_late_original_once() {
     assert_eq!(request["method"], "session.resume");
     peer.respond(&request, json!({"sessionId": "durable"}))
         .await;
-    let reload = peer.request().await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    peer.respond(&reload, json!({})).await;
     let (original, cancellation) = receive(&mut ready).await;
     peer.release(&host.host_id, "late-resume").await;
     assert!(peer.request().await.get("error").is_some());
@@ -488,6 +479,106 @@ async fn callback_failure_and_panic_fail_handoff_without_release() {
         assert!(peer.request().await.get("error").is_some());
         assert!(client.host_sessions().unwrap().0.lock().handoffs.is_empty());
         client.force_stop();
+    }
+}
+
+#[tokio::test]
+async fn factories_preserve_applied_builtin_skill_allowlists() {
+    for mode in [crate::ClientMode::CodingAgent, crate::ClientMode::Empty] {
+        for resume in [false, true] {
+            for selected in [vec![], vec!["host-skill"]] {
+                for outcome in ["preserve", "change", "omit"] {
+                    let (client, mut peer) = fixture_with_mode(mode);
+                    let (released_tx, mut released) = mpsc::unbounded_channel();
+                    let options = local_options()
+                        .with_create_session(
+                            move |mut request: AhpSessionRequest, client: Client| async move {
+                                match outcome {
+                                    "change" => {
+                                        request.config.skills.included_builtin_skills =
+                                            Some(vec!["changed-skill".into()]);
+                                    }
+                                    "omit" => request.config.skills.included_builtin_skills = None,
+                                    _ => {}
+                                }
+                                Ok(Arc::new(client.create_session(request.config).await?))
+                            },
+                        )
+                        .with_resume_session(
+                            move |mut request: AhpSessionResumeRequest, client: Client| async move {
+                                match outcome {
+                                    "change" => {
+                                        request.config.skills.included_builtin_skills =
+                                            Some(vec!["changed-skill".into()]);
+                                    }
+                                    "omit" => request.config.skills.included_builtin_skills = None,
+                                    _ => {}
+                                }
+                                Ok(Arc::new(client.resume_session(request.config).await?))
+                            },
+                        )
+                        .with_on_session_released(move |session| {
+                            released_tx.send(session).unwrap();
+                        });
+                    let host = start_factory(&client, &mut peer, options).await;
+                    let id = uuid::Uuid::new_v4().to_string();
+                    peer.send(json!({
+                        "jsonrpc": "2.0", "id": 900, "method": "host.materializeSession",
+                        "params": {
+                            "hostId": host.host_id, "handoffId": "skills", "resume": resume,
+                            "config": {"sessionId": id, "availableTools": [], "includedBuiltinSkills": selected}
+                        }
+                    }))
+                    .await;
+                    let request = peer.request().await;
+                    assert_eq!(
+                        request["method"],
+                        if resume {
+                            "session.resume"
+                        } else {
+                            "session.create"
+                        },
+                        "{mode:?}, resume={resume}, selected={selected:?}, outcome={outcome}: {request}"
+                    );
+                    peer.respond(&request, json!({"sessionId": id})).await;
+                    if outcome != "omit" || mode == crate::ClientMode::Empty {
+                        let patch = peer.request().await;
+                        assert_eq!(patch["method"], "session.options.update");
+                        assert_eq!(
+                            patch["params"]["skills"]["includedBuiltinSkills"],
+                            match outcome {
+                                "preserve" => json!(selected),
+                                "change" => json!(["changed-skill"]),
+                                _ => json!([]),
+                            }
+                        );
+                        peer.respond(&patch, json!({"success": true})).await;
+                    }
+                    let response = peer.request().await;
+                    assert_eq!(response["id"], 900, "{response}");
+                    if outcome == "preserve"
+                        || (outcome == "omit"
+                            && mode == crate::ClientMode::Empty
+                            && selected.is_empty())
+                    {
+                        assert_eq!(
+                            response["result"],
+                            json!({"sessionId": id}),
+                            "{mode:?}, resume={resume}, selected={selected:?}, outcome={outcome}: {response}"
+                        );
+                    } else {
+                        assert!(
+                            response["error"]["message"]
+                                .as_str()
+                                .is_some_and(|message| message.contains("preserve")),
+                            "{mode:?}, resume={resume}, selected={selected:?}, outcome={outcome}: {response}"
+                        );
+                    }
+                    client.force_stop();
+                    assert_eq!(receive(&mut released).await.id().as_str(), id);
+                }
+            }
+        }
     }
 }
 

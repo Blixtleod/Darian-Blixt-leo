@@ -134,7 +134,7 @@ public final class SessionSandboxApi {
     }
 
     /**
-     * Adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, so the blocked operation re-runs inside the sandbox rather than outside it. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves.
+     * Adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, so the blocked operation re-runs inside the sandbox rather than outside it. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves. To accept the grant without re-running a blocked shell command, use session.sandbox.grantPathWithoutRerunForRequest.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden
      * by the session-scoped wrapper; any value provided is ignored.
@@ -147,6 +147,22 @@ public final class SessionSandboxApi {
         com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
         _p.put("sessionId", this.sessionId);
         return caller.invoke("session.sandbox.grantPathForRequest", _p, SessionSandboxGrantPathForRequestResult.class);
+    }
+
+    /**
+     * Like session.sandbox.grantPathForRequest, adds the path offered by a pending sandbox escalation permission request's sandboxPathGrant to the session's sandbox policy and approves the request, but does not re-run the blocked shell command: the tool returns the blocked run's result to the agent with a note saying what was granted, so steps that run already completed are not repeated. Offer it when the request's sandboxPathGrant has rerunMayRepeatSideEffects. Only shell command requests are accepted. Runtimes that predate this method reject it as method-not-found and leave the request pending, so a host never gets a re-run it did not ask for. The request is rejected unless the exact request is still pending, carries a sandboxPathGrant, and the grant still takes effect under the current managed policy. Does not persist the path; hosts that store sandbox settings save it themselves.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    public CompletableFuture<SessionSandboxGrantPathWithoutRerunForRequestResult> grantPathWithoutRerunForRequest(SessionSandboxGrantPathWithoutRerunForRequestParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.sandbox.grantPathWithoutRerunForRequest", _p, SessionSandboxGrantPathWithoutRerunForRequestResult.class);
     }
 
     /**

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import pathlib
+from dataclasses import fields
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import uuid4
@@ -12,9 +14,13 @@ import pytest
 from copilot._jsonrpc import JsonRpcError
 from copilot.canvas import (
     CanvasAction,
+    CanvasActionContext,
+    CanvasCloseContext,
     CanvasDeclaration,
     CanvasError,
     CanvasHandler,
+    CanvasOpenContext,
+    CanvasSessionContext,
 )
 from copilot.rpc import (
     CanvasProviderCloseRequest,
@@ -58,16 +64,17 @@ def test_canvas_declaration_serializes_camelcase_and_drops_optional():
 
 async def test_default_canvas_handler_on_action_raises_no_handler():
     class StubHandler(CanvasHandler):
-        async def on_open(self, ctx: CanvasProviderOpenRequest) -> CanvasProviderOpenResult:
+        async def on_open(self, ctx: CanvasOpenContext) -> CanvasProviderOpenResult:
             return CanvasProviderOpenResult()
 
     handler = StubHandler()
-    ctx = CanvasProviderInvokeActionRequest(
+    ctx = CanvasActionContext(
         session_id="s",
         extension_id="e",
         canvas_id="c",
         instance_id="i",
         action_name="any",
+        session=CopilotSession("s", client=None),
         input=None,
     )
     with pytest.raises(CanvasError) as excinfo:
@@ -78,20 +85,20 @@ async def test_default_canvas_handler_on_action_raises_no_handler():
 async def test_register_canvas_handler_wires_generated_canvas_adapter():
     class Handler(CanvasHandler):
         def __init__(self) -> None:
-            self.open_calls: list[CanvasProviderOpenRequest] = []
-            self.close_calls: list[CanvasProviderCloseRequest] = []
-            self.action_calls: list[CanvasProviderInvokeActionRequest] = []
+            self.open_calls: list[CanvasOpenContext] = []
+            self.close_calls: list[CanvasCloseContext] = []
+            self.action_calls: list[CanvasActionContext] = []
 
-        async def on_open(self, ctx: CanvasProviderOpenRequest) -> CanvasProviderOpenResult:
+        async def on_open(self, ctx: CanvasOpenContext) -> CanvasProviderOpenResult:
             self.open_calls.append(ctx)
             return CanvasProviderOpenResult(
                 url="https://canvas.example", title="Hi", status="ready"
             )
 
-        async def on_close(self, ctx: CanvasProviderCloseRequest) -> None:
+        async def on_close(self, ctx: CanvasCloseContext) -> None:
             self.close_calls.append(ctx)
 
-        async def on_action(self, ctx: CanvasProviderInvokeActionRequest) -> Any:
+        async def on_action(self, ctx: CanvasActionContext) -> Any:
             self.action_calls.append(ctx)
             return {"echo": ctx.input}
 
@@ -109,6 +116,7 @@ async def test_register_canvas_handler_wires_generated_canvas_adapter():
         instance_id="i",
         session_id="sess-1",
         input={"q": 1},
+        session=CanvasSessionContext(working_directory="/repo"),
     )
     open_result = await adapter.open(open_request)
     assert open_result.to_dict() == {
@@ -116,16 +124,26 @@ async def test_register_canvas_handler_wires_generated_canvas_adapter():
         "title": "Hi",
         "status": "ready",
     }
-    assert handler.open_calls == [open_request]
+    assert len(handler.open_calls) == 1
+    assert isinstance(handler.open_calls[0], CanvasOpenContext)
+    assert handler.open_calls[0].session is session
+    assert handler.open_calls[0].canvas_id == "c"
+    assert handler.open_calls[0].instance_id == "i"
+    assert handler.open_calls[0].input == {"q": 1}
+    assert handler.open_calls[0].working_directory == "/repo"
 
     close_request = CanvasProviderCloseRequest(
         canvas_id="c",
         extension_id="ext",
         instance_id="i",
         session_id="sess-1",
+        session=CanvasSessionContext(working_directory="/repo"),
     )
     await adapter.close(close_request)
-    assert handler.close_calls == [close_request]
+    assert len(handler.close_calls) == 1
+    assert isinstance(handler.close_calls[0], CanvasCloseContext)
+    assert handler.close_calls[0].session is session
+    assert handler.close_calls[0].working_directory == "/repo"
 
     action_request = CanvasProviderInvokeActionRequest(
         action_name="refresh",
@@ -134,18 +152,62 @@ async def test_register_canvas_handler_wires_generated_canvas_adapter():
         instance_id="i",
         session_id="sess-1",
         input={"value": 1},
+        session=CanvasSessionContext(working_directory="/repo"),
     )
     action_result = await adapter.invoke(action_request)
     assert action_result == {"echo": {"value": 1}}
-    assert handler.action_calls == [action_request]
+    assert len(handler.action_calls) == 1
+    assert isinstance(handler.action_calls[0], CanvasActionContext)
+    assert handler.action_calls[0].session is session
+    assert handler.action_calls[0].action_name == "refresh"
+    assert handler.action_calls[0].working_directory == "/repo"
+
+
+def test_canvas_context_fields_cover_wire_requests():
+    for ctx_cls, wire_cls in (
+        (CanvasOpenContext, CanvasProviderOpenRequest),
+        (CanvasCloseContext, CanvasProviderCloseRequest),
+        (CanvasActionContext, CanvasProviderInvokeActionRequest),
+    ):
+        wire_fields = {f.name for f in fields(wire_cls)} - {"session"}
+        ctx_fields = {f.name for f in fields(ctx_cls)} - {"session", "working_directory"}
+        assert ctx_fields == wire_fields
+
+
+async def test_early_callback_workspace_path_read_does_not_cache_none():
+    early_paths: list[pathlib.Path | None] = []
+
+    class WorkspaceProbeHandler(CanvasHandler):
+        async def on_open(self, ctx: CanvasOpenContext) -> CanvasProviderOpenResult:
+            early_paths.append(ctx.session.workspace_path)
+            return CanvasProviderOpenResult(url="https://canvas.example/ws")
+
+    session = CopilotSession("sess-ws", client=None)
+    session._register_canvas_handler(WorkspaceProbeHandler())
+    adapter = session._client_session_apis.canvas
+    assert adapter is not None
+
+    await adapter.open(
+        CanvasProviderOpenRequest(
+            canvas_id="c",
+            extension_id="ext",
+            instance_id="i",
+            session_id="sess-ws",
+        )
+    )
+    assert early_paths == [None]
+
+    # Simulate resume response hydration updating `_workspace_path` after early `on_open`.
+    session._workspace_path = "/tmp/hydrated-workspace"
+    assert session.workspace_path == pathlib.Path("/tmp/hydrated-workspace")
 
 
 async def test_canvas_adapter_sends_a_tool_result_action_result_in_wire_form():
     class Handler(CanvasHandler):
-        async def on_open(self, ctx: CanvasProviderOpenRequest) -> CanvasProviderOpenResult:
+        async def on_open(self, ctx: CanvasOpenContext) -> CanvasProviderOpenResult:
             return CanvasProviderOpenResult(url="https://canvas.example")
 
-        async def on_action(self, ctx: CanvasProviderInvokeActionRequest) -> Any:
+        async def on_action(self, ctx: CanvasActionContext) -> Any:
             return ToolResult(
                 text_result_for_llm="chart",
                 binary_results_for_llm=[ToolBinaryResult(data="aGk=", mime_type="image/png")],
@@ -176,7 +238,7 @@ async def test_canvas_adapter_sends_a_tool_result_action_result_in_wire_form():
 
 async def test_canvas_adapter_translates_canvas_error_to_jsonrpc_error():
     class Handler(CanvasHandler):
-        async def on_open(self, ctx: CanvasProviderOpenRequest) -> CanvasProviderOpenResult:
+        async def on_open(self, ctx: CanvasOpenContext) -> CanvasProviderOpenResult:
             raise CanvasError("bad", "fail")
 
     session = CopilotSession("sess-1", client=None)

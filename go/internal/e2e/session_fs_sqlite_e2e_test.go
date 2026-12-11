@@ -318,7 +318,7 @@ func TestSessionFSSqliteE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		msg, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		msg, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: `Use the sql tool to create a table called "items" with columns id (TEXT PRIMARY KEY) and name (TEXT). ` +
 				`Then insert a row with id "a1" and name "Widget".`,
 		})
@@ -352,7 +352,7 @@ func TestSessionFSSqliteE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Use the task tool to ask a general-purpose agent to do the following: " +
 				"Use the sql tool to run this query: INSERT INTO todos " +
 				"(id, title, status) VALUES ('subagent-test', 'Created by subagent', 'done')",

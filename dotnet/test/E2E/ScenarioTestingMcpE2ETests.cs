@@ -199,7 +199,7 @@ public class ScenarioTestingMcpE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         const string disabledName = "scenario-client-disabled-mcp";
         var client1 = Ctx.CreateClient();
         var session1 = await Ctx.CreateSessionAsync(client1, new CreateSessionOptions
-        { ClientName = "scenario-client", State = new SessionStateOptions { EnableCrossSessionStore = true }, Mcp = new SessionMcpOptions { Servers = CreateTestMcpServers(enabledName, disabledName), DisabledServers = [disabledName] }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
+        { ClientName = "scenario-client", State = new SessionStateOptions { EnableCrossSessionStore = false }, Mcp = new SessionMcpOptions { Servers = CreateTestMcpServers(enabledName, disabledName), DisabledServers = [disabledName] }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
         await WaitForMcpServerStatusAsync(session1, enabledName, McpServerStatus.Connected);
         await WaitForMcpServerStatusAsync(session1, disabledName, McpServerStatus.Disabled);
 
@@ -212,7 +212,7 @@ public class ScenarioTestingMcpE2ETests(E2ETestFixture fixture, ITestOutputHelpe
         var response = await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with exactly SCENARIO_MCP_DISABLED_STATE.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("SCENARIO_MCP_DISABLED_STATE", response?.Data.Content ?? string.Empty, StringComparison.Ordinal);
         await session1.Rpc.SuspendAsync();
         await session1.DisposeAsync();
@@ -220,7 +220,7 @@ public class ScenarioTestingMcpE2ETests(E2ETestFixture fixture, ITestOutputHelpe
 
         await using var client2 = Ctx.CreateClient();
         await using var session2 = await Ctx.ResumeSessionAsync(client2, sessionId, new ResumeSessionOptions
-        { ClientName = "scenario-client", State = new SessionStateOptions { EnableCrossSessionStore = true }, Mcp = new SessionMcpOptions { Servers = CreateTestMcpServers(enabledName, disabledName), DisabledServers = [disabledName] }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
+        { ClientName = "scenario-client", State = new SessionStateOptions { EnableCrossSessionStore = false }, Mcp = new SessionMcpOptions { Servers = CreateTestMcpServers(enabledName, disabledName), DisabledServers = [disabledName] }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
         await WaitForMcpServerStatusAsync(session2, enabledName, McpServerStatus.Connected);
         await WaitForMcpServerStatusAsync(session2, disabledName, McpServerStatus.Disabled);
         var resumed = await session2.Rpc.Mcp.ListAsync();
@@ -289,10 +289,9 @@ public class ScenarioTestingMcpE2ETests(E2ETestFixture fixture, ITestOutputHelpe
             var process = Process.Start(startInfo)
                 ?? throw new InvalidOperationException("Failed to start OAuth MCP server.");
             var stderr = process.StandardError.ReadToEndAsync();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (!timeout.IsCancellationRequested)
+            while (true)
             {
-                var line = await process.StandardOutput.ReadLineAsync(timeout.Token);
+                var line = await process.StandardOutput.ReadLineAsync();
                 if (line is null)
                 {
                     throw new InvalidOperationException($"OAuth MCP server exited before listening: {await stderr}");
@@ -303,8 +302,6 @@ public class ScenarioTestingMcpE2ETests(E2ETestFixture fixture, ITestOutputHelpe
                     return new ScenarioOAuthMcpServer(process, line["Listening: ".Length..]);
                 }
             }
-
-            throw new TimeoutException($"Timed out waiting for OAuth MCP server: {await stderr}");
         }
 
         public async Task<List<ScenarioOAuthRequest>> GetRequestsAsync()

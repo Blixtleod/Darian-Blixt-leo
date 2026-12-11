@@ -63,7 +63,7 @@ async fn should_reload_replaced_skill_and_replay_it_on_resume() {
                 let session = client
                     .create_session(
                         ctx.approve_all_session_config()
-                            .with_state(|group| group.with_enable_cross_session_store(true))
+                            .with_state(|group| group.with_enable_cross_session_store(false))
                             .with_skills(|group| group.with_directories([skills_dir.clone()])),
                     )
                     .await
@@ -120,6 +120,7 @@ async fn should_reload_replaced_skill_and_replay_it_on_resume() {
                 let resumed = client
                     .resume_session(
                         ResumeSessionOptions::new(session_id)
+                            .with_state(|group| group.with_enable_cross_session_store(false))
                             .with_github(|group| {
                                 group.with_token(super::support::DEFAULT_TEST_TOKEN)
                             })

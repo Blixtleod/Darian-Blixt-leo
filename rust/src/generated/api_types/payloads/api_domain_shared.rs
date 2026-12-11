@@ -17,16 +17,16 @@ pub use session_events::{
     McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource,
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
-    PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
-    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
-    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
+    PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
+    ReasoningSummary, RemediationAction, SensitivityLabel, ServiceTierOptions, SessionLimitsConfig,
+    SessionMode, ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome,
+    UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use crate::generated::{lifecycle_diagnostics, session_events};
 use crate::types::{RequestId, SessionEvent, SessionId};
 
-/// One known account, including saved identities and accounts that are not currently authenticated or selectable.
+/// Credential-free metadata for a known account, including saved identities and accounts that are not currently available.
 ///
 /// <div class="warning">
 ///
@@ -36,32 +36,28 @@ use crate::types::{RequestId, SessionEvent, SessionId};
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct Account {
-    /// Stable opaque account id used for selection, logout, and forest lineage. Credential sources for the same identified account share one account entry.
+    /// Stable opaque account identifier, shared across credential sources for the same identity. Distinct from a credential selectionId.
     pub account_id: String,
-    /// Whether this is the active account.
-    pub active: bool,
-    /// Human-readable credential source used to authenticate this account, such as `gh` or `GITHUB_TOKEN`.
+    /// Human-readable credential source, such as gh or GITHUB_TOKEN, when applicable.
     pub auth_source: Option<String>,
-    /// Opaque accountId of the account this one was derived from; absent for a root account.
+    /// Opaque accountId of the base identity, when applicable.
     pub derived_from: Option<String>,
-    /// Canonical availability treatment for this account.
+    /// Account availability in the context of this read; not a guarantee of session switch eligibility.
     pub health: Option<AccountHealth>,
     /// Authentication host URL.
     pub host: String,
     /// The provider kind of this account.
     pub kind: AccountKind,
-    /// Human-readable identity and provider label owned by the runtime.
+    /// Human-readable identity and provider label.
     pub label: Option<String>,
-    /// Authenticated login/username.
+    /// Account login or display identity.
     pub login: String,
     /// Human-readable availability or recovery reason.
     pub status_message: Option<String>,
-    /// Whether this is an inference account, independently of its current health or selectability. False for base sign-in identities.
+    /// Whether this is an inference account rather than a base sign-in identity.
     pub supports_inference: bool,
-    /// Whether the account is currently a valid switch target.
-    pub switchable: Option<bool>,
 }
-crate::record_serde::wire_record!(Account { account_id: "accountId", active: "active", auth_source: "authSource" if is_none, derived_from: "derivedFrom" if is_none, health: "health" if is_none, host: "host", kind: "kind", label: "label" if is_none, login: "login", status_message: "statusMessage" if is_none, supports_inference: "supportsInference", switchable: "switchable" if is_none });
+crate::record_serde::wire_record!(Account { account_id: "accountId", auth_source: "authSource" if is_none, derived_from: "derivedFrom" if is_none, health: "health" if is_none, host: "host", kind: "kind", label: "label" if is_none, login: "login", status_message: "statusMessage" if is_none, supports_inference: "supportsInference" });
 
 /// Endpoint URLs from the raw Copilot `/copilot_internal/v2/token` user-response passthrough.
 ///
@@ -289,203 +285,6 @@ pub struct CopilotUserResponse {
     pub token_based_billing: Option<bool>,
 }
 crate::record_serde::wire_record!(CopilotUserResponse { access_type_sku: "access_type_sku" if is_none, analytics_tracking_id: "analytics_tracking_id" if is_none, assigned_date: "assigned_date" if is_none, can_signup_for_limited: "can_signup_for_limited" if is_none, can_upgrade_plan: "can_upgrade_plan" if is_none, chat_enabled: "chat_enabled" if is_none, cli_remote_control_enabled: "cli_remote_control_enabled" if is_none, cloud_session_storage_enabled: "cloud_session_storage_enabled" if is_none, codex_agent_enabled: "codex_agent_enabled" if is_none, copilot_plan: "copilot_plan" if is_none, copilotignore_enabled: "copilotignore_enabled" if is_none, endpoints: "endpoints" if is_none, enterprise_list: "enterprise_list" if is_none, is_mcp_enabled: "is_mcp_enabled" if is_none, is_staff: "is_staff" if is_none, limited_user_quotas: "limited_user_quotas" if is_none, limited_user_reset_date: "limited_user_reset_date" if is_none, login: "login" if is_none, monthly_quotas: "monthly_quotas" if is_none, organization_list: "organization_list" if is_none, organization_login_list: "organization_login_list" if is_none, quota_reset_date: "quota_reset_date" if is_none, quota_reset_date_utc: "quota_reset_date_utc" if is_none, quota_snapshots: "quota_snapshots" if is_none, restricted_telemetry: "restricted_telemetry" if is_none, te: "te" if is_none, token_based_billing: "token_based_billing" if is_none });
-
-/// Authentication-info input variant for GitHub-internal HMAC auth, carrying the public GitHub host and HMAC secret.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct HMACAuthInfo {
-    /// Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-    pub copilot_user: Option<CopilotUserResponse>,
-    /// HMAC secret used to sign requests.
-    pub hmac: String,
-    /// Authentication host. HMAC auth always targets the public GitHub host.
-    pub host: HMACAuthInfoHost,
-    /// HMAC-based authentication used by GitHub-internal services.
-    pub r#type: HMACAuthInfoType,
-}
-crate::record_serde::wire_record!(HMACAuthInfo { copilot_user: "copilotUser" if is_none, hmac: "hmac", host: "host", r#type: "type" });
-
-/// Authentication-info input variant for a token sourced from an environment variable, with host, optional login, token, and env var name.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct EnvAuthInfo {
-    /// Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-    pub copilot_user: Option<CopilotUserResponse>,
-    /// Name of the environment variable the token was sourced from.
-    pub env_var: String,
-    /// Authentication host (e.g. https://github.com or a GHES host).
-    pub host: String,
-    /// User login associated with the token. Undefined for server-to-server tokens (those starting with `ghs_`).
-    pub login: Option<String>,
-    /// The token value itself. Treat as a secret.
-    pub token: String,
-    /// Personal access token (PAT) or server-to-server token sourced from an environment variable.
-    pub r#type: EnvAuthInfoType,
-}
-crate::record_serde::wire_record!(EnvAuthInfo { copilot_user: "copilotUser" if is_none, env_var: "envVar", host: "host", login: "login" if is_none, token: "token", r#type: "type" });
-
-/// Authentication-info input variant for SDK-configured token authentication, carrying host and the secret token value.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct TokenAuthInfo {
-    /// Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-    pub copilot_user: Option<CopilotUserResponse>,
-    /// Authentication host.
-    pub host: String,
-    /// Opaque native GitHub credential registration backing this token identity, when applicable.
-    pub registration_id: Option<String>,
-    /// The token value itself. Treat as a secret.
-    pub token: String,
-    /// SDK-side token authentication; the host configured the token directly via the SDK.
-    pub r#type: TokenAuthInfoType,
-}
-crate::record_serde::wire_record!(TokenAuthInfo { copilot_user: "copilotUser" if is_none, host: "host", registration_id: "registrationId" if is_none, token: "token", r#type: "type" });
-
-/// Authentication-info variant backed by an SDK GitHub token callback. It carries routing metadata but never a plaintext token.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct TokenProviderAuthInfo {
-    /// Snapshot of the authenticated user's Copilot subscription info, if known.
-    pub copilot_user: Option<CopilotUserResponse>,
-    /// Authentication host.
-    pub host: String,
-    /// Opaque SDK callback registration identifier.
-    pub registration_id: String,
-    /// SDK callback-backed GitHub token authentication.
-    pub r#type: TokenProviderAuthInfoType,
-}
-crate::record_serde::wire_record!(TokenProviderAuthInfo { copilot_user: "copilotUser" if is_none, host: "host", registration_id: "registrationId", r#type: "type" });
-
-/// Authentication-info variant for direct Copilot API token auth sourced from environment variables, with public GitHub host.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct CopilotApiTokenAuthInfo {
-    /// Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-    pub copilot_user: Option<CopilotUserResponse>,
-    /// Authentication host (always the public GitHub host).
-    pub host: CopilotApiTokenAuthInfoHost,
-    /// Direct Copilot API authentication via the `GITHUB_COPILOT_API_TOKEN` + `COPILOT_API_URL` environment-variable pair. The token itself is read from the environment by the runtime, not carried in this struct.
-    pub r#type: CopilotApiTokenAuthInfoType,
-}
-crate::record_serde::wire_record!(CopilotApiTokenAuthInfo { copilot_user: "copilotUser" if is_none, host: "host", r#type: "type" });
-
-/// Authentication-info variant for OAuth user auth, with host and login; the token remains in the runtime secret store.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct UserAuthInfo {
-    /// Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-    pub copilot_user: Option<CopilotUserResponse>,
-    /// Authentication host.
-    pub host: String,
-    /// OAuth user login.
-    pub login: String,
-    /// OAuth user authentication. The token itself is held in the runtime's secret token store (keyed by host+login) and is NOT carried in this struct.
-    pub r#type: UserAuthInfoType,
-}
-crate::record_serde::wire_record!(UserAuthInfo { copilot_user: "copilotUser" if is_none, host: "host", login: "login", r#type: "type" });
-
-/// An interactive account whose model provider owns its credentials. It carries no GitHub credential.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AccountAuthInfo {
-    /// Host coordinate owned by the account's model provider.
-    pub host: String,
-    /// Login identifying the provider-owned account.
-    pub login: String,
-    /// Provider-owned account authentication.
-    pub r#type: AccountAuthInfoType,
-}
-crate::record_serde::wire_record!(AccountAuthInfo {
-    host: "host",
-    login: "login",
-    r#type: "type"
-});
-
-/// Authentication-info input variant for GitHub CLI credentials, carrying host, login, and the `gh auth token` value.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct GhCliAuthInfo {
-    /// Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-    pub copilot_user: Option<CopilotUserResponse>,
-    /// Authentication host.
-    pub host: String,
-    /// User login as reported by `gh auth status`.
-    pub login: String,
-    /// The token returned by `gh auth token`. Treat as a secret.
-    pub token: String,
-    /// Authentication via the `gh` CLI's saved credentials.
-    pub r#type: GhCliAuthInfoType,
-}
-crate::record_serde::wire_record!(GhCliAuthInfo { copilot_user: "copilotUser" if is_none, host: "host", login: "login", token: "token", r#type: "type" });
-
-/// Authentication-info input variant for API-key authentication to a non-GitHub LLM provider, carrying the secret `apiKey` and host.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct ApiKeyAuthInfo {
-    /// The API key. Treat as a secret.
-    pub api_key: String,
-    /// Snapshot of the authenticated user's Copilot subscription info, if known. Mirrors the GitHub API `/copilot_internal/v2/token` user response shape — the runtime trusts this verbatim and does not re-fetch when set.
-    pub copilot_user: Option<CopilotUserResponse>,
-    /// Authentication host.
-    pub host: String,
-    /// API-key authentication for non-GitHub LLM providers (e.g. when running BYOM-style).
-    pub r#type: ApiKeyAuthInfoType,
-}
-crate::record_serde::wire_record!(ApiKeyAuthInfo { api_key: "apiKey", copilot_user: "copilotUser" if is_none, host: "host", r#type: "type" });
 
 /// Credential-free authentication identity safe to expose to hosts and user interfaces.
 ///
@@ -840,208 +639,6 @@ crate::record_serde::wire_record!(AuthIdentityMetadata {
     host: "host",
     login: "login",
     r#type: "type"
-});
-
-/// A credential-free account choice after sign-in.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginAccount {
-    /// Opaque identifier supplied to the next login step to select this account.
-    pub account_id: String,
-    /// Host coordinate owned by the selected account's provider.
-    pub host: String,
-    /// Provider kind that owns this account choice.
-    pub kind: AccountKind,
-    /// Human-readable login for the account choice.
-    pub login: String,
-}
-crate::record_serde::wire_record!(AuthLoginAccount {
-    account_id: "accountId",
-    host: "host",
-    kind: "kind",
-    login: "login"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepOpenUrl {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepOpenUrlKind,
-    /// Authorize URL the consumer should open in a browser (consumer-driven browser-open).
-    pub url: String,
-}
-crate::record_serde::wire_record!(AuthLoginStepOpenUrl {
-    kind: "kind",
-    url: "url"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepInputRequired {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepInputRequiredKind,
-    /// Prompt for the value the provider needs; the consumer supplies it as advance input (e.g. a GitHub Enterprise Cloud host, *.ghe.com).
-    pub prompt: String,
-}
-crate::record_serde::wire_record!(AuthLoginStepInputRequired {
-    kind: "kind",
-    prompt: "prompt"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepAwaiting {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepAwaitingKind,
-}
-crate::record_serde::wire_record!(AuthLoginStepAwaiting { kind: "kind" });
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepNeedsInteraction {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepNeedsInteractionKind,
-}
-crate::record_serde::wire_record!(AuthLoginStepNeedsInteraction { kind: "kind" });
-
-/// Result of an interactive login flow. Pending consent or account selection is not terminal.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginResultDto {
-    /// Available accounts when sign-in is awaiting account selection, ordered with Microsoft 365 first.
-    pub accounts: Option<Vec<AuthLoginAccount>>,
-    /// Host that was signed in, when completed.
-    pub host: Option<String>,
-    /// Login that was signed in, when completed.
-    pub login: Option<String>,
-    /// Current disposition of the login, including pending user decisions.
-    pub status: AuthLoginResultStatus,
-}
-crate::record_serde::wire_record!(AuthLoginResultDto { accounts: "accounts" if is_none, host: "host" if is_none, login: "login" if is_none, status: "status" });
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepCompleted {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepCompletedKind,
-    /// Login result. When status is needs-plaintext-consent or needs-account-selection, advance with the user's decision to continue.
-    pub result: AuthLoginResultDto,
-}
-crate::record_serde::wire_record!(AuthLoginStepCompleted {
-    kind: "kind",
-    result: "result"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepError {
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepErrorKind,
-    /// Human-readable failure message.
-    pub message: String,
-}
-crate::record_serde::wire_record!(AuthLoginStepError {
-    kind: "kind",
-    message: "message"
-});
-
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthLoginStepDeviceCode {
-    /// Seconds until the one-time code expires, measured from when this step was produced. Consumers can show a countdown or pick their own timeout instead of blocking until the provider rejects the code.
-    pub expires_in: i64,
-    /// Minimum seconds between authorization polls required by the provider. The runtime performs the polling itself for the duration of the single `advance` call, so this is informational (for example to drive a progress indicator); repeating `advance` is rejected as already advancing.
-    pub interval: i64,
-    /// Login flow step variant discriminator.
-    pub kind: AuthLoginStepDeviceCodeKind,
-    /// One-time code the user enters at the verification URI.
-    pub user_code: String,
-    /// Page where the user enters the one-time code (consumer-driven browser-open).
-    pub verification_uri: String,
-}
-crate::record_serde::wire_record!(AuthLoginStepDeviceCode {
-    expires_in: "expiresIn",
-    interval: "interval",
-    kind: "kind",
-    user_code: "userCode",
-    verification_uri: "verificationUri"
-});
-
-/// An authentication provider offered for interactive login.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct AuthProviderDescriptor {
-    /// Whether this transport currently supports signing in with this provider.
-    pub available: bool,
-    /// The authentication provider kind.
-    pub kind: LoginProviderKind,
-    /// Human-readable menu label, owned by the runtime so every consumer renders identical text.
-    pub label: String,
-}
-crate::record_serde::wire_record!(AuthProviderDescriptor {
-    available: "available",
-    kind: "kind",
-    label: "label"
 });
 
 /// Validation error from an authentication attempt.
@@ -2397,6 +1994,30 @@ crate::record_serde::wire_record!(ConnectorAuthorizationRequirement {
     scope: "scope"
 });
 
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorEndpointsSingle {
+    /// Whether the catalog declares one upstream URL or a region/provider site map.
+    pub kind: ConnectorEndpointsSingleKind,
+    /// Canonical upstream MCP HTTPS URL without userinfo, query, or fragment.
+    pub url: String,
+}
+crate::record_serde::wire_record!(ConnectorEndpointsSingle {
+    kind: "kind",
+    url: "url"
+});
+
+#[derive(Debug, Clone, Default)]
+pub struct ConnectorEndpointsRegional {
+    /// Whether the catalog declares one upstream URL or a region/provider site map.
+    pub kind: ConnectorEndpointsRegionalKind,
+    /// Canonical upstream MCP HTTPS URLs without userinfo, query, or fragment, keyed by region/provider site code.
+    pub regions: HashMap<String, String>,
+}
+crate::record_serde::wire_record!(ConnectorEndpointsRegional {
+    kind: "kind",
+    regions: "regions"
+});
+
 /// Credential-free Connector catalog entry.
 ///
 /// <div class="warning">
@@ -2411,6 +2032,10 @@ pub struct ConnectorCatalogEntry {
     pub description: Option<String>,
     /// Untrusted display label from the service.
     pub display_name: String,
+    /// Provider documentation HTTPS URL without userinfo, query, or fragment.
+    pub documentation: Option<String>,
+    /// Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment; connections still use the GitHub proxy.
+    pub endpoints: Option<ConnectorEndpoints>,
     /// Optional catalog logo.
     pub logo: Option<String>,
     /// Canonical Connector name used by lifecycle methods.
@@ -2424,7 +2049,7 @@ pub struct ConnectorCatalogEntry {
     /// Optional catalog tier.
     pub tier: Option<String>,
 }
-crate::record_serde::wire_record!(ConnectorCatalogEntry { description: "description" if is_none, display_name: "displayName", logo: "logo" if is_none, name: "name", release_tag: "releaseTag" if is_none, runtime_server_ids: "runtimeServerIds", status: "status", tier: "tier" if is_none });
+crate::record_serde::wire_record!(ConnectorCatalogEntry { description: "description" if is_none, display_name: "displayName", documentation: "documentation" if is_none, endpoints: "endpoints" if is_none, logo: "logo" if is_none, name: "name", release_tag: "releaseTag" if is_none, runtime_server_ids: "runtimeServerIds", status: "status", tier: "tier" if is_none });
 
 /// Validated Connector catalog snapshot cached by the session.
 ///
@@ -2595,8 +2220,17 @@ pub struct CurrentModel {
     pub provider_id: Option<String>,
     /// Reasoning effort level currently applied to the active model, when one is set. Reads `Session.getReasoningEffort()` synchronously after `getSelectedModel()` resolves so the two values are reported as a snapshot.
     pub reasoning_effort: Option<String>,
+    /// Service tier preference recorded on the session. Omitted when no preference was set. This is the preference, not the tier of any particular request: a request uses the standard tier when its resolved model does not advertise the preferred tier.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub service_tier: Option<ServiceTierOptions>,
 }
-crate::record_serde::wire_record!(CurrentModel { activating_auto_tier: "activatingAutoTier" if is_none, auto_tier: "autoTier" if is_none, context_tier: "contextTier" if is_none, fusion_tier: "fusionTier" if is_none, model_id: "modelId" if is_none, pending_auto_tier: "pendingAutoTier" if is_none, plan_base_model_id: "planBaseModelId" if is_none, plan_base_provider_id: "planBaseProviderId" if is_none, provider_id: "providerId" if is_none, reasoning_effort: "reasoningEffort" if is_none });
+crate::record_serde::wire_record!(CurrentModel { activating_auto_tier: "activatingAutoTier" if is_none, auto_tier: "autoTier" if is_none, context_tier: "contextTier" if is_none, fusion_tier: "fusionTier" if is_none, model_id: "modelId" if is_none, pending_auto_tier: "pendingAutoTier" if is_none, plan_base_model_id: "planBaseModelId" if is_none, plan_base_provider_id: "planBaseProviderId" if is_none, provider_id: "providerId" if is_none, reasoning_effort: "reasoningEffort" if is_none, service_tier: "serviceTier" if is_none });
 
 /// A file included in the session debug bundle.
 ///
@@ -3006,6 +2640,28 @@ pub struct Extension {
     pub status: ExtensionStatus,
 }
 crate::record_serde::wire_record!(Extension { id: "id", name: "name", pid: "pid" if is_none, source: "source", status: "status" });
+
+/// Retained outcome of the original host's extension reconciliation.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ExtensionsHostReconciliation {
+    /// Shared configuration revision within this runtime host.
+    pub configuration_revision: i64,
+    /// Current host preference.
+    #[doc(hidden)]
+    pub(crate) mode: ExtensionHostMode,
+    /// Admission or completion remains pending.
+    pub pending: bool,
+    /// Running count after completion or adoption. Absent before any outcome.
+    pub running_count: Option<i64>,
+}
+crate::record_serde::wire_record!(ExtensionsHostReconciliation { configuration_revision: "configurationRevision", mode: "mode", pending: "pending", running_count: "runningCount" if is_none });
 
 /// Binary result returned by a tool for the model
 ///
@@ -4038,6 +3694,8 @@ pub struct ManagedSettingsResolvedData {
     pub permissions_context: Option<ManagedPermissionsContext>,
     /// Explicit Policy Helper structured-failure and recheck capabilities supported by this runtime.
     pub policy_helper_capabilities: Option<PolicyHelperCapabilities>,
+    /// User-facing warnings the Policy Helper reported with the helper-derived policy in this snapshot. Read only when policyHelperCapabilities.diagnostics is true. Diagnostics never change which managed settings apply.
+    pub policy_helper_diagnostics: Option<Vec<PolicyHelperDiagnostic>>,
     /// The latest unresolved Policy Helper failure for this exact policy context. It remains present across retained-policy refresh failures and clears only after fresh success or authoritative removal.
     pub policy_helper_failure: Option<PolicyHelperFailure>,
     /// Whether the policy-helper managed-settings layer was present. The policy helper is the weakest channel: it fills keys no enterprise source set and can never replace one.
@@ -4051,7 +3709,7 @@ pub struct ManagedSettingsResolvedData {
     /// Channel summary: `server`, `device`, `client`, or `policyHelper` when exactly one channel contributed; `mixed` when multiple channels contributed; otherwise `none`. Consult the per-channel booleans for exact provenance.
     pub source: ManagedSettingsResolvedSource,
 }
-crate::record_serde::wire_record!(ManagedSettingsResolvedData { bypass_permissions_disabled: "bypassPermissionsDisabled", client_managed: "clientManaged" if is_none, device_managed: "deviceManaged", fail_closed: "failClosed", managed_keys: "managedKeys", permissions_allow_intersected: "permissionsAllowIntersected" if is_none, permissions_context: "permissionsContext" if is_none, policy_helper_capabilities: "policyHelperCapabilities" if is_none, policy_helper_failure: "policyHelperFailure" if is_none, policy_helper_managed: "policyHelperManaged" if is_none, sandbox_enabled_by_undetermined_policy: "sandboxEnabledByUndeterminedPolicy" if is_none, server_managed: "serverManaged", settings: "settings" if is_none, source: "source" });
+crate::record_serde::wire_record!(ManagedSettingsResolvedData { bypass_permissions_disabled: "bypassPermissionsDisabled", client_managed: "clientManaged" if is_none, device_managed: "deviceManaged", fail_closed: "failClosed", managed_keys: "managedKeys", permissions_allow_intersected: "permissionsAllowIntersected" if is_none, permissions_context: "permissionsContext" if is_none, policy_helper_capabilities: "policyHelperCapabilities" if is_none, policy_helper_diagnostics: "policyHelperDiagnostics" if is_none, policy_helper_failure: "policyHelperFailure" if is_none, policy_helper_managed: "policyHelperManaged" if is_none, sandbox_enabled_by_undetermined_policy: "sandboxEnabledByUndeterminedPolicy" if is_none, server_managed: "serverManaged", settings: "settings" if is_none, source: "source" });
 
 /// Plugin entry advertised by a marketplace.
 ///
@@ -5071,6 +4729,50 @@ pub struct SemanticImportDiagnostic {
 }
 crate::record_serde::wire_record!(SemanticImportDiagnostic { code: "code", external_id: "externalId" if is_none, line: "line", message: "message" });
 
+/// The repository the remote session targets.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct MetadataSnapshotRemoteMetadataRepository {
+    /// The branch the remote session is operating on.
+    pub branch: String,
+    /// The GitHub repository name (without owner).
+    pub name: String,
+    /// The GitHub owner (user or organization) of the target repository.
+    pub owner: String,
+}
+crate::record_serde::wire_record!(MetadataSnapshotRemoteMetadataRepository {
+    branch: "branch",
+    name: "name",
+    owner: "owner"
+});
+
+/// Remote-session-specific metadata. Populated only when `isRemote` is true. Fields are immutable for the lifetime of the session.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct MetadataSnapshotRemoteMetadata {
+    /// The pull request number the remote session is associated with, if any.
+    pub pull_request_number: Option<i64>,
+    /// The repository the remote session targets.
+    pub repository: MetadataSnapshotRemoteMetadataRepository,
+    /// The original resource identifier (task ID or PR node ID), preserved across event-replay reconstructions. Falls back to `sessionId` when absent.
+    pub resource_id: Option<String>,
+    /// Whether the remote task originated from Copilot Coding Agent (cca) or a CLI `--remote` invocation.
+    pub task_type: Option<MetadataSnapshotRemoteMetadataTaskType>,
+}
+crate::record_serde::wire_record!(MetadataSnapshotRemoteMetadata { pull_request_number: "pullRequestNumber" if is_none, repository: "repository", resource_id: "resourceId" if is_none, task_type: "taskType" if is_none });
+
 /// Active server-driven promotion for a model, including its discount and optional expiry.
 ///
 /// <div class="warning">
@@ -5282,6 +4984,15 @@ pub struct Model {
     pub supported_context_tiers: Option<Vec<String>>,
     /// Supported reasoning effort levels (only present if model supports reasoning effort)
     pub supported_reasoning_efforts: Option<Vec<String>>,
+    /// Service tiers this model accepts in addition to the standard tier, for example `flex`. Absent when the model advertises none.
+    ///
+    /// <div class="warning">
+    ///
+    /// **Experimental.** This type is part of an experimental wire-protocol surface
+    /// and may change or be removed in future SDK or CLI releases.
+    ///
+    /// </div>
+    pub supported_service_tiers: Option<Vec<String>>,
     /// `true` for a utility model the runtime recognizes: a session on it sends every request as background work. Hosts can run background work, such as titles or summaries, in a session on a utility model. Present only when `models.list` was called with `includeUtilityModels: true`.
     pub utility: Option<bool>,
     /// Model vendor as the Copilot API reports it, for example "Anthropic" or "Azure OpenAI". Open vocabulary, passed through unchanged. It can name the vendor that serves the model instead of the one that built it, or a label that is not a vendor, such as "Experimental". Absent when the Copilot API reports no vendor.
@@ -5291,7 +5002,7 @@ pub struct Model {
     /// Warning text the service requires hosts to surface for this model. Present only when the service published at least one warning.
     pub warning_text: Option<ModelWarningText>,
 }
-crate::record_serde::wire_record!(Model { billing: "billing" if is_none, capabilities: "capabilities", custom_model: "customModel" if is_none, default_reasoning_effort: "defaultReasoningEffort" if is_none, id: "id", info_messages: "infoMessages" if is_none, issues: "issues" if is_none, metadata: "metadata" if is_none, model_picker_category: "modelPickerCategory" if is_none, model_picker_price_category: "modelPickerPriceCategory" if is_none, name: "name", policy: "policy" if is_none, provider: "provider" if is_none, supported_context_tiers: "supportedContextTiers" if is_none, supported_reasoning_efforts: "supportedReasoningEfforts" if is_none, utility: "utility" if is_none, vendor: "vendor" if is_none, warning_messages: "warningMessages" if is_none, warning_text: "warningText" if is_none });
+crate::record_serde::wire_record!(Model { billing: "billing" if is_none, capabilities: "capabilities", custom_model: "customModel" if is_none, default_reasoning_effort: "defaultReasoningEffort" if is_none, id: "id", info_messages: "infoMessages" if is_none, issues: "issues" if is_none, metadata: "metadata" if is_none, model_picker_category: "modelPickerCategory" if is_none, model_picker_price_category: "modelPickerPriceCategory" if is_none, name: "name", policy: "policy" if is_none, provider: "provider" if is_none, supported_context_tiers: "supportedContextTiers" if is_none, supported_reasoning_efforts: "supportedReasoningEfforts" if is_none, supported_service_tiers: "supportedServiceTiers" if is_none, utility: "utility" if is_none, vendor: "vendor" if is_none, warning_messages: "warningMessages" if is_none, warning_text: "warningText" if is_none });
 
 /// Default resolution only needs the catalog billing multiplier.
 ///
@@ -5477,6 +5188,25 @@ crate::record_serde::wire_record!(ModelSelectionSnapshot {
     model_id: "modelId"
 });
 
+/// Filesystem and environment context used to resolve model-picker settings.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct ModelPickerSettingsContext {
+    /// Optional Copilot configuration directory containing persisted settings.
+    pub config_dir: Option<String>,
+    /// Environment variables consulted while resolving model-picker settings.
+    pub environment: serde_json::Value,
+    /// User home directory used when resolving persisted settings.
+    pub home_directory: String,
+}
+crate::record_serde::wire_record!(ModelPickerSettingsContext { config_dir: "configDir" if is_none, environment: "environment", home_directory: "homeDirectory" });
+
 /// The runtime's classification and explanation of a model authorization failure.
 ///
 /// <div class="warning">
@@ -5496,25 +5226,6 @@ crate::record_serde::wire_record!(ModelLoadAuthorizationError {
     kind: "kind",
     message: "message"
 });
-
-/// Filesystem and environment context used to resolve model-picker settings.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default)]
-pub struct ModelPickerSettingsContext {
-    /// Optional Copilot configuration directory containing persisted settings.
-    pub config_dir: Option<String>,
-    /// Environment variables consulted while resolving model-picker settings.
-    pub environment: serde_json::Value,
-    /// User home directory used when resolving persisted settings.
-    pub home_directory: String,
-}
-crate::record_serde::wire_record!(ModelPickerSettingsContext { config_dir: "configDir" if is_none, environment: "environment", home_directory: "homeDirectory" });
 
 /// Adapter-declared policy that tells clients whether discovery may run automatically.
 ///
@@ -5776,6 +5487,8 @@ crate::record_serde::wire_record!(ModelResolveSelectionSettings { effort_level: 
 pub struct ModelSwitchConfirmation {
     /// Current conversation token count before switching models.
     pub current_tokens: f64,
+    /// Display name of the model whose compacted form of the earlier conversation the target model cannot read, present only when switching first needs that model to rewrite it as a text summary, which takes one extra model request. Resubmit the switch with compactionDecision set to compact to rewrite it and switch, or to cancel to keep the current model and history.
+    pub history_conversion_model_display_name: Option<String>,
     /// Effective prompt-token limit with the target model's long_context tier, present only when that tier can fit the conversation and managed policy permits it. Resubmit the switch with contextTier set to long_context to avoid compaction.
     pub long_context_limit: Option<f64>,
     /// Target model token limit used by the compaction preflight.
@@ -5783,7 +5496,28 @@ pub struct ModelSwitchConfirmation {
     /// Display name of the model that requires compaction confirmation.
     pub target_model_display_name: String,
 }
-crate::record_serde::wire_record!(ModelSwitchConfirmation { current_tokens: "currentTokens", long_context_limit: "longContextLimit" if is_none, target_limit: "targetLimit", target_model_display_name: "targetModelDisplayName" });
+crate::record_serde::wire_record!(ModelSwitchConfirmation { current_tokens: "currentTokens", history_conversion_model_display_name: "historyConversionModelDisplayName" if is_none, long_context_limit: "longContextLimit" if is_none, target_limit: "targetLimit", target_model_display_name: "targetModelDisplayName" });
+
+/// Next Action Prediction session policy. Omitted or null fields keep their values on update; use false to disable a switch.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct NextActionPredictionOptions {
+    /// In autopilot mode, answer the agent's `ask_user` questions with the suggested reply; defaults to false.
+    pub answer_questions: Option<bool>,
+    /// In autopilot mode, apply suggested steers to the running turn; defaults to false.
+    pub apply_steers: Option<bool>,
+    /// Turns suggestions on where policy and the rollout allow them; defaults to false.
+    pub enabled: Option<bool>,
+    /// The user's consent to read their Work IQ mail, chats and meetings; defaults to false.
+    pub work_iq: Option<bool>,
+}
+crate::record_serde::wire_record!(NextActionPredictionOptions { answer_questions: "answerQuestions" if is_none, apply_steers: "applySteers" if is_none, enabled: "enabled" if is_none, work_iq: "workIq" if is_none });
 
 /// External tool call of the session or one of its sub-agents that is still waiting for session.tools.handlePendingToolCall.
 ///
@@ -6147,7 +5881,7 @@ pub struct UIPluginActivationSnapshot {
 }
 crate::record_serde::wire_record!(UIPluginActivationSnapshot { context: "context", fingerprint: "fingerprint", inventory: "inventory", plugins: "plugins", repository_live_plugin_paths: "repositoryLivePluginPaths" if is_none, resolution_failure: "resolutionFailure" if is_none, warnings: "warnings" });
 
-/// Opt into native CAPI image generation.
+/// Current status of the session's runtime-owned pull request automation controller.
 ///
 /// <div class="warning">
 ///
@@ -6156,10 +5890,36 @@ crate::record_serde::wire_record!(UIPluginActivationSnapshot { context: "context
 ///
 /// </div>
 #[derive(Debug, Clone, Default)]
+pub struct PrAutoStatusResult {
+    /// Whether a pull request automation controller is currently active.
+    pub active: bool,
+    /// Reason the controller is blocked, when state is blocked.
+    pub blocked_reason: Option<String>,
+    /// Target goal for the watched pull request, when configured.
+    pub goal: Option<PrAutoGoal>,
+    /// Most recently observed pull request head commit SHA.
+    pub head_sha: Option<String>,
+    /// Pull request number, when configured.
+    pub number: Option<i64>,
+    /// Repository owner for the watched pull request, when configured.
+    pub owner: Option<String>,
+    /// Repository name for the watched pull request, when configured.
+    pub repo: Option<String>,
+    /// Current lifecycle state of the controller.
+    pub state: PrAutoState,
+    /// Concise human-readable status summary.
+    pub summary: Option<String>,
+    /// Current wake transport mode.
+    pub transport_mode: Option<PrAutoTransportMode>,
+}
+crate::record_serde::wire_record!(PrAutoStatusResult { active: "active", blocked_reason: "blockedReason" if is_none, goal: "goal" if is_none, head_sha: "headSha" if is_none, number: "number" if is_none, owner: "owner" if is_none, repo: "repo" if is_none, state: "state", summary: "summary" if is_none, transport_mode: "transportMode" if is_none });
+
+/// Opt into native CAPI image generation.
+#[derive(Debug, Clone, Default)]
 pub struct ProtocolImageGenerationOptions {
     /// Disabled by default for SDK sessions. CAPI model access and permissions still apply.
     pub enabled: Option<bool>,
-    /// Experimental. Save each generated or edited image under the session-state
+    /// Save each generated or edited image under the session-state
     /// directory's `images` folder and add a `saved_to: <path>` line per image to
     /// the tool result the model sees. Defaults to true; set false to opt out.
     /// Subagents follow their
@@ -6167,30 +5927,24 @@ pub struct ProtocolImageGenerationOptions {
     /// image, without `saved_to`. Sessions without a local session-state
     /// directory, such as those using a session filesystem provider, never save.
     /// Re-supply after a cold resume. Does not enable image generation.
-    /// This option may change or be removed in a future release.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This type is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases.
-    ///
-    /// </div>
     pub save_to_disk: Option<bool>,
-    /// Experimental. Request a visible "Made with AI" label on generated and edited images.
-    /// This option may change or be removed in a future release.
+    /// Request a visible "Made with AI" label on generated and edited images.
     /// Overrides the user's imageGenerationWatermark preference for this session;
     /// otherwise that preference applies, defaulting to false. Re-supply after a
     /// cold resume. Does not enable image generation or enforce enterprise policy.
-    ///
-    /// <div class="warning">
-    ///
-    /// **Experimental.** This type is part of an experimental wire-protocol surface
-    /// and may change or be removed in future SDK or CLI releases.
-    ///
-    /// </div>
     pub watermark: Option<bool>,
 }
 crate::record_serde::wire_record!(ProtocolImageGenerationOptions { enabled: "enabled" if is_none, save_to_disk: "saveToDisk" if is_none, watermark: "watermark" if is_none });
+
+/// Opt into programmatic tool calling.
+#[derive(Debug, Clone, Default)]
+pub struct ProtocolProgrammaticToolCallingOptions {
+    /// Opt in to programmatic tool calling, which exposes the `run_program` tool so the model
+    /// can call tools from a short program. Disabled by default for SDK sessions. Re-supply
+    /// after a cold resume.
+    pub enabled: Option<bool>,
+}
+crate::record_serde::wire_record!(ProtocolProgrammaticToolCallingOptions { enabled: "enabled" if is_none });
 
 /// Short-lived, rotating credential the caller must send on every request, in addition to `apiKey` if one is present. Omitted when the endpoint does not require one.
 ///
@@ -6353,6 +6107,46 @@ crate::record_serde::wire_record!(SandboxCredentialsConfig {
     env_vars: "envVars"
 });
 
+/// Platform-specific filesystem rules appended to the common filesystem lists when the execution host matches that OS.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxConfigUserPolicyFilesystemPlatform {
+    /// Paths explicitly denied on this execution OS.
+    pub denied_paths: Option<Vec<String>>,
+    /// Paths granted enumerate-only access on this execution OS. Honored only on Windows hosts with the `filesystem_enumeration` capability; ignored elsewhere.
+    pub enumerate_paths: Option<Vec<String>>,
+    /// Paths granted read-only access on this execution OS.
+    pub readonly_paths: Option<Vec<String>>,
+    /// Paths granted read/write access on this execution OS.
+    pub readwrite_paths: Option<Vec<String>>,
+}
+crate::record_serde::wire_record!(SandboxConfigUserPolicyFilesystemPlatform { denied_paths: "deniedPaths" if is_none, enumerate_paths: "enumeratePaths" if is_none, readonly_paths: "readonlyPaths" if is_none, readwrite_paths: "readwritePaths" if is_none });
+
+/// Sparse per-execution-OS filesystem path branches merged after the common lists before policy composition.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SandboxConfigUserPolicyFilesystemPlatforms {
+    /// Filesystem rules applied when the execution host is Linux (including native WSL runtimes).
+    pub linux: Option<SandboxConfigUserPolicyFilesystemPlatform>,
+    /// Filesystem rules applied when the execution host is macOS.
+    pub macos: Option<SandboxConfigUserPolicyFilesystemPlatform>,
+    /// Filesystem rules applied when the execution host is Windows.
+    pub windows: Option<SandboxConfigUserPolicyFilesystemPlatform>,
+}
+crate::record_serde::wire_record!(SandboxConfigUserPolicyFilesystemPlatforms { linux: "linux" if is_none, macos: "macos" if is_none, windows: "windows" if is_none });
+
 /// Filesystem rules to merge into the base policy.
 ///
 /// <div class="warning">
@@ -6367,12 +6161,14 @@ pub struct SandboxConfigUserPolicyFilesystem {
     pub denied_paths: Option<Vec<String>>,
     /// Paths granted enumerate-only access: sandboxed commands can list these directories without reading the files in them. Honored only on Windows hosts with the `filesystem_enumeration` capability; ignored elsewhere. An entry at or under a read-only, read-write, or denied path is ignored, so it never narrows a grant or reopens a denial.
     pub enumerate_paths: Option<Vec<String>>,
+    /// Optional per-execution-OS filesystem path branches (`windows`, `linux`, `macos`) appended to the common lists on the matching execution host.
+    pub platforms: Option<SandboxConfigUserPolicyFilesystemPlatforms>,
     /// Paths granted read-only access.
     pub readonly_paths: Option<Vec<String>>,
     /// Paths granted read/write access.
     pub readwrite_paths: Option<Vec<String>>,
 }
-crate::record_serde::wire_record!(SandboxConfigUserPolicyFilesystem { denied_paths: "deniedPaths" if is_none, enumerate_paths: "enumeratePaths" if is_none, readonly_paths: "readonlyPaths" if is_none, readwrite_paths: "readwritePaths" if is_none });
+crate::record_serde::wire_record!(SandboxConfigUserPolicyFilesystem { denied_paths: "deniedPaths" if is_none, enumerate_paths: "enumeratePaths" if is_none, platforms: "platforms" if is_none, readonly_paths: "readonlyPaths" if is_none, readwrite_paths: "readwritePaths" if is_none });
 
 /// HTTP proxy configuration for sandboxed traffic.
 ///
@@ -6428,12 +6224,14 @@ crate::record_serde::wire_record!(SandboxConfigUserPolicyNetwork { allowed_hosts
 /// </div>
 #[derive(Debug, Clone, Default)]
 pub struct SandboxConfigUserPolicySeatbelt {
-    /// Exact macOS Mach service names that sandboxed processes may look up. Patterns are not supported.
+    /// Additional macOS Mach service names or dot-terminated prefixes ending in .* that sandboxed processes may look up.
     pub extra_mach_lookups: Option<Vec<String>>,
+    /// Additional macOS Mach service names or dot-terminated prefixes ending in .* that sandboxed processes may register globally.
+    pub extra_mach_registers: Option<Vec<String>>,
     /// Whether the macOS seatbelt profile may access the keychain.
     pub keychain_access: Option<bool>,
 }
-crate::record_serde::wire_record!(SandboxConfigUserPolicySeatbelt { extra_mach_lookups: "extraMachLookups" if is_none, keychain_access: "keychainAccess" if is_none });
+crate::record_serde::wire_record!(SandboxConfigUserPolicySeatbelt { extra_mach_lookups: "extraMachLookups" if is_none, extra_mach_registers: "extraMachRegisters" if is_none, keychain_access: "keychainAccess" if is_none });
 
 /// User-managed sandbox policy fragment merged into the auto-discovered base policy.
 ///
@@ -6668,6 +6466,110 @@ pub struct ServerSkill {
     pub user_invocable: bool,
 }
 crate::record_serde::wire_record!(ServerSkill { argument_hint: "argumentHint" if is_none, command_name: "commandName" if is_none, description: "description", enabled: "enabled", name: "name", path: "path" if is_none, plugin_id: "pluginId" if is_none, project_path: "projectPath" if is_none, source: "source", user_invocable: "userInvocable" });
+
+/// One resolved credential owner's selection and credential-free identity.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub struct SessionAuthState {
+    /// Public identity from the same resolved account. Contains no credential.
+    pub auth_info: AuthIdentity,
+    /// Opaque credential-source identity, independent of Copilot user metadata.
+    pub selection_id: String,
+}
+crate::record_serde::wire_record!(SessionAuthState {
+    auth_info: "authInfo",
+    selection_id: "selectionId"
+});
+
+/// Public-facing projection of workspace metadata for SDK / TUI consumers
+#[derive(Debug, Clone, Default)]
+pub struct SessionMetadataSnapshotDetailsWorkspace {
+    /// Branch checked out at session start, if any
+    pub branch: Option<String>,
+    /// ISO 8601 timestamp when the workspace was created
+    pub created_at: Option<String>,
+    /// Current working directory at session start
+    pub cwd: Option<String>,
+    /// Resolved git root for cwd, if any
+    pub git_root: Option<String>,
+    /// Repository host type, if known
+    pub host_type: Option<WorkspaceSummaryHostType>,
+    /// Workspace identifier (1:1 with sessionId)
+    pub id: String,
+    /// Display name for the session, if set
+    pub name: Option<String>,
+    /// Repository identifier in 'owner/repo' or 'org/project/repo' format, if any
+    pub repository: Option<String>,
+    /// ISO 8601 timestamp when the workspace was last updated
+    pub updated_at: Option<String>,
+    /// Whether the display name was explicitly set by the user
+    pub user_named: Option<bool>,
+}
+crate::record_serde::wire_record!(SessionMetadataSnapshotDetailsWorkspace { branch: "branch" if is_none, created_at: "created_at" if is_none, cwd: "cwd" if is_none, git_root: "git_root" if is_none, host_type: "host_type" if is_none, id: "id", name: "name" if is_none, repository: "repository" if is_none, updated_at: "updated_at" if is_none, user_named: "user_named" if is_none });
+
+/// Point-in-time snapshot of slow-changing session identifier and state fields
+///
+/// Expanded projection for the existing `Client::call` API. It includes fields added after `SessionMetadataSnapshot` was published.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct SessionMetadataSnapshotDetails {
+    /// True when the session was detected to be in use by another process at construction time. Local consumers may surface a confirmation prompt before fully attaching. Always false for new sessions.
+    pub already_in_use: bool,
+    /// True while the host that created this session authoritatively trusts its workspace root (for example, `--trust-folder` or SDK `trustWorkingDirectory`), independent of the persisted trusted-folder list. Working-directory changes outside that root revoke it. Omitted by runtimes that do not report it.
+    pub authoritative_workspace_trust: Option<bool>,
+    /// Runtime client name associated with the session (telemetry identifier).
+    pub client_name: Option<String>,
+    /// The current agent mode for this session (e.g., 'interactive', 'plan', 'autopilot')
+    pub current_mode: MetadataSnapshotCurrentMode,
+    /// Whether this session discovers repository and workspace configuration (instructions, agents, skills, hooks, MCP servers) from its working directory. Omitted by runtimes that do not report it.
+    pub enable_config_discovery: Option<bool>,
+    /// Directory used by tool execution. May differ from workingDirectory after an execution-only move, without changing project configuration discovery. Omitted by older runtimes.
+    pub execution_working_directory: Option<String>,
+    /// Live indexed-search state for this session activation. Omitted by runtimes that do not expose indexed-search status; absence does not indicate enablement.
+    pub indexed_search: Option<IndexedSearchState>,
+    /// User-provided name supplied at session construction (via `--name`), if any. Immutable after construction.
+    pub initial_name: Option<String>,
+    /// Whether this is a remote session (i.e., one whose runtime executes elsewhere and is steered through this process)
+    pub is_remote: bool,
+    /// Whether policy allows third-party MCP servers for this session. Omitted when the session has no MCP host, or by runtimes that do not report it.
+    pub mcp3p_enabled: Option<bool>,
+    /// ISO 8601 timestamp of when the session's persisted state was last modified on disk. For new sessions, equals startTime. For resumed sessions, reflects the previous modification time at construction.
+    pub modified_time: String,
+    /// Remote-session-specific metadata. Populated only when `isRemote` is true. Fields are immutable for the lifetime of the session.
+    pub remote_metadata: Option<MetadataSnapshotRemoteMetadata>,
+    /// Opaque ID for the live runtime generation. Attachments to the same generation share this ID. Replacement changes it. Older runtimes can omit it.
+    pub runtime_instance_id: Option<String>,
+    /// Currently selected model identifier, if any
+    pub selected_model: Option<String>,
+    /// The unique identifier of the session
+    pub session_id: SessionId,
+    /// Current session limits, or null when no limits are active
+    pub session_limits: Option<SessionLimitsConfig>,
+    /// ISO 8601 timestamp of when the session started
+    pub start_time: String,
+    /// Short human-readable summary of the session, if known. Omitted when no summary has been generated.
+    pub summary: Option<String>,
+    /// Absolute path to the session's current working directory
+    pub working_directory: String,
+    /// Public-facing workspace metadata for this session, or null if the session has no associated workspace. Excludes runtime-internal fields (GitHub IDs, summary count, internal flags).
+    pub workspace: Option<SessionMetadataSnapshotDetailsWorkspace>,
+    /// Absolute path to the session's workspace directory on disk, or null if the session has no associated workspace
+    pub workspace_path: Option<String>,
+}
+crate::record_serde::wire_record!(SessionMetadataSnapshotDetails { already_in_use: "alreadyInUse", authoritative_workspace_trust: "authoritativeWorkspaceTrust" if is_none, client_name: "clientName" if is_none, current_mode: "currentMode", enable_config_discovery: "enableConfigDiscovery" if is_none, execution_working_directory: "executionWorkingDirectory" if is_none, indexed_search: "indexedSearch" if is_none, initial_name: "initialName" if is_none, is_remote: "isRemote", mcp3p_enabled: "mcp3pEnabled" if is_none, modified_time: "modifiedTime", remote_metadata: "remoteMetadata" if is_none, runtime_instance_id: "runtimeInstanceId" if is_none, selected_model: "selectedModel" if is_none, session_id: "sessionId", session_limits: "sessionLimits", start_time: "startTime", summary: "summary" if is_none, working_directory: "workingDirectory", workspace: "workspace", workspace_path: "workspacePath" });
 
 /// Command-scoped GitHub credential injection for the shell commands an agent runs.
 ///
@@ -7804,222 +7706,6 @@ impl<'de> Deserialize<'de> for AccountKind {
     }
 }
 
-/// Authentication host. HMAC auth always targets the public GitHub host.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum HMACAuthInfoHost {
-    #[serde(rename = "https://github.com")]
-    #[default]
-    HttpsGitHubCom,
-}
-impl<'de> Deserialize<'de> for HMACAuthInfoHost {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "HMACAuthInfoHost",
-            &["https://github.com"],
-            None,
-        )?;
-        Ok(Self::HttpsGitHubCom)
-    }
-}
-
-/// HMAC-based authentication used by GitHub-internal services.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum HMACAuthInfoType {
-    #[serde(rename = "hmac")]
-    #[default]
-    Hmac,
-}
-impl<'de> Deserialize<'de> for HMACAuthInfoType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(deserializer, "HMACAuthInfoType", &["hmac"], None)?;
-        Ok(Self::Hmac)
-    }
-}
-
-/// Personal access token (PAT) or server-to-server token sourced from an environment variable.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum EnvAuthInfoType {
-    #[serde(rename = "env")]
-    #[default]
-    Env,
-}
-impl<'de> Deserialize<'de> for EnvAuthInfoType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(deserializer, "EnvAuthInfoType", &["env"], None)?;
-        Ok(Self::Env)
-    }
-}
-
-/// SDK-side token authentication; the host configured the token directly via the SDK.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum TokenAuthInfoType {
-    #[serde(rename = "token")]
-    #[default]
-    Token,
-}
-impl<'de> Deserialize<'de> for TokenAuthInfoType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "TokenAuthInfoType",
-            &["token"],
-            None,
-        )?;
-        Ok(Self::Token)
-    }
-}
-
-/// SDK callback-backed GitHub token authentication.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum TokenProviderAuthInfoType {
-    #[serde(rename = "token-provider")]
-    #[default]
-    TokenProvider,
-}
-impl<'de> Deserialize<'de> for TokenProviderAuthInfoType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "TokenProviderAuthInfoType",
-            &["token-provider"],
-            None,
-        )?;
-        Ok(Self::TokenProvider)
-    }
-}
-
-/// Authentication host (always the public GitHub host).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum CopilotApiTokenAuthInfoHost {
-    #[serde(rename = "https://github.com")]
-    #[default]
-    HttpsGitHubCom,
-}
-impl<'de> Deserialize<'de> for CopilotApiTokenAuthInfoHost {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "CopilotApiTokenAuthInfoHost",
-            &["https://github.com"],
-            None,
-        )?;
-        Ok(Self::HttpsGitHubCom)
-    }
-}
-
-/// Direct Copilot API authentication via the `GITHUB_COPILOT_API_TOKEN` + `COPILOT_API_URL` environment-variable pair. The token itself is read from the environment by the runtime, not carried in this struct.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum CopilotApiTokenAuthInfoType {
-    #[serde(rename = "copilot-api-token")]
-    #[default]
-    CopilotApiToken,
-}
-impl<'de> Deserialize<'de> for CopilotApiTokenAuthInfoType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "CopilotApiTokenAuthInfoType",
-            &["copilot-api-token"],
-            None,
-        )?;
-        Ok(Self::CopilotApiToken)
-    }
-}
-
-/// OAuth user authentication. The token itself is held in the runtime's secret token store (keyed by host+login) and is NOT carried in this struct.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum UserAuthInfoType {
-    #[serde(rename = "user")]
-    #[default]
-    User,
-}
-impl<'de> Deserialize<'de> for UserAuthInfoType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(deserializer, "UserAuthInfoType", &["user"], None)?;
-        Ok(Self::User)
-    }
-}
-
-/// Provider-owned account authentication.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AccountAuthInfoType {
-    #[serde(rename = "account")]
-    #[default]
-    Account,
-}
-impl<'de> Deserialize<'de> for AccountAuthInfoType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AccountAuthInfoType",
-            &["account"],
-            None,
-        )?;
-        Ok(Self::Account)
-    }
-}
-
-/// Authentication via the `gh` CLI's saved credentials.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum GhCliAuthInfoType {
-    #[serde(rename = "gh-cli")]
-    #[default]
-    GhCli,
-}
-impl<'de> Deserialize<'de> for GhCliAuthInfoType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "GhCliAuthInfoType",
-            &["gh-cli"],
-            None,
-        )?;
-        Ok(Self::GhCli)
-    }
-}
-
-/// API-key authentication for non-GitHub LLM providers (e.g. when running BYOM-style).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum ApiKeyAuthInfoType {
-    #[serde(rename = "api-key")]
-    #[default]
-    ApiKey,
-}
-impl<'de> Deserialize<'de> for ApiKeyAuthInfoType {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "ApiKeyAuthInfoType",
-            &["api-key"],
-            None,
-        )?;
-        Ok(Self::ApiKey)
-    }
-}
-
-/// Authentication credentials accepted only at native protocol ingress. Runtime outputs use credential-free `AuthIdentity` metadata.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum AuthInfo {
-    Hmac(HMACAuthInfo),
-    Env(EnvAuthInfo),
-    Token(TokenAuthInfo),
-    TokenProvider(TokenProviderAuthInfo),
-    CopilotApiToken(CopilotApiTokenAuthInfo),
-    User(UserAuthInfo),
-    Account(AccountAuthInfo),
-    GhCli(GhCliAuthInfo),
-    ApiKey(ApiKeyAuthInfo),
-}
-
 /// Authentication type
 ///
 /// <div class="warning">
@@ -8444,251 +8130,6 @@ impl<'de> Deserialize<'de> for ProviderConfigWireApi {
             _ => Self::Unknown,
         })
     }
-}
-
-/// A provider a consumer may interactively sign in with.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum LoginProviderKind {
-    /// OAuth github.com sign-in, in the browser (web loopback + PKCE) or by device code — see the login method.
-    #[serde(rename = "gitHub")]
-    GitHub,
-    /// A GitHub Enterprise Cloud account on a non-github.com host, e.g. *.ghe.com; the host is supplied interactively through the input-required step.
-    #[serde(rename = "gitHubEnterpriseCloud")]
-    GitHubEnterpriseCloud,
-    /// Microsoft Entra sign-in that derives service accounts from a base identity.
-    #[serde(rename = "entra")]
-    Entra,
-    /// Unknown variant for forward compatibility.
-    #[default]
-    #[serde(other)]
-    Unknown,
-}
-impl<'de> Deserialize<'de> for LoginProviderKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let index = crate::enum_serde::deserialize_variant(
-            deserializer,
-            "LoginProviderKind",
-            &["gitHub", "gitHubEnterpriseCloud", "entra", "Unknown"],
-            Some(3),
-        )?;
-        Ok(match index {
-            0 => Self::GitHub,
-            1 => Self::GitHubEnterpriseCloud,
-            2 => Self::Entra,
-            _ => Self::Unknown,
-        })
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepOpenUrlKind {
-    #[serde(rename = "open-url")]
-    #[default]
-    OpenUrl,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepOpenUrlKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepOpenUrlKind",
-            &["open-url"],
-            None,
-        )?;
-        Ok(Self::OpenUrl)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepInputRequiredKind {
-    #[serde(rename = "input-required")]
-    #[default]
-    InputRequired,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepInputRequiredKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepInputRequiredKind",
-            &["input-required"],
-            None,
-        )?;
-        Ok(Self::InputRequired)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepAwaitingKind {
-    #[serde(rename = "awaiting")]
-    #[default]
-    Awaiting,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepAwaitingKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepAwaitingKind",
-            &["awaiting"],
-            None,
-        )?;
-        Ok(Self::Awaiting)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepNeedsInteractionKind {
-    #[serde(rename = "needs-interaction")]
-    #[default]
-    NeedsInteraction,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepNeedsInteractionKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepNeedsInteractionKind",
-            &["needs-interaction"],
-            None,
-        )?;
-        Ok(Self::NeedsInteraction)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepCompletedKind {
-    #[serde(rename = "completed")]
-    #[default]
-    Completed,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepCompletedKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepCompletedKind",
-            &["completed"],
-            None,
-        )?;
-        Ok(Self::Completed)
-    }
-}
-
-/// Disposition of a login attempt, including pending user decisions.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginResultStatus {
-    /// The credential was persisted and the selected account is signed in.
-    #[serde(rename = "completed")]
-    Completed,
-    /// Persistence needs explicit consent to store the token in plaintext.
-    #[serde(rename = "needs-plaintext-consent")]
-    NeedsPlaintextConsent,
-    /// Credentials are saved; select an account using a returned accountId as advance input to complete sign-in.
-    #[serde(rename = "needs-account-selection")]
-    NeedsAccountSelection,
-    /// The user declined plaintext persistence.
-    #[serde(rename = "declined")]
-    Declined,
-    /// Unknown variant for forward compatibility.
-    #[default]
-    #[serde(other)]
-    Unknown,
-}
-impl<'de> Deserialize<'de> for AuthLoginResultStatus {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let index = crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginResultStatus",
-            &[
-                "completed",
-                "needs-plaintext-consent",
-                "needs-account-selection",
-                "declined",
-                "Unknown",
-            ],
-            Some(4),
-        )?;
-        Ok(match index {
-            0 => Self::Completed,
-            1 => Self::NeedsPlaintextConsent,
-            2 => Self::NeedsAccountSelection,
-            3 => Self::Declined,
-            _ => Self::Unknown,
-        })
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepErrorKind {
-    #[serde(rename = "error")]
-    #[default]
-    Error,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepErrorKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepErrorKind",
-            &["error"],
-            None,
-        )?;
-        Ok(Self::Error)
-    }
-}
-
-/// Login flow step variant discriminator.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum AuthLoginStepDeviceCodeKind {
-    #[serde(rename = "device-code")]
-    #[default]
-    DeviceCode,
-}
-impl<'de> Deserialize<'de> for AuthLoginStepDeviceCodeKind {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::enum_serde::deserialize_variant(
-            deserializer,
-            "AuthLoginStepDeviceCodeKind",
-            &["device-code"],
-            None,
-        )?;
-        Ok(Self::DeviceCode)
-    }
-}
-
-/// One step in an interactive login flow. The consumer acts on the step and calls advance to proceed. Browser-open is encoded as two distinct steps by design: `open-url` is CONSUMER-driven (the provider surfaces the authorize URL and the consumer opens it — github.com/GHEC web), while `needs-interaction` is PROVIDER-driven (the provider opens the browser or broker UI itself and does not surface a URL — Entra). A device-code flow surfaces its one-time code as `device-code`; the consumer shows the code, may open the verification URI, and calls advance, which resolves once the user has authorized the device.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum AuthLoginStep {
-    OpenUrl(AuthLoginStepOpenUrl),
-    InputRequired(AuthLoginStepInputRequired),
-    Awaiting(AuthLoginStepAwaiting),
-    NeedsInteraction(AuthLoginStepNeedsInteraction),
-    Completed(AuthLoginStepCompleted),
-    Error(AuthLoginStepError),
-    DeviceCode(AuthLoginStepDeviceCode),
 }
 
 /// Outcome of applying the session-idle Autopilot continuation policy.
@@ -10406,6 +9847,59 @@ impl<'de> Deserialize<'de> for ConnectorAvailability {
     }
 }
 
+/// Whether the catalog declares one upstream URL or a region/provider site map.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum ConnectorEndpointsSingleKind {
+    #[serde(rename = "single")]
+    #[default]
+    Single,
+}
+impl<'de> Deserialize<'de> for ConnectorEndpointsSingleKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "ConnectorEndpointsSingleKind",
+            &["single"],
+            None,
+        )?;
+        Ok(Self::Single)
+    }
+}
+
+/// Whether the catalog declares one upstream URL or a region/provider site map.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum ConnectorEndpointsRegionalKind {
+    #[serde(rename = "regional")]
+    #[default]
+    Regional,
+}
+impl<'de> Deserialize<'de> for ConnectorEndpointsRegionalKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::enum_serde::deserialize_variant(
+            deserializer,
+            "ConnectorEndpointsRegionalKind",
+            &["regional"],
+            None,
+        )?;
+        Ok(Self::Regional)
+    }
+}
+
+/// Canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment, normalized from catalog metadata. A one-entry region map remains regional. Informational only, never a connection routing setting.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ConnectorEndpoints {
+    Single(ConnectorEndpointsSingle),
+    Regional(ConnectorEndpointsRegional),
+}
+
 /// Authoritative service connection state for one Connector.
 ///
 /// <div class="warning">
@@ -11194,6 +10688,47 @@ impl<'de> Deserialize<'de> for ExtensionStatus {
     }
 }
 
+/// Extension preference, independent of workspace readiness.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum ExtensionHostMode {
+    /// Do not run extension processes or offer management tools.
+    #[serde(rename = "disabled")]
+    Disabled,
+    /// Run extension processes without management tools.
+    #[serde(rename = "load_only")]
+    LoadOnly,
+    /// Run extension processes and offer management tools.
+    #[serde(rename = "load_and_augment")]
+    LoadAndAugment,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for ExtensionHostMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "ExtensionHostMode",
+            &["disabled", "load_only", "load_and_augment", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::Disabled,
+            1 => Self::LoadOnly,
+            2 => Self::LoadAndAugment,
+            _ => Self::Unknown,
+        })
+    }
+}
+
 /// Extension source category permitted by managed policy.
 ///
 /// <div class="warning">
@@ -11321,6 +10856,43 @@ impl<'de> Deserialize<'de> for ExternalToolTextResultForLlmBinaryResultsForLlmTy
     }
 }
 
+/// Original proposal generation trigger.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum ForgeProposalTriggerMode {
+    /// Generation started automatically when the session closed.
+    #[serde(rename = "auto_close")]
+    AutoClose,
+    /// Generation started at the user's request.
+    #[serde(rename = "on_demand")]
+    OnDemand,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for ForgeProposalTriggerMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "ForgeProposalTriggerMode",
+            &["auto_close", "on_demand", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::AutoClose,
+            1 => Self::OnDemand,
+            _ => Self::Unknown,
+        })
+    }
+}
+
 /// Existing persisted file-change classification.
 ///
 /// <div class="warning">
@@ -11361,43 +10933,6 @@ impl<'de> Deserialize<'de> for ForgeProposalChangeType {
             1 => Self::Modified,
             2 => Self::Deleted,
             3 => Self::Renamed,
-            _ => Self::Unknown,
-        })
-    }
-}
-
-/// Original proposal generation trigger.
-///
-/// <div class="warning">
-///
-/// **Experimental.** This type is part of an experimental wire-protocol surface
-/// and may change or be removed in future SDK or CLI releases.
-///
-/// </div>
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub enum ForgeProposalTriggerMode {
-    /// Generation started automatically when the session closed.
-    #[serde(rename = "auto_close")]
-    AutoClose,
-    /// Generation started at the user's request.
-    #[serde(rename = "on_demand")]
-    OnDemand,
-    /// Unknown variant for forward compatibility.
-    #[default]
-    #[serde(other)]
-    Unknown,
-}
-impl<'de> Deserialize<'de> for ForgeProposalTriggerMode {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let index = crate::enum_serde::deserialize_variant(
-            deserializer,
-            "ForgeProposalTriggerMode",
-            &["auto_close", "on_demand", "Unknown"],
-            Some(2),
-        )?;
-        Ok(match index {
-            0 => Self::AutoClose,
-            1 => Self::OnDemand,
             _ => Self::Unknown,
         })
     }
@@ -12882,6 +12417,253 @@ impl<'de> Deserialize<'de> for MemoryImportStatus {
     }
 }
 
+/// How the host's emergency compaction attempt ended.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum MemoryPressureCompactionOutcome {
+    /// The compaction completed and relieved the heap.
+    #[serde(rename = "success")]
+    Success,
+    /// The compaction was cancelled.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    /// The compaction failed or left the heap under pressure.
+    #[serde(rename = "failure")]
+    Failure,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MemoryPressureCompactionOutcome {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MemoryPressureCompactionOutcome",
+            &["success", "cancelled", "failure", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::Success,
+            1 => Self::Cancelled,
+            2 => Self::Failure,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Why the host reports an emergency compaction attempt as failed.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum MemoryPressureFailureKind {
+    /// The compaction completed but the heap stayed under pressure.
+    #[serde(rename = "heap_still_under_pressure")]
+    HeapStillUnderPressure,
+    /// The compaction threw an error.
+    #[serde(rename = "compaction_error")]
+    CompactionError,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MemoryPressureFailureKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MemoryPressureFailureKind",
+            &["heap_still_under_pressure", "compaction_error", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::HeapStillUnderPressure,
+            1 => Self::CompactionError,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Outcome the session's memory-pressure governor recorded for an attempt.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum MemoryPressureRecordedOutcome {
+    /// The governor recorded a success.
+    #[serde(rename = "success")]
+    Success,
+    /// The governor recorded a cancellation.
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    /// The governor recorded a failure and applied its backoff.
+    #[serde(rename = "failure")]
+    Failure,
+    /// A newer attempt replaced this one, so the governor ignored the report.
+    #[serde(rename = "superseded")]
+    Superseded,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MemoryPressureRecordedOutcome {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MemoryPressureRecordedOutcome",
+            &["success", "cancelled", "failure", "superseded", "Unknown"],
+            Some(4),
+        )?;
+        Ok(match index {
+            0 => Self::Success,
+            1 => Self::Cancelled,
+            2 => Self::Failure,
+            3 => Self::Superseded,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// How the host ended a memory-pressure response before it asked for a runtime decision.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) enum MemoryPressureReliefOutcome {
+    /// A recent forced garbage collection throttled this response.
+    #[serde(rename = "gc_throttled")]
+    GcThrottled,
+    /// A forced garbage collection cleared the pressure.
+    #[serde(rename = "relieved_by_gc")]
+    RelievedByGc,
+    /// Releasing host caches cleared the pressure.
+    #[serde(rename = "relieved_by_host")]
+    RelievedByHost,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MemoryPressureReliefOutcome {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MemoryPressureReliefOutcome",
+            &[
+                "gc_throttled",
+                "relieved_by_gc",
+                "relieved_by_host",
+                "Unknown",
+            ],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::GcThrottled,
+            1 => Self::RelievedByGc,
+            2 => Self::RelievedByHost,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// The current agent mode for this session (e.g., 'interactive', 'plan', 'autopilot')
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum MetadataSnapshotCurrentMode {
+    /// The agent is responding interactively to the user.
+    #[serde(rename = "interactive")]
+    Interactive,
+    /// The agent is preparing a plan before making changes.
+    #[serde(rename = "plan")]
+    Plan,
+    /// The agent is working autonomously toward task completion.
+    #[serde(rename = "autopilot")]
+    Autopilot,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MetadataSnapshotCurrentMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MetadataSnapshotCurrentMode",
+            &["interactive", "plan", "autopilot", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::Interactive,
+            1 => Self::Plan,
+            2 => Self::Autopilot,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Whether the remote task originated from Copilot Coding Agent (cca) or a CLI `--remote` invocation.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum MetadataSnapshotRemoteMetadataTaskType {
+    /// Remote task originated from Copilot Coding Agent.
+    #[serde(rename = "cca")]
+    Cca,
+    /// Remote task originated from a CLI remote-session invocation.
+    #[serde(rename = "cli")]
+    Cli,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for MetadataSnapshotRemoteMetadataTaskType {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "MetadataSnapshotRemoteMetadataTaskType",
+            &["cca", "cli", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Cca,
+            1 => Self::Cli,
+            _ => Self::Unknown,
+        })
+    }
+}
+
 /// Model capability category for grouping in the model picker
 ///
 /// <div class="warning">
@@ -13467,6 +13249,145 @@ impl<'de> Deserialize<'de> for PluginInstallStagingMode {
         Ok(match index {
             0 => Self::External,
             1 => Self::DestinationSibling,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Target completion goal for a runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum PrAutoGoal {
+    /// Drive the pull request to green checks, resolved feedback, and no merge conflicts without merging.
+    #[serde(rename = "green")]
+    Green,
+    /// Drive the pull request to green and merge it once all requirements pass.
+    #[serde(rename = "merge")]
+    Merge,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for PrAutoGoal {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "PrAutoGoal",
+            &["green", "merge", "Unknown"],
+            Some(2),
+        )?;
+        Ok(match index {
+            0 => Self::Green,
+            1 => Self::Merge,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Lifecycle state of the session's runtime-owned pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum PrAutoState {
+    /// No pull request automation controller is active for this session.
+    #[serde(rename = "idle")]
+    Idle,
+    /// The controller is watching the pull request for state changes.
+    #[serde(rename = "observing")]
+    Observing,
+    /// The controller identified an actionable change for the current pull request head.
+    #[serde(rename = "actionPending")]
+    ActionPending,
+    /// The controller stopped because human intervention or an external prerequisite is required.
+    #[serde(rename = "blocked")]
+    Blocked,
+    /// The pull request reached its requested goal.
+    #[serde(rename = "complete")]
+    Complete,
+    /// The controller was explicitly stopped.
+    #[serde(rename = "stopped")]
+    Stopped,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for PrAutoState {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "PrAutoState",
+            &[
+                "idle",
+                "observing",
+                "actionPending",
+                "blocked",
+                "complete",
+                "stopped",
+                "Unknown",
+            ],
+            Some(6),
+        )?;
+        Ok(match index {
+            0 => Self::Idle,
+            1 => Self::Observing,
+            2 => Self::ActionPending,
+            3 => Self::Blocked,
+            4 => Self::Complete,
+            5 => Self::Stopped,
+            _ => Self::Unknown,
+        })
+    }
+}
+
+/// Current wake transport mode for the pull request automation controller.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub enum PrAutoTransportMode {
+    /// Listening for real-time GitHub pull request events over server-sent events.
+    #[serde(rename = "sse")]
+    Sse,
+    /// Using paced polling because the event stream is unavailable or disabled.
+    #[serde(rename = "pollingFallback")]
+    PollingFallback,
+    /// No wake transport is currently running.
+    #[serde(rename = "inactive")]
+    Inactive,
+    /// Unknown variant for forward compatibility.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+impl<'de> Deserialize<'de> for PrAutoTransportMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let index = crate::enum_serde::deserialize_variant(
+            deserializer,
+            "PrAutoTransportMode",
+            &["sse", "pollingFallback", "inactive", "Unknown"],
+            Some(3),
+        )?;
+        Ok(match index {
+            0 => Self::Sse,
+            1 => Self::PollingFallback,
+            2 => Self::Inactive,
             _ => Self::Unknown,
         })
     }

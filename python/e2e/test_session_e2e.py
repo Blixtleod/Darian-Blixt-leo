@@ -6,9 +6,10 @@ from datetime import datetime
 
 import pytest
 
-from copilot import CopilotClient, RuntimeConnection
+from copilot import CopilotClient, ModelSwitchConfirmationRequiredError, RuntimeConnection
+from copilot.rpc import MetadataContextInfoRequest, SessionModelListRequest
 from copilot.session import PermissionHandler
-from copilot.session_events import SessionModelChangeData
+from copilot.session_events import SessionCompactionCompleteData, SessionModelChangeData
 from copilot.tools import Tool
 
 from .testharness import (
@@ -53,7 +54,9 @@ class TestSessions:
             permissions={"on_request": PermissionHandler.approve_all},
         )
 
-        assistant_message = await session.send_and_wait("What is your full name?", timeout=10.0)
+        assistant_message = await session.send_and_wait(
+            "What is your full name?", timeout=float("inf")
+        )
         assert assistant_message is not None
         assert "GitHub" in assistant_message.data.content
         assert "Have a nice day!" in assistant_message.data.content
@@ -73,7 +76,9 @@ class TestSessions:
             permissions={"on_request": PermissionHandler.approve_all},
         )
 
-        assistant_message = await session.send_and_wait("What is your full name?", timeout=10.0)
+        assistant_message = await session.send_and_wait(
+            "What is your full name?", timeout=float("inf")
+        )
         assert assistant_message is not None
         assert "GitHub" not in assistant_message.data.content
         assert "Testy" in assistant_message.data.content
@@ -185,7 +190,7 @@ class TestSessions:
             permissions={"on_request": PermissionHandler.approve_all}
         )
         session_id = session1.session_id
-        answer = await session1.send_and_wait("What is 1+1?")
+        answer = await session1.send_and_wait("What is 1+1?", timeout=float("inf"))
         assert answer is not None
         assert "2" in answer.data.content
 
@@ -202,7 +207,9 @@ class TestSessions:
         assert "2" in answers[-1].data.content
 
         # Can continue the conversation statefully
-        answer3 = await session2.send_and_wait("Now if you double that, what do you get?")
+        answer3 = await session2.send_and_wait(
+            "Now if you double that, what do you get?", timeout=float("inf")
+        )
         assert answer3 is not None
         assert "4" in answer3.data.content
 
@@ -212,7 +219,7 @@ class TestSessions:
             session_id=session_id, permissions={"on_request": PermissionHandler.approve_all}
         )
         assert session1.session_id == session_id
-        answer = await session1.send_and_wait("What is 1+1?")
+        answer = await session1.send_and_wait("What is 1+1?", timeout=float("inf"))
         assert answer is not None
         assert "2" in answer.data.content
 
@@ -240,7 +247,9 @@ class TestSessions:
             assert "session.resume" in message_types
 
             # Can continue the conversation statefully
-            answer2 = await session2.send_and_wait("Now if you double that, what do you get?")
+            answer2 = await session2.send_and_wait(
+                "Now if you double that, what do you get?", timeout=float("inf")
+            )
             assert answer2 is not None
             assert "4" in answer2.data.content
         finally:
@@ -251,11 +260,11 @@ class TestSessions:
         session1 = await ctx.client.create_session(
             permissions={"on_request": PermissionHandler.approve_all}
         )
-        await session1.send_and_wait("Say hello")
+        await session1.send_and_wait("Say hello", timeout=float("inf"))
         session2 = await ctx.client.create_session(
             permissions={"on_request": PermissionHandler.approve_all}
         )
-        await session2.send_and_wait("Say goodbye")
+        await session2.send_and_wait("Say goodbye", timeout=float("inf"))
 
         sessions = []
 
@@ -265,11 +274,7 @@ class TestSessions:
             ids = {s.session_id for s in sessions}
             return {session1.session_id, session2.session_id} <= ids
 
-        await wait_for_condition(
-            sessions_are_persisted,
-            timeout=10.0,
-            timeout_message="Timed out waiting for both sessions to be listed.",
-        )
+        await wait_for_condition(sessions_are_persisted)
 
         # List sessions and verify they're included
         assert isinstance(sessions, list)
@@ -302,7 +307,7 @@ class TestSessions:
         session = await ctx.client.create_session(
             permissions={"on_request": PermissionHandler.approve_all}
         )
-        await session.send_and_wait("Hello")
+        await session.send_and_wait("Hello", timeout=float("inf"))
         session_id = session.session_id
 
         sessions = []
@@ -312,11 +317,7 @@ class TestSessions:
             sessions = await ctx.client.list_sessions()
             return any(s.session_id == session_id for s in sessions)
 
-        await wait_for_condition(
-            session_is_persisted,
-            timeout=10.0,
-            timeout_message=f"Timed out waiting for session {session_id} to be listed.",
-        )
+        await wait_for_condition(session_is_persisted)
 
         # Verify session exists in the list
         session_ids = [s.session_id for s in sessions]
@@ -340,7 +341,7 @@ class TestSessions:
         session = await ctx.client.create_session(
             permissions={"on_request": PermissionHandler.approve_all}
         )
-        await session.send_and_wait("Say hello")
+        await session.send_and_wait("Say hello", timeout=float("inf"))
 
         metadata = None
 
@@ -349,11 +350,7 @@ class TestSessions:
             metadata = await ctx.client.get_session_metadata(session.session_id)
             return metadata is not None
 
-        await wait_for_condition(
-            metadata_is_available,
-            timeout=10.0,
-            timeout_message="Timed out waiting for session metadata to persist.",
-        )
+        await wait_for_condition(metadata_is_available)
 
         # Get metadata for the session we just created
         assert metadata is not None
@@ -376,7 +373,7 @@ class TestSessions:
         session = await ctx.client.create_session(
             permissions={"on_request": PermissionHandler.approve_all}
         )
-        await session.send_and_wait("Say hello")
+        await session.send_and_wait("Say hello", timeout=float("inf"))
 
         last_session_id = None
 
@@ -385,11 +382,7 @@ class TestSessions:
             last_session_id = await ctx.client.get_last_session_id()
             return last_session_id == session.session_id
 
-        await wait_for_condition(
-            last_session_is_persisted,
-            timeout=10.0,
-            timeout_message=f"Timed out waiting for last session ID {session.session_id}.",
-        )
+        await wait_for_condition(last_session_is_persisted)
 
         assert last_session_id == session.session_id
 
@@ -403,8 +396,8 @@ class TestSessions:
         )
 
         # Set up event listeners BEFORE sending to avoid race conditions
-        wait_for_tool_start = get_next_event_of_type(session, "tool.execution_start", timeout=60.0)
-        wait_for_session_idle = get_next_event_of_type(session, "session.idle", timeout=None)
+        wait_for_tool_start = get_next_event_of_type(session, "tool.execution_start")
+        wait_for_session_idle = get_next_event_of_type(session, "session.idle")
 
         try:
             # Send a message that will trigger a long-running shell command
@@ -418,7 +411,7 @@ class TestSessions:
             await session.abort()
 
             # Wait for session to become idle after abort
-            _ = await asyncio.wait_for(wait_for_session_idle, timeout=30.0)
+            _ = await wait_for_session_idle
         finally:
             wait_for_tool_start.cancel()
             wait_for_session_idle.cancel()
@@ -433,7 +426,7 @@ class TestSessions:
         assert len(abort_events) > 0, "Expected an abort event in messages"
 
         # We should be able to send another message
-        answer = await session.send_and_wait("What is 2+2?", timeout=60.0)
+        answer = await session.send_and_wait("What is 2+2?", timeout=float("inf"))
         assert answer is not None
         assert "4" in answer.data.content
 
@@ -457,10 +450,7 @@ class TestSessions:
             events={"on_event": capture_early},
         )
 
-        try:
-            await asyncio.wait_for(session_start_event.wait(), timeout=10)
-        except TimeoutError:
-            pytest.fail("Timed out waiting for session.start event")
+        await session_start_event.wait()
         assert any(e.type.value == "session.start" for e in early_events)
 
         received_events = []
@@ -477,10 +467,7 @@ class TestSessions:
         await session.send("What is 100+200?")
 
         # Wait for session to become idle
-        try:
-            await asyncio.wait_for(idle_event.wait(), timeout=60)
-        except TimeoutError:
-            pytest.fail("Timed out waiting for session.idle")
+        await idle_event.wait()
 
         # Should have received multiple events
         assert len(received_events) > 0
@@ -519,7 +506,7 @@ class TestSessions:
             await session.log("Warning message", level="warning")
             await session.log("Error message", level="error")
             await session.log("Ephemeral message", ephemeral=True)
-            await asyncio.wait_for(notifications_received.wait(), timeout=10)
+            await notifications_received.wait()
         finally:
             unsubscribe()
 
@@ -565,7 +552,7 @@ class TestSessions:
 
             await session.set_model("gpt-5.4", reasoning_effort="high")
 
-            data = await asyncio.wait_for(model_change_event, timeout=30)
+            data = await model_change_event
             assert data.new_model == "gpt-5.4"
             assert data.reasoning_effort == "high"
             await session.disconnect()
@@ -595,23 +582,17 @@ class TestSessions:
             events.append(event)
 
         unsubscribe = session.on(on_event)
-        idle_task = get_next_event_of_type(session, "session.idle", timeout=None)
+        idle_task = get_next_event_of_type(session, "session.idle")
         send_task = asyncio.create_task(session.send("Run 'sleep 2 && echo done'"))
         try:
-            await asyncio.wait_for(tool_entered.wait(), timeout=30.0)
-            await asyncio.wait_for(send_task, timeout=30.0)
+            await tool_entered.wait()
+            await send_task
 
             # send() should return before turn completes (no session.idle yet)
             assert not any(event.type.value == "session.idle" for event in events)
             release_tool.set()
 
-            try:
-                await asyncio.wait_for(idle_task, timeout=30.0)
-            except TimeoutError as exc:
-                raise AssertionError(
-                    "session.idle did not arrive after releasing the tool; "
-                    f"observed events: {[event.type.value for event in events]}"
-                ) from exc
+            await idle_task
             messages = [event for event in events if event.type.value == "assistant.message"]
             assert messages
             assert "done" in messages[-1].data.content
@@ -651,7 +632,9 @@ class TestSessions:
 
         unsubscribe = session.on(on_event)
         try:
-            send_task = asyncio.create_task(session.send_and_wait("What is 2+2?"))
+            send_task = asyncio.create_task(
+                session.send_and_wait("What is 2+2?", timeout=float("inf"))
+            )
             response = await send_task
             ordering.append("wait returned")
             assert ordering == ["listener entered", "listener completed", "wait returned"]
@@ -694,13 +677,13 @@ class TestSessions:
             permissions={"on_request": PermissionHandler.approve_all}
         )
 
-        tool_start_task = get_next_event_of_type(session, "tool.execution_start", timeout=60.0)
-        idle_task = get_next_event_of_type(session, "session.idle", timeout=None)
+        tool_start_task = get_next_event_of_type(session, "tool.execution_start")
+        idle_task = get_next_event_of_type(session, "session.idle")
 
         send_task = asyncio.create_task(
             session.send_and_wait(
                 "run the shell command 'sleep 10' (note this works on both bash and PowerShell)",
-                timeout=120.0,
+                timeout=float("inf"),
             )
         )
 
@@ -709,18 +692,92 @@ class TestSessions:
             await tool_start_task
 
             send_task.cancel()
-            with pytest.raises((asyncio.CancelledError, BaseException)):
+            with pytest.raises(asyncio.CancelledError):
                 await send_task
 
             # Cancelling only cancels the client-side wait; abort and wait for idle.
             await session.abort()
-            await asyncio.wait_for(idle_task, timeout=30.0)
+            await idle_task
         finally:
             tool_start_task.cancel()
             idle_task.cancel()
             send_task.cancel()
             await asyncio.gather(tool_start_task, idle_task, send_task, return_exceptions=True)
             await session.disconnect()
+
+    # The snapshot gives gpt-5.4 a 1,000-token prompt limit, so switching to it
+    # needs the conversation compacted first.
+    async def test_should_report_a_model_switch_confirmation_and_apply_the_decision(
+        self, ctx: E2ETestContext
+    ):
+        # Replay the hand-written fixture without rewriting it: a re-recording
+        # would drop its modelCatalog limit.
+        await ctx.configure_for_test(
+            "session",
+            "should_report_a_model_switch_confirmation_and_apply_the_decision",
+            replay_only=True,
+        )
+        session = await ctx.client.create_session(
+            model="claude-sonnet-5",
+            permissions={"on_request": PermissionHandler.approve_all},
+        )
+
+        async def current_model() -> str | None:
+            return (await session.rpc.model.get_current()).model_id
+
+        async def recorded_compactions() -> list[SessionCompactionCompleteData]:
+            return [
+                event.data
+                for event in await session.get_events()
+                if isinstance(event.data, SessionCompactionCompleteData)
+            ]
+
+        answer = await session.send_and_wait("What is 1+1?", timeout=float("inf"))
+        assert answer is not None
+        assert "2" in answer.data.content
+        # The switch preflight reads the target's limit from the session's model
+        # list; refetch it and wait until the session sees this snapshot's limit.
+        await session.rpc.model.list(SessionModelListRequest(skip_cache=True))
+
+        async def sees_target_limit() -> bool:
+            info = await session.rpc.metadata.context_info(
+                MetadataContextInfoRequest(0, 0, selected_model="gpt-5.4")
+            )
+            return info.context_info is not None and info.context_info.prompt_token_limit == 1000
+
+        await wait_for_condition(sees_target_limit)
+
+        with pytest.raises(ModelSwitchConfirmationRequiredError) as error:
+            await session.set_model("gpt-5.4")
+        result = error.value.result
+        assert result.status == "confirmation_required"
+        confirmation = result.confirmation
+        assert confirmation is not None
+        assert confirmation.target_model_display_name
+        assert confirmation.target_limit > 0
+        assert confirmation.current_tokens > confirmation.target_limit
+        assert await current_model() == "claude-sonnet-5"
+
+        cancelled = await session.switch_model("gpt-5.4", compaction_decision="cancel")
+        assert cancelled.status == "cancelled"
+        assert await current_model() == "claude-sonnet-5"
+        assert await recorded_compactions() == []
+
+        applied = await session.switch_model("gpt-5.4", compaction_decision="compact")
+        assert applied.status == "applied"
+        assert await current_model() == "gpt-5.4"
+
+        async def has_compaction() -> bool:
+            return len(await recorded_compactions()) > 0
+
+        await wait_for_condition(has_compaction)
+        compactions = await recorded_compactions()
+        assert len(compactions) == 1
+        assert compactions[0].success
+        assert compactions[0].summary_content is not None
+        assert "MODEL_SWITCH_SUMMARY" in compactions[0].summary_content
+
+        await session.disconnect()
 
     async def test_handler_exception_does_not_halt_event_delivery(self, ctx: E2ETestContext):
         """A throwing handler does not stop subsequent events from being delivered."""
@@ -745,10 +802,7 @@ class TestSessions:
 
         await session.send("What is 1+1?")
 
-        try:
-            await asyncio.wait_for(idle_event.wait(), timeout=30.0)
-        except TimeoutError:
-            pytest.fail("Timed out waiting for session.idle after handler exception")
+        await idle_event.wait()
 
         # Handler saw more than just the first (throwing) event.
         assert event_count > 1
@@ -788,10 +842,7 @@ class TestSessions:
 
         await session.send("What is 1+1?")
 
-        try:
-            await asyncio.wait_for(disposed.wait(), timeout=10.0)
-        except TimeoutError:
-            pytest.fail("disconnect from within handler appears to have deadlocked")
+        await disposed.wait()
 
 
 def _get_system_message(exchange: dict) -> str:

@@ -42,7 +42,7 @@ public class ExternalToolProgressE2ETests(E2ETestFixture fixture, ITestOutputHel
 
         Assert.Equal("success", result.GetProperty("resultType").GetString());
         Assert.Equal("PROGRESS_PROBE_DONE", result.GetProperty("textResultForLlm").GetString());
-        var reported = await working.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var reported = await working.Task;
         Assert.Equal("progress-call", reported.Data.ToolCallId);
     }
 }

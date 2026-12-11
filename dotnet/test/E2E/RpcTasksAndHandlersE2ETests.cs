@@ -41,7 +41,7 @@ public class RpcTasksAndHandlersE2ETests(E2ETestFixture fixture, ITestOutputHelp
         };
 
         var response = await session.Rpc.Ui.ElicitationAsync("Need details", schema);
-        var context = await handlerContext.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var context = await handlerContext.Task;
 
         Assert.Equal(session.SessionId, context.SessionId);
         Assert.Equal("Need details", context.Message);

@@ -33,6 +33,8 @@ record GitHubReleaseLookupParams(
     @JsonProperty("authInfo") Object authInfo,
     /** The tag to look up. Required by the `tag` query and ignored by the others. */
     @JsonProperty("value") String value,
+    /** True runs the lookup under this connection's selected account, as `gitHubRelease.getSnapshot` does, instead of authInfo. It excludes authInfo. If the account cannot be captured, for example after a rejected login or revocation, the lookup uses the standard environment token, else no credential. Omission preserves ordinary lookups. */
+    @JsonProperty("connectionAccount") Boolean connectionAccount,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -62,6 +64,7 @@ record GitHubReleaseLookupParams(
         private Object authInfo;
         private boolean $presence2;
         private String value;
+        private Boolean connectionAccount;
 
         /**
          * Sets the {@code requestId} property.
@@ -113,6 +116,18 @@ record GitHubReleaseLookupParams(
         }
 
         /**
+         * Sets the {@code connectionAccount} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder connectionAccount(Boolean value) {
+            this.connectionAccount = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -123,7 +138,7 @@ record GitHubReleaseLookupParams(
             if (query == null) throw new IllegalStateException("Missing required property: query");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence2 && authInfo == null) $explicitNulls.add("authInfo");
-            return new GitHubReleaseLookupParams(requestId, query, authInfo, value, $explicitNulls);
+            return new GitHubReleaseLookupParams(requestId, query, authInfo, value, connectionAccount, $explicitNulls);
         }
     }
 
@@ -143,7 +158,7 @@ record GitHubReleaseLookupParams(
             if (!tree.isObject()) return context.reportInputMismatch(GitHubReleaseLookupParams.class, "Expected a JSON object");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("authInfo") && tree.get("authInfo").isNull()) $explicitNulls.add("authInfo");
-            return new GitHubReleaseLookupParams(readProperty(context, tree, "requestId", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "query", new com.fasterxml.jackson.core.type.TypeReference<GitHubReleaseQuery>() {}), readProperty(context, tree, "authInfo", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "value", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), $explicitNulls);
+            return new GitHubReleaseLookupParams(readProperty(context, tree, "requestId", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "query", new com.fasterxml.jackson.core.type.TypeReference<GitHubReleaseQuery>() {}), readProperty(context, tree, "authInfo", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "value", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "connectionAccount", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

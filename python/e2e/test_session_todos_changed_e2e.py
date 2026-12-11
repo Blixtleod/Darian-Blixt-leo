@@ -31,9 +31,9 @@ class TestSessionTodosChanged:
         async with await ctx.client.create_session(
             permissions={"on_request": PermissionHandler.approve_all}
         ) as session:
-            todos_changed = get_next_event_of_type(session, "session.todos_changed", timeout=120.0)
+            todos_changed = get_next_event_of_type(session, "session.todos_changed")
             try:
-                await session.send_and_wait(PROMPT, timeout=120.0)
+                await session.send_and_wait(PROMPT, timeout=float("inf"))
                 await todos_changed
             finally:
                 todos_changed.cancel()

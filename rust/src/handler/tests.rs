@@ -119,4 +119,25 @@ async fn legacy_mcp_handler_default_extension_preserves_token_response() {
             serde_json::json!({"kind":"token","accessToken":"host-token"})
         );
     }
+    let response = LegacyHandler
+        .handle_with_configured_scope(
+            SessionId::from("legacy-session"),
+            RequestId::new("legacy"),
+            McpAuthRequest {
+                request_id: RequestId::new("legacy"),
+                server_name: "remote".to_owned(),
+                server_url: "https://example.test/mcp".to_owned(),
+                reason: McpOauthRequestReason::Initial,
+                www_authenticate_params: None,
+                resource_metadata: None,
+                static_client_config: None,
+            },
+            false,
+            Some("channels:read users:read".to_owned()),
+        )
+        .await;
+    assert_eq!(
+        serde_json::to_value(response.into_wire_for_request(false)).unwrap(),
+        serde_json::json!({"kind":"token","accessToken":"host-token"})
+    );
 }

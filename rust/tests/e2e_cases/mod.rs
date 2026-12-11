@@ -3,6 +3,7 @@
 pub(super) use super::support;
 
 mod abort;
+mod account_auth_changed;
 mod ask_user;
 mod auto_tier;
 mod byok_bearer_token_provider;

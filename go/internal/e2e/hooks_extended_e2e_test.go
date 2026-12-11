@@ -64,7 +64,7 @@ func TestSessionLifecycleModeE2E(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Failed to open the per-turn session: %v", err)
 			}
-			if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say bye"}); err != nil {
+			if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say bye"}); err != nil {
 				t.Fatalf("Failed to complete the turn: %v", err)
 			}
 			select {
@@ -121,7 +121,7 @@ func TestHooksExtendedE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say something else"})
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say something else"})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -166,7 +166,7 @@ func TestHooksExtendedE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Answer the request above."})
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Answer the request above."})
 		if err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
@@ -218,7 +218,7 @@ func TestHooksExtendedE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say hi"}); err != nil {
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say hi"}); err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
@@ -266,7 +266,7 @@ func TestHooksExtendedE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say bye"}); err != nil {
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say bye"}); err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 		if err := session.Disconnect(); err != nil {
@@ -317,7 +317,7 @@ func TestHooksExtendedE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Reply with exactly: AGENT_STOP_INITIAL",
 		})
 		if err != nil {
@@ -380,7 +380,7 @@ func TestHooksExtendedE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Call echo_value with value 'original', then reply with the result.",
 		})
 		if err != nil {
@@ -440,7 +440,7 @@ func TestHooksExtendedE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Call the view tool to read the current directory, then reply done.",
 		})
 		if err != nil {
@@ -502,7 +502,7 @@ func TestHooksExtendedE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 
-		response, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		response, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Call the view tool with path 'missing.txt'. If it fails, use the hook guidance to answer.",
 		})
 		if err != nil {

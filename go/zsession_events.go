@@ -32,6 +32,7 @@ type (
 	AssistantReasoningData                                         = rpc.AssistantReasoningData
 	AssistantReasoningDeltaData                                    = rpc.AssistantReasoningDeltaData
 	AssistantServerToolProgressData                                = rpc.AssistantServerToolProgressData
+	AssistantServiceTierWaitData                                   = rpc.AssistantServiceTierWaitData
 	AssistantStreamingDeltaData                                    = rpc.AssistantStreamingDeltaData
 	AssistantToolCallDeltaData                                     = rpc.AssistantToolCallDeltaData
 	AssistantTurnEndData                                           = rpc.AssistantTurnEndData
@@ -237,6 +238,12 @@ type (
 	ModelDeselectedReason                                          = rpc.ModelDeselectedReason
 	ModelProviderKind                                              = rpc.ModelProviderKind
 	ModelProviderRef                                               = rpc.ModelProviderRef
+	NextActionPredictionChangedData                                = rpc.NextActionPredictionChangedData
+	NextActionSuggestion                                           = rpc.NextActionSuggestion
+	NextActionSuggestionAnswerField                                = rpc.NextActionSuggestionAnswerField
+	NextActionSuggestionAnswers                                    = rpc.NextActionSuggestionAnswers
+	NextActionSuggestionContinues                                  = rpc.NextActionSuggestionContinues
+	NextActionSuggestionKind                                       = rpc.NextActionSuggestionKind
 	OmittedBinaryOmittedReason                                     = rpc.OmittedBinaryOmittedReason
 	OmittedBinaryResult                                            = rpc.OmittedBinaryResult
 	OmittedBinaryType                                              = rpc.OmittedBinaryType
@@ -326,6 +333,7 @@ type (
 	PersistedBinaryResultType                                      = rpc.PersistedBinaryResultType
 	PlanChangedOperation                                           = rpc.PlanChangedOperation
 	PolicyHelperCapabilities                                       = rpc.PolicyHelperCapabilities
+	PolicyHelperDiagnostic                                         = rpc.PolicyHelperDiagnostic
 	PolicyHelperFailure                                            = rpc.PolicyHelperFailure
 	PolicyHelperFailureDetail                                      = rpc.PolicyHelperFailureDetail
 	PolicyHelperHelpLink                                           = rpc.PolicyHelperHelpLink
@@ -365,6 +373,8 @@ type (
 	SensitivityLabel                                               = rpc.SensitivityLabel
 	SensitivityLabelFailure                                        = rpc.SensitivityLabelFailure
 	SensitivityLabelOutcome                                        = rpc.SensitivityLabelOutcome
+	ServiceTier                                                    = rpc.ServiceTier
+	ServiceTierOptions                                             = rpc.ServiceTierOptions
 	SessionAutoModeResolvedData                                    = rpc.SessionAutoModeResolvedData
 	SessionAutopilotObjectiveChangedData                           = rpc.SessionAutopilotObjectiveChangedData
 	SessionAutopilotStoppedData                                    = rpc.SessionAutopilotStoppedData
@@ -431,6 +441,7 @@ type (
 	SessionScheduleCreatedData                                     = rpc.SessionScheduleCreatedData
 	SessionScheduleRearmedData                                     = rpc.SessionScheduleRearmedData
 	SessionSensitivityLabelObservationData                         = rpc.SessionSensitivityLabelObservationData
+	SessionServiceTierChangedData                                  = rpc.SessionServiceTierChangedData
 	SessionSessionLimitsChangedData                                = rpc.SessionSessionLimitsChangedData
 	SessionShutdownData                                            = rpc.SessionShutdownData
 	SessionSkillsLoadedData                                        = rpc.SessionSkillsLoadedData
@@ -460,6 +471,7 @@ type (
 	SkillInvokedTrigger                                            = rpc.SkillInvokedTrigger
 	SkillsLoadedSkill                                              = rpc.SkillsLoadedSkill
 	SkillSource                                                    = rpc.SkillSource
+	SkillsTruncation                                               = rpc.SkillsTruncation
 	SubagentCompletedData                                          = rpc.SubagentCompletedData
 	SubagentConfiguredData                                         = rpc.SubagentConfiguredData
 	SubagentDeselectedData                                         = rpc.SubagentDeselectedData
@@ -868,6 +880,8 @@ const (
 	ModelDeselectedReasonProviderWithdrawn                               = rpc.ModelDeselectedReasonProviderWithdrawn
 	ModelProviderKindCopilot                                             = rpc.ModelProviderKindCopilot
 	ModelProviderKindLoki                                                = rpc.ModelProviderKindLoki
+	NextActionSuggestionKindReply                                        = rpc.NextActionSuggestionKindReply
+	NextActionSuggestionKindSteer                                        = rpc.NextActionSuggestionKindSteer
 	OmittedBinaryOmittedReasonAssetUnavailable                           = rpc.OmittedBinaryOmittedReasonAssetUnavailable
 	OmittedBinaryOmittedReasonTooLarge                                   = rpc.OmittedBinaryOmittedReasonTooLarge
 	OmittedBinaryOmittedReasonUnsupportedFormat                          = rpc.OmittedBinaryOmittedReasonUnsupportedFormat
@@ -1072,6 +1086,7 @@ const (
 	SessionEventTypeAssistantReasoning                                   = rpc.SessionEventTypeAssistantReasoning
 	SessionEventTypeAssistantReasoningDelta                              = rpc.SessionEventTypeAssistantReasoningDelta
 	SessionEventTypeAssistantServerToolProgress                          = rpc.SessionEventTypeAssistantServerToolProgress
+	SessionEventTypeAssistantServiceTierWait                             = rpc.SessionEventTypeAssistantServiceTierWait
 	SessionEventTypeAssistantStreamingDelta                              = rpc.SessionEventTypeAssistantStreamingDelta
 	SessionEventTypeAssistantToolCallDelta                               = rpc.SessionEventTypeAssistantToolCallDelta
 	SessionEventTypeAssistantTurnEnd                                     = rpc.SessionEventTypeAssistantTurnEnd
@@ -1116,6 +1131,7 @@ const (
 	SessionEventTypeModelCallFinalResult                                 = rpc.SessionEventTypeModelCallFinalResult
 	SessionEventTypeModelCallFinished                                    = rpc.SessionEventTypeModelCallFinished
 	SessionEventTypeModelCallStart                                       = rpc.SessionEventTypeModelCallStart
+	SessionEventTypeNextActionPredictionChanged                          = rpc.SessionEventTypeNextActionPredictionChanged
 	SessionEventTypePendingMessagesModified                              = rpc.SessionEventTypePendingMessagesModified
 	SessionEventTypePermissionAssentDetected                             = rpc.SessionEventTypePermissionAssentDetected
 	SessionEventTypePermissionCarriedForward                             = rpc.SessionEventTypePermissionCarriedForward
@@ -1188,6 +1204,7 @@ const (
 	SessionEventTypeSessionScheduleCreated                               = rpc.SessionEventTypeSessionScheduleCreated
 	SessionEventTypeSessionScheduleRearmed                               = rpc.SessionEventTypeSessionScheduleRearmed
 	SessionEventTypeSessionSensitivityLabelObservation                   = rpc.SessionEventTypeSessionSensitivityLabelObservation
+	SessionEventTypeSessionServiceTierChanged                            = rpc.SessionEventTypeSessionServiceTierChanged
 	SessionEventTypeSessionSessionLimitsChanged                          = rpc.SessionEventTypeSessionSessionLimitsChanged
 	SessionEventTypeSessionShutdown                                      = rpc.SessionEventTypeSessionShutdown
 	SessionEventTypeSessionSkillsLoaded                                  = rpc.SessionEventTypeSessionSkillsLoaded

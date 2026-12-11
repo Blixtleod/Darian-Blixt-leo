@@ -26,16 +26,19 @@ import type {
     Model,
     ProtocolExternalToolDefinition,
     WorkflowAgentOptions as WireWorkflowAgentOptions,
+    WorkflowAgentResult as WireWorkflowAgentResult,
     WorkflowLogLine,
     WorkflowRunResult as WireWorkflowRunResult,
+    ModelSetServiceTierResult,
     ModelSwitchAutoTierResult,
+    ModelSwitchToResult,
     PermissionsSetModeResult,
     SendAndWaitResult,
     SessionManagementCreateHostRequest,
     SessionManagementCreateResult,
     SessionManagementPolicy,
 } from "./generated/rpc.js";
-import { type Canvas, CanvasError } from "./canvas.js";
+import { type Canvas, type CanvasCallbackSession, CanvasError } from "./canvas.js";
 import type { OpenCanvasInstance } from "./generated/rpc.js";
 import { getTraceContext } from "./telemetry.js";
 import { rawHistoryResponse } from "./taskAnalyticsJson.js";
@@ -70,7 +73,9 @@ import type {
     ReasoningSummary,
     AutoTier,
     FusionTier,
+    ServiceTierOptions,
     ModelCapabilitiesOverride,
+    ModelSwitchCompactionDecision,
     SectionTransformFn,
     SessionCapabilities,
     CreateSessionOptions,
@@ -100,6 +105,10 @@ import type {
     UserInputResponse,
     MemoryConfiguration,
     StoredMemory,
+    InternalExecArgvExit,
+    InternalExecArgvRequest,
+    InternalExecArgvResult,
+    InternalShellContext,
     HostPolicyPreCheckOptions,
     HostPolicyPreCheckRequest,
     HostPolicyPreCheckResult,
@@ -122,9 +131,14 @@ import {
     type WorkflowStepOptions,
 } from "./workflow.js";
 
+import { sendCancellableRequest } from "./rpcCancellation.js";
+
 type PrivateWorkflowAgentTransportOptions = WireWorkflowAgentOptions & {
     role?: string;
+    serviceTier?: WorkflowAgentOptions["serviceTier"];
     timeoutSeconds?: number;
+    workingDirectory?: string;
+    sandbox?: WorkflowAgentOptions["sandbox"];
 };
 
 function isWorkflowResumeErrorCode(value: unknown): value is WorkflowResumeErrorCode {
@@ -142,11 +156,9 @@ function isWorkflowResumeErrorCode(value: unknown): value is WorkflowResumeError
     );
 }
 
-function copyDefinedWorkflowAgentOption<TKey extends Exclude<keyof WorkflowAgentOptions, "agent">>(
-    source: WorkflowAgentOptions,
-    target: PrivateWorkflowAgentTransportOptions,
-    key: TKey
-): void {
+function copyDefinedWorkflowAgentOption<
+    TKey extends Exclude<keyof WorkflowAgentOptions, "agent" | "signal">,
+>(source: WorkflowAgentOptions, target: PrivateWorkflowAgentTransportOptions, key: TKey): void {
     const value = source[key];
     if (value !== undefined) {
         target[key] = value as PrivateWorkflowAgentTransportOptions[TKey];
@@ -189,6 +201,7 @@ function toToolDefinition(tool: Tool): ProtocolExternalToolDefinition {
         isTerminal: tool.isTerminal,
         idempotent: tool.idempotent,
         namespace: tool.namespace,
+        targetBinding: tool.targetBinding,
     };
 }
 
@@ -199,60 +212,43 @@ type WorkflowExecutionContext = {
 
 const workflowExecutionStore = new AsyncLocalStorage<WorkflowExecutionContext>();
 
-/** @internal */
-export type AutoImproveEvaluatorExit =
-    | { readonly kind: "exited"; readonly code: number }
-    | { readonly kind: "failedToStart"; readonly message: string }
-    | { readonly kind: "timedOut" }
-    | { readonly kind: "cancelled" }
-    | { readonly kind: "outputLimit" };
+const EXTENSION_EXEC_ARGV_TOKEN_ENV = "COPILOT_EXTENSION_EXEC_ARGV_TOKEN";
 
-/** @internal */
-export interface AutoImproveEvaluatorRequest {
-    readonly runRoot: string;
-    readonly executable: string;
-    readonly args: readonly string[];
-    readonly cwd: string;
-    readonly writableRoots: readonly string[];
-    readonly timeoutMs: number;
-    readonly maxStdoutBytes: number;
-    readonly maxStderrBytes: number;
-    readonly signal: AbortSignal;
-}
-
-/** @internal */
-export interface AutoImproveEvaluatorResult {
-    readonly exit: AutoImproveEvaluatorExit;
-    readonly stdout: Uint8Array;
-    readonly stderr: string;
-}
-
-type AutoImproveEvaluatorWireResult = {
-    readonly exit: AutoImproveEvaluatorExit;
+type InternalExecArgvWireResult = {
+    readonly exit: InternalExecArgvExit;
     readonly stdoutBase64: string;
     readonly stderr: string;
 };
 
-const AUTOIMPROVE_EXECUTION_TOKEN_ENV = "COPILOT_AUTOIMPROVE_EXECUTION_TOKEN";
+function protectInternalShell<T extends { readonly shell: InternalShellContext }>(context: T): T {
+    // Internal authority must not change the public context's enumerable shape.
+    Object.defineProperty(context, "shell", {
+        value: context.shell,
+        enumerable: false,
+        configurable: false,
+        writable: false,
+    });
+    return context;
+}
 
-function decodeAutoImproveEvaluatorStdout(value: unknown): Uint8Array {
+function decodeExecArgvStdout(value: unknown): Uint8Array {
     if (
         typeof value !== "string" ||
         value.length % 4 !== 0 ||
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
     ) {
-        throw new Error("The AutoImprove evaluator returned malformed base64 stdout");
+        throw new Error("context.shell.execArgv returned malformed base64 stdout");
     }
     const decoded = Buffer.from(value, "base64");
     if (decoded.toString("base64") !== value) {
-        throw new Error("The AutoImprove evaluator returned non-canonical base64 stdout");
+        throw new Error("context.shell.execArgv returned non-canonical base64 stdout");
     }
     return new Uint8Array(decoded);
 }
 
-function validateAutoImproveEvaluatorExit(value: unknown): AutoImproveEvaluatorExit {
+function validateExecArgvExit(value: unknown): InternalExecArgvExit {
     if (!value || typeof value !== "object") {
-        throw new Error("The AutoImprove evaluator returned a malformed exit outcome");
+        throw new Error("context.shell.execArgv returned a malformed exit outcome");
     }
     const exit = value as {
         readonly kind?: unknown;
@@ -275,7 +271,7 @@ function validateAutoImproveEvaluatorExit(value: unknown): AutoImproveEvaluatorE
         case "outputLimit":
             return { kind: exit.kind };
     }
-    throw new Error("The AutoImprove evaluator returned a malformed exit outcome");
+    throw new Error("context.shell.execArgv returned a malformed exit outcome");
 }
 
 function throwIfWorkflowExecutionIsActive(): void {
@@ -545,6 +541,12 @@ function throwIfWorkflowAborted(signal: AbortSignal): void {
     }
 }
 
+class WorkflowAgentAbortError extends DOMException {
+    constructor(readonly reason: unknown) {
+        super("Workflow agent invocation was cancelled", "AbortError");
+    }
+}
+
 /**
  * Whether an error represents workflow run cancellation (an `AbortError`-shaped
  * rejection from {@link awaitWorkflowOperation}). Cancellation must bubble out of
@@ -552,6 +554,7 @@ function throwIfWorkflowAborted(signal: AbortSignal): void {
  */
 function isWorkflowAbortError(error: unknown): boolean {
     return (
+        !(error instanceof WorkflowAgentAbortError) &&
         typeof error === "object" &&
         error !== null &&
         "name" in error &&
@@ -916,19 +919,23 @@ export class CopilotSession {
         return this._internalRpc;
     }
 
-    /**
-     * Runs one AutoImprove evaluator through the runtime-owned private execution route.
-     * @internal
-     */
-    async _executeAutoImproveEvaluator(
-        request: AutoImproveEvaluatorRequest
-    ): Promise<AutoImproveEvaluatorResult> {
-        const hostCapability = process.env[AUTOIMPROVE_EXECUTION_TOKEN_ENV];
+    /** @internal */
+    private get contextShell(): InternalShellContext {
+        return Object.freeze({
+            execArgv: (request: InternalExecArgvRequest) => this.executeContextExecArgv(request),
+        });
+    }
+
+    /** @internal */
+    private async executeContextExecArgv(
+        request: InternalExecArgvRequest
+    ): Promise<InternalExecArgvResult> {
+        const hostCapability = process.env[EXTENSION_EXEC_ARGV_TOKEN_ENV];
         if (!hostCapability || !/^[0-9a-f]{32}$/.test(hostCapability)) {
-            throw new Error("AutoImprove evaluator execution is not authorized by this host");
+            throw new Error("context.shell.execArgv is not authorized by this host");
         }
         if (!(request.signal instanceof AbortSignal)) {
-            throw new TypeError("AutoImprove evaluator execution requires an AbortSignal");
+            throw new TypeError("context.shell.execArgv requires an AbortSignal");
         }
 
         const cancellation = new CancellationTokenSource();
@@ -938,34 +945,35 @@ export class CopilotSession {
             cancellation.cancel();
         }
         try {
-            const wire = await this.connection.sendRequest<AutoImproveEvaluatorWireResult>(
-                "session.autoImprove.executeEvaluator",
+            const wire = await this.connection.sendRequest<InternalExecArgvWireResult>(
+                "session.shell.execArgv",
                 {
                     sessionId: this.sessionId,
                     hostCapability,
-                    runRoot: request.runRoot,
                     executable: request.executable,
                     args: [...request.args],
                     cwd: request.cwd,
-                    writableRoots: [...request.writableRoots],
-                    timeoutMs: request.timeoutMs,
-                    maxStdoutBytes: request.maxStdoutBytes,
-                    maxStderrBytes: request.maxStderrBytes,
+                    readonlyPaths: [...request.readonlyPaths],
+                    limits: {
+                        timeoutMs: request.limits.timeoutMs,
+                        stdoutBytes: request.limits.stdoutBytes,
+                        stderrBytes: request.limits.stderrBytes,
+                    },
                 },
                 cancellation.token
             );
-            const stdout = decodeAutoImproveEvaluatorStdout(wire?.stdoutBase64);
+            const stdout = decodeExecArgvStdout(wire?.stdoutBase64);
             if (
-                stdout.byteLength > request.maxStdoutBytes ||
+                stdout.byteLength > request.limits.stdoutBytes ||
                 typeof wire?.stderr !== "string" ||
-                Buffer.byteLength(wire.stderr) > request.maxStderrBytes
+                Buffer.byteLength(wire.stderr) > request.limits.stderrBytes
             ) {
                 throw new Error(
-                    "The AutoImprove evaluator returned output beyond the requested bounds"
+                    "context.shell.execArgv returned output beyond the requested bounds"
                 );
             }
             return {
-                exit: validateAutoImproveEvaluatorExit(wire.exit),
+                exit: validateExecArgvExit(wire.exit),
                 stdout,
                 stderr: wire.stderr,
             };
@@ -2085,12 +2093,9 @@ export class CopilotSession {
                 } catch (rpcError) {
                     const retryable = !claimed && attempt === 0 && !this.disconnected;
                     if (!retryable) {
-                        if (
-                            !(
-                                rpcError instanceof ConnectionError ||
-                                rpcError instanceof ResponseError
-                            )
-                        ) {
+                        if (!(
+                            rpcError instanceof ConnectionError || rpcError instanceof ResponseError
+                        )) {
                             throw rpcError;
                         }
                         return;
@@ -2252,7 +2257,15 @@ export class CopilotSession {
         }
 
         try {
-            await handler({ sessionId: this.sessionId, command, commandName, args });
+            await handler(
+                protectInternalShell({
+                    sessionId: this.sessionId,
+                    command,
+                    commandName,
+                    args,
+                    shell: this.contextShell,
+                })
+            );
             if (this.disconnected) {
                 return;
             }
@@ -2328,8 +2341,50 @@ export class CopilotSession {
         return this.toolHandlers.get(name);
     }
 
+    private createCanvasCallbackSession(
+        workingDirectory: string | undefined
+    ): CanvasCallbackSession {
+        const session = this;
+        const toJSON = () => (workingDirectory !== undefined ? { workingDirectory } : {});
+        // Fresh ordinary view object per callback inheriting from a forwarding
+        // Proxy (over CopilotSession's prototype for `instanceof`) with only the
+        // legacy `workingDirectory` own property, so spread (`{ ...ctx.session }`),
+        // `Object.assign`, `Object.keys`, `JSON.stringify`, `structuredClone`, and
+        // worker `postMessage` never expose live CopilotSession internals or throw
+        // DataCloneError, and mutations on one callback's view cannot affect others.
+        const sessionProto = new Proxy(
+            Object.create(Object.getPrototypeOf(session)) as Record<PropertyKey, unknown>,
+            {
+                get(_target, prop) {
+                    if (prop === "workingDirectory") return workingDirectory;
+                    if (prop === "toJSON") return toJSON;
+                    const value = Reflect.get(session, prop, session);
+                    if (
+                        typeof value !== "function" ||
+                        prop === "constructor" ||
+                        (Object.hasOwn(Object.prototype, prop) &&
+                            value === Object.prototype[prop as keyof typeof Object.prototype])
+                    ) {
+                        return value;
+                    }
+                    return value.bind(session);
+                },
+                has(_target, prop) {
+                    if (prop === "workingDirectory") return false;
+                    if (prop === "toJSON") return true;
+                    return Reflect.has(session, prop);
+                },
+            }
+        );
+        const view = Object.create(sessionProto) as Record<PropertyKey, unknown>;
+        if (workingDirectory !== undefined) {
+            view.workingDirectory = workingDirectory;
+        }
+        return view as unknown as CanvasCallbackSession;
+    }
+
     /**
-     * Registers canvas declarations and handlers for this session.
+     * Registers canvas handlers for this session.
      *
      * @param canvases - Canvases created via `createCanvas`, or undefined to clear all canvases
      * @internal Called by the SDK when creating/resuming a session with `canvases`.
@@ -2346,12 +2401,33 @@ export class CopilotSession {
         }
 
         const self = this;
+        const toCanvasContext = <T extends { session?: { workingDirectory?: string } }>(
+            params: T
+        ): Omit<T, "session"> & {
+            readonly workingDirectory?: string;
+            readonly session: CanvasCallbackSession;
+        } => {
+            const { session: wireSession, ...rest } = params;
+            const workingDirectory = wireSession?.workingDirectory;
+            const ctx =
+                workingDirectory !== undefined ? { ...rest, workingDirectory } : { ...rest };
+            return Object.defineProperty(ctx, "session", {
+                value: self.createCanvasCallbackSession(workingDirectory),
+                enumerable: wireSession != null,
+                configurable: false,
+                writable: false,
+            }) as Omit<T, "session"> & {
+                readonly workingDirectory?: string;
+                readonly session: CanvasCallbackSession;
+            };
+        };
+
         this.clientSessionApis.canvas = {
             async open(params) {
                 const canvas = self.canvases.get(params.canvasId);
                 if (!canvas) throw new Error(`No canvas registered with id "${params.canvasId}"`);
                 try {
-                    return (await canvas.open(params)) ?? {};
+                    return (await canvas.open(toCanvasContext(params))) ?? {};
                 } catch (error) {
                     throw toCanvasRpcError(error);
                 }
@@ -2361,7 +2437,7 @@ export class CopilotSession {
                 if (!canvas) throw new Error(`No canvas registered with id "${params.canvasId}"`);
                 try {
                     if (canvas.onClose) {
-                        await canvas.onClose(params);
+                        await canvas.onClose(toCanvasContext(params));
                     }
                 } catch (error) {
                     throw toCanvasRpcError(error);
@@ -2378,7 +2454,7 @@ export class CopilotSession {
                     );
                 }
                 try {
-                    return (await handler(params)) as CanvasActionInvokeResult;
+                    return (await handler(toCanvasContext(params))) as CanvasActionInvokeResult;
                 } catch (error) {
                     throw toCanvasRpcError(error);
                 }
@@ -2439,12 +2515,13 @@ export class CopilotSession {
                     });
                 });
                 try {
-                    const context: WorkflowContext = {
+                    const context: WorkflowContext = protectInternalShell({
                         runId: params.runId,
                         agents: definition.agents,
                         args: params.args,
                         session: self,
                         signal: controller.signal,
+                        shell: self.contextShell,
                         phase: (title: string) => {
                             throwIfWorkflowAborted(controller.signal);
                             progress.enqueue("phase", title);
@@ -2455,6 +2532,10 @@ export class CopilotSession {
                         },
                         agent: async (prompt, options = {}) => {
                             await progress.flush();
+                            throwIfWorkflowAborted(controller.signal);
+                            if (options.signal?.aborted) {
+                                throw new WorkflowAgentAbortError(options.signal.reason);
+                            }
                             const opts: PrivateWorkflowAgentTransportOptions = {};
                             for (const key of WORKFLOW_AGENT_OPTION_KEYS) {
                                 if (key === "agent") {
@@ -2470,17 +2551,36 @@ export class CopilotSession {
                                     copyDefinedWorkflowAgentOption(options, opts, key);
                                 }
                             }
-                            const response = await awaitWorkflowOperation(
-                                () =>
-                                    self.rpc.workflow.agent({
-                                        workflowRunId: params.runId,
-                                        executionToken: params.executionToken,
-                                        prompt,
-                                        opts,
-                                    }),
-                                controller.signal
-                            );
-                            return response.result ?? null;
+                            copyDefinedWorkflowAgentOption(options, opts, "workingDirectory");
+                            copyDefinedWorkflowAgentOption(options, opts, "sandbox");
+                            try {
+                                const response = await awaitWorkflowOperation(
+                                    () =>
+                                        sendCancellableRequest<WireWorkflowAgentResult>(
+                                            self.connection,
+                                            "session.workflow.agent",
+                                            {
+                                                sessionId: self.sessionId,
+                                                workflowRunId: params.runId,
+                                                executionToken: params.executionToken,
+                                                prompt,
+                                                opts,
+                                            },
+                                            options.signal
+                                        ),
+                                    controller.signal
+                                );
+                                return response.result ?? null;
+                            } catch (error) {
+                                if (
+                                    !controller.signal.aborted &&
+                                    error instanceof ResponseError &&
+                                    error.data?.code === "workflow_agent_cancelled"
+                                ) {
+                                    throw new WorkflowAgentAbortError(options.signal?.reason);
+                                }
+                                throw error;
+                            }
                         },
                         step: async (
                             key: string,
@@ -2567,7 +2667,7 @@ export class CopilotSession {
                         workflow: async () => {
                             throw new Error("nested workflows are not supported");
                         },
-                    };
+                    });
                     const execution = { active: true };
                     const result = await workflowExecutionStore.run(execution, async () => {
                         try {
@@ -3433,11 +3533,43 @@ export class CopilotSession {
     }
 
     /**
-     * Change the model for this session.
+     * Change the model for this session without returning the switch outcome.
+     * @throws {ModelSwitchConfirmationRequiredError} The runtime requires a
+     * compaction decision. Use {@link switchModel} to answer it.
+     */
+    async setModel(
+        model: string,
+        options?: Omit<
+            NonNullable<Parameters<CopilotSession["switchModel"]>[1]>,
+            "compactionDecision"
+        >
+    ): Promise<void> {
+        const result = await this.switchModel(model, options);
+        if (result.status === "confirmation_required") {
+            throw new ModelSwitchConfirmationRequiredError(result);
+        }
+    }
+
+    /**
+     * Change the model for this session and return the switch outcome.
      * The new model takes effect for the next message. Conversation history is preserved.
+     *
+     * A switch can need the conversation compacted first, for example when it
+     * no longer fits the new model's context window. The switch is then not
+     * applied: the result reports status `confirmation_required` with a
+     * `confirmation` describing the compaction. Call `switchModel` again with
+     * `compactionDecision: "compact"` to compact and switch, or `"cancel"` to
+     * keep the current model, which reports status `cancelled`. A session
+     * created without `interactiveUser: true` whose earlier conversation is
+     * stored as a native compaction item the new model cannot read does not
+     * get a confirmation: the switch rewrites that item as a text summary,
+     * which takes one extra model request, and is applied.
      *
      * @param model - Model ID to switch to
      * @param options - Optional settings for the new model
+     * @returns The runtime's outcome for the switch: `status` is `applied`,
+     *   `unchanged`, `confirmation_required` or `cancelled`, and `deferred` is
+     *   true when the switch waits for the active turn to end
      *
      * @example
      * ```typescript
@@ -3447,9 +3579,15 @@ export class CopilotSession {
      * // Select Copilot Fusion and its tier in one call, like
      * // `copilot --model fusion --fusion-tier high`.
      * await session.setModel("fusion", { fusionTier: "high" });
+     *
+     * // Answer a compaction confirmation instead of leaving the model unchanged.
+     * const result = await session.switchModel("gpt-5.4-mini");
+     * if (result.status === "confirmation_required") {
+     *     await session.switchModel("gpt-5.4-mini", { compactionDecision: "compact" });
+     * }
      * ```
      */
-    async setModel(
+    async switchModel(
         model: string,
         options?: {
             reasoningEffort?: ReasoningEffort;
@@ -3485,9 +3623,22 @@ export class CopilotSession {
              * change or be removed in a future release.
              */
             fusionTier?: FusionTier;
+            /**
+             * Answer to a compaction confirmation: `"compact"` compacts the
+             * conversation and switches, `"cancel"` keeps the current model and
+             * conversation. When it is omitted, a switch that needs compaction
+             * returns a `confirmation_required` result and changes nothing, except
+             * in a session created without `interactiveUser: true` whose
+             * conversation holds a native compaction item the new model cannot
+             * read: there omission counts as `"compact"`, so the switch rewrites
+             * that item as a text summary, which takes one extra model request,
+             * and is applied. Pass `"cancel"` to leave such a session unchanged
+             * without that request.
+             */
+            compactionDecision?: ModelSwitchCompactionDecision;
         }
-    ): Promise<void> {
-        await this.rpc.model.switchTo({ modelId: model, ...options });
+    ): Promise<ModelSwitchToResult> {
+        return await this.rpc.model.switchTo({ modelId: model, ...options });
     }
 
     /**
@@ -3555,6 +3706,34 @@ export class CopilotSession {
      */
     async setFusionTier(fusionTier: FusionTier): Promise<ModelSwitchAutoTierResult> {
         return await this.rpc.model.switchFusionTier({ fusionTier });
+    }
+
+    /**
+     * Change the service tier preference without changing the selected model
+     * or any other model setting.
+     *
+     * The preference applies from the session's next model request, including
+     * tool continuations and retries in a turn already running. `flex` is used
+     * only while the resolved model lists `"flex"` in
+     * `ModelInfo.supportedServiceTiers`; otherwise requests use the standard
+     * tier and the session emits a `session.warning` with `warningType`
+     * `service_tier_unsupported` when the effective tier changes. Pass
+     * `{ tier: "default" }` to turn flex off.
+     *
+     * @param serviceTier - Service tier preference to record
+     * @returns The preference recorded on the session. This confirms the
+     *   preference, not the tier of any particular request.
+     *
+     * @experimental Part of an experimental service tier surface and may change
+     * or be removed in a future release.
+     *
+     * @example
+     * ```typescript
+     * await session.setServiceTier({ tier: "flex" });
+     * ```
+     */
+    async setServiceTier(serviceTier: ServiceTierOptions): Promise<ModelSetServiceTierResult> {
+        return await this.rpc.model.setServiceTier({ serviceTier });
     }
 
     /**
@@ -3716,4 +3895,12 @@ function assertWorkflowStepResult(value: unknown, key: string): asserts value is
         label: `Workflow step "${key}" result`,
         allowTopLevelUndefined: false,
     });
+}
+
+/** A model switch did not apply because the runtime needs a compaction decision. */
+export class ModelSwitchConfirmationRequiredError extends Error {
+    constructor(public readonly result: ModelSwitchToResult) {
+        super("Model switch requires a compaction decision");
+        this.name = "ModelSwitchConfirmationRequiredError";
+    }
 }

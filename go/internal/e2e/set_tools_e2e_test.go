@@ -42,7 +42,7 @@ func TestSetToolsE2E(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = session.Disconnect() })
 
-		first, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: fruitPrompt})
+		first, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: fruitPrompt})
 		if err != nil {
 			t.Fatalf("first SendAndWait failed: %v", err)
 		}
@@ -55,7 +55,7 @@ func TestSetToolsE2E(t *testing.T) {
 			t.Fatalf("SetTools failed: %v", err)
 		}
 
-		second, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: fruitAndVegetablePrompt})
+		second, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: fruitAndVegetablePrompt})
 		if err != nil {
 			t.Fatalf("second SendAndWait failed: %v", err)
 		}
@@ -86,7 +86,7 @@ func TestSetToolsE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 		sessionID := created.SessionID
-		first, err := created.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: fruitPrompt})
+		first, err := created.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: fruitPrompt})
 		if err != nil {
 			t.Fatalf("first SendAndWait failed: %v", err)
 		}
@@ -106,7 +106,7 @@ func TestSetToolsE2E(t *testing.T) {
 			t.Fatalf("SetTools failed: %v", err)
 		}
 
-		answer, err := resumed.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: vegetablePrompt})
+		answer, err := resumed.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: vegetablePrompt})
 		if err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}
@@ -157,7 +157,7 @@ func TestSetToolsE2E(t *testing.T) {
 			t.Fatal("SetTools succeeded; want runtime rejection")
 		}
 
-		answer, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: fruitPrompt})
+		answer, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: fruitPrompt})
 		if err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}

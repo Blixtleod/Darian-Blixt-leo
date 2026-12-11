@@ -198,7 +198,7 @@ The `--share` option is not available via SDK. Workarounds:
 
 ### Permission control
 
-The SDK uses a **deny-by-default** permission model. All permission requests (file writes, shell commands, URL fetches, etc.) are denied unless your app provides a `permissions.onRequest` handler.
+The SDK uses a **deny-by-default** permission model. Requests that need approval (file writes, shell commands, URL fetches, etc.) are denied with `user-not-available` unless your app, or another client connected to the session, provides a `permissions.onRequest` handler. A handler that returns `{ kind: "no-result" }` leaves the request pending so it can be resolved later with the pending permission RPC.
 
 Instead of `--allow-all-paths` or `--yolo`, use the permission handler:
 

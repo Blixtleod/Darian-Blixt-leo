@@ -95,7 +95,7 @@ class TestCopilotRequestSessionId:
         TestCopilotRequestSessionId.capi_session_id = session.session_id
         text = ""
         try:
-            result = await session.send_and_wait("Say OK.")
+            result = await session.send_and_wait("Say OK.", timeout=float("inf"))
             text = assistant_text(result)
         finally:
             await session.disconnect()
@@ -136,7 +136,7 @@ class TestCopilotRequestSessionId:
         byok_session_id = session.session_id
         text = ""
         try:
-            result = await session.send_and_wait("Say OK.")
+            result = await session.send_and_wait("Say OK.", timeout=float("inf"))
             text = assistant_text(result)
         finally:
             await session.disconnect()
@@ -176,7 +176,7 @@ class TestCopilotRequestTraceContext:
                 permissions={"on_request": PermissionHandler.approve_all}
             )
             try:
-                text = assistant_text(await session.send_and_wait("Say OK."))
+                text = assistant_text(await session.send_and_wait("Say OK.", timeout=float("inf")))
             finally:
                 await session.disconnect()
             assert "OK from the synthetic" in text

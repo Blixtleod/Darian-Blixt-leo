@@ -137,7 +137,7 @@ class TestConnectionToken:
 
         wrong = CopilotClient(
             mode="coding-agent",
-            runtime=RuntimeConnection.for_tcp("localhost", port, connection_token="wrong"),
+            runtime=RuntimeConnection.for_tcp("127.0.0.1", port, connection_token="wrong"),
         )
         try:
             with pytest.raises(Exception, match="AUTHENTICATION_FAILED"):
@@ -156,7 +156,7 @@ class TestConnectionToken:
         assert port is not None
 
         no_token = CopilotClient(
-            mode="coding-agent", runtime=RuntimeConnection.for_tcp("localhost", port)
+            mode="coding-agent", runtime=RuntimeConnection.for_tcp("127.0.0.1", port)
         )
         try:
             with pytest.raises(Exception, match="AUTHENTICATION_FAILED"):

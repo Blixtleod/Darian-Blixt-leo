@@ -120,6 +120,50 @@ const client = new CopilotClient({ mode: "coding-agent" });
 * Development and testing environments
 * Any scenario where a user can sign in interactively
 
+### Managing shared accounts
+
+Use `client.rpc.account.list()` to get one credential-free entry per saved
+account, including saved accounts whose credentials are unavailable. Use
+`client.rpc.account.authProvider.list()` to discover sign-in providers and
+their availability for the client.
+
+Use `client.rpc.account.authenticate.begin()` and `advance()` to sign in and
+save an account. A completed flow returns the saved `Account` without
+selecting it or changing the saved default. To use it in an existing session,
+pass its `accountId` to `session.rpc.account.setActive()`.
+On a fresh start, normal automatic sign-in can still discover saved credentials.
+
+Environment and GitHub CLI credentials are not listed. They can still be
+selected at startup and appear as the session's active account, but cannot
+be selected by source with `session.rpc.account.setActive()`. An environment
+installation token can have an empty `login`, and its opaque `accountId` can
+change when the token rotates. `account.logout()` cannot remove the
+environment credential.
+
+Pass an `accountId` from the shared list to `client.rpc.account.getQuota()` to
+look up quota or to `client.rpc.account.logout()` to remove saved credentials.
+Do not combine `accountId` with another selector or token. A `selectionId` from
+`client.rpc.account.getAllUsers()` still selects a specific credential, even
+when another credential belongs to the same account.
+
+In Go, use `GetQuotaWithOptions` or `LogoutWithOptions` with `AccountID`.
+In Rust, use `get_quota_with_options()` or `logout_with_options()`.
+
+Use `session.rpc.account.getActive()` to read the selected `Account` directly,
+or `null` if none is resolved. It does not discover or apply credentials, and
+the selected account can be session-only and absent from the shared list.
+`session.rpc.gitHubAuth.getStatus()` reports authentication status and includes
+`copilotUser` when that metadata is known. Go, .NET, Java, and Rust expose
+it as JSON to preserve provider-specific values, including extra quota
+categories. In Go, use `GetStatusWithDetails()`; in Rust, use `get_status_details()`.
+
+Use `session.rpc.account.setActive({ accountId })` to select an eligible
+account from the shared list. Use `session.rpc.account.logout()` with no
+arguments to sign out that session without selecting a fallback. Removing a
+saved account through the client re-resolves shared authentication without
+issuing a sign-out to other sessions. Both logout methods return no value;
+call `client.rpc.account.list()` to see which saved accounts remain.
+
 ## GitHub OAuth App
 
 Use an OAuth GitHub App to authenticate users through your application and pass their credentials to the SDK. This enables your application to make Copilot API requests on behalf of users who authorize your app.

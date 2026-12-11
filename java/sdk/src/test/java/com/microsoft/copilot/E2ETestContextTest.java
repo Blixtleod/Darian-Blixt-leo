@@ -64,6 +64,45 @@ class E2ETestContextTest {
             var telemetryResponse = http.send(telemetryRequest, HttpResponse.BodyHandlers.ofString());
             assertEquals(204, telemetryResponse.statusCode());
             assertEquals("", telemetryResponse.body());
+            assertEquals(200,
+                    http.send(HttpRequest.newBuilder(URI.create(ctx.getProxyUrl() + "/scripted-responses")).build(),
+                            HttpResponse.BodyHandlers.ofString()).statusCode(),
+                    "Default fixture must be replay-only");
+            for (var path : List.of("/copilot_internal/team_customizations", "/mcp/readonly")) {
+                var request = HttpRequest.newBuilder(URI.create(ctx.getProxyUrl() + path));
+                if (path.startsWith("/mcp/")) {
+                    request.POST(HttpRequest.BodyPublishers.ofString("{}"));
+                }
+                var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(404, response.statusCode(), path + ": " + response.body());
+                assertTrue(response.body().contains("Not found by test proxy"), response.body());
+            }
+        }
+    }
+
+    @Test
+    @CaptureProxyDiagnostics
+    void emptyReplayStateRejectsModelRequestsAndOrdinaryConfigurationRestoresItsMode(ProxyDiagnostics diagnostics,
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var client = HttpClient.newHttpClient();
+        try (var proxy = new CapiProxy(diagnostics)) {
+            var url = proxy.start();
+            var file = temp.resolve("missing.yaml").toString();
+            proxy.configure(file, temp.toString(), null, true);
+            var capability = HttpRequest.newBuilder(URI.create(url + "/scripted-responses")).build();
+            assertEquals(200, client.send(capability, HttpResponse.BodyHandlers.ofString()).statusCode());
+            proxy.configure(file, temp.toString());
+            assertEquals(409, client.send(capability, HttpResponse.BodyHandlers.ofString()).statusCode());
+            proxy.configure(file, temp.toString(), null, true);
+            var response = client.send(HttpRequest.newBuilder(URI.create(url + "/chat/completions"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                            "{\"model\":\"gpt-4.1\",\"messages\":[{\"role\":\"user\",\"content\":\"UNEXPECTED_FIXTURE_MODEL_REQUEST\"}]}"))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(500, response.statusCode());
+            assertEquals("proxy-error", response.headers().firstValue("x-github-request-id").orElseThrow());
+            var failure = assertThrows(IOException.class, () -> proxy.stop(true));
+            assertTrue(failure.getMessage().contains("No cached response found"), failure.getMessage());
         }
     }
 

@@ -114,6 +114,44 @@ public final class SessionHistoryApi {
     }
 
     /**
+     * Enables rewind file-change tracking for a session with a local state directory. The rewind store loads earlier snapshots from that directory. Idempotent: a session that already tracks file changes is left unchanged. Fails for a session without a local state directory.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<Void> enableFileChangeTracking() {
+        return caller.invoke("session.history.enableFileChangeTracking", java.util.Map.of("sessionId", this.sessionId), Void.class);
+    }
+
+    /**
+     * Stops rewind file-change tracking for the session's current registration. The rewind store finalizes the active turn and flushes it to disk. A later enable for the same registration does nothing. A no-op when the session does not track file changes.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<Void> disableFileChangeTracking() {
+        return caller.invoke("session.history.disableFileChangeTracking", java.util.Map.of("sessionId", this.sessionId), Void.class);
+    }
+
+    /**
+     * Returns the session's chat history in conversation order. Deferred shell output is first written to the given directory or restored inline, and the hydrated history is kept on the session. Runtime-private message fields are removed.
+     * <p>
+     * Note: the {@code sessionId} field in the params record is overridden
+     * by the session-scoped wrapper; any value provided is ignored.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<HistoryGetChatMessagesResult> getChatMessages(SessionHistoryGetChatMessagesParams params) {
+        com.fasterxml.jackson.databind.node.ObjectNode _p = MAPPER.valueToTree(params);
+        _p.put("sessionId", this.sessionId);
+        return caller.invoke("session.history.getChatMessages", _p, HistoryGetChatMessagesResult.class);
+    }
+
+    /**
      * Previews the files that a conversation-and-files rewind would restore.
      * <p>
      * Note: the {@code sessionId} field in the params record is overridden

@@ -6,9 +6,17 @@ use async_trait::async_trait;
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+#[cfg(any(feature = "local-runtime", test))]
+use tokio::sync::oneshot;
 
 use crate::rpc::{SessionHandoffConfirmationRequest, SessionHandoffProgressNotification};
 use crate::{Client, Result};
+
+pub(crate) enum ProgressInput {
+    Update(Value),
+    #[cfg(any(feature = "local-runtime", test))]
+    Barrier(oneshot::Sender<()>),
+}
 
 /// Observes handoff progress and confirms repository mismatches.
 ///
@@ -49,7 +57,7 @@ impl Client {
                 })
             }),
         )?;
-        let (sender, mut updates) = mpsc::unbounded_channel::<Value>();
+        let (sender, mut updates) = mpsc::unbounded_channel::<ProgressInput>();
         self.inner
             .handoff_progress
             .set(sender)
@@ -64,6 +72,16 @@ impl Client {
                         Some(params) => params,
                         None => break,
                     },
+                };
+                #[cfg(not(any(feature = "local-runtime", test)))]
+                let ProgressInput::Update(params) = params;
+                #[cfg(any(feature = "local-runtime", test))]
+                let params = match params {
+                    ProgressInput::Update(params) => params,
+                    ProgressInput::Barrier(completed) => {
+                        let _ = completed.send(());
+                        continue;
+                    }
                 };
                 let update = match serde_json::from_value(params) {
                     Ok(update) => update,
@@ -85,6 +103,27 @@ impl Client {
             }
         });
         Ok(())
+    }
+
+    #[cfg(any(feature = "local-runtime", test))]
+    pub(crate) async fn drain_session_handoff_progress(&self) -> Result<()> {
+        if self.inner.handoff_progress.get().is_none() {
+            return Ok(());
+        }
+        let (completed, drained) = oneshot::channel();
+        self.inner.router.handoff_progress_barrier(completed);
+        let closed = self.inner.rpc.connection_closed_token();
+        tokio::select! {
+            biased;
+            result = drained => result.map_err(|_| crate::Error::with_message(
+                crate::ErrorKind::Protocol(crate::ProtocolErrorKind::RequestCancelled),
+                "The handoff progress dispatcher closed before completion",
+            )),
+            () = closed.cancelled() => Err(crate::Error::with_message(
+                crate::ErrorKind::Protocol(crate::ProtocolErrorKind::RequestCancelled),
+                "The SDK connection closed before handoff progress completed",
+            )),
+        }
     }
 }
 

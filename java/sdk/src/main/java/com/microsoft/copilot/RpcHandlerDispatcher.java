@@ -279,7 +279,10 @@ final class RpcHandlerDispatcher {
                                 () -> toResult.apply(value));
                     }
                 });
-            } catch (Exception error) {
+            } catch (Throwable error) {
+                // An Error the provider throws (an AssertionError, say) is answered too, so the
+                // runtime does not wait out its timeout; only a fatal error is rethrown.
+                CopilotRequestHandler.rethrowFatalError(error);
                 callbackCancellations.remove(requestIdLong, cancellation);
                 sendSkillProviderError(rpc, requestIdLong, failure, sessionId, error);
             }

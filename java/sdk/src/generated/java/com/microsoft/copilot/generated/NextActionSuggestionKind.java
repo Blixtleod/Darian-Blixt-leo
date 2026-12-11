@@ -1,0 +1,39 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *--------------------------------------------------------------------------------------------*/
+
+// AUTO-GENERATED FILE - DO NOT EDIT
+// Generated from: session-events.schema.json
+
+package com.microsoft.copilot.generated;
+
+import com.microsoft.copilot.CopilotExperimental;
+import javax.annotation.processing.Generated;
+
+/**
+ * What a Next Action Prediction suggestion is for.
+ *
+ * @apiNote This type is experimental and may change in a future version.
+ *
+ * @since 1.0.0
+ */
+@CopilotExperimental
+@javax.annotation.processing.Generated("copilot-sdk-codegen")
+public enum NextActionSuggestionKind {
+    /** The {@code reply} variant. */
+    REPLY("reply"),
+    /** The {@code steer} variant. */
+    STEER("steer");
+
+    private final String value;
+    NextActionSuggestionKind(String value) { this.value = value; }
+    @com.fasterxml.jackson.annotation.JsonValue
+    public String getValue() { return value; }
+    @com.fasterxml.jackson.annotation.JsonCreator
+    public static NextActionSuggestionKind fromValue(String value) {
+        for (NextActionSuggestionKind v : values()) {
+            if (v.value.equals(value)) return v;
+        }
+        throw new IllegalArgumentException("Unknown NextActionSuggestionKind value: " + value);
+    }
+}

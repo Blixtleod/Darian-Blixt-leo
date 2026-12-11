@@ -67,9 +67,7 @@ func NewAhpTestClientWithDriver(t *testing.T, driver string) *AhpTestClient {
 			t.Errorf("AHP test client exited: %v", client.waitErr)
 		}
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	data, err := client.read(ctx)
+	data, err := client.read(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

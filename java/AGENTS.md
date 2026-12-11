@@ -30,7 +30,10 @@ duplicating them in these contributor instructions.
 - Use typed event handlers and the existing `ToolDefinition` and
   `ToolInvocation` helpers rather than ad hoc wire payloads. Prefer
   `getArgumentsAs()` for typed tool arguments.
-- Creating and resuming sessions requires a permission handler.
+- Permission handlers are optional when creating and resuming sessions, as in
+  the other SDKs. Without `permissions.onRequest`, the session sends
+  `permissions.request: false` and the runtime denies requests that need
+  approval unless another connected client handles them. Documentation samples still set a handler.
   `PermissionHandler.APPROVE_ALL` is for scenarios that do not exercise
   permission decisions; it cannot bypass managed-settings approval.
 - Handle exceptional future completion and `SessionErrorEvent`. Streaming
@@ -86,6 +89,49 @@ Its snapshot workflow is not required for unrelated
 Java edits. For JDK 17 compatibility testing, run the JDK 25-built artifact on
 JDK 17 without recompiling it, following
 [Development Setup](README.md#development-setup).
+
+### Expected exceptions in tests
+
+By default, opt negative tests into `@CaptureExpectedExceptions`; the annotation alone
+never makes an exception expected. Import `ExpectedExceptionLogs.assertThrows`
+instead of JUnit's version, or preconstruct an injected failure and call
+`ExpectedExceptionLogs.verify(failure, assertions)` after checking its public
+outcome. Keep existing error, cancellation, routing, and cleanup assertions;
+verify suppressed failures separately. Nonthrowable records require `includeRecords=true`
+and `ExpectedExceptionLogs.verifyRecord(originalLogRecord, assertions)`; see `ShellAuthenticationTest`.
+Strict controls: `HandlerFailureReplyTest`, `ExpectedExceptionLogsTest`.
+
+For synthetic RPC rejections, use a fresh `remoteFailure` per fake request and
+verify fallback:
+`MessageSourceTest`.
+Never add tokens to real runtime responses or error-data contract tests.
+For SDK errors, use `verifyInlineDiagnostic` inline or `verifyThreadDiagnostic`
+on a fixture-owned, unshared thread. Await its reply/completion; assert the
+actual failure and outcome. Test success, class, severity, message fragments,
+and elapsed time never authorize suppression.
+Fix incomplete fake replies; await producer exit after its terminal ACK,
+not just its write or callback, as in
+`CopilotRequestHandlerProtocolTest`.
+Preserve unexpected diagnostics and failed child output. Method-only
+`@CaptureScenarioDiagnostics` instead isolates each parameter invocation in its
+own JVM and quiets even unverified SDK exceptions on success. Use it only for
+self-contained exceptional scenarios; retain behavioral and cleanup assertions
+and join owned producers. Journals and raw output remain available; failure or
+abort, including parent invocation teardown failure, replays diagnostics. See its Javadoc
+for lifecycle and isolation limits. This exception does not alter strict capture.
+
+Capture journals remain in `sdk/target/test-exception-logs/`, even on success;
+failed or aborted tests replay their diagnostics.
+Use `ExpectedExceptionLogs.runChild` for child entry points; pass `project.build.directory`.
+Method-only `@CaptureProxyDiagnostics`: pass resolved `ProxyDiagnostics` to `new CapiProxy(diagnostics)`.
+All owned stderr, even unverified output, may be quiet on success; no new JVM. Close proxies before teardown; see Javadoc.
+Other raw child output stays unfiltered.
+Before pushing, run each changed test class and review every `com.microsoft.copilot`
+warning with a stack trace: register deliberately caused exceptions through
+`assertThrows`, `verify`, `verifyRecord`, or the diagnostic helpers above; leave any
+other warning visible and investigate it, never register it just to quiet output.
+After merging `main` into a branch that adds or changes tests, reread this section
+if it changed and repeat this check.
 
 ## Generated sources
 

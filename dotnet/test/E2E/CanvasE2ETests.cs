@@ -6,6 +6,7 @@ using Microsoft.Copilot.Rpc;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -79,6 +80,161 @@ public class CanvasE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         Assert.Empty((await session.Rpc.Canvas.ListOpenAsync()).OpenCanvases);
     }
 
+    [Fact]
+    public async Task Should_Provide_Live_CopilotSession_On_Retained_Canvas_Resume()
+    {
+        var provider = new CanvasProviderIdentity { Id = "dotnet-sdk:e2e-resume", Name = "DotNet Resume E2E" };
+        var definitions = new List<CanvasDeclaration>
+        {
+            new()
+            {
+                Id = "counter",
+                DisplayName = "Counter",
+                Description = "Tracks a counter across resume.",
+                Actions = [new CanvasAction { Name = "inspect", Description = "Inspects the live session." }],
+            },
+        };
+
+        var sessionId = System.Guid.NewGuid().ToString();
+        var startId = System.Guid.NewGuid().ToString();
+        var recordId = System.Guid.NewGuid().ToString();
+        var sessionDir = System.IO.Path.Combine(Ctx.HomeDir, "session-state", sessionId);
+        System.IO.Directory.CreateDirectory(sessionDir);
+        var seededLines = new[]
+        {
+            new JsonObject
+            {
+                ["id"] = startId,
+                ["parentId"] = null,
+                ["timestamp"] = "2024-01-01T00:00:00.000Z",
+                ["type"] = "session.start",
+                ["data"] = new JsonObject
+                {
+                    ["sessionId"] = sessionId,
+                    ["version"] = 1,
+                    ["producer"] = "copilot-agent",
+                    ["copilotVersion"] = "0.0.0",
+                    ["startTime"] = "2024-01-01T00:00:00.000Z",
+                },
+            }.ToJsonString(),
+            new JsonObject
+            {
+                ["id"] = recordId,
+                ["parentId"] = startId,
+                ["timestamp"] = "2024-01-01T00:00:01.000Z",
+                ["type"] = "session.canvas.recorded",
+                ["data"] = new JsonObject
+                {
+                    ["extensionId"] = provider.Id,
+                    ["canvasId"] = "counter",
+                    ["instanceId"] = "retained-dotnet-1",
+                    ["title"] = "Retained",
+                    ["input"] = new JsonObject { ["start"] = 1 },
+                },
+            }.ToJsonString(),
+        };
+        System.IO.File.WriteAllLines(System.IO.Path.Combine(sessionDir, "events.jsonl"), seededLines);
+
+        var handler = new LiveContextCanvasHandler();
+        await using var resumed = await ResumeSessionAsync(sessionId, new ResumeSessionOptions
+        {
+            WorkingDirectory = Ctx.WorkDir,
+            Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll },
+            Canvases = new ResumeSessionCanvasOptions
+            {
+                RequestRenderer = true,
+                Definitions = definitions,
+                Provider = provider,
+                Handler = handler,
+            },
+        });
+
+        await handler.OpenedEvent.Task.WaitAsync(System.TimeSpan.FromSeconds(10));
+
+        var actionResult = await resumed.Rpc.Canvas.Action.InvokeAsync(
+            instanceId: "retained-dotnet-1",
+            actionName: "inspect");
+        Assert.True(actionResult.Result.HasValue);
+        Assert.Equal(sessionId, actionResult.Result.Value.GetProperty("sessionId").GetString());
+        Assert.Equal(Ctx.WorkDir, actionResult.Result.Value.GetProperty("cwd").GetString());
+
+        await resumed.Rpc.Canvas.CloseAsync("retained-dotnet-1");
+
+        Assert.Same(resumed, handler.OpenSession);
+        Assert.Equal(Ctx.WorkDir, handler.OpenWorkingDirectory);
+        Assert.Contains("counter", handler.ListedCanvasIds);
+        Assert.True(handler.ObservedEventCount > 0);
+        Assert.Same(resumed, handler.ActionSession);
+        Assert.Same(resumed, handler.CloseSession);
+    }
+
+    private sealed class LiveContextCanvasHandler : CanvasHandlerBase
+    {
+        private readonly object _gate = new();
+        private System.IDisposable? _subscription;
+
+        public TaskCompletionSource OpenedEvent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CopilotSession? OpenSession { get; private set; }
+        public string? OpenWorkingDirectory { get; private set; }
+        public List<string> ListedCanvasIds { get; } = [];
+        public int ObservedEventCount { get; private set; }
+        public CopilotSession? ActionSession { get; private set; }
+        public CopilotSession? CloseSession { get; private set; }
+
+        public override async Task<CanvasProviderOpenResult> OnOpenAsync(CanvasOpenContext context, CancellationToken cancellationToken = default)
+        {
+            var subscription = context.Session.On<SessionEvent>(evt =>
+            {
+                lock (_gate)
+                {
+                    ObservedEventCount++;
+                }
+                if (evt is SessionCanvasOpenedEvent)
+                {
+                    OpenedEvent.TrySetResult();
+                }
+            });
+            var listed = await context.Session.Rpc.Canvas.ListAsync(cancellationToken);
+            lock (_gate)
+            {
+                _subscription = subscription;
+                OpenSession = context.Session;
+                OpenWorkingDirectory = context.WorkingDirectory;
+                ListedCanvasIds.AddRange(listed.Canvases.Select(c => c.CanvasId));
+            }
+
+            return new CanvasProviderOpenResult
+            {
+                Url = $"https://example.com/counter-resumed/{context.InstanceId}",
+                Title = "Resumed Counter",
+                Status = "ready",
+            };
+        }
+
+        public override Task<object?> OnActionAsync(CanvasActionContext context, CancellationToken cancellationToken = default)
+        {
+            ActionSession = context.Session;
+            return Task.FromResult<object?>(new JsonObject
+            {
+                ["sessionId"] = context.Session.SessionId,
+                ["cwd"] = context.WorkingDirectory,
+            });
+        }
+
+        public override Task OnCloseAsync(CanvasCloseContext context, CancellationToken cancellationToken = default)
+        {
+            System.IDisposable? subscription;
+            lock (_gate)
+            {
+                CloseSession = context.Session;
+                subscription = _subscription;
+                _subscription = null;
+            }
+            subscription?.Dispose();
+            return Task.CompletedTask;
+        }
+    }
+
     private Task<CopilotSession> CreateCanvasSessionAsync(TestCanvasHandler handler)
     {
         return CreateSessionAsync(new CreateSessionOptions
@@ -97,7 +253,7 @@ public class CanvasE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         public List<CanvasProviderCloseRequest> CloseRequests { get; } = [];
         public List<CanvasProviderInvokeActionRequest> ActionRequests { get; } = [];
 
-        public override Task<CanvasProviderOpenResult> OnOpenAsync(CanvasProviderOpenRequest context, CancellationToken cancellationToken)
+        public override Task<CanvasProviderOpenResult> OnOpenAsync(CanvasOpenContext context, CancellationToken cancellationToken)
         {
             OpenRequests.Add(Clone(context));
             return Task.FromResult(new CanvasProviderOpenResult
@@ -108,13 +264,13 @@ public class CanvasE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
             });
         }
 
-        public override Task OnCloseAsync(CanvasProviderCloseRequest context, CancellationToken cancellationToken)
+        public override Task OnCloseAsync(CanvasCloseContext context, CancellationToken cancellationToken)
         {
             CloseRequests.Add(Clone(context));
             return Task.CompletedTask;
         }
 
-        public override Task<object?> OnActionAsync(CanvasProviderInvokeActionRequest context, CancellationToken cancellationToken)
+        public override Task<object?> OnActionAsync(CanvasActionContext context, CancellationToken cancellationToken)
         {
             ActionRequests.Add(Clone(context));
             var openRequest = OpenRequests.LastOrDefault(request => request.InstanceId == context.InstanceId);
@@ -128,7 +284,7 @@ public class CanvasE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
             return Task.FromResult<object?>(document.RootElement.Clone());
         }
 
-        private static CanvasProviderOpenRequest Clone(CanvasProviderOpenRequest request)
+        private static CanvasProviderOpenRequest Clone(CanvasOpenContext request)
             => new()
             {
                 SessionId = request.SessionId,
@@ -139,7 +295,7 @@ public class CanvasE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
                 Host = Clone(request.Host),
             };
 
-        private static CanvasProviderCloseRequest Clone(CanvasProviderCloseRequest request)
+        private static CanvasProviderCloseRequest Clone(CanvasCloseContext request)
             => new()
             {
                 SessionId = request.SessionId,
@@ -149,7 +305,7 @@ public class CanvasE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
                 Host = Clone(request.Host),
             };
 
-        private static CanvasProviderInvokeActionRequest Clone(CanvasProviderInvokeActionRequest request)
+        private static CanvasProviderInvokeActionRequest Clone(CanvasActionContext request)
             => new()
             {
                 SessionId = request.SessionId,

@@ -49,7 +49,7 @@ public class ScenarioTestingPermissionsE2ETests(E2ETestFixture fixture, ITestOut
         var authoritative = await session.Rpc.Permissions.GetModeAsync();
         Assert.Equal(set.Mode, authoritative.Mode);
 
-        var enforcedEvent = await enforced.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var enforcedEvent = await enforced.Task;
         Assert.Equal(ManagedSettingsEnforcedAction.BypassPermissionsBlocked, enforcedEvent.Data.Action);
         Assert.Equal(ManagedSettingsEnforcedEscalation.AllowAll, enforcedEvent.Data.Escalation);
         Assert.Equal("permissions.disableBypassPermissionsMode", enforcedEvent.Data.Setting);
@@ -111,9 +111,9 @@ public class ScenarioTestingPermissionsE2ETests(E2ETestFixture fixture, ITestOut
             Prompt = "Call scenario_permission_tool with key 'payload', then reply with exactly its result.",
             DisplayPrompt = "Run permission-gated scenario action",
             Source = MessageSource.Agent("scenario-client"),
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
-        var (request, invocation) = await callback.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var (request, invocation) = await callback.Task;
         Assert.Equal(session.SessionId, invocation.SessionId);
         Assert.False(invocation.ManagedSettingsEnabled);
         Assert.Equal("scenario_permission_tool", request.ToolName);

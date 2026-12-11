@@ -9,6 +9,7 @@ import com.microsoft.copilot.rpc.CopilotClientOptions;
 import com.microsoft.copilot.rpc.CopilotClientMode;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
 
 import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
@@ -33,6 +34,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.InvalidTypeIdException;
+import com.microsoft.copilot.generated.rpc.AccountGetCurrentAuthResult;
 import com.microsoft.copilot.generated.rpc.AuthIdentityMetadata;
 import com.microsoft.copilot.generated.rpc.AuthInfoType;
 import com.microsoft.copilot.generated.rpc.ConnectorAvailability;
@@ -62,6 +64,7 @@ import com.microsoft.copilot.generated.rpc.SessionModelSwitchToParams;
 import com.microsoft.copilot.generated.rpc.SessionOptionsUpdateParams;
 import com.microsoft.copilot.generated.rpc.SessionPermissionsManagedReviewRequiredParams;
 import com.microsoft.copilot.generated.rpc.SessionRpc;
+import com.microsoft.copilot.generated.rpc.SessionToolsExecuteParams;
 import com.microsoft.copilot.generated.rpc.SessionToolsUpdateSubagentSettingsParams;
 import com.microsoft.copilot.generated.rpc.SessionUpdateAgentOptions;
 import com.microsoft.copilot.generated.rpc.SessionUpdateExecutionOptions;
@@ -87,6 +90,7 @@ import com.microsoft.copilot.rpc.PermissionRequestResult;
  * ID.</li>
  * </ul>
  */
+@CaptureExpectedExceptions
 class RpcWrappersTest {
 
     @Test
@@ -157,12 +161,48 @@ class RpcWrappersTest {
     }
 
     @Test
+    void authChange_keeps_every_quota_snapshot_category() throws Exception {
+        var mapper = JsonRpcClient.getObjectMapper();
+        var params = mapper.readTree("""
+                {
+                  "authInfo": {
+                    "type": "user",
+                    "host": "https://github.com",
+                    "login": "octocat",
+                    "copilotUser": {
+                      "login": "octocat",
+                      "quota_snapshots": {
+                        "chat": { "remaining": 3, "unlimited": false },
+                        "other": { "remaining": 7 }
+                      }
+                    }
+                  }
+                }
+                """);
+
+        var notification = AuthChange.fromParams(params);
+
+        assertEquals(params.get("authInfo"), mapper.valueToTree(notification.authInfo()));
+    }
+
+    @Test
     void serverRpc_account_getAllUsers_returns_typed_list() throws Exception {
         var stub = new StubCaller();
         stub.nextResult = new ObjectMapper().readTree("""
                 [
                   {
-                    "authInfo": { "kind": "oauth" },
+                    "authInfo": {
+                      "type": "env",
+                      "host": "https://github.com",
+                      "login": "octocat",
+                      "envVar": "GH_TOKEN",
+                      "copilotUser": {
+                        "quota_snapshots": {
+                          "chat": { "unlimited": true },
+                          "future_category": { "remaining": 7 }
+                        }
+                      }
+                    },
                     "token": "token-1"
                   }
                 ]
@@ -174,8 +214,38 @@ class RpcWrappersTest {
         assertEquals(1, stub.calls.size());
         assertEquals("account.getAllUsers", stub.calls.get(0).method());
         assertEquals(1, users.size());
-        assertInstanceOf(Map.class, users.get(0).authInfo());
+        var authInfo = assertInstanceOf(Map.class, users.get(0).authInfo());
+        assertEquals("env", authInfo.get("type"));
+        assertEquals("octocat", authInfo.get("login"));
+        assertEquals("GH_TOKEN", authInfo.get("envVar"));
+        var copilotUser = assertInstanceOf(Map.class, authInfo.get("copilotUser"));
+        var quotaSnapshots = assertInstanceOf(Map.class, copilotUser.get("quota_snapshots"));
+        assertEquals(Map.of("remaining", 7), quotaSnapshots.get("future_category"));
         assertEquals("token-1", users.get(0).token());
+    }
+
+    @Test
+    void accountGetCurrentAuthResult_keeps_unnamed_quota_snapshots() throws Exception {
+        var result = new ObjectMapper().readValue("""
+                {
+                  "authInfo": {
+                    "type": "token",
+                    "host": "https://github.com",
+                    "login": "octocat",
+                    "copilotUser": {
+                      "quota_snapshots": {
+                        "future_category": { "remaining": 7 }
+                      }
+                    }
+                  }
+                }
+                """, AccountGetCurrentAuthResult.class);
+
+        var authInfo = assertInstanceOf(Map.class, result.authInfo());
+        assertEquals("token", authInfo.get("type"));
+        var copilotUser = assertInstanceOf(Map.class, authInfo.get("copilotUser"));
+        var quotaSnapshots = assertInstanceOf(Map.class, copilotUser.get("quota_snapshots"));
+        assertEquals(Map.of("remaining", 7), quotaSnapshots.get("future_category"));
     }
 
     @Test
@@ -196,6 +266,22 @@ class RpcWrappersTest {
     }
 
     // ── SessionRpc tests ──────────────────────────────────────────────────────
+
+    @Test
+    @AllowCopilotExperimental
+    void extensionLifecycleCallsKeepSessionScopeWithoutHostOptions() {
+        var stub = new StubCaller();
+        var session = new SessionRpc(stub, "extension-session");
+
+        session.extensions.reconcile().join();
+        session.extensions.reload().join();
+
+        assertEquals(List.of("session.extensions.reconcile", "session.extensions.reload"),
+                stub.calls.stream().map(StubCaller.Call::method).toList());
+        for (var call : stub.calls) {
+            assertEquals(Map.of("sessionId", "extension-session"), call.params());
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
@@ -796,6 +882,30 @@ class RpcWrappersTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\"ok\"",
+            "{\"resultType\":\"failure\",\"textResultForLlm\":\"Tool 'missing' is not available.\",\"error\":\"tool not available\"}"})
+    @AllowCopilotExperimental
+    void copilotSession_tools_execute_returns_the_tool_result(String wireResult) throws Exception {
+        var expected = JsonRpcClient.getObjectMapper().readTree(wireResult);
+        try (var sockets = new SocketPair()) {
+            var stub = sockets.stubServer();
+            var session = new CopilotSession("sess-tools", sockets.client());
+            try {
+                CompletableFuture<?> future = session.getRpc().tools
+                        .execute(SessionToolsExecuteParams.builder().name("missing").arguments(Map.of()).build());
+                var request = stub.readOneMessage();
+                assertEquals("session.tools.execute", request.get("method").asText());
+                assertEquals("sess-tools", request.get("params").get("sessionId").asText());
+                stub.respond(request, expected);
+
+                assertEquals(expected, future.get(3, TimeUnit.SECONDS));
+            } finally {
+                session.forceStopLocally();
+            }
+        }
+    }
+
     @Test
     void copilotSession_compact_invokes_session_history_compact() throws Exception {
         var mapper = JsonRpcClient.getObjectMapper();
@@ -840,10 +950,12 @@ class RpcWrappersTest {
             assertNotSame(before, after, "getRpc() must return a new instance after sessionId changes");
 
             // Confirm the new instance uses the new sessionId
-            after.agent.list();
+            var future = after.agent.list();
             var sent = stub.readOneMessage();
             assertEquals("session.agent.list", sent.get("method").asText());
             assertEquals("new-id", sent.get("params").get("sessionId").asText());
+            stub.respond(sent, JsonRpcClient.getObjectMapper().readTree("{\"agents\":[]}"));
+            future.get(3, TimeUnit.SECONDS);
         }
     }
 

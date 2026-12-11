@@ -3,6 +3,7 @@
 
 use copilot_sdk::Error;
 use copilot_sdk::rpc::{
+    AccountAllUsers, AccountGetCurrentAuthResult, AccountLogoutRequest, AuthInfoType,
     CatalogClientContract, CatalogSearchRequest, ClientRpcCatalog, ClientRpcMcp, ClientRpcSessions,
     McpPlanInstallRequest, McpPlanInstallSource, McpPlanInstallSourceCandidate,
     McpPlanInstallSourceCandidateKind, McpSecretSaveRequest, McpSecretSaveResult,
@@ -125,6 +126,102 @@ fn permission_request_preserves_provider_scope_and_explicit_false() {
         serde_json::to_value(request).unwrap(),
         json!({"required": false, "providerId": "provider"})
     );
+}
+
+#[test]
+fn account_auth_results_decode_credential_free_token_identities() {
+    for (kind, wire_type) in [
+        (AuthInfoType::Token, "token"),
+        (AuthInfoType::Env, "env"),
+        (AuthInfoType::GhCli, "gh-cli"),
+    ] {
+        let identity = json!({"type": wire_type, "host": "https://github.com", "login": "octocat"});
+
+        let current: AccountGetCurrentAuthResult =
+            serde_json::from_value(json!({"authInfo": identity})).unwrap();
+        let current_identity = current.auth_info.as_ref().unwrap();
+        assert_eq!(current_identity.r#type, kind);
+        assert_eq!(current_identity.login.as_deref(), Some("octocat"));
+
+        let users: Vec<AccountAllUsers> =
+            serde_json::from_value(json!([{"authInfo": identity, "selectionId": "selection"}]))
+                .unwrap();
+        assert_eq!(users[0].auth_info.r#type, kind);
+        assert_eq!(users[0].selection_id.as_deref(), Some("selection"));
+    }
+}
+
+#[tokio::test]
+async fn account_logout_accepts_the_current_auth_identity() {
+    async fn read_request(reader: &mut BufReader<tokio::io::DuplexStream>) -> serde_json::Value {
+        let mut header = String::new();
+        reader.read_line(&mut header).await.unwrap();
+        let length: usize = header
+            .trim()
+            .strip_prefix("Content-Length: ")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let mut separator = String::new();
+        reader.read_line(&mut separator).await.unwrap();
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+    async fn respond(
+        writer: &mut tokio::io::DuplexStream,
+        request: &serde_json::Value,
+        result: serde_json::Value,
+    ) {
+        let response =
+            serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": request["id"], "result": result}))
+                .unwrap();
+        writer
+            .write_all(format!("Content-Length: {}\r\n\r\n", response.len()).as_bytes())
+            .await
+            .unwrap();
+        writer.write_all(&response).await.unwrap();
+        writer.flush().await.unwrap();
+    }
+
+    let identity = json!({"type": "token", "host": "https://github.com", "login": "octocat"});
+    let workspace = tempfile::tempdir().unwrap();
+    let (client_write, server_read) = duplex(4096);
+    let (mut server_write, client_read) = duplex(4096);
+    let client = copilot_sdk::Client::from_streams(
+        copilot_sdk::ClientMode::CodingAgent,
+        client_read,
+        client_write,
+        workspace.path().to_path_buf(),
+    )
+    .unwrap();
+    let server_identity = identity.clone();
+    let server = tokio::spawn(async move {
+        let mut reader = BufReader::new(server_read);
+        let current = read_request(&mut reader).await;
+        assert_eq!(current["method"], "account.getCurrentAuth");
+        respond(
+            &mut server_write,
+            &current,
+            json!({"authInfo": server_identity}),
+        )
+        .await;
+        let logout = read_request(&mut reader).await;
+        assert_eq!(logout["method"], "account.logout");
+        assert_eq!(logout["params"], json!({"authInfo": server_identity}));
+        respond(&mut server_write, &logout, json!(null)).await;
+    });
+
+    let account = client.rpc().account();
+    let current = account.get_current_auth().await.unwrap();
+    account
+        .logout(AccountLogoutRequest {
+            auth_info: current.auth_info,
+            selection_id: None,
+        })
+        .await
+        .unwrap();
+    server.await.unwrap();
 }
 
 #[test]

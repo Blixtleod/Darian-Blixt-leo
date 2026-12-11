@@ -37,10 +37,7 @@ fn main() {
                         "required": ["text"]
                     }
                 }],
-                "requestPermission": false,
-                "enableConfigDiscovery": false,
-                "suppressResumeEvent": true,
-                "streaming": true
+                "suppressResumeEvent": true
             }
         }),
     );

@@ -66,7 +66,7 @@ public class ConnectionTokenTests : IClassFixture<ConnectionTokenTestFixture>
     [Fact]
     public async Task Rejects_A_Wrong_Token()
     {
-        var wrongClient = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp("localhost", _fixture.Port, connectionToken: "wrong") });
+        var wrongClient = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp("127.0.0.1", _fixture.Port, connectionToken: "wrong") });
 
         try
         {
@@ -83,7 +83,7 @@ public class ConnectionTokenTests : IClassFixture<ConnectionTokenTestFixture>
     [Fact]
     public async Task Rejects_A_Missing_Token_When_One_Is_Required()
     {
-        var noTokenClient = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp("localhost", _fixture.Port) });
+        var noTokenClient = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent, Runtime = RuntimeConnection.ForTcp("127.0.0.1", _fixture.Port) });
 
         try
         {

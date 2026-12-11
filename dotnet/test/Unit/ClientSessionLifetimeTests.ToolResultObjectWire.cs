@@ -152,11 +152,11 @@ public sealed partial class ClientSessionLifetimeTests
     private sealed class ActionResultCanvasHandler(object? result) : CanvasHandlerBase
     {
         public override Task<CanvasProviderOpenResult> OnOpenAsync(
-            CanvasProviderOpenRequest context, CancellationToken cancellationToken) =>
+            CanvasOpenContext context, CancellationToken cancellationToken) =>
             Task.FromResult(new CanvasProviderOpenResult { Status = "ready" });
 
         public override Task<object?> OnActionAsync(
-            CanvasProviderInvokeActionRequest context, CancellationToken cancellationToken) =>
+            CanvasActionContext context, CancellationToken cancellationToken) =>
             Task.FromResult(result);
     }
 }

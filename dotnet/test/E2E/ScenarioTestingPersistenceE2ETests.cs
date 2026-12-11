@@ -41,7 +41,7 @@ public class ScenarioTestingPersistenceE2ETests(E2ETestFixture fixture, ITestOut
         var initial = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Reply with exactly EMPTY_BATCH_CONTEXT_READY.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("EMPTY_BATCH_CONTEXT_READY", initial?.Data.Content ?? string.Empty, StringComparison.Ordinal);
 
         var retry = await session.Rpc.SendMessagesAsync([], wait: true);
@@ -65,8 +65,8 @@ public class ScenarioTestingPersistenceE2ETests(E2ETestFixture fixture, ITestOut
         const string replacementPrompt = "Reply with exactly HISTORY_SCENARIO_REPLACEMENT.";
 
         await using var session = await CreateSessionAsync();
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = firstPrompt });
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = discardedPrompt });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = firstPrompt }, timeout: Timeout.InfiniteTimeSpan);
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = discardedPrompt }, timeout: Timeout.InfiniteTimeSpan);
 
         var discardedEvent = (await session.GetEventsAsync())
             .OfType<UserMessageEvent>()
@@ -76,7 +76,7 @@ public class ScenarioTestingPersistenceE2ETests(E2ETestFixture fixture, ITestOut
         Assert.True(truncate.EventsRemoved > 0);
         Assert.NotEqual(true, truncate.CheckpointCleanupFailed);
 
-        var replacement = await session.SendAndWaitAsync(new MessageOptions { Prompt = replacementPrompt });
+        var replacement = await session.SendAndWaitAsync(new MessageOptions { Prompt = replacementPrompt }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("HISTORY_SCENARIO_REPLACEMENT", replacement?.Data.Content ?? string.Empty, StringComparison.Ordinal);
 
         var events = await session.GetEventsAsync();

@@ -63,7 +63,7 @@ func TestSystemMessageTransformE2E(t *testing.T) {
 			t.Fatalf("Failed to write test file: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Read the contents of test.txt and tell me what it says",
 		})
 		if err != nil {
@@ -112,7 +112,7 @@ func TestSystemMessageTransformE2E(t *testing.T) {
 			t.Fatalf("Failed to write test file: %v", err)
 		}
 
-		assistantMessage, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		assistantMessage, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Read the contents of hello.txt",
 		})
 		if err != nil {

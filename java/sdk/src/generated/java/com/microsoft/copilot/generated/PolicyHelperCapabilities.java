@@ -24,7 +24,9 @@ public record PolicyHelperCapabilities(
     /** The runtime emits PolicyHelperFailure on shared managed-settings snapshots and applicable structured operation errors. */
     @JsonProperty("structuredFailure") Boolean structuredFailure,
     /** The runtime supports session.managedSettings.recheckPolicyHelper for a fresh scoped helper evaluation. */
-    @JsonProperty("recheck") Boolean recheck
+    @JsonProperty("recheck") Boolean recheck,
+    /** The runtime reports policyHelperDiagnostics on managed-settings events and snapshots. When true, a missing list means the helper reported no diagnostics. */
+    @JsonProperty("diagnostics") Boolean diagnostics
 ) {
 
     /**
@@ -48,6 +50,7 @@ public record PolicyHelperCapabilities(
         private Builder() {}
         private Boolean structuredFailure;
         private Boolean recheck;
+        private Boolean diagnostics;
 
         /**
          * Sets the {@code structuredFailure} property.
@@ -72,6 +75,17 @@ public record PolicyHelperCapabilities(
         }
 
         /**
+         * Sets the {@code diagnostics} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder diagnostics(Boolean value) {
+            this.diagnostics = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -80,7 +94,7 @@ public record PolicyHelperCapabilities(
         public PolicyHelperCapabilities build() {
             if (structuredFailure == null) throw new IllegalStateException("Missing required property: structuredFailure");
             if (recheck == null) throw new IllegalStateException("Missing required property: recheck");
-            return new PolicyHelperCapabilities(structuredFailure, recheck);
+            return new PolicyHelperCapabilities(structuredFailure, recheck, diagnostics);
         }
     }
 }

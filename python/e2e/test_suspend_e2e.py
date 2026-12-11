@@ -21,8 +21,6 @@ from .testharness import E2ETestContext
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
-SUSPEND_TIMEOUT = 60.0
-
 
 def _make_tool(name: str, handler) -> Tool:
     async def wrapped(invocation: ToolInvocation) -> ToolResult:
@@ -83,9 +81,9 @@ class TestSuspend:
             await session.send(
                 "Use suspend_cancel_permission_tool with value 'omega', then reply with the result."
             )
-            await asyncio.wait_for(captured_request, timeout=SUSPEND_TIMEOUT)
+            await captured_request
 
-            await asyncio.wait_for(session.rpc.suspend(), timeout=SUSPEND_TIMEOUT)
+            await session.rpc.suspend()
 
             assert not tool_invoked
         finally:
@@ -123,14 +121,13 @@ class TestSuspend:
             await session.send(
                 "Use suspend_reject_external_tool with value 'sigma', then reply with the result."
             )
-            requested_event, started_value = await asyncio.wait_for(
-                asyncio.gather(external_tool_requested, tool_started),
-                timeout=SUSPEND_TIMEOUT,
+            requested_event, started_value = await asyncio.gather(
+                external_tool_requested, tool_started
             )
             assert requested_event.data.request_id
             assert started_value == "sigma"
 
-            await asyncio.wait_for(session.rpc.suspend(), timeout=SUSPEND_TIMEOUT)
+            await session.rpc.suspend()
         finally:
             unsubscribe()
             if not release_tool.done():

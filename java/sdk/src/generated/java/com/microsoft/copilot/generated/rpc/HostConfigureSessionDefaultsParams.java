@@ -40,6 +40,8 @@ The runtime queues telemetry until host.configureTelemetry supplies those facts.
     @JsonProperty("applicationTelemetry") Boolean applicationTelemetry,
     /** Capabilities that the host provides to its sessions. */
     @JsonProperty("sessionCapabilities") List<String> sessionCapabilities,
+    /** Use the runtime's CLI capability defaults unless sessionCapabilities is explicit. */
+    @JsonProperty("useCliSessionCapabilities") Boolean useCliSessionCapabilities,
     /** Default extension SDK override. An explicit session path takes precedence, even when invalid. */
     @JsonProperty("extensionSdkPath") String extensionSdkPath,
     /** Bundled extension SDK path used when the selected session or host override is absent or invalid. */
@@ -99,6 +101,9 @@ The runtime queues telemetry until host.configureTelemetry supplies those facts.
     /** When true, start one best-effort background PowerShell prompt resolution as this configuration is applied.
 It has no effect off Windows or when a resolution is already reusable or in flight. False or omitted starts nothing. */
     @JsonProperty("powerShellPromptPrewarm") Boolean powerShellPromptPrewarm,
+    /** When true, arm the managed MCP policy gate for interactive sessions as this configuration is applied.
+Interactive sessions then wait for the managed policy before they start MCP servers. False or omitted changes nothing. */
+    @JsonProperty("expectManagedMcpPolicy") Boolean expectManagedMcpPolicy,
     /** Additional secret environment variable names. The runtime strips them from shell, MCP,
 extension and hook environments, and redacts their values. Applied before host startup. */
     @JsonProperty("additionalEnvVarNamesToFilterFromShellsAndMcp") List<String> additionalEnvVarNamesToFilterFromShellsAndMcp,
@@ -131,6 +136,7 @@ extension and hook environments, and redacts their values. Applied before host s
         private String integrationId;
         private Boolean applicationTelemetry;
         private List<String> sessionCapabilities;
+        private Boolean useCliSessionCapabilities;
         private String extensionSdkPath;
         private String bundledExtensionSdkPath;
         private Boolean mcpAppsRequestEnabled;
@@ -141,18 +147,18 @@ extension and hook environments, and redacts their values. Applied before host s
         private Boolean claimSessionOnResume;
         private Boolean rejectResumeOfSessionInUse;
         private Object featureFlags;
-        private boolean $presence14;
-        private Object experimentalFeatureFlags;
         private boolean $presence15;
-        private Object nonExperimentalFeatureFlags;
+        private Object experimentalFeatureFlags;
         private boolean $presence16;
+        private Object nonExperimentalFeatureFlags;
+        private boolean $presence17;
         private SessionFeatureFlagConfiguration featureFlagConfiguration;
         private Boolean contextManagementToolsConfigPreference;
         private Boolean contextManagementToolsSubagentsConfigPreference;
         private RuntimeHostExpAudience expAudience;
         private Boolean connectorsHostOverride;
         private Object managedMcpExpOverride;
-        private boolean $presence22;
+        private boolean $presence23;
         private Boolean managedMcpHostOverride;
         private Boolean connectorsHostConfigPreference;
         private Map<String, String> connectorFlagEnvironment;
@@ -164,6 +170,7 @@ extension and hook environments, and redacts their values. Applied before host s
         private String eventsLogDirectory;
         private Boolean eventsLogIncludesSubagents;
         private Boolean powerShellPromptPrewarm;
+        private Boolean expectManagedMcpPolicy;
         private List<String> additionalEnvVarNamesToFilterFromShellsAndMcp;
 
         /**
@@ -223,6 +230,18 @@ extension and hook environments, and redacts their values. Applied before host s
         @com.microsoft.copilot.CopilotExperimental
         public Builder sessionCapabilities(List<String> value) {
             this.sessionCapabilities = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code useCliSessionCapabilities} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder useCliSessionCapabilities(Boolean value) {
+            this.useCliSessionCapabilities = value;
             return this;
         }
 
@@ -343,7 +362,7 @@ extension and hook environments, and redacts their values. Applied before host s
         @com.microsoft.copilot.CopilotExperimental
         public Builder featureFlags(Object value) {
             this.featureFlags = value;
-            this.$presence14 = true;
+            this.$presence15 = true;
             return this;
         }
 
@@ -356,7 +375,7 @@ extension and hook environments, and redacts their values. Applied before host s
         @com.microsoft.copilot.CopilotExperimental
         public Builder experimentalFeatureFlags(Object value) {
             this.experimentalFeatureFlags = value;
-            this.$presence15 = true;
+            this.$presence16 = true;
             return this;
         }
 
@@ -369,7 +388,7 @@ extension and hook environments, and redacts their values. Applied before host s
         @com.microsoft.copilot.CopilotExperimental
         public Builder nonExperimentalFeatureFlags(Object value) {
             this.nonExperimentalFeatureFlags = value;
-            this.$presence16 = true;
+            this.$presence17 = true;
             return this;
         }
 
@@ -442,7 +461,7 @@ extension and hook environments, and redacts their values. Applied before host s
         @com.microsoft.copilot.CopilotExperimental
         public Builder managedMcpExpOverride(Object value) {
             this.managedMcpExpOverride = value;
-            this.$presence22 = true;
+            this.$presence23 = true;
             return this;
         }
 
@@ -579,6 +598,18 @@ extension and hook environments, and redacts their values. Applied before host s
         }
 
         /**
+         * Sets the {@code expectManagedMcpPolicy} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder expectManagedMcpPolicy(Boolean value) {
+            this.expectManagedMcpPolicy = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code additionalEnvVarNamesToFilterFromShellsAndMcp} property.
          * @param value the property value
          * @return this builder
@@ -598,11 +629,11 @@ extension and hook environments, and redacts their values. Applied before host s
          */
         public HostConfigureSessionDefaultsParams build() {
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
-            if ($presence14 && featureFlags == null) $explicitNulls.add("featureFlags");
-            if ($presence15 && experimentalFeatureFlags == null) $explicitNulls.add("experimentalFeatureFlags");
-            if ($presence16 && nonExperimentalFeatureFlags == null) $explicitNulls.add("nonExperimentalFeatureFlags");
-            if ($presence22 && managedMcpExpOverride == null) $explicitNulls.add("managedMcpExpOverride");
-            return new HostConfigureSessionDefaultsParams(configDirectory, workingDirectory, integrationId, applicationTelemetry, sessionCapabilities, extensionSdkPath, bundledExtensionSdkPath, mcpAppsRequestEnabled, allowAllMcpServerInstructions, requireManagedSettings, sessionLifecycleMode, persistUnnamedSessions, claimSessionOnResume, rejectResumeOfSessionInUse, featureFlags, experimentalFeatureFlags, nonExperimentalFeatureFlags, featureFlagConfiguration, contextManagementToolsConfigPreference, contextManagementToolsSubagentsConfigPreference, expAudience, connectorsHostOverride, managedMcpExpOverride, managedMcpHostOverride, connectorsHostConfigPreference, connectorFlagEnvironment, modelFamily, builtinPlugins, additionalPlugins, additionalMcpServers, builtinSkillsDirectory, eventsLogDirectory, eventsLogIncludesSubagents, powerShellPromptPrewarm, additionalEnvVarNamesToFilterFromShellsAndMcp, $explicitNulls);
+            if ($presence15 && featureFlags == null) $explicitNulls.add("featureFlags");
+            if ($presence16 && experimentalFeatureFlags == null) $explicitNulls.add("experimentalFeatureFlags");
+            if ($presence17 && nonExperimentalFeatureFlags == null) $explicitNulls.add("nonExperimentalFeatureFlags");
+            if ($presence23 && managedMcpExpOverride == null) $explicitNulls.add("managedMcpExpOverride");
+            return new HostConfigureSessionDefaultsParams(configDirectory, workingDirectory, integrationId, applicationTelemetry, sessionCapabilities, useCliSessionCapabilities, extensionSdkPath, bundledExtensionSdkPath, mcpAppsRequestEnabled, allowAllMcpServerInstructions, requireManagedSettings, sessionLifecycleMode, persistUnnamedSessions, claimSessionOnResume, rejectResumeOfSessionInUse, featureFlags, experimentalFeatureFlags, nonExperimentalFeatureFlags, featureFlagConfiguration, contextManagementToolsConfigPreference, contextManagementToolsSubagentsConfigPreference, expAudience, connectorsHostOverride, managedMcpExpOverride, managedMcpHostOverride, connectorsHostConfigPreference, connectorFlagEnvironment, modelFamily, builtinPlugins, additionalPlugins, additionalMcpServers, builtinSkillsDirectory, eventsLogDirectory, eventsLogIncludesSubagents, powerShellPromptPrewarm, expectManagedMcpPolicy, additionalEnvVarNamesToFilterFromShellsAndMcp, $explicitNulls);
         }
     }
 
@@ -628,7 +659,7 @@ extension and hook environments, and redacts their values. Applied before host s
             if (tree.has("experimentalFeatureFlags") && tree.get("experimentalFeatureFlags").isNull()) $explicitNulls.add("experimentalFeatureFlags");
             if (tree.has("nonExperimentalFeatureFlags") && tree.get("nonExperimentalFeatureFlags").isNull()) $explicitNulls.add("nonExperimentalFeatureFlags");
             if (tree.has("managedMcpExpOverride") && tree.get("managedMcpExpOverride").isNull()) $explicitNulls.add("managedMcpExpOverride");
-            return new HostConfigureSessionDefaultsParams(readProperty(context, tree, "configDirectory", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "workingDirectory", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "integrationId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "applicationTelemetry", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "sessionCapabilities", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "extensionSdkPath", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "bundledExtensionSdkPath", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "mcpAppsRequestEnabled", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "allowAllMcpServerInstructions", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "requireManagedSettings", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "sessionLifecycleMode", new com.fasterxml.jackson.core.type.TypeReference<SessionLifecycleMode>() {}), readProperty(context, tree, "persistUnnamedSessions", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "claimSessionOnResume", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "rejectResumeOfSessionInUse", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "featureFlags", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "experimentalFeatureFlags", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "nonExperimentalFeatureFlags", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "featureFlagConfiguration", new com.fasterxml.jackson.core.type.TypeReference<SessionFeatureFlagConfiguration>() {}), readProperty(context, tree, "contextManagementToolsConfigPreference", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "contextManagementToolsSubagentsConfigPreference", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "expAudience", new com.fasterxml.jackson.core.type.TypeReference<RuntimeHostExpAudience>() {}), readProperty(context, tree, "connectorsHostOverride", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "managedMcpExpOverride", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "managedMcpHostOverride", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "connectorsHostConfigPreference", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "connectorFlagEnvironment", new com.fasterxml.jackson.core.type.TypeReference<Map<String, String>>() {}), readProperty(context, tree, "modelFamily", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "builtinPlugins", new com.fasterxml.jackson.core.type.TypeReference<List<?>>() {}), readProperty(context, tree, "additionalPlugins", new com.fasterxml.jackson.core.type.TypeReference<List<?>>() {}), readProperty(context, tree, "additionalMcpServers", new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}), readProperty(context, tree, "builtinSkillsDirectory", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "eventsLogDirectory", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "eventsLogIncludesSubagents", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "powerShellPromptPrewarm", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "additionalEnvVarNamesToFilterFromShellsAndMcp", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), $explicitNulls);
+            return new HostConfigureSessionDefaultsParams(readProperty(context, tree, "configDirectory", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "workingDirectory", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "integrationId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "applicationTelemetry", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "sessionCapabilities", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), readProperty(context, tree, "useCliSessionCapabilities", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "extensionSdkPath", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "bundledExtensionSdkPath", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "mcpAppsRequestEnabled", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "allowAllMcpServerInstructions", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "requireManagedSettings", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "sessionLifecycleMode", new com.fasterxml.jackson.core.type.TypeReference<SessionLifecycleMode>() {}), readProperty(context, tree, "persistUnnamedSessions", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "claimSessionOnResume", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "rejectResumeOfSessionInUse", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "featureFlags", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "experimentalFeatureFlags", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "nonExperimentalFeatureFlags", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "featureFlagConfiguration", new com.fasterxml.jackson.core.type.TypeReference<SessionFeatureFlagConfiguration>() {}), readProperty(context, tree, "contextManagementToolsConfigPreference", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "contextManagementToolsSubagentsConfigPreference", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "expAudience", new com.fasterxml.jackson.core.type.TypeReference<RuntimeHostExpAudience>() {}), readProperty(context, tree, "connectorsHostOverride", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "managedMcpExpOverride", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "managedMcpHostOverride", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "connectorsHostConfigPreference", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "connectorFlagEnvironment", new com.fasterxml.jackson.core.type.TypeReference<Map<String, String>>() {}), readProperty(context, tree, "modelFamily", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "builtinPlugins", new com.fasterxml.jackson.core.type.TypeReference<List<?>>() {}), readProperty(context, tree, "additionalPlugins", new com.fasterxml.jackson.core.type.TypeReference<List<?>>() {}), readProperty(context, tree, "additionalMcpServers", new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}), readProperty(context, tree, "builtinSkillsDirectory", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "eventsLogDirectory", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "eventsLogIncludesSubagents", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "powerShellPromptPrewarm", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "expectManagedMcpPolicy", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "additionalEnvVarNamesToFilterFromShellsAndMcp", new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

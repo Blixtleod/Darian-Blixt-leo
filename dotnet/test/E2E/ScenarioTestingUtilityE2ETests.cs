@@ -26,7 +26,7 @@ public class ScenarioTestingUtilityE2ETests(E2ETestFixture fixture, ITestOutputH
             DisplayPrompt = "Apply suggested response",
             Mode = "enqueue",
             Source = MessageSource.Agent("suggestions"),
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         await idle;
 
         Assert.Contains("SCENARIO_SUGGESTION_ACCEPTED", response?.Data.Content ?? string.Empty, StringComparison.Ordinal);

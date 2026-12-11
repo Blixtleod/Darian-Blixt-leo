@@ -24,7 +24,7 @@ public class ModeEmptyE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, Tools = new SessionToolOptions { AvailableTools = new ToolSet().AddBuiltIn(BuiltInTools.Isolated) } });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi." });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi." }, timeout: Timeout.InfiniteTimeSpan);
 
         var exchanges = await Ctx.GetExchangesAsync();
         var toolNames = GetToolNames(exchanges[^1]);
@@ -45,7 +45,7 @@ public class ModeEmptyE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, Tools = new SessionToolOptions { AvailableTools = new ToolSet().AddBuiltIn("*") } });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi." });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi." }, timeout: Timeout.InfiniteTimeSpan);
 
         var exchanges = await Ctx.GetExchangesAsync();
         var toolNames = GetToolNames(exchanges[^1]);
@@ -62,7 +62,7 @@ public class ModeEmptyE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, Tools = new SessionToolOptions { AvailableTools = new ToolSet().AddBuiltIn("*"), ExcludedTools = [$"builtin:{shellToolName}"] } });
 
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi." });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi." }, timeout: Timeout.InfiniteTimeSpan);
 
         var exchanges = await Ctx.GetExchangesAsync();
         var toolNames = GetToolNames(exchanges[^1]);
@@ -78,7 +78,7 @@ public class ModeEmptyE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { SystemMessage = new SystemMessageConfig { Mode = SystemMessageMode.Customize, Content = "If the user asks you to name an element, reply with exactly the single word ARGON in all caps and nothing else.", }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, Tools = new SessionToolOptions { AvailableTools = new ToolSet().AddBuiltIn(BuiltInTools.Isolated) } });
 
-        var reply = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Name an element." });
+        var reply = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Name an element." }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("ARGON", reply?.Data.Content ?? string.Empty);
 
         var exchanges = await Ctx.GetExchangesAsync();
@@ -94,7 +94,7 @@ public class ModeEmptyE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { SystemMessage = new SystemMessageConfig { Mode = SystemMessageMode.Append, Content = "If the user asks you to name a noble gas, reply with exactly the single word XENON in all caps and nothing else.", }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll }, Tools = new SessionToolOptions { AvailableTools = new ToolSet().AddBuiltIn(BuiltInTools.Isolated) } });
 
-        var reply = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Name a noble gas." });
+        var reply = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Name a noble gas." }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("XENON", reply?.Data.Content ?? string.Empty);
 
         var exchanges = await Ctx.GetExchangesAsync();

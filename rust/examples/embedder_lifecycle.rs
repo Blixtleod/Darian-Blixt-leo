@@ -52,12 +52,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .get_foreground_session_id()
                         .await?
                         .expect("shutdown preparation retains the foreground session");
-                    client
+                    let snapshot = client
                         .call(
-                            "session.metadata.snapshot",
+                            "session.ui.snapshot",
                             Some(json!({"sessionId": foreground})),
                         )
                         .await?;
+                    assert_eq!(snapshot["metadata"]["sessionId"], foreground.as_str());
+                    println!("The SDK read canonical session metadata before shutdown.");
                 }
                 phases
                     .lock()

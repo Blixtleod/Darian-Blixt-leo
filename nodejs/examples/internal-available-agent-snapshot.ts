@@ -15,5 +15,7 @@ export async function inspectAvailableSessionAgents(
     const rpc = createInternalSessionRpc(client["connection"]!, session.sessionId);
     const result = await rpc.agent.getAvailableSnapshot();
     console.log(`${result.agents.length} available custom agents; no discovery requested`);
+    const selected = (result.selectedAgent as { name?: string } | undefined)?.name;
+    console.log(`selected custom agent: ${selected ?? "none"}`);
     return result;
 }

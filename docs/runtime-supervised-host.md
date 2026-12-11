@@ -15,8 +15,8 @@ the runtime commit, not a separate `microsoft/copilot-sdk` commit. Run SDK comma
 from `src/sdk` unless a command names another working directory.
 
 Both runtime and SDK pin SDK protocol version 4. The standard AHP client is
-pinned to `@microsoft/agent-host-protocol@0.9.0`. The host serves AHP 1.0
-and retains AHP 0.9 compatibility; the CLI client still negotiates AHP 0.9.
+pinned to `@microsoft/agent-host-protocol@0.9.0`. The host serves AHP 1.1
+and retains AHP 1.0 and 0.9 compatibility; the CLI client still negotiates AHP 0.9.
 The host prototype `d62d982`
 and SDK sample prototype `8fd2498` were inspected as references, not cherry-picked
 as production implementations. Their application-side TCP relay is not the
@@ -163,6 +163,13 @@ application tools, hooks, or prompts, and return a normal session created on the
 owning SDK client. Rust supplies a request-scoped `Client` for that purpose.
 The host then attaches to the same runtime session through its existing separate
 connection. Tool and hook functions stay in your application.
+
+All six SDKs validate factory preservation of `includedBuiltinSkills`, including
+allowlists applied through `session.options.update` after create or resume. The
+runtime admits this post-create setting before the SDK validates the result.
+Empty and populated allowlists must both be preserved. For a newly created or
+resumed session, omitting a host-selected empty allowlist is accepted only when
+empty mode actually applies its `[]` default; other omissions or changes are rejected.
 
 <details open>
 <summary><strong>TypeScript</strong></summary>

@@ -6,12 +6,14 @@ Much simpler and more reliable than pure asyncio subprocess.
 """
 
 import asyncio
+import contextvars
 import inspect
 import json
 import logging
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -87,6 +89,7 @@ def _propagates_unanswered(error: BaseException) -> bool:
 
 RequestHandler = Callable[[dict], dict | None | Awaitable[dict | None]]
 RawRequestHandler = Callable[[dict], None | Awaitable[None]]
+_NotificationBatch = deque[tuple[Callable[..., None], tuple[Any, ...], contextvars.Context]]
 
 
 class _IncomingRequestCancellation:
@@ -189,6 +192,10 @@ class JsonRpcClient:
         self._process_exit_error: str | None = None
         self._stderr_output: list[str] = []
         self._stderr_lock = threading.Lock()
+        self._notification_lock = threading.Lock()
+        self._notification_batch: _NotificationBatch | None = None
+        # Event-loop-only remainder of a batch interrupted by SystemExit/KeyboardInterrupt.
+        self._interrupted_notifications: _NotificationBatch = deque()
         self.on_close: Callable[[], None] | None = None
 
     def start(self, loop: asyncio.AbstractEventLoop | None = None):
@@ -257,6 +264,7 @@ class JsonRpcClient:
         timeout: float | None = None,
         *,
         on_response_inline: Callable[[Any], None] | None = None,
+        response_future: asyncio.Future[Any] | None = None,
     ) -> Any:
         """
         Send a JSON-RPC request and wait for the response.
@@ -274,6 +282,8 @@ class JsonRpcClient:
                 subsequent notification on the same connection is dispatched.
                 The callback receives the parsed JSON result. If the callback
                 raises, the exception is propagated to the awaiter.
+            response_future: Optional loop-owned future to receive the parsed
+                reply even if the request is still awaiting its write.
 
         Returns:
             The result from the response
@@ -293,7 +303,7 @@ class JsonRpcClient:
         with self._pending_lock:
             if self._process_exit_error is not None:
                 raise ProcessExitedError(self._process_exit_error)
-            future = self._loop.create_future()
+            future = response_future if response_future is not None else self._loop.create_future()
             self.pending_requests[request_id] = future
             if on_response_inline is not None:
                 self._pending_inline_callbacks[request_id] = on_response_inline
@@ -366,15 +376,15 @@ class JsonRpcClient:
                             break
                 cleanup.result()
                 raise
-            if completion_cancellation is not None:
+            if completion_cancellation is not None and (not future.done() or future.cancelled()):
                 completion_cancellation.cancelled.set()
-            if completion_cancellation is not None and completion_cancellation.written.is_set():
-                # A blocked peer must not extend the caller's cancellation.
-                cancellation = asyncio.create_task(
-                    self.notify("$/cancelRequest", {"id": request_id})
-                )
-                self._completion_cancellations.add(cancellation)
-                cancellation.add_done_callback(self._completion_cancellation_finished)
+                if completion_cancellation.written.is_set():
+                    # A blocked peer must not extend the caller's cancellation.
+                    cancellation = asyncio.create_task(
+                        self.notify("$/cancelRequest", {"id": request_id})
+                    )
+                    self._completion_cancellations.add(cancellation)
+                    cancellation.add_done_callback(self._completion_cancellation_finished)
             _log_request_timing(logging.DEBUG, request_start, method, request_id, "canceled")
             raise
         except Exception:
@@ -702,6 +712,14 @@ class JsonRpcClient:
 
     def _handle_message(self, message: dict):
         """Handle an incoming message (response or notification)"""
+        if (
+            "id" in message
+            or message.get("method") == "$/cancelRequest"
+            or message.get("method") in self._inline_notification_methods
+        ):
+            # A batch must not overtake an intervening response, request or inline preparation.
+            with self._notification_lock:
+                self._notification_batch = None
         # Check if it's a response to our request
         if "id" in message:
             with self._pending_lock:
@@ -772,16 +790,67 @@ class JsonRpcClient:
                         return
                     self._loop.call_soon_threadsafe(self._schedule_notification, outcome)
                 else:
-                    self._loop.call_soon_threadsafe(self._dispatch_notification, handler, params)
+                    self._queue_notification(self._dispatch_notification, handler, params)
                 return
             if self.notification_handler and self._loop:
                 # Schedule notification handler on the event loop for thread safety
-                self._loop.call_soon_threadsafe(self.notification_handler, method, params)
+                self._queue_notification(self.notification_handler, method, params)
             return
 
         # Otherwise handle as incoming request (tool.call, etc.)
         if "method" in message and "id" in message:
             self._handle_request(message)
+
+    def _queue_notification(self, callback: Callable[..., None], *args: Any) -> None:
+        assert self._loop is not None
+        with self._notification_lock:
+            # A closed loop discarded any scheduled batch; let scheduling report it.
+            if self._notification_batch is None or self._loop.is_closed():
+                batch: _NotificationBatch = deque()
+                self._loop.call_soon_threadsafe(self._dispatch_notification_batch, batch)
+                self._notification_batch = batch
+            self._notification_batch.append((callback, args, contextvars.copy_context()))
+
+    def _dispatch_notification_batch(self, batch: _NotificationBatch) -> None:
+        assert self._loop is not None
+        with self._notification_lock:
+            # New arrivals get a separate callback, rather than extending a running batch.
+            if self._notification_batch is batch:
+                self._notification_batch = None
+        if self._interrupted_notifications:
+            # Notifications left by an interrupted delivery precede every later batch.
+            self._interrupted_notifications.extend(batch)
+            batch, self._interrupted_notifications = self._interrupted_notifications, deque()
+        while batch:
+            callback, args, context = batch.popleft()
+            try:
+                context.run(callback, *args)
+            except (SystemExit, KeyboardInterrupt):
+                if batch:
+                    # Separate loop callbacks used to survive an interrupt, so keep the rest queued.
+                    self._interrupted_notifications = batch
+                    self._loop.call_soon(self._dispatch_notification_batch, deque())
+                raise
+            except BaseException as exc:
+                context.run(
+                    self._loop.call_exception_handler,
+                    {"message": "Exception in JSON-RPC notification handler", "exception": exc},
+                )
+
+    def _call_soon_after_notifications(self, callback: Callable[..., None], *args: Any) -> None:
+        """Schedule loop work that must not overtake notifications already received."""
+        assert self._loop is not None
+        self._loop.call_soon_threadsafe(self._run_after_notifications, callback, args)
+
+    def _run_after_notifications(
+        self, callback: Callable[..., None], args: tuple[Any, ...]
+    ) -> None:
+        if not self._interrupted_notifications:
+            callback(*args)
+            return
+        # An interrupted batch's retry was queued behind this callback, so deliver it first.
+        self._interrupted_notifications.append((callback, args, contextvars.copy_context()))
+        self._dispatch_notification_batch(deque())
 
     def _handle_request(self, message: dict):
         method = message.get("method", "")
@@ -816,7 +885,7 @@ class JsonRpcClient:
         if not self._loop:
             return
         if method in self._ordered_request_methods:
-            self._loop.call_soon_threadsafe(
+            self._call_soon_after_notifications(
                 self._dispatch_ordered_request, message, handler, cancellation_id
             )
             return

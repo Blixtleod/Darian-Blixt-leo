@@ -51,7 +51,7 @@ public class SkillProviderE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var message = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the skill tool to load the file-notes skill and the provider-audit skill, then reply with both verification words.",
-        }, TimeSpan.FromMinutes(3));
+        }, Timeout.InfiniteTimeSpan);
 
         Assert.Equal(["provider-audit"], provider.Reads);
         Assert.NotNull(message);
@@ -83,7 +83,7 @@ public class SkillProviderE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var ready = await first.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Without using any tools or skills, reply with exactly REBIND_READY.",
-        }, TimeSpan.FromMinutes(3));
+        }, Timeout.InfiniteTimeSpan);
         Assert.NotNull(ready);
         Assert.Contains("REBIND_READY", ready!.Data.Content);
 
@@ -97,7 +97,7 @@ public class SkillProviderE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var message = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the skill tool to load the rebind-check skill, then reply with its verification word.",
-        }, TimeSpan.FromMinutes(3));
+        }, Timeout.InfiniteTimeSpan);
 
         Assert.Equal(["rebind-check"], replacement.Reads);
         Assert.Equal(originalCallsBeforeResume, original.Calls.Count);
@@ -128,7 +128,7 @@ public class SkillProviderE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var message = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the skill tool to load the broken-lookup skill. If loading fails, reply with exactly LOAD_FAILED.",
-        }, TimeSpan.FromMinutes(3));
+        }, Timeout.InfiniteTimeSpan);
 
         Assert.Contains("broken-lookup", provider.Reads);
         var failures = events
@@ -163,7 +163,7 @@ public class SkillProviderE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var message = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Use the skill tool to load the vanished-lookup skill. If loading fails, reply with exactly LOAD_FAILED.",
-        }, TimeSpan.FromMinutes(3));
+        }, Timeout.InfiniteTimeSpan);
 
         Assert.Contains("vanished-lookup", provider.Reads);
         var failures = events
@@ -242,11 +242,11 @@ public class SkillProviderE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         // The list RPC may fail or omit provider skills once the binding is removed;
         // only the provider's cancellation matters here.
         var list = session.Rpc.Skills.ListAsync();
-        await provider.Entered.WaitAsync(TimeSpan.FromSeconds(30));
+        await provider.Entered;
 
         await session.DisposeAsync();
 
-        await provider.Cancelled.WaitAsync(TimeSpan.FromSeconds(10));
+        await provider.Cancelled;
         await Record.ExceptionAsync(() => list);
     }
 

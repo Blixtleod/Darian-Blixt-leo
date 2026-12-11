@@ -36,9 +36,9 @@ public final class SessionErrorEvent extends SessionEvent {
     public record SessionErrorEventData(
         /** Original root user-message ID of the failed request, including failures before user.message is emitted. Absent for session-wide errors or legacy hosts. */
         @JsonProperty("originatingMessageId") String originatingMessageId,
-        /** Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "context_limit", "query") */
+        /** Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "capacity", "context_limit", "query") */
         @JsonProperty("errorType") String errorType,
-        /** Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy. */
+        /** Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. `flex_capacity_unavailable` (`errorType: "capacity"`) means the flex service tier had no capacity within the session's wait budget; the service-tier preference is unchanged. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy. */
         @JsonProperty("errorCode") String errorCode,
         /** Exact error code from the model endpoint's structured error envelope (Copilot API, BYOK, or another provider), preserved verbatim when available; unset otherwise. Unlike errorCode, this is not a runtime or Copilot API classification and does not imply a remediation or retry policy. */
         @JsonProperty("providerErrorCode") String providerErrorCode,
@@ -65,7 +65,9 @@ public final class SessionErrorEvent extends SessionEvent {
         /** Identifier of the agent-loop turn whose model call failed, matching that turn's assistant.turn_start turnId within the request named by originatingMessageId. Absent when the failure happened outside a model turn. */
         @JsonProperty("turnId") String turnId,
         /** Typed DLP block, set only when providerErrorCode is a known DLP code. Classified from the exact code, never from the message or HTTP status. Other provider codes remain in providerErrorCode. */
-        @JsonProperty("dlpBlock") DlpBlockKind dlpBlock
+        @JsonProperty("dlpBlock") DlpBlockKind dlpBlock,
+        /** Seconds the provider suggested waiting before retrying, when it supplied one. Set on `errorCode: "flex_capacity_unavailable"` when the flex service tier had no capacity within the wait budget. */
+        @JsonProperty("retryAfterSeconds") Double retryAfterSeconds
     ) {
 
         /**
@@ -103,6 +105,7 @@ public final class SessionErrorEvent extends SessionEvent {
             private String url;
             private String turnId;
             private DlpBlockKind dlpBlock;
+            private Double retryAfterSeconds;
 
             /**
              * Sets the {@code originatingMessageId} property.
@@ -281,6 +284,17 @@ public final class SessionErrorEvent extends SessionEvent {
             }
 
             /**
+             * Sets the {@code retryAfterSeconds} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder retryAfterSeconds(Double value) {
+                this.retryAfterSeconds = value;
+                return this;
+            }
+
+            /**
              * Builds a record after checking required property presence.
              * @return a new record
              * @throws IllegalStateException if a required property is missing
@@ -289,7 +303,7 @@ public final class SessionErrorEvent extends SessionEvent {
             public SessionErrorEventData build() {
                 if (errorType == null) throw new IllegalStateException("Missing required property: errorType");
                 if (message == null) throw new IllegalStateException("Missing required property: message");
-                return new SessionErrorEventData(originatingMessageId, errorType, errorCode, providerErrorCode, providerErrorType, providerErrorParam, eligibleForAutoSwitch, message, remediation, stack, statusCode, providerCallId, serviceRequestId, url, turnId, dlpBlock);
+                return new SessionErrorEventData(originatingMessageId, errorType, errorCode, providerErrorCode, providerErrorType, providerErrorParam, eligibleForAutoSwitch, message, remediation, stack, statusCode, providerCallId, serviceRequestId, url, turnId, dlpBlock, retryAfterSeconds);
             }
         }
     }

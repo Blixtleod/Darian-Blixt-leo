@@ -24,7 +24,7 @@ import javax.annotation.processing.Generated;
 @javax.annotation.processing.Generated("copilot-sdk-codegen")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record AuthLoginAccount(
+record AuthLoginAccount(
     /** Opaque identifier supplied to the next login step to select this account. */
     @JsonProperty("accountId") String accountId,
     /** Host coordinate owned by the selected account's provider. */
@@ -39,7 +39,7 @@ public record AuthLoginAccount(
      * Creates a record positionally.
      * Use {@link #builder()} for named construction.
      */
-    public AuthLoginAccount {}
+    AuthLoginAccount {}
 
     /**
      * Returns a named builder.

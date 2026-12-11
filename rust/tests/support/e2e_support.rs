@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use copilot_sdk::handler::ApproveAllHandler;
 use copilot_sdk::session::Session;
 use copilot_sdk::subscription::{EventSubscription, LifecycleSubscription};
+use copilot_sdk::test_support::default_test_timeout;
 use copilot_sdk::{
     CliProgram, Client, ClientOptions, CopilotRequestHandler, CreateSessionOptions, SessionEvent,
     SessionId, SessionLifecycleEvent,
@@ -656,6 +657,23 @@ impl E2eContext {
             .expect("get captured proxy exchanges")
     }
 
+    /// Reload a snapshot as replay-only, so the proxy never rewrites it from
+    /// the exchanges a run captures. Use it for hand-written fixtures whose
+    /// `modelCatalog` or unused entries a local re-recording would drop.
+    pub fn configure_replay_only_snapshot(&self, category: &str, snapshot_name: &str) {
+        self.proxy()
+            .post_json(
+                "/config",
+                &json!({
+                    "filePath": self.snapshot_path(category, snapshot_name),
+                    "workDir": self.work_dir.path(),
+                    "replayOnly": true,
+                })
+                .to_string(),
+            )
+            .expect("configure replay-only snapshot");
+    }
+
     pub fn configure_scripted_replay(
         &self,
         responses: serde_json::Value,
@@ -1207,14 +1225,6 @@ pub fn default_event_timeout() -> Duration {
         Duration::from_secs(120)
     } else {
         Duration::from_secs(60)
-    }
-}
-
-fn default_test_timeout() -> Duration {
-    if cfg!(windows) {
-        Duration::from_secs(300)
-    } else {
-        Duration::from_secs(180)
     }
 }
 

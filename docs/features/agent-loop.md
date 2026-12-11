@@ -62,6 +62,19 @@ current value; after a cold resume, supply it again. Changing it on resume can
 invalidate the provider's prompt cache. There is no separate runtime execution
 mode or live-update option.
 
+## Programmatic tool calling
+
+Set `tools.programmaticToolCalling.enabled` to `true` when creating or resuming
+an SDK session to offer `run_program`. The model can then call tools from a short
+JavaScript program. Each child call still requires its usual permissions. Its
+tool execution events and permission requests identify the owning program with
+`programToolCallId`.
+
+The tool is off by default unless a runtime flag or experiment enables it. An
+explicit `true` or `false` takes precedence. Supply the option again after a
+cold resume. The CLI's `programmaticToolCalling` setting applies only to its
+own sessions, not to SDK apps.
+
 ## Tool side-effect hints
 
 Custom tools can declare an optional idempotent hint, mirroring MCP's
@@ -77,7 +90,7 @@ does not affect permission checks. Leave it unset unless it is true.
 | Python | `idempotent` |
 | Go | `Idempotent` |
 | .NET | `CopilotToolOptions.Idempotent` |
-| Java | `ToolDefinition.idempotent(true)` or `@CopilotTool(idempotent = true)` |
+| Java | `ToolDefinition.idempotent(true)` or the `idempotent` member of the experimental `@CopilotTool` annotation |
 | Rust | `with_idempotent(true)` |
 
 ## Turns—what they are

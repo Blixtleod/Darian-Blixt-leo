@@ -53,9 +53,10 @@ Stable requirements do not automatically select prereleases.
 ## Source compatibility
 
 New fields break exhaustive Rust struct literals. Set `capabilities: None` on
-`SandboxConfigUserPolicy` and `extra_mach_lookups: None` on
-`SandboxConfigUserPolicySeatbelt`, or use `..Default::default()` when other
-fields have suitable defaults. `None` omits each field from serialized settings.
+`SandboxConfigUserPolicy` and `extra_mach_lookups: None` and
+`extra_mach_registers: None` on `SandboxConfigUserPolicySeatbelt`, or use
+`..Default::default()` when other fields have suitable defaults. `None` omits
+each field from serialized settings.
 
 For example:
 

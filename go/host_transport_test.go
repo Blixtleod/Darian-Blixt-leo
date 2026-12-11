@@ -196,14 +196,14 @@ func TestExtensionObserverCanRefreshStateInWireOrder(t *testing.T) {
 	defer unsubscribe()
 	sent := make(chan error, 1)
 	go func() {
+		var frames strings.Builder
 		for _, sessionID := range []string{"first", "second"} {
 			body := fmt.Sprintf(`{"jsonrpc":"2.0","method":"runtimeHost.extensionHostStateChanged","params":{"sessionId":%q}}`, sessionID)
-			if _, err := fmt.Fprintf(peer, "Content-Length: %d\r\n\r\n%s", len(body), body); err != nil {
-				sent <- err
-				return
-			}
+			fmt.Fprintf(&frames, "Content-Length: %d\r\n\r\n%s", len(body), body)
 		}
-		sent <- nil
+		// One net.Pipe write keeps both notifications ahead of any reentrant reply's header and body.
+		_, err := io.WriteString(peer, frames.String())
+		sent <- err
 	}()
 	for _, sessionID := range []string{"first", "second"} {
 		result := awaitAhpTest(t, observed)

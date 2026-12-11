@@ -17,7 +17,6 @@ use futures_util::FutureExt;
 use hpke::rand_core::SeedableRng;
 use hpke::{Deserializable, Serializable};
 use rand_chacha::ChaCha20Rng;
-use rand_core::{OsRng, RngCore};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -316,7 +315,7 @@ fn sealed_auth_token(initialize_meta: &Value, root_meta: &Value, resource: &str)
         URL_SAFE_NO_PAD.encode(&Sha256::digest(&public_key)[..8])
     );
     let mut nonce = [0_u8; 16];
-    OsRng.fill_bytes(&mut nonce);
+    getrandom::fill(&mut nonce).expect("OS random nonce");
     let nonce: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
     let plaintext = serde_json::to_vec(&json!({
         "cty": "text",

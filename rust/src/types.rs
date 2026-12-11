@@ -125,6 +125,8 @@ pub use crate::generated::api_types::ExtensionSources;
 /// Copilot Fusion tier, matching the CLI's `--fusion-tier`. The runtime
 /// resolves each tier to the Auto routing preference it stands for.
 pub use crate::generated::api_types::FusionTier;
+/// Result of [`Session::set_service_tier`](crate::session::Session::set_service_tier).
+pub use crate::generated::api_types::ModelSetServiceTierResult;
 /// Outcome of an initial permission mode requested at create or resume.
 pub use crate::generated::api_types::PermissionsSetModeResult;
 pub use crate::generated::api_types::{
@@ -147,6 +149,11 @@ pub use crate::generated::session_events::PermissionMode;
 use crate::generated::session_events::ReasoningSummary;
 /// Context window tier for models that support tiered context windows.
 pub use crate::generated::session_events::{ContextTier, SessionLimitsConfig};
+/// Service tier preference for a session's model requests.
+///
+/// **Experimental.** Part of an experimental service tier surface and may
+/// change or be removed in a future release.
+pub use crate::generated::session_events::{ServiceTier, ServiceTierOptions};
 use crate::github_token::GitHubTokenProvider;
 use crate::handler::{
     AutoModeSwitchHandler, ElicitationHandler, ExitPlanModeHandler, McpAuthHandler,
@@ -466,29 +473,29 @@ pub struct Tool {
     /// When `true`, this tool replaces a built-in tool of the same name
     /// (e.g. supplying a custom `grep` that the agent uses in place of the
     /// CLI's built-in implementation).
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overrides_built_in_tool: bool,
     /// Replace a same-named built-in for the executing model; otherwise ignore this tool.
     /// Takes precedence over [`Self::overrides_built_in_tool`].
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub only_overrides_built_in_tool: bool,
     /// When `true`, the CLI does not request permission before invoking
     /// this tool. Use with caution — the tool is responsible for any
     /// access control.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skip_permission: bool,
     /// When `true`, a successful call to this tool ends the agent turn: the
     /// runtime's tool phase halts instead of feeding the result back to the
     /// model for another round. A failed call leaves the loop running so the
     /// model can read the error and retry.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_terminal: bool,
     /// When `true`, declares that repeating a call with the same arguments
     /// has no additional effect beyond the first call, as is true of any tool
     /// without side effects. The runtime may use this to decide that a call
     /// whose outcome was lost can be safely repeated. It does not affect
     /// permission checks.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub idempotent: bool,
     /// Controls whether the tool may be deferred (loaded lazily via tool
     /// search) rather than always pre-loaded. When [`DeferMode::Auto`], the
@@ -518,6 +525,17 @@ pub struct Tool {
     /// way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<ToolNamespace>,
+    /// **Experimental.** Declares that the host runs this tool on one of the
+    /// session's host-bound targets, which the session's owning connection
+    /// sets with `session.permissions.configure({ boundTargets })`, unless the
+    /// call's arguments name another target. The runtime then tells the
+    /// Assisted Permissions judge which target the call acts on. Declaring it
+    /// commits the handler to act only on that target when the arguments name
+    /// no other, and to reject any identifier in the arguments, such as a
+    /// review thread ID, that belongs to a different target. Send it only when
+    /// `session.permissions.getCapabilities()` reports `boundTargets`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_binding: Option<ToolTargetBinding>,
     /// Optional runtime implementation. When `Some`, the SDK dispatches
     /// matching `external_tool.requested` broadcasts to this handler.
     /// When `None`, the tool is declaration-only.
@@ -541,11 +559,6 @@ fn serialize_tool_handler<S: serde::Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     serializer.serialize_bool(handler.is_some())
-}
-
-#[inline]
-fn is_false(b: &bool) -> bool {
-    !*b
 }
 
 /// **Experimental.** Namespace grouping related [`Tool`]s for model tool
@@ -574,6 +587,77 @@ impl ToolNamespace {
     #[must_use]
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+}
+
+/// **Experimental.** How a [`Tool`] binds its target to one of the session's
+/// host-bound targets. See [`Tool::target_binding`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ToolTargetBinding {
+    /// The host-bound target the tool acts on when its call names none.
+    pub target: ToolBoundTarget,
+    /// The tool's own input parameters that name a target explicitly. Each
+    /// must be a property of the tool's input schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<ToolTargetArguments>,
+}
+
+impl ToolTargetBinding {
+    /// Bind the tool to the session's pull request.
+    pub fn pull_request() -> Self {
+        Self {
+            target: ToolBoundTarget::PullRequest,
+            arguments: None,
+        }
+    }
+
+    /// Name the tool's parameters that name a pull request explicitly.
+    #[must_use]
+    pub fn with_arguments(mut self, arguments: ToolTargetArguments) -> Self {
+        self.arguments = Some(arguments);
+        self
+    }
+}
+
+/// **Experimental.** A kind of host-bound session target. See
+/// [`ToolTargetBinding`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum ToolBoundTarget {
+    /// The pull request the session's host binds to the session.
+    PullRequest,
+}
+
+/// **Experimental.** Names of a [`Tool`]'s input parameters that name a pull
+/// request explicitly. See [`ToolTargetBinding::with_arguments`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ToolTargetArguments {
+    /// Parameter holding the repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// Parameter holding the pull request number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+}
+
+impl ToolTargetArguments {
+    /// Name the parameter holding the repository.
+    #[must_use]
+    pub fn with_repository(mut self, parameter: impl Into<String>) -> Self {
+        self.repository = Some(parameter.into());
+        self
+    }
+
+    /// Name the parameter holding the pull request number.
+    #[must_use]
+    pub fn with_number(mut self, parameter: impl Into<String>) -> Self {
+        self.number = Some(parameter.into());
         self
     }
 }
@@ -738,6 +822,14 @@ impl Tool {
         self
     }
 
+    /// **Experimental.** Declare which host-bound session target this tool
+    /// acts on when its call names none. See [`Tool::target_binding`].
+    #[must_use]
+    pub fn with_target_binding(mut self, binding: ToolTargetBinding) -> Self {
+        self.target_binding = Some(binding);
+        self
+    }
+
     /// Attach a runtime implementation. The SDK will dispatch matching
     /// `external_tool.requested` broadcasts to `handler` for this tool's
     /// name. Without a handler the tool is declaration-only.
@@ -800,6 +892,7 @@ impl std::fmt::Debug for Tool {
             .field("exposure", &self.exposure)
             .field("metadata", &self.metadata)
             .field("namespace", &self.namespace)
+            .field("target_binding", &self.target_binding)
             .field(
                 "handler",
                 &self.handler.as_ref().map(|_| "<set>").unwrap_or("None"),
@@ -1123,8 +1216,6 @@ impl LargeToolOutputConfig {
 
 /// Opt in to image generation through an authorized Copilot image model.
 ///
-/// **Experimental.** This API may change or be removed in a future release.
-///
 /// Omission disables on create/cold resume and preserves resident resume state.
 /// Not persisted: re-supply after runtime restart. Policy, permissions, offline
 /// mode, and tool filters still apply. BYOK image generation is not supported.
@@ -1141,7 +1232,7 @@ pub struct ImageGenerationConfig {
     /// enterprise policy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark: Option<bool>,
-    /// Experimental. Save generated and edited images under the session-state
+    /// Save generated and edited images under the session-state
     /// directory's `images` folder and give the model each path as a
     /// `saved_to:` line in the tool result. Defaults to true; set false to opt
     /// out. Subagents follow
@@ -1174,6 +1265,33 @@ impl ImageGenerationConfig {
     /// Save generated and edited images to the session folder, or opt out.
     pub fn with_save_to_disk(mut self, save_to_disk: bool) -> Self {
         self.save_to_disk = Some(save_to_disk);
+        self
+    }
+}
+
+/// Opt in to programmatic tool calling, which exposes the `run_program` tool so the model can
+/// call tools from a short program.
+///
+/// Off by default for SDK sessions. Not persisted: re-supply after runtime restart or cold
+/// resume.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ProgrammaticToolCallingConfig {
+    /// True opts in; false disables programmatic tool calling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+impl ProgrammaticToolCallingConfig {
+    /// Construct an unset programmatic tool calling configuration.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Enable or disable programmatic tool calling.
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = Some(enabled);
         self
     }
 }
@@ -2608,6 +2726,12 @@ pub struct SessionInferenceOptions {
     /// Context window tier to apply after resuming the session. Use
     /// `"long_context"` to pin the session to the long-context tier.
     pub context_tier: Option<String>,
+    /// **Experimental.** Service tier preference for the session's model
+    /// requests. `None` omits the option, keeping the session's current
+    /// preference on resume. Flex applies only to requests whose resolved
+    /// model lists `"flex"` in `supported_service_tiers`; other requests use
+    /// the standard tier.
+    pub service_tier: Option<ServiceTierOptions>,
     /// Named connection for unqualified BYOK selections. Requires
     /// `github.capi.enabled=false`. `None` creates no default and preserves it on
     /// resume; `Some(None)` clears it. Does not select the initial model.
@@ -2659,6 +2783,7 @@ impl SessionInferenceOptions {
             reasoning_effort: self.reasoning_effort,
             reasoning_summary: self.reasoning_summary,
             context_tier: self.context_tier,
+            service_tier: self.service_tier,
             default_provider: self.default_provider,
             providers: self.providers,
             models: self.models,
@@ -2695,6 +2820,12 @@ impl SessionInferenceOptions {
     /// `"long_context"`).
     pub fn with_context_tier(mut self, tier: impl Into<String>) -> Self {
         self.context_tier = Some(tier.into());
+        self
+    }
+
+    /// **Experimental.** Set [`service_tier`](Self::service_tier).
+    pub fn with_service_tier(mut self, service_tier: ServiceTierOptions) -> Self {
+        self.service_tier = Some(service_tier);
         self
     }
 
@@ -2824,7 +2955,17 @@ pub struct SessionEventOptions {
     pub streaming: Option<bool>,
     /// Forward sub-agent streaming events to this connection on resume.
     pub include_sub_agent_streaming_events: Option<bool>,
-    /// Capacity of each subscriber's event buffer; omission uses the SDK default.
+    /// Retained for compatibility; it no longer limits anything.
+    ///
+    /// The queues behind
+    /// [`Session::subscribe`](crate::session::Session::subscribe) and
+    /// [`PreparedSession::subscribe`](crate::session::PreparedSession::subscribe)
+    /// are unbounded: each subscriber receives every event in order, and one
+    /// that stops reading keeps its backlog in memory until it is dropped.
+    ///
+    /// Runtime-only — never sent on the wire. `Some(0)` is still rejected with
+    /// [`ErrorKind::InvalidConfig`](crate::ErrorKind::InvalidConfig) by
+    /// [`Client::prepare_session`](crate::Client::prepare_session).
     pub buffer_capacity: Option<usize>,
 }
 impl std::fmt::Debug for SessionEventOptions {
@@ -3012,8 +3153,11 @@ pub struct SessionToolOptions {
     /// Overrides the runtime's built-in tool-search behavior on resume. When
     /// unset, the runtime default applies.
     pub search: Option<ToolSearchConfig>,
-    /// **Experimental.** Non-persisted image generation opt-in. Re-supply after runtime restart.
+    /// Non-persisted image generation opt-in. Re-supply after runtime restart.
     pub image_generation: Option<ImageGenerationConfig>,
+    /// Opt in to programmatic tool calling, which exposes the `run_program` tool so the model
+    /// can call tools from a short program. Off by default. Re-supply after runtime restart.
+    pub programmatic_tool_calling: Option<ProgrammaticToolCallingConfig>,
     /// Enable or disable the scheduling tool.
     pub manage_schedule_enabled: Option<bool>,
 }
@@ -3032,6 +3176,7 @@ impl SessionToolOptions {
             large_output: self.large_output,
             search: self.search,
             image_generation: self.image_generation,
+            programmatic_tool_calling: self.programmatic_tool_calling,
         };
         Ok((wire, tool_handlers))
     }
@@ -3080,9 +3225,15 @@ impl SessionToolOptions {
         self
     }
 
-    /// **Experimental.** Set the image generation opt-in on resume, including after runtime restart.
+    /// Set the image generation opt-in on resume, including after runtime restart.
     pub fn with_image_generation(mut self, config: ImageGenerationConfig) -> Self {
         self.image_generation = Some(config);
+        self
+    }
+
+    /// Set the programmatic tool calling opt-in. Re-supply after runtime restart.
+    pub fn with_programmatic_tool_calling(mut self, config: ProgrammaticToolCallingConfig) -> Self {
+        self.programmatic_tool_calling = Some(config);
         self
     }
 
@@ -3608,9 +3759,11 @@ pub struct CreateSessionInstructionOptions {
     /// Invalidate the runtime process-wide instruction discovery cache before
     /// constructing this new session. `None` or `Some(false)` retains cache reuse.
     ///
-    /// Available only on creation configs, not resume configs. Other sessions in
-    /// this runtime may observe updated instructions on later turns or discovery.
-    /// This does not watch files or override instruction-loading policy.
+    /// Available only on creation configs, not resume configs. Sessions already
+    /// running in this runtime keep the instructions they resolved from the
+    /// shared discovery cache until they reload them, even when resumed while
+    /// still running; instruction discovery may report the updated files. This
+    /// does not watch files or override instruction-loading policy.
     pub refresh_custom_instructions: Option<bool>,
     /// When true, enables on-demand instruction discovery for this session.
     pub on_demand_discovery: Option<bool>,
@@ -4545,7 +4698,7 @@ impl CreateSessionOptions {
             config_directory: self.config_directory,
             enable_config_discovery: self.enable_config_discovery,
             session_lifecycle_mode: self.session_lifecycle_mode,
-            extension_sources: self.extension_sources.clone(),
+            extension_sources: self.extension_sources,
             extension_paths: self.extension_paths,
             filesystem: crate::wire::SessionCreateFilesystemWire {
                 trust_working_directory: self.filesystem.trust_working_directory,
@@ -5112,7 +5265,7 @@ impl ResumeSessionOptions {
             config_directory: self.config_directory,
             enable_config_discovery: self.enable_config_discovery,
             session_lifecycle_mode: self.session_lifecycle_mode,
-            extension_sources: self.extension_sources.clone(),
+            extension_sources: self.extension_sources,
             extension_paths: self.extension_paths,
             instructions: crate::wire::SessionResumeInstructionWire {
                 organization_text: self.instructions.organization_text,
@@ -6403,9 +6556,9 @@ pub struct MessageOptions {
     /// The runtime copies it unchanged into
     /// `_meta["com.github.copilot/turnId"]` on every MCP `tools/call` made
     /// while serving that turn, including calls from sub-agents and Autopilot
-    /// continuations. When a running turn consumes the message as visible user
-    /// steering, the value (or its absence) replaces the turn's ID from the
-    /// next model call onward. The `user.message` event for the message
+    /// continuations. When a running turn consumes the message as steering of
+    /// any source, the value (or, for visible user steering, its absence)
+    /// replaces the turn's ID from the next model call onward. The `user.message` event for the message
     /// echoes it as `clientTurnId` and is persisted like other events; the
     /// value stamped on MCP calls is held in memory only and is not restored
     /// on resume.
@@ -6534,15 +6687,6 @@ impl MessageOptions {
         self.client_turn_id = Some(client_turn_id.into());
         self
     }
-
-    /// Mark the message as agent-written though delivered in the user role.
-    ///
-    /// See [`agent_authored`](Self::agent_authored). Passing `false` omits
-    /// the field, as when this is not called.
-    pub fn with_agent_authored(mut self, agent_authored: bool) -> Self {
-        self.agent_authored = agent_authored.then_some(true);
-        self
-    }
 }
 
 impl From<&str> for MessageOptions {
@@ -6646,7 +6790,7 @@ pub struct SessionEvent {
     pub data: Value,
 }
 
-/// An event payload with experimental programmatic tool-call provenance.
+/// An event payload with programmatic tool-call provenance.
 ///
 /// Deserialize [`SessionEvent::data`] into this wrapper around
 /// [`PermissionRequestedData`](crate::session_events::PermissionRequestedData),
@@ -6666,7 +6810,7 @@ pub struct ProgrammaticToolCallData<T> {
     pub program_tool_call_id: Option<String>,
 }
 
-/// An experimental typed session event retaining programmatic tool-call provenance.
+/// A typed session event retaining programmatic tool-call provenance.
 ///
 /// Deserialize the whole wire event into this projection before converting to
 /// [`TypedSessionEvent`](crate::session_events::TypedSessionEvent), whose legacy
@@ -7497,8 +7641,9 @@ pub enum PermissionRequestKind {
     Hook,
     /// Approve an extension before its code starts.
     ExtensionLaunch,
-    /// Unrecognized kind. The original wire string is available in
-    /// [`PermissionRequestData::extra`] under the `kind` key.
+    /// Unrecognized kind. The original wire string is the `kind` field of
+    /// the original request, which converting the [`PermissionRequestData`]
+    /// into a [`Value`] returns: `Value::from(&data)["kind"]`.
     #[serde(other)]
     Unknown,
 }
@@ -7546,7 +7691,7 @@ pub struct PermissionRequestData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_approval_required: Option<bool>,
     /// Whether managed settings are enabled for this session.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub managed_settings_enabled: bool,
     /// The full permission event params from the CLI, including the request ID
     /// and nested permission request. The shape varies by permission type and
@@ -7616,6 +7761,13 @@ impl PermissionRequestData {
             .cloned()
             .map(serde_json::from_value)
             .transpose()
+    }
+
+    /// Returns the `run_program` invocation that owns this permission request.
+    ///
+    /// `None` for ordinary requests outside programmatic tool calling.
+    pub fn program_tool_call_id(&self) -> Option<&str> {
+        self.extra.get("programToolCallId").and_then(Value::as_str)
     }
 }
 

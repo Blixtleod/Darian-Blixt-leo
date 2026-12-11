@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::generated::api_types::ModelSwitchToResult;
 use crate::types::SessionId;
 
 /// Crate-specific [`Result`](std::result::Result).
@@ -204,6 +205,11 @@ pub enum SessionErrorKind {
 
     /// The host refused a foreground session change.
     SetForegroundFailed,
+
+    /// [`crate::session::Session::set_model`] did not switch models because the
+    /// conversation needs a compaction decision first. The selected model is
+    /// unchanged; [`Error::model_switch_result`] returns the runtime's result.
+    ModelSwitchConfirmationRequired,
 }
 
 impl fmt::Display for SessionErrorKind {
@@ -244,6 +250,9 @@ impl fmt::Display for SessionErrorKind {
             SessionErrorKind::DetachFailed => write!(f, "failed to detach session"),
             SessionErrorKind::DeleteFailed => write!(f, "failed to delete session"),
             SessionErrorKind::SetForegroundFailed => write!(f, "failed to set foreground session"),
+            SessionErrorKind::ModelSwitchConfirmationRequired => {
+                write!(f, "model switch needs a compaction decision")
+            }
         }
     }
 }
@@ -427,6 +436,33 @@ impl Error {
         self
     }
 
+    /// A [`SessionErrorKind::ModelSwitchConfirmationRequired`] error carrying the
+    /// runtime's result for a switch it did not apply.
+    pub(crate) fn model_switch_confirmation_required(result: ModelSwitchToResult) -> Self {
+        Self::new(
+            ErrorKind::Session(SessionErrorKind::ModelSwitchConfirmationRequired),
+            ModelSwitchConfirmationRequired(Box::new(result)),
+        )
+    }
+
+    /// Returns the runtime's result when this is a
+    /// [`SessionErrorKind::ModelSwitchConfirmationRequired`] error: its `status`
+    /// is `confirmation_required` and `confirmation` describes the compaction.
+    ///
+    /// Answer it by calling [`crate::session::Session::switch_model`] with
+    /// `Some("compact")` or `Some("cancel")` as the third argument.
+    ///
+    /// **Experimental.** Returns an experimental RPC result type and may change
+    /// or be removed in future releases.
+    pub fn model_switch_result(&self) -> Option<&ModelSwitchToResult> {
+        match &self.repr {
+            Repr::Custom(Custom { error, .. }) => error
+                .downcast_ref::<ModelSwitchConfirmationRequired>()
+                .map(|confirmation| confirmation.0.as_ref()),
+            _ => None,
+        }
+    }
+
     /// Returns the non-null JSON-RPC error data, including terminal session error details.
     ///
     /// The value may be an object, array, or scalar. Missing and `null` data
@@ -516,6 +552,21 @@ fn capture_backtrace() -> Option<Box<Backtrace>> {
         None
     }
 }
+
+/// Source of a [`SessionErrorKind::ModelSwitchConfirmationRequired`] error.
+#[derive(Debug)]
+struct ModelSwitchConfirmationRequired(Box<ModelSwitchToResult>);
+
+impl fmt::Display for ModelSwitchConfirmationRequired {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "model switch needs a compaction decision; answer it with switch_model and a compaction decision"
+        )
+    }
+}
+
+impl std::error::Error for ModelSwitchConfirmationRequired {}
 
 /// Aggregate of errors collected during [`crate::Client::stop`].
 ///

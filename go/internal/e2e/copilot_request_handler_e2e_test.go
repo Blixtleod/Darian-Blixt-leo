@@ -175,7 +175,7 @@ func TestCopilotRequestHandler(t *testing.T) {
 		t.Fatalf("Failed to create session: %v", err)
 	}
 
-	result, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say OK."})
+	result, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say OK."})
 	if err != nil {
 		t.Fatalf("send_and_wait failed: %v", err)
 	}

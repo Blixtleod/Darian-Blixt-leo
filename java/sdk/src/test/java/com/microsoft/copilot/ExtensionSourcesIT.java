@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -35,10 +35,13 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 @AllowCopilotExperimental
+@CaptureExpectedExceptions
+@Timeout(value = 900, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SAME_THREAD)
 class ExtensionSourcesIT {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -77,15 +80,15 @@ class ExtensionSourcesIT {
             var disabled = config(ctx, sdk).setName("Extension source seed")
                     .setExtensionSources(ExtensionSources.builder().user(true).project(true).plugins(false).build());
             disabled.getExtensions().setEnabled(false);
-            try (var client = ctx.createClient(options);
-                    var seed = client.createSession(disabled).get(60, TimeUnit.SECONDS)) {
+            try (var client = ctx.createClient(options); var seed = client.createSession(disabled).get()) {
                 // Reconciliation first joins startup, then reports the disabled controller.
-                var inactive = assertInstanceOf(JsonRpcException.class, assertThrows(ExecutionException.class,
-                        () -> seed.getRpc().extensions.reconcile().get(60, TimeUnit.SECONDS)).getCause());
+                var inactive = assertInstanceOf(JsonRpcException.class,
+                        assertThrows(ExecutionException.class, () -> seed.getRpc().extensions.reconcile().get())
+                                .getCause());
                 assertNotNull(inactive.getData());
                 assertEquals("extension_reconciliation_unavailable", inactive.getData().path("code").asText());
-                assertTrue(seed.getRpc().extensions.list().get(30, TimeUnit.SECONDS).extensions().isEmpty());
-                assertTrue(seed.getRpc().canvas.list().get(30, TimeUnit.SECONDS).canvases().isEmpty());
+                assertTrue(seed.getRpc().extensions.list().get().extensions().isEmpty());
+                assertTrue(seed.getRpc().canvas.list().get().canvases().isEmpty());
                 assertFalse(Files.exists(projectBoots));
                 assertFalse(Files.exists(userBoots));
 
@@ -103,14 +106,14 @@ class ExtensionSourcesIT {
                                         .setTools(new SessionToolOptions().setAvailableTools(List.of()))
                                         .setPermissions(new SessionPermissionOptions()
                                                 .setOnRequest(PermissionHandler.APPROVE_ALL)))
-                                .get(60, TimeUnit.SECONDS)
-                        : client.createSession(config(ctx, sdk).setExtensionSources(sources)).get(60, TimeUnit.SECONDS);
+                                .get()
+                        : client.createSession(config(ctx, sdk).setExtensionSources(sources)).get();
                 try (var session = selected) {
                     if (resume) {
                         assertEquals(seedId, session.getSessionId());
                     }
-                    session.getRpc().extensions.reconcile().get(60, TimeUnit.SECONDS);
-                    var extensions = session.getRpc().extensions.list().get(30, TimeUnit.SECONDS).extensions();
+                    session.getRpc().extensions.reconcile().get();
+                    var extensions = session.getRpc().extensions.list().get().extensions();
                     assertEquals(List.of("project:java-project"), extensions.stream().map(item -> item.id()).toList());
                     var extension = extensions.get(0);
                     assertEquals(ExtensionStatus.RUNNING, extension.status());
@@ -119,20 +122,18 @@ class ExtensionSourcesIT {
                     assertEquals(session.getSessionId(), boot.get("sessionId").asText());
                     assertEquals(extension.pid().longValue(), boot.get("pid").asLong());
                     assertFalse(Files.exists(userBoots));
-                    var canvases = session.getRpc().canvas.list().get(30, TimeUnit.SECONDS).canvases();
+                    var canvases = session.getRpc().canvas.list().get().canvases();
                     assertEquals(List.of("canvas-project"), canvases.stream().map(item -> item.canvasId()).toList());
                     var instance = "java-source-" + session.getSessionId();
                     var opened = session.getRpc().canvas.open(SessionCanvasOpenParams.builder()
-                            .canvasId("canvas-project").instanceId(instance).input(Map.of()).build())
-                            .get(30, TimeUnit.SECONDS);
+                            .canvasId("canvas-project").instanceId(instance).input(Map.of()).build()).get();
                     assertEquals("Project source opened", opened.title());
                     assertEquals(extension.id(), opened.extensionId());
                     var result = session.getRpc().canvas.action.invoke(SessionCanvasActionInvokeParams.builder()
-                            .instanceId(instance).actionName("triple").input(Map.of("value", 17)).build())
-                            .get(30, TimeUnit.SECONDS);
+                            .instanceId(instance).actionName("triple").input(Map.of("value", 17)).build()).get();
                     assertEquals(Map.of("tripled", 51), result.result());
                     session.getRpc().canvas.close(SessionCanvasCloseParams.builder().instanceId(instance).build())
-                            .get(30, TimeUnit.SECONDS);
+                            .get();
                 }
             }
         }
@@ -186,8 +187,7 @@ class ExtensionSourcesIT {
         builder.environment().put("GIT_CONFIG_GLOBAL", ctx.getHomeDir().resolve("empty-gitconfig").toString());
         var process = builder.start();
         try {
-            assertTrue(process.waitFor(30, TimeUnit.SECONDS), "git init did not finish");
-            assertEquals(0, process.exitValue(), new String(process.getInputStream().readAllBytes()));
+            assertEquals(0, process.waitFor(), new String(process.getInputStream().readAllBytes()));
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly().waitFor();

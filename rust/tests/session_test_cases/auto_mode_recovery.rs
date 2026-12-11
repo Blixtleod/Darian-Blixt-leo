@@ -48,9 +48,6 @@ async fn exact_hex_provider_resume_skips_host_lookup() {
             json!({"sessionId": "abcdef0", "capabilities": {"ui": {"autoModeRecovery": true}}}),
         )
         .await;
-    let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-    assert_eq!(reload["method"], "session.skills.reload");
-    server.respond(&reload, json!({})).await;
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap();
     assert_eq!(session.id().as_str(), "abcdef0");
     disconnect(session, server).await;
@@ -174,9 +171,6 @@ async fn exact_hex_resume_uses_configured_storage_without_lookup() {
     server
         .respond(&resume, json!({"sessionId": canonical}))
         .await;
-    let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-    assert_eq!(reload["method"], "session.skills.reload");
-    server.respond(&reload, json!({})).await;
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap();
     disconnect(session, server).await;
 }
@@ -319,10 +313,6 @@ async fn open(
         server
             .respond(&detach, serde_json::json!({"success": true}))
             .await;
-    } else if resume {
-        let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-        assert_eq!(reload["method"], "session.skills.reload");
-        server.respond(&reload, serde_json::json!({})).await;
     }
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap();
     (session, client, server, request)
@@ -528,7 +518,6 @@ enum OrdinaryInitialization {
     CreateInterest,
     CloudCreateInterest,
     ResumeInterest,
-    ResumeReload,
     CreateOptions,
     ResumeOptions,
 }
@@ -540,9 +529,7 @@ async fn assert_recovery_waits_for_ordinary_initialization(
     let (client, mut server) = auto_mode_recovery_client();
     let resume = matches!(
         phase,
-        OrdinaryInitialization::ResumeInterest
-            | OrdinaryInitialization::ResumeReload
-            | OrdinaryInitialization::ResumeOptions
+        OrdinaryInitialization::ResumeInterest | OrdinaryInitialization::ResumeOptions
     );
     let interest = matches!(
         phase,
@@ -606,26 +593,12 @@ async fn assert_recovery_waits_for_ordinary_initialization(
         })
         .await
         .unwrap();
-        if options && resume {
-            assert_eq!(pending["method"], "session.skills.reload");
-            server.respond(&pending, serde_json::json!({})).await;
-            pending = timeout(TIMEOUT, async {
-                tokio::select! {
-                    request = server.read_request() => request,
-                    result = &mut ordinary => panic!("{phase:?} settled before options: {:?}", result.map(|_| ())),
-                }
-            })
-            .await
-            .unwrap();
-        }
         assert_eq!(
             pending["method"],
             if interest {
                 "session.eventLog.registerInterest"
-            } else if options {
-                "session.options.update"
             } else {
-                "session.skills.reload"
+                "session.options.update"
             }
         );
     }
@@ -647,9 +620,7 @@ async fn assert_recovery_waits_for_ordinary_initialization(
         None
     } else if matches!(
         phase,
-        OrdinaryInitialization::ResumeReload
-            | OrdinaryInitialization::CreateOptions
-            | OrdinaryInitialization::ResumeOptions
+        OrdinaryInitialization::CreateOptions | OrdinaryInitialization::ResumeOptions
     ) {
         server
             .respond(&pending, serde_json::json!({"success": true}))
@@ -718,7 +689,6 @@ async fn recovery_waits_for_ordinary_initialization_to_settle() {
     for phase in [
         OrdinaryInitialization::CreateRpc,
         OrdinaryInitialization::ResumeInterest,
-        OrdinaryInitialization::ResumeReload,
         OrdinaryInitialization::ResumeOptions,
         OrdinaryInitialization::CreateInterest,
         OrdinaryInitialization::CloudCreateInterest,
@@ -847,11 +817,6 @@ async fn pending_recovery_cleanup_blocks_same_id_initialization() {
                     serde_json::json!({"sessionId": server.session_id}),
                 )
                 .await;
-            if retry_resume {
-                let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-                assert_eq!(reload["method"], "session.skills.reload");
-                server.respond(&reload, serde_json::json!({})).await;
-            }
         });
         assert_eq!(client.registered_session_count_for_test(), 1);
         disconnect(session.unwrap(), server).await;
@@ -1079,9 +1044,6 @@ async fn cancelled_cloud_post_create_setup_owns_fenced_rollback() {
             server
                 .respond(&resume, json!({"sessionId": server.session_id}))
                 .await;
-            let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-            assert_eq!(reload["method"], "session.skills.reload");
-            server.respond(&reload, json!({})).await;
             let session = timeout(TIMEOUT, retry).await.unwrap().unwrap().unwrap();
             drop(session);
             assert_eq!(client.registered_session_count_for_test(), 0);
@@ -1800,9 +1762,6 @@ async fn pending_recovery_consent_allows_same_id_initialization_without_a_lock_w
                 }),
             )
             .await;
-        let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-        assert_eq!(reload["method"], "session.skills.reload");
-        server.respond(&reload, serde_json::json!({})).await;
         if let Some(independent) = independent {
             assert!(
                 timeout(TIMEOUT, independent)

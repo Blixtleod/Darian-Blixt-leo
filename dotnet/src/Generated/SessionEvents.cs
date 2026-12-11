@@ -39,6 +39,7 @@ namespace Microsoft.Copilot;
 [JsonDerivedType(typeof(AssistantReasoningEvent), "assistant.reasoning")]
 [JsonDerivedType(typeof(AssistantReasoningDeltaEvent), "assistant.reasoning_delta")]
 [JsonDerivedType(typeof(AssistantServerToolProgressEvent), "assistant.server_tool_progress")]
+[JsonDerivedType(typeof(AssistantServiceTierWaitEvent), "assistant.service_tier_wait")]
 [JsonDerivedType(typeof(AssistantStreamingDeltaEvent), "assistant.streaming_delta")]
 [JsonDerivedType(typeof(AssistantToolCallDeltaEvent), "assistant.tool_call_delta")]
 [JsonDerivedType(typeof(AssistantTurnEndEvent), "assistant.turn_end")]
@@ -83,6 +84,7 @@ namespace Microsoft.Copilot;
 [JsonDerivedType(typeof(ModelCallFinalResultEvent), "model.call_final_result")]
 [JsonDerivedType(typeof(ModelCallFinishedEvent), "model.call_finished")]
 [JsonDerivedType(typeof(ModelCallStartEvent), "model.call_start")]
+[JsonDerivedType(typeof(NextActionPredictionChangedEvent), "next_action_prediction.changed")]
 [JsonDerivedType(typeof(PendingMessagesModifiedEvent), "pending_messages.modified")]
 [JsonDerivedType(typeof(PermissionAssentDetectedEvent), "permission.assentDetected")]
 [JsonDerivedType(typeof(PermissionCarriedForwardEvent), "permission.carriedForward")]
@@ -155,6 +157,7 @@ namespace Microsoft.Copilot;
 [JsonDerivedType(typeof(SessionScheduleCreatedEvent), "session.schedule_created")]
 [JsonDerivedType(typeof(SessionScheduleRearmedEvent), "session.schedule_rearmed")]
 [JsonDerivedType(typeof(SessionSensitivityLabelObservationEvent), "session.sensitivity_label_observation")]
+[JsonDerivedType(typeof(SessionServiceTierChangedEvent), "session.service_tier_changed")]
 [JsonDerivedType(typeof(SessionSessionLimitsChangedEvent), "session.session_limits_changed")]
 [JsonDerivedType(typeof(SessionShutdownEvent), "session.shutdown")]
 [JsonDerivedType(typeof(SessionSkillsLoadedEvent), "session.skills_loaded")]
@@ -555,6 +558,8 @@ internal sealed partial class SessionEventJsonConverter : JsonConverter<SessionE
                     return SessionEventsJsonContext.Default.SessionScheduleCancelledEvent;
                 break;
             case 27:
+                if (type.SequenceEqual("assistant.service_tier_wait"u8))
+                    return SessionEventsJsonContext.Default.AssistantServiceTierWaitEvent;
                 if (type.SequenceEqual("session.compaction_complete"u8))
                     return SessionEventsJsonContext.Default.SessionCompactionCompleteEvent;
                 if (type.SequenceEqual("session.custom_notification"u8))
@@ -575,6 +580,8 @@ internal sealed partial class SessionEventJsonConverter : JsonConverter<SessionE
                     return SessionEventsJsonContext.Default.McpOauthRecoveryCompletedEvent;
                 if (type.SequenceEqual("session.fusion_route_started"u8))
                     return SessionEventsJsonContext.Default.SessionFusionRouteStartedEvent;
+                if (type.SequenceEqual("session.service_tier_changed"u8))
+                    return SessionEventsJsonContext.Default.SessionServiceTierChangedEvent;
                 break;
             case 29:
                 if (type.SequenceEqual("assistant.fusion_phase_failed"u8))
@@ -595,6 +602,8 @@ internal sealed partial class SessionEventJsonConverter : JsonConverter<SessionE
                     return SessionEventsJsonContext.Default.AssistantFusionPhaseStartedEvent;
                 if (type.SequenceEqual("assistant.server_tool_progress"u8))
                     return SessionEventsJsonContext.Default.AssistantServerToolProgressEvent;
+                if (type.SequenceEqual("next_action_prediction.changed"u8))
+                    return SessionEventsJsonContext.Default.NextActionPredictionChangedEvent;
                 if (type.SequenceEqual("session.session_limits_changed"u8))
                     return SessionEventsJsonContext.Default.SessionSessionLimitsChangedEvent;
                 if (type.SequenceEqual("session.workspace_file_changed"u8))
@@ -1086,6 +1095,20 @@ public sealed partial class SessionModelChangeEvent : SessionEvent
     public required SessionModelChangeData Data { get; set; }
 }
 
+/// <summary>The session service-tier preference changed. This durable event restores the preference on resume.</summary>
+/// <remarks>Represents the <c>session.service_tier_changed</c> event.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class SessionServiceTierChangedEvent : SessionEvent
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "session.service_tier_changed";
+
+    /// <summary>The <c>session.service_tier_changed</c> event payload.</summary>
+    [JsonPropertyName("data")]
+    public required SessionServiceTierChangedData Data { get; set; }
+}
+
 /// <summary>The model the user had explicitly selected is no longer available, because the host that published it withdrew it, so the session no longer has an explicit selection. The next turn resolves a default as though the user had never chosen a model. Clients should stop presenting the previous model as selected. This event is durable because resume rebuilds the selected model from the event log; without it a resumed session would restore a model its provider no longer serves. Reasoning effort, verbosity, and other session-level preferences are deliberately unchanged, because they belong to the session rather than to the model.</summary>
 /// <remarks>Represents the <c>session.model_deselected</c> event.</remarks>
 public sealed partial class SessionModelDeselectedEvent : SessionEvent
@@ -1549,6 +1572,20 @@ public sealed partial class AssistantTurnRetryEvent : SessionEvent
     /// <summary>The <c>assistant.turn_retry</c> event payload.</summary>
     [JsonPropertyName("data")]
     public required AssistantTurnRetryData Data { get; set; }
+}
+
+/// <summary>An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.</summary>
+/// <remarks>Represents the <c>assistant.service_tier_wait</c> event.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class AssistantServiceTierWaitEvent : SessionEvent
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "assistant.service_tier_wait";
+
+    /// <summary>The <c>assistant.service_tier_wait</c> event payload.</summary>
+    [JsonPropertyName("data")]
+    public required AssistantServiceTierWaitData Data { get; set; }
 }
 
 /// <summary>Metadata for work the user interrupted while the agent was running.</summary>
@@ -3048,6 +3085,20 @@ public sealed partial class McpAppToolCallCompleteEvent : SessionEvent
     public required McpAppToolCallCompleteData Data { get; set; }
 }
 
+/// <summary>Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).</summary>
+/// <remarks>Represents the <c>next_action_prediction.changed</c> event.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionPredictionChangedEvent : SessionEvent
+{
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override string Type => "next_action_prediction.changed";
+
+    /// <summary>The <c>next_action_prediction.changed</c> event payload.</summary>
+    [JsonPropertyName("data")]
+    public required NextActionPredictionChangedData Data { get; set; }
+}
+
 /// <summary>Read-only sandbox state after a live session policy transition.</summary>
 public sealed partial class SessionSandboxStateChangedData
 {
@@ -3242,6 +3293,12 @@ public sealed partial class SessionStartData
     [JsonPropertyName("selectedModel")]
     public string? SelectedModel { get; set; }
 
+    /// <summary>Service tier preference selected at session creation time. Omitted when no preference is set.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions? ServiceTier { get; set; }
+
     /// <summary>Unique identifier for the session.</summary>
     [JsonPropertyName("sessionId")]
     public required string SessionId { get; set; }
@@ -3371,6 +3428,12 @@ public sealed partial class SessionResumeData
     [JsonPropertyName("selectedModel")]
     public string? SelectedModel { get; set; }
 
+    /// <summary>Service tier preference in effect at resume time. Omitted when no preference is set or in older session histories.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions? ServiceTier { get; set; }
+
     /// <summary>Session limits currently configured at resume time; null when no limits are active.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("sessionLimits")]
@@ -3408,12 +3471,12 @@ public sealed partial class SessionErrorData
     [JsonPropertyName("eligibleForAutoSwitch")]
     public bool? EligibleForAutoSwitch { get; set; }
 
-    /// <summary>Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.</summary>
+    /// <summary>Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. `flex_capacity_unavailable` (`errorType: "capacity"`) means the flex service tier had no capacity within the session's wait budget; the service-tier preference is unchanged. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("errorCode")]
     public string? ErrorCode { get; set; }
 
-    /// <summary>Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "context_limit", "query").</summary>
+    /// <summary>Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "capacity", "context_limit", "query").</summary>
     [JsonPropertyName("errorType")]
     public required string ErrorType { get; set; }
 
@@ -3450,6 +3513,11 @@ public sealed partial class SessionErrorData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("remediation")]
     public RemediationAction? Remediation { get; set; }
+
+    /// <summary>Seconds the provider suggested waiting before retrying, when it supplied one. Set on `errorCode: "flex_capacity_unavailable"` when the flex service tier had no capacity within the wait budget.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("retryAfterSeconds")]
+    public double? RetryAfterSeconds { get; set; }
 
     /// <summary>Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -3620,6 +3688,12 @@ public sealed partial class SessionInfoData
     [JsonPropertyName("providerRouting")]
     internal JsonElement? ProviderRouting { get; set; }
 
+    /// <summary>Opaque item identities removed from future reasoning replay at this boundary.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("reasoningReplayRemovals")]
+    internal string[]? ReasoningReplayRemovals { get; set; }
+
     /// <summary>Reasoning configuration consumed at this conversation boundary. Present on reasoning_effort updates; preserves the original request baseline and applied effort without creating a user message.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
@@ -3778,6 +3852,12 @@ public sealed partial class SessionModelChangeData
     [JsonPropertyName("reasoningSummary")]
     public ReasoningSummary? ReasoningSummary { get; set; }
 
+    /// <summary>Service tier preference after the model configuration change. Omitted when the session has no preference or in older session histories.</summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("serviceTier")]
+    public ServiceTierOptions? ServiceTier { get; set; }
+
     /// <summary>Origin of the effective model change, when known.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("source")]
@@ -3787,6 +3867,15 @@ public sealed partial class SessionModelChangeData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("verbosity")]
     public Verbosity? Verbosity { get; set; }
+}
+
+/// <summary>The session service-tier preference changed. This durable event restores the preference on resume.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class SessionServiceTierChangedData
+{
+    /// <summary>The new service-tier preference.</summary>
+    [JsonPropertyName("serviceTier")]
+    public required ServiceTierOptions ServiceTier { get; set; }
 }
 
 /// <summary>The model the user had explicitly selected is no longer available, because the host that published it withdrew it, so the session no longer has an explicit selection. The next turn resolves a default as though the user had never chosen a model. Clients should stop presenting the previous model as selected. This event is durable because resume rebuilds the selected model from the event log; without it a resumed session would restore a model its provider no longer serves. Reasoning effort, verbosity, and other session-level preferences are deliberately unchanged, because they belong to the session rather than to the model.</summary>
@@ -5259,6 +5348,45 @@ public sealed partial class AssistantTurnRetryData
     public required string TurnId { get; set; }
 }
 
+/// <summary>An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.</summary>
+public sealed partial class AssistantServiceTierWaitData
+{
+    /// <summary>One-based number of this capacity wait within the model request.</summary>
+    [JsonPropertyName("attempt")]
+    public required long Attempt { get; set; }
+
+    /// <summary>Message ids of output from the refused attempt that clients should discard.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("discardedMessageIds")]
+    public string[]? DiscardedMessageIds { get; set; }
+
+    /// <summary>Reasoning ids from the refused attempt that clients should discard.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("discardedReasoningIds")]
+    public string[]? DiscardedReasoningIds { get; set; }
+
+    /// <summary>Model identifier used for the refused request.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("model")]
+    public string? Model { get; set; }
+
+    /// <summary>Seconds of the service-tier wait budget left after this wait.</summary>
+    [JsonPropertyName("remainingBudgetSeconds")]
+    public required double RemainingBudgetSeconds { get; set; }
+
+    /// <summary>Seconds the runtime waits before retrying.</summary>
+    [JsonPropertyName("retryAfterSeconds")]
+    public required double RetryAfterSeconds { get; set; }
+
+    /// <summary>Service tier the runtime will retry.</summary>
+    [JsonPropertyName("serviceTier")]
+    public required string ServiceTier { get; set; }
+
+    /// <summary>Identifier of the turn whose model request is waiting.</summary>
+    [JsonPropertyName("turnId")]
+    public required string TurnId { get; set; }
+}
+
 /// <summary>Metadata for work the user interrupted while the agent was running.</summary>
 public sealed partial class AgentInterruptedData
 {
@@ -6682,6 +6810,12 @@ public sealed partial class ModelCallFailureData
     [JsonPropertyName("requestFingerprint")]
     public ModelCallFailureRequestFingerprint? RequestFingerprint { get; set; }
 
+    /// <summary>Whether the runtime received this transport failure's response identifiers directly from GitHub, without a caller-supplied request handler.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("responseIdsFromGitHub")]
+    internal bool? ResponseIdsFromGitHub { get; set; }
+
     /// <summary>Zero-based orchestrator retry index of the failed attempt.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("retryAttempt")]
@@ -6691,6 +6825,12 @@ public sealed partial class ModelCallFailureData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("rte")]
     public bool? Rte { get; set; }
+
+    /// <summary>Runtime-generated outgoing first-party request identifier for transport-failure telemetry. Never a configured client value or a response-header value.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("runtimeRequestId")]
+    internal string? RuntimeRequestId { get; set; }
 
     /// <summary>Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -6715,6 +6855,41 @@ public sealed partial class ModelCallFailureData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("transport")]
     public ModelCallFailureTransport? Transport { get; set; }
+
+    /// <summary>Whether the existing transport classifier identifies connection establishment as the failure stage. Absent for API failures and older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportConnectStage")]
+    public bool? TransportConnectStage { get; set; }
+
+    /// <summary>Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportErrorKind")]
+    public string? TransportErrorKind { get; set; }
+
+    /// <summary>Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportErrorPhase")]
+    public string? TransportErrorPhase { get; set; }
+
+    /// <summary>Typed transport failure class: configuration, connection, timeout, or incomplete_stream. Absent for API failures and older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportFailureClass")]
+    public string? TransportFailureClass { get; set; }
+
+    /// <summary>Allowlisted network error code recognized on this attempt. Absent when no code is recognized or for older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("transportNetworkErrorCode")]
+    public string? TransportNetworkErrorCode { get; set; }
+
+    /// <summary>Recovery action taken for this failed physical WebSocket attempt, such as stale_reconnect, lost_turn_retry, http_fallback, or returned. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. New disposition labels can be added.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("websocketAttemptDisposition")]
+    public string? WebsocketAttemptDisposition { get; set; }
+
+    /// <summary>Whether this failed physical WebSocket attempt reused an existing connection. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("websocketConnectionReused")]
+    public bool? WebsocketConnectionReused { get; set; }
 
     /// <summary>Milliseconds spent on the WebSocket attempt before falling back to HTTP.</summary>
     [JsonConverter(typeof(MillisecondsTimeSpanConverter))]
@@ -6751,6 +6926,16 @@ public sealed partial class ModelCallFailureData
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("websocketFallbackStatusCode")]
     public int? WebsocketFallbackStatusCode { get; set; }
+
+    /// <summary>Whether the provider sent a response.created frame before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("websocketSawResponseCreated")]
+    public bool? WebsocketSawResponseCreated { get; set; }
+
+    /// <summary>Whether any response chunk had already been forwarded to the consumer before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("websocketStreamedToConsumer")]
+    public bool? WebsocketStreamedToConsumer { get; set; }
 }
 
 /// <summary>Internal telemetry result for one logical model operation after all orchestrator-owned retries settle.</summary>
@@ -6911,7 +7096,6 @@ public sealed partial class ToolExecutionStartData
     public string? Model { get; set; }
 
     /// <summary>Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.</summary>
-    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("programToolCallId")]
     public string? ProgramToolCallId { get; set; }
@@ -7047,7 +7231,6 @@ public sealed partial class ToolExecutionCompleteData
     public string? Model { get; set; }
 
     /// <summary>Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.</summary>
-    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("programToolCallId")]
     public string? ProgramToolCallId { get; set; }
@@ -8220,6 +8403,11 @@ public sealed partial class SamplingCompletedData
 /// <summary>OAuth authentication request for an MCP server.</summary>
 public sealed partial class McpOauthRequiredData
 {
+    /// <summary>Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("configuredScope")]
+    public string? ConfiguredScope { get; set; }
+
     /// <summary>Raw HTTP response details from the OAuth auth challenge, as observed by the runtime. Header order and casing are transport-dependent, and duplicate header names may appear multiple times.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("httpResponse")]
@@ -8760,6 +8948,11 @@ public sealed partial class SessionManagedSettingsResolvedData
     [JsonPropertyName("policyHelperCapabilities")]
     public PolicyHelperCapabilities? PolicyHelperCapabilities { get; set; }
 
+    /// <summary>User-facing warnings the Policy Helper reported with the helper-derived policy in this snapshot. Read only when policyHelperCapabilities.diagnostics is true. Diagnostics never change which managed settings apply.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("policyHelperDiagnostics")]
+    public PolicyHelperDiagnostic[]? PolicyHelperDiagnostics { get; set; }
+
     /// <summary>The latest unresolved Policy Helper failure for this exact policy context. It remains present across retained-policy refresh failures and clears only after fresh success or authoritative removal.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("policyHelperFailure")]
@@ -8994,6 +9187,11 @@ public sealed partial class SessionSkillsLoadedData
     /// <summary>Array of resolved skill metadata.</summary>
     [JsonPropertyName("skills")]
     public required SkillsLoadedSkill[] Skills { get; set; }
+
+    /// <summary>Prompt-budget truncation summary when active model-invocable skills exceeded `SKILL_CHAR_BUDGET`. Omitted when no skills were truncated.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("truncation")]
+    public SkillsTruncation? Truncation { get; set; }
 
     /// <summary>Warnings from the published skill catalog. Older hosts can omit this snapshot.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -9302,6 +9500,23 @@ public sealed partial class McpAppToolCallCompleteData
     public required string ToolName { get; set; }
 }
 
+/// <summary>Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionPredictionChangedData
+{
+    /// <summary>Session incarnation; changes when the runtime owner is replaced.</summary>
+    [JsonPropertyName("epoch")]
+    public required long Epoch { get; set; }
+
+    /// <summary>Monotonic revision within this incarnation.</summary>
+    [JsonPropertyName("revision")]
+    public required long Revision { get; set; }
+
+    /// <summary>At most one reply and one steer; empty when disabled or after a cold resume.</summary>
+    [JsonPropertyName("suggestions")]
+    public required NextActionSuggestion[] Suggestions { get; set; }
+}
+
 /// <summary>An IDE connection on the runtime host.</summary>
 /// <remarks>Nested data type for <c>IdeConnectedInfo</c>.</remarks>
 public sealed partial class IdeConnectedInfo
@@ -9466,6 +9681,21 @@ public sealed partial class WorkingDirectoryContext
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("repositoryHost")]
     public string? RepositoryHost { get; set; }
+}
+
+/// <summary>Service tier preference for the session's model requests. The preference persists across model switches and resume. `flex` applies only to requests whose resolved model advertises it in `supportedServiceTiers`; other requests use the standard tier and the session emits a `service_tier_unsupported` warning when the effective tier changes. Auxiliary requests such as compaction and title generation always use the standard tier.</summary>
+/// <remarks>Nested data type for <c>ServiceTierOptions</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class ServiceTierOptions
+{
+    /// <summary>Requested service tier. `default` turns flex processing off.</summary>
+    [JsonPropertyName("tier")]
+    public required ServiceTier Tier { get; set; }
+
+    /// <summary>Maximum time, in seconds, a request may keep retrying while flex capacity is unavailable, measured from the first refusal and including the refused requests as well as the waits between them; it restarts after any other outcome. Defaults to 300 when omitted. Ignored for the standard tier. A flex turn can run far longer than the 60-second default `sendAndWait` timeout; that timeout only stops waiting and does not abort the turn, so pass a longer timeout or listen for `session.idle`.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("timeoutSeconds")]
+    public long? TimeoutSeconds { get; set; }
 }
 
 /// <summary>Optional session limits.</summary>
@@ -10292,6 +10522,24 @@ public sealed partial class SensitivityLabel
 /// <remarks>Nested data type for <c>CompactionCompleteAttemptMetrics</c>.</remarks>
 internal sealed partial class CompactionCompleteAttemptMetrics
 {
+    /// <summary>Estimated input tokens evaluated by the final summarizer pre-dispatch admission check. Absent when no admission check ran.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("admissionInputTokens")]
+    internal double? AdmissionInputTokens { get; set; }
+
+    /// <summary>Input token limit enforced by the final summarizer pre-dispatch admission check. Absent when no admission check ran.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("admissionLimitTokens")]
+    internal double? AdmissionLimitTokens { get; set; }
+
+    /// <summary>Output tokens reserved by the final summarizer pre-dispatch admission check. Absent when unavailable.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("admissionOutputReserveTokens")]
+    internal double? AdmissionOutputReserveTokens { get; set; }
+
     /// <summary>Time from the decision of the compaction's outcome to this event, in milliseconds. Absent when no outcome was decided.</summary>
     [JsonConverter(typeof(MillisecondsTimeSpanConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -10324,6 +10572,18 @@ internal sealed partial class CompactionCompleteAttemptMetrics
     [JsonPropertyName("capacitySource")]
     internal string? CapacitySource { get; set; }
 
+    /// <summary>Older tool outputs replaced with a placeholder in a summarizer retry after a context-limit rejection. Absent unless any were.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("contextLimitOmittedToolOutputs")]
+    internal long? ContextLimitOmittedToolOutputs { get; set; }
+
+    /// <summary>Times a summarizer request rejected for exceeding the context limit was retried with a smaller history. Absent when none was.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonInclude]
+    [JsonPropertyName("contextLimitShrinkCount")]
+    internal long? ContextLimitShrinkCount { get; set; }
+
     /// <summary>The deadline limit that ended the compaction, in milliseconds. Absent unless a deadline fired.</summary>
     [JsonConverter(typeof(MillisecondsTimeSpanConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -10338,7 +10598,7 @@ internal sealed partial class CompactionCompleteAttemptMetrics
     [JsonPropertyName("deadlineOvershootMs")]
     internal TimeSpan? DeadlineOvershoot { get; set; }
 
-    /// <summary>Deadline policy bounding the summarizer, such as "fixed" or "progress_aware".</summary>
+    /// <summary>Deadline policy bounding the summarizer: "progress_aware". Events from older runtimes may report "fixed".</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
     [JsonPropertyName("deadlinePolicy")]
@@ -10369,7 +10629,7 @@ internal sealed partial class CompactionCompleteAttemptMetrics
     [JsonPropertyName("failedRequestInputTokensEstimate")]
     internal long? FailedRequestInputTokensEstimate { get; set; }
 
-    /// <summary>Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summary_parse", "plan_read", "history_write" or "background_apply". Absent when the summarizer request itself failed, or nothing failed.</summary>
+    /// <summary>Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summarizer_admission", "summary_parse", "plan_read", "history_write", "background_apply" or "checkpoint_boundary". Absent when the summarizer request itself failed, or nothing failed.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonInclude]
     [JsonPropertyName("failureOperation")]
@@ -10846,6 +11106,11 @@ public sealed partial class PermissionRecoveryRunState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("permissionRecoveryTerminalClaimed")]
     public bool? PermissionRecoveryTerminalClaimed { get; set; }
+
+    /// <summary>Bounded oldest-to-newest rolling window of qualifying outcomes ('d' for a denial disposition, 'p' for a successful permitted effectful tool call) used by the run-wide denial-rate breaker.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("recentOutcomes")]
+    public string? RecentOutcomes { get; set; }
 
     /// <summary>Whether a permission-recovery terminal completion has already been claimed for the epoch.</summary>
     [JsonPropertyName("terminalOutcomeClaimed")]
@@ -13974,7 +14239,7 @@ public sealed partial class AssistedApprovalAssessmentExcluded : AssistedApprova
     [JsonIgnore]
     public override string Status => "excluded";
 
-    /// <summary>Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, or `content-excluded`; consumers must tolerate future strings.</summary>
+    /// <summary>Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, `content-excluded`, or `unrepresentable-path`; consumers must tolerate future strings.</summary>
     [JsonPropertyName("reason")]
     public required string Reason { get; set; }
 }
@@ -14098,6 +14363,11 @@ public sealed partial class PermissionSandboxPathGrant
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("removedReadonlyPaths")]
     public string[]? RemovedReadonlyPaths { get; set; }
+
+    /// <summary>True when the blocked operation is a shell command that is not proven read-only, so re-running it after the grant could repeat steps it already completed. Hosts can then also offer to accept the grant without re-running, with session.sandbox.grantPathWithoutRerunForRequest. Absent when re-running is safe or the operation is not a shell command.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("rerunMayRepeatSideEffects")]
+    public bool? RerunMayRepeatSideEffects { get; set; }
 }
 
 /// <summary>Shell command permission request.</summary>
@@ -14768,7 +15038,7 @@ public sealed partial class PermissionRequestExtensionLaunch : PermissionRequest
     [JsonIgnore]
     public override string Kind => "extension-launch";
 
-    /// <summary>Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.</summary>
+    /// <summary>Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("capabilities")]
     public string[]? Capabilities { get; set; }
@@ -15209,6 +15479,16 @@ public sealed partial class PermissionPromptRequestPath : PermissionPromptReques
     [JsonPropertyName("assistedApproval")]
     public PermissionAssistedApproval? AssistedApproval { get; set; }
 
+    /// <summary>Complete shell command text that triggered this path prompt. Present only for shell path prompts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("fullCommandText")]
+    public string? FullCommandText { get; set; }
+
+    /// <summary>Human-readable description of what the triggering shell command intends to do. Present only for shell path prompts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("intention")]
+    public string? Intention { get; set; }
+
     /// <summary>File paths that require explicit approval.</summary>
     [JsonPropertyName("paths")]
     public required string[] Paths { get; set; }
@@ -15396,7 +15676,7 @@ public sealed partial class PermissionPromptRequestExtensionLaunch : PermissionP
     [JsonPropertyName("assistedApproval")]
     public PermissionAssistedApproval? AssistedApproval { get; set; }
 
-    /// <summary>Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.</summary>
+    /// <summary>Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("capabilities")]
     public string[]? Capabilities { get; set; }
@@ -16003,6 +16283,11 @@ public sealed partial class ManagedPermissionsContext
 /// <remarks>Nested data type for <c>PolicyHelperCapabilities</c>.</remarks>
 public sealed partial class PolicyHelperCapabilities
 {
+    /// <summary>The runtime reports policyHelperDiagnostics on managed-settings events and snapshots. When true, a missing list means the helper reported no diagnostics.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("diagnostics")]
+    public bool? Diagnostics { get; set; }
+
     /// <summary>The runtime supports session.managedSettings.recheckPolicyHelper for a fresh scoped helper evaluation.</summary>
     [JsonPropertyName("recheck")]
     public required bool Recheck { get; set; }
@@ -16010,20 +16295,6 @@ public sealed partial class PolicyHelperCapabilities
     /// <summary>The runtime emits PolicyHelperFailure on shared managed-settings snapshots and applicable structured operation errors.</summary>
     [JsonPropertyName("structuredFailure")]
     public required bool StructuredFailure { get; set; }
-}
-
-/// <summary>One bounded field-specific finding reported by a Policy Helper. The path is a helper-defined logical configuration path, not necessarily a filesystem path.</summary>
-/// <remarks>Nested data type for <c>PolicyHelperFailureDetail</c>.</remarks>
-public sealed partial class PolicyHelperFailureDetail
-{
-    /// <summary>Bounded helper-authored plain-text explanation for this finding.</summary>
-    [JsonPropertyName("message")]
-    public required string Message { get; set; }
-
-    /// <summary>Optional helper-defined logical configuration path.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("path")]
-    public string? Path { get; set; }
 }
 
 /// <summary>An explicit bounded absolute HTTP(S) destination supplied by a Policy Helper. The runtime validates but never fetches, previews, resolves redirects for, or opens it; clients must sanitize it again before navigation.</summary>
@@ -16038,6 +16309,48 @@ public sealed partial class PolicyHelperHelpLink
     /// <summary>Validated absolute HTTP(S) URL.</summary>
     [JsonPropertyName("url")]
     public required string Url { get; set; }
+}
+
+/// <summary>One user-facing notice a Policy Helper reported with a successful result. Diagnostics never change which managed settings apply. Helper-authored text and links are bounded but untrusted; render text as plain text and keep it and links out of host logs, mirrors, and telemetry. Never execute it or add it to model context.</summary>
+/// <remarks>Nested data type for <c>PolicyHelperDiagnostic</c>.</remarks>
+public sealed partial class PolicyHelperDiagnostic
+{
+    /// <summary>Stable bounded helper-defined identifier. Not globally unique.</summary>
+    [JsonPropertyName("code")]
+    public required string Code { get; set; }
+
+    /// <summary>Optional explicit validated additional-information link. URLs embedded in other text are not links.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("helpLink")]
+    public PolicyHelperHelpLink? HelpLink { get; set; }
+
+    /// <summary>Bounded helper-authored plain-text explanation.</summary>
+    [JsonPropertyName("message")]
+    public required string Message { get; set; }
+
+    /// <summary>Optional bounded helper-authored plain-text recovery guidance. It is explanatory and must not be executed automatically.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("remediation")]
+    public string? Remediation { get; set; }
+
+    /// <summary>Helper-requested presentation severity. Known values are warning and info; treat an absent or unknown value as warning.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("severity")]
+    public string? Severity { get; set; }
+}
+
+/// <summary>One bounded field-specific finding reported by a Policy Helper. The path is a helper-defined logical configuration path, not necessarily a filesystem path.</summary>
+/// <remarks>Nested data type for <c>PolicyHelperFailureDetail</c>.</remarks>
+public sealed partial class PolicyHelperFailureDetail
+{
+    /// <summary>Bounded helper-authored plain-text explanation for this finding.</summary>
+    [JsonPropertyName("message")]
+    public required string Message { get; set; }
+
+    /// <summary>Optional helper-defined logical configuration path.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("path")]
+    public string? Path { get; set; }
 }
 
 /// <summary>The latest unresolved Policy Helper failure for this policy context. Helper-authored text is bounded display-intended content but remains untrusted; render it as plain text, keep diagnostics secondary, and do not automatically log, persist, export, execute, or inject it into model context.</summary>
@@ -16315,9 +16628,31 @@ public sealed partial class SkillsLoadedSkill
     [JsonPropertyName("source")]
     public required SkillSource Source { get; set; }
 
+    /// <summary>Whether this skill exceeded the active `SKILL_CHAR_BUDGET` prompt budget and was partially or completely redacted in the prompt catalog.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("truncated")]
+    public bool? Truncated { get; set; }
+
     /// <summary>Whether the skill can be invoked by the user as a slash command.</summary>
     [JsonPropertyName("userInvocable")]
     public required bool UserInvocable { get; set; }
+}
+
+/// <summary>Prompt-budget truncation summary when active model-invocable skills exceed `SKILL_CHAR_BUDGET`.</summary>
+/// <remarks>Nested data type for <c>SkillsTruncation</c>.</remarks>
+public sealed partial class SkillsTruncation
+{
+    /// <summary>Active skill prompt character budget (`SKILL_CHAR_BUDGET`, default 15,000).</summary>
+    [JsonPropertyName("charBudget")]
+    public required long CharBudget { get; set; }
+
+    /// <summary>Total UTF-16 character length of all active model-invocable skill entries before truncation.</summary>
+    [JsonPropertyName("totalChars")]
+    public required long TotalChars { get; set; }
+
+    /// <summary>Number of active model-invocable skills whose descriptions or entries were redacted to fit the budget.</summary>
+    [JsonPropertyName("truncatedCount")]
+    public required long TruncatedCount { get; set; }
 }
 
 /// <summary>A single loaded custom agent in `session.custom_agents_updated`, with identity, source, tools, invocability, and authored model configuration.</summary>
@@ -16549,6 +16884,93 @@ public sealed partial class McpAppToolCallCompleteToolMeta
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("ui")]
     public McpAppToolCallCompleteToolMetaUI? Ui { get; set; }
+}
+
+/// <summary>A suggested answer to one question (one page) of a pending request.</summary>
+/// <remarks>Nested data type for <c>NextActionSuggestionAnswerField</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionSuggestionAnswerField
+{
+    /// <summary>The form field it answers, absent for a legacy question or a plan review.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("field")]
+    public string? Field { get; set; }
+
+    /// <summary>Options to preselect.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("selectedOptions")]
+    public string[]? SelectedOptions { get; set; }
+
+    /// <summary>Ghost text for the question's free-response box.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("text")]
+    public string? Text { get; set; }
+}
+
+/// <summary>Suggested answers for a pending question, one per page of the request.</summary>
+/// <remarks>Nested data type for <c>NextActionSuggestionAnswers</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionSuggestionAnswers
+{
+    /// <summary>One per question.</summary>
+    [JsonPropertyName("fields")]
+    public required NextActionSuggestionAnswerField[] Fields { get; set; }
+
+    /// <summary>As on the request's `.requested` event.</summary>
+    [JsonPropertyName("requestId")]
+    public required string RequestId { get; set; }
+}
+
+/// <summary>The unsent input text a suggestion continues.</summary>
+/// <remarks>Nested data type for <c>NextActionSuggestionContinues</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionSuggestionContinues
+{
+    /// <summary>As reported with `updateInput`.</summary>
+    [JsonPropertyName("inputId")]
+    public required string InputId { get; set; }
+
+    /// <summary>The input's `updateInput` version it was made for.</summary>
+    [JsonPropertyName("version")]
+    public required long Version { get; set; }
+}
+
+/// <summary>One open Next Action Prediction suggestion: the user's next message (`reply`) or a correction for the running agent (`steer`).</summary>
+/// <remarks>Nested data type for <c>NextActionSuggestion</c>.</remarks>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+public sealed partial class NextActionSuggestion
+{
+    /// <summary>For a reply to a pending question, a suggested answer to each of its questions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("answers")]
+    public NextActionSuggestionAnswers? Answers { get; set; }
+
+    /// <summary>True when the runtime already applied it in autopilot mode, so there is nothing to take.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("applied")]
+    public bool? Applied { get; set; }
+
+    /// <summary>For a suggestion made while the user typed, the input text it continues.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("continues")]
+    public NextActionSuggestionContinues? Continues { get; set; }
+
+    /// <summary>For a steer, true when it relays someone else's instructions; show it with a warning.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("externalInstruction")]
+    public bool? ExternalInstruction { get; set; }
+
+    /// <summary>Pass this ID to `nextActionPrediction.reportInteraction`; ordinary send and answer APIs need no prediction fields.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; set; }
+
+    /// <summary>Whether it is a reply or a steer.</summary>
+    [JsonPropertyName("kind")]
+    public required NextActionSuggestionKind Kind { get; set; }
+
+    /// <summary>The message exactly as it would be sent.</summary>
+    [JsonPropertyName("text")]
+    public required string Text { get; set; }
 }
 
 /// <summary>Extensible routing preference for the virtual `auto` model. New identifiers must be advertised and enabled by the provider. `fast` is an integrator-only latency preset.</summary>
@@ -16800,6 +17222,67 @@ public readonly struct ReasoningSummary : IEquatable<ReasoningSummary>
         public override void Write(Utf8JsonWriter writer, ReasoningSummary value, JsonSerializerOptions options)
         {
             GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(ReasoningSummary));
+        }
+    }
+}
+
+/// <summary>Extensible model service tier. A tier the runtime does not recognize is kept as the session preference, but requests use the standard tier and the session emits a `service_tier_unsupported` warning.</summary>
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct ServiceTier : IEquatable<ServiceTier>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="ServiceTier"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="ServiceTier"/>.</param>
+    [JsonConstructor]
+    public ServiceTier(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="ServiceTier"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>The standard service tier.</summary>
+    public static ServiceTier Default { get; } = new("default");
+
+    /// <summary>Lower-priority processing that can take longer to start and complete. Used only when the resolved model advertises `flex` in `supportedServiceTiers`.</summary>
+    public static ServiceTier Flex { get; } = new("flex");
+
+    /// <summary>Returns a value indicating whether two <see cref="ServiceTier"/> instances are equivalent.</summary>
+    public static bool operator ==(ServiceTier left, ServiceTier right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="ServiceTier"/> instances are not equivalent.</summary>
+    public static bool operator !=(ServiceTier left, ServiceTier right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is ServiceTier other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(ServiceTier other) => string.Equals(Value, other.Value, StringComparison.Ordinal);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{ServiceTier}"/> for serializing <see cref="ServiceTier"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<ServiceTier>
+    {
+        /// <inheritdoc />
+        public override ServiceTier Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, ServiceTier value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(ServiceTier));
         }
     }
 }
@@ -19524,7 +20007,7 @@ public readonly struct TaskBlockerReason : IEquatable<TaskBlockerReason>
     /// <summary>Historical compatibility value for a recovery resolved by an equivalent permitted alternative; new task blockers do not emit it.</summary>
     public static TaskBlockerReason EquivalentAlternativeSucceeded { get; } = new("equivalent_alternative_succeeded");
 
-    /// <summary>The epoch-wide consecutive-block or total-denial limit was reached.</summary>
+    /// <summary>The epoch-wide consecutive-block or rolling denial-rate limit was reached.</summary>
     public static TaskBlockerReason PermissionRecoveryRunLimit { get; } = new("permission_recovery_run_limit");
 
     /// <summary>Returns a value indicating whether two <see cref="TaskBlockerReason"/> instances are equivalent.</summary>
@@ -26835,6 +27318,68 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
     }
 }
 
+/// <summary>What a Next Action Prediction suggestion is for.</summary>
+[Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+[JsonConverter(typeof(Converter))]
+[DebuggerDisplay("{Value,nq}")]
+public readonly struct NextActionSuggestionKind : IEquatable<NextActionSuggestionKind>
+{
+    private readonly string? _value;
+
+    /// <summary>Initializes a new instance of the <see cref="NextActionSuggestionKind"/> struct.</summary>
+    /// <param name="value">The value to associate with this <see cref="NextActionSuggestionKind"/>.</param>
+    [JsonConstructor]
+    public NextActionSuggestionKind(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        _value = value;
+    }
+
+    /// <summary>Gets the value associated with this <see cref="NextActionSuggestionKind"/>.</summary>
+    public string Value => _value ?? string.Empty;
+
+    /// <summary>The user's next message, for the empty input or a pending question.</summary>
+    public static NextActionSuggestionKind Reply { get; } = new("reply");
+
+    /// <summary>A correction for the running agent.</summary>
+    public static NextActionSuggestionKind Steer { get; } = new("steer");
+
+    /// <summary>Returns a value indicating whether two <see cref="NextActionSuggestionKind"/> instances are equivalent.</summary>
+    public static bool operator ==(NextActionSuggestionKind left, NextActionSuggestionKind right) => left.Equals(right);
+
+    /// <summary>Returns a value indicating whether two <see cref="NextActionSuggestionKind"/> instances are not equivalent.</summary>
+    public static bool operator !=(NextActionSuggestionKind left, NextActionSuggestionKind right) => !(left == right);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is NextActionSuggestionKind other && Equals(other);
+
+    /// <inheritdoc />
+    public bool Equals(NextActionSuggestionKind other) => string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
+
+    /// <inheritdoc />
+    public override string ToString() => Value;
+
+    /// <summary>Provides a <see cref="JsonConverter{NextActionSuggestionKind}"/> for serializing <see cref="NextActionSuggestionKind"/> instances.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class Converter : JsonConverter<NextActionSuggestionKind>
+    {
+        /// <inheritdoc />
+        public override NextActionSuggestionKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return new(GeneratedStringEnumJson.ReadValue(ref reader, typeToConvert));
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, NextActionSuggestionKind value, JsonSerializerOptions options)
+        {
+            GeneratedStringEnumJson.WriteValue(writer, value.Value, typeof(NextActionSuggestionKind));
+        }
+    }
+}
+
 [JsonSourceGenerationOptions(
     JsonSerializerDefaults.Web,
     AllowOutOfOrderMetadataProperties = true,
@@ -26873,6 +27418,8 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(AssistantReasoningEvent))]
 [JsonSerializable(typeof(AssistantServerToolProgressData))]
 [JsonSerializable(typeof(AssistantServerToolProgressEvent))]
+[JsonSerializable(typeof(AssistantServiceTierWaitData))]
+[JsonSerializable(typeof(AssistantServiceTierWaitEvent))]
 [JsonSerializable(typeof(AssistantStreamingDeltaData))]
 [JsonSerializable(typeof(AssistantStreamingDeltaEvent))]
 [JsonSerializable(typeof(AssistantToolCallDeltaData))]
@@ -27056,6 +27603,12 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(ModelCallStartData))]
 [JsonSerializable(typeof(ModelCallStartEvent))]
 [JsonSerializable(typeof(ModelProviderRef))]
+[JsonSerializable(typeof(NextActionPredictionChangedData))]
+[JsonSerializable(typeof(NextActionPredictionChangedEvent))]
+[JsonSerializable(typeof(NextActionSuggestion))]
+[JsonSerializable(typeof(NextActionSuggestionAnswerField))]
+[JsonSerializable(typeof(NextActionSuggestionAnswers))]
+[JsonSerializable(typeof(NextActionSuggestionContinues))]
 [JsonSerializable(typeof(OmittedBinaryResult))]
 [JsonSerializable(typeof(PendingMessagesModifiedData))]
 [JsonSerializable(typeof(PendingMessagesModifiedEvent))]
@@ -27128,6 +27681,7 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(PersistedBinaryImage))]
 [JsonSerializable(typeof(PersistedBinaryResult))]
 [JsonSerializable(typeof(PolicyHelperCapabilities))]
+[JsonSerializable(typeof(PolicyHelperDiagnostic))]
 [JsonSerializable(typeof(PolicyHelperFailure))]
 [JsonSerializable(typeof(PolicyHelperFailureDetail))]
 [JsonSerializable(typeof(PolicyHelperHelpLink))]
@@ -27155,6 +27709,7 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(SandboxFilesystemPolicyDetails))]
 [JsonSerializable(typeof(SensitivityLabel))]
 [JsonSerializable(typeof(SensitivityLabelFailure))]
+[JsonSerializable(typeof(ServiceTierOptions))]
 [JsonSerializable(typeof(SessionAutoModeResolvedData))]
 [JsonSerializable(typeof(SessionAutoModeResolvedEvent))]
 [JsonSerializable(typeof(SessionAutoTierRecommendationData))]
@@ -27281,6 +27836,8 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(SessionScheduleRearmedEvent))]
 [JsonSerializable(typeof(SessionSensitivityLabelObservationData))]
 [JsonSerializable(typeof(SessionSensitivityLabelObservationEvent))]
+[JsonSerializable(typeof(SessionServiceTierChangedData))]
+[JsonSerializable(typeof(SessionServiceTierChangedEvent))]
 [JsonSerializable(typeof(SessionSessionLimitsChangedData))]
 [JsonSerializable(typeof(SessionSessionLimitsChangedEvent))]
 [JsonSerializable(typeof(SessionShutdownData))]
@@ -27325,6 +27882,7 @@ public readonly struct ExtensionsLoadedExtensionStatus : IEquatable<ExtensionsLo
 [JsonSerializable(typeof(SkillInvokedRefData))]
 [JsonSerializable(typeof(SkillInvokedRefEvent))]
 [JsonSerializable(typeof(SkillsLoadedSkill))]
+[JsonSerializable(typeof(SkillsTruncation))]
 [JsonSerializable(typeof(SubagentCompletedData))]
 [JsonSerializable(typeof(SubagentCompletedEvent))]
 [JsonSerializable(typeof(SubagentConfiguredData))]

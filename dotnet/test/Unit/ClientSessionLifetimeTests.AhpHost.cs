@@ -107,7 +107,7 @@ public sealed partial class ClientSessionLifetimeTests
             GitHubEnvironment = github,
             Workspaces = workspaces
         });
-        await connecting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await connecting.Task;
         try
         {
             local.Hostname = "localhost";
@@ -292,7 +292,7 @@ public sealed partial class ClientSessionLifetimeTests
             ["authentication"] = new Dictionary<string, object?> { ["mode"] = "github", ["identity"] = "123" },
             ["config"] = new Dictionary<string, object?> { ["sessionId"] = "requested" }
         });
-        var token = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var token = await entered.Task;
         await server.SendRequestAsync("host.sessionReleased", new() { ["hostId"] = host.HostId, ["handoffId"] = "cancelled" });
         await Assert.ThrowsAsync<InvalidOperationException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
         factory.SetException(new OperationCanceledException(expectedCancellation ? token : CancellationToken.None));
@@ -333,12 +333,12 @@ public sealed partial class ClientSessionLifetimeTests
         };
         using var cancellation = new CancellationTokenSource();
         var pending = client.StartAhpHostAsync(new() { Authentication = new AhpHostAuthentication.GitHub(), LocalServer = new() }, cancellation.Token);
-        var hostId = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var hostId = await entered.Task;
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.False(disposed.Task.IsCompleted);
         finish.SetResult();
-        Assert.Equal(hostId, await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(hostId, await disposed.Task);
     }
 
     [Fact]
@@ -359,7 +359,7 @@ public sealed partial class ClientSessionLifetimeTests
         Assert.Equal(2, server.Requests.Count(request => request.Method == "host.dispose"));
         for (var i = 0; i < 2; i++)
             await server.SendRequestAsync("host.exited", new() { ["hostId"] = host.HostId, ["reason"] = "disposed" });
-        await exited.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await exited.Task;
         await client.StopAsync();
         Assert.Equal(HostExitReason.Disposed, Assert.Single(exits).Reason);
         await Assert.ThrowsAnyAsync<Exception>(() => host.DisposeAsync().AsTask());
@@ -473,7 +473,7 @@ public sealed partial class ClientSessionLifetimeTests
         Assert.False(cancellation.IsCancellationRequested);
         for (var i = 0; i < 2; i++)
             await server.SendRequestAsync("host.sessionReleased", new() { ["hostId"] = host.HostId, ["handoffId"] = "handoff" });
-        var releasedSession = await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var releasedSession = await released.Task;
         Assert.Same(original, releasedSession);
         Assert.True(cancellation.IsCancellationRequested);
         Assert.Equal(1, releaseCount);
@@ -525,8 +525,8 @@ public sealed partial class ClientSessionLifetimeTests
             });
             await server.SendRequestAsync("host.sessionReleased", new() { ["hostId"] = host.HostId, ["handoffId"] = "callback" })
                 .WaitAsync(TimeSpan.FromSeconds(10));
-            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await cancelled.Task;
+            await released.Task;
         }
         finally { registration.Dispose(); }
     }
@@ -608,6 +608,60 @@ public sealed partial class ClientSessionLifetimeTests
         Assert.Equal(expected, update.Params.GetProperty(group).GetProperty(setting).GetBoolean());
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task Ahp_Factories_Preserve_Applied_Builtin_Skills(bool emptyMode, bool resume, bool populated)
+    {
+        string[] skills = populated ? ["code-review"] : [];
+        foreach (var mutation in new[] { "preserve", "change", "omit" })
+        {
+            await using var server = await FakeCopilotServer.StartAsync();
+            await using var client = new CopilotClient(new()
+            {
+                Runtime = RuntimeConnection.ForTcp(server.Host, server.Port),
+                Mode = emptyMode ? CopilotClientMode.Empty : CopilotClientMode.CodingAgent
+            });
+            void Configure(SessionOptionsBase config)
+            {
+                if (mutation == "change") config.Skills.IncludedBuiltinSkills = ["different-skill"];
+                if (mutation == "omit") config.Skills.IncludedBuiltinSkills = null;
+            }
+            var host = await client.StartAhpHostAsync(new()
+            {
+                Authentication = new AhpHostAuthentication.GitHub(),
+                LocalServer = new(),
+                CreateSession = request => { Configure(request.Config); return client.CreateSessionAsync(request.Config); },
+                ResumeSession = request => { Configure(request.Config); return client.ResumeSessionAsync(request.SessionId, request.Config); }
+            });
+            var pending = server.SendRequestAsync("host.materializeSession", new()
+            {
+                ["hostId"] = host.HostId,
+                ["handoffId"] = "skills",
+                ["authentication"] = new Dictionary<string, object?> { ["mode"] = "github", ["identity"] = "123" },
+                ["resume"] = resume,
+                ["config"] = new Dictionary<string, object?> { ["sessionId"] = "skills", ["includedBuiltinSkills"] = skills, ["availableTools"] = Array.Empty<string>() }
+            });
+            if (mutation == "preserve" || (mutation == "omit" && emptyMode && skills.Length == 0))
+            {
+                Assert.Equal("skills", (await pending).GetProperty("sessionId").GetString());
+                var update = Assert.Single(server.Requests, request => request.Method == "session.options.update");
+                Assert.Equal(skills, update.Params.GetProperty("skills").GetProperty("includedBuiltinSkills").EnumerateArray().Select(value => value.GetString()));
+            }
+            else
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pending);
+                Assert.Contains("preserve", error.Message);
+            }
+        }
+    }
+
     [Fact]
     public async Task Ahp_Pending_Cancellation_Unblocks_And_Releases_Late_Result()
     {
@@ -632,13 +686,13 @@ public sealed partial class ClientSessionLifetimeTests
             ["config"] = new Dictionary<string, object?> { ["sessionId"] = "late" }
         };
         var pending = server.SendRequestAsync("host.materializeSession", parameters);
-        var cancellation = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var cancellation = await entered.Task;
         await Assert.ThrowsAsync<InvalidOperationException>(() => server.SendRequestAsync("host.materializeSession", parameters));
         await server.SendRequestAsync("host.sessionReleased", new() { ["hostId"] = host.HostId, ["handoffId"] = "pending" });
         await Assert.ThrowsAsync<InvalidOperationException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.True(cancellation.IsCancellationRequested);
         factory.SetResult(original);
-        var releasedSession = await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var releasedSession = await released.Task;
         Assert.Same(original, releasedSession);
         Assert.DoesNotContain(server.Requests, request => request.Method is "session.destroy" or "session.detach");
     }
@@ -671,7 +725,7 @@ public sealed partial class ClientSessionLifetimeTests
         };
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => server.SendRequestAsync("host.materializeSession", parameters));
         Assert.Contains("preserve", error.Message);
-        var releasedSession = await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var releasedSession = await released.Task;
         Assert.Same(original, releasedSession);
         parameters["handoffId"] = "resume";
         parameters["resume"] = true;

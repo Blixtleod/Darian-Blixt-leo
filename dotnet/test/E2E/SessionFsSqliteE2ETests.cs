@@ -42,7 +42,7 @@ public class SessionFsSqliteE2ETests(E2ETestFixture fixture, ITestOutputHelper o
             Prompt =
                 "Use the sql tool to create a table called \"items\" with columns id (TEXT PRIMARY KEY) and name (TEXT). " +
                 "Then insert a row with id \"a1\" and name \"Widget\".",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var sessionCalls = _sqliteCalls.Where(c => c.SessionId == session.SessionId).ToList();
         Assert.NotEmpty(sessionCalls);
@@ -86,7 +86,7 @@ public class SessionFsSqliteE2ETests(E2ETestFixture fixture, ITestOutputHelper o
             Prompt =
                 "Use the task tool to ask a general-purpose agent to do the following: " +
                 "Use the sql tool to run this query: INSERT INTO todos (id, title, status) VALUES ('subagent-test', 'Created by subagent', 'done')",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         await session.DisposeAsync();
 

@@ -159,7 +159,7 @@ public abstract class E2ETestBase : IClassFixture<E2ETestFixture>, IAsyncLifetim
             client = Ctx.CreateClient(options: new CopilotClientOptions
             {
                 Mode = CopilotClientMode.CodingAgent,
-                Runtime = RuntimeConnection.ForTcp("localhost", port, connectionToken: E2ETestFixture.SharedTcpConnectionToken)
+                Runtime = RuntimeConnection.ForTcp("127.0.0.1", port, connectionToken: E2ETestFixture.SharedTcpConnectionToken)
             });
         }
 

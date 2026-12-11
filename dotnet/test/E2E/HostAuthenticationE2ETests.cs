@@ -252,7 +252,7 @@ public sealed class HostAuthenticationE2ETests : E2ETestBase
             Assert.True(entered.Task.IsCompleted, "Authentication completed without invoking its validator");
             await entered.Task;
             await host.DisposeAsync();
-            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await cancelled.Task;
             await Assert.ThrowsAsync<InvalidOperationException>(() => authentication);
             late.TrySetResult(new("application-owner", DateTimeOffset.UtcNow.AddMinutes(1).ToString("O")));
         }

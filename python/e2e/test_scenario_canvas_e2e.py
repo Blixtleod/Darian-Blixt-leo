@@ -8,17 +8,15 @@ import pytest
 
 from copilot import (
     CanvasAction,
+    CanvasActionContext,
+    CanvasCloseContext,
     CanvasDeclaration,
     CanvasError,
     CanvasHandler,
+    CanvasOpenContext,
     OpenCanvasInstance,
 )
-from copilot.rpc import (
-    CanvasProviderCloseRequest,
-    CanvasProviderInvokeActionRequest,
-    CanvasProviderOpenRequest,
-    CanvasProviderOpenResult,
-)
+from copilot.rpc import CanvasProviderOpenResult
 from copilot.session import PermissionHandler
 
 from ._scenario_fake_cli import create_scenario_client, read_scenario_capture
@@ -47,9 +45,9 @@ class _ScenarioCanvasHandler(CanvasHandler):
     def __init__(self, failing_operation: str | None = None, *, structured: bool = True) -> None:
         self.failing_operation = failing_operation
         self.structured = structured
-        self.open_calls: list[CanvasProviderOpenRequest] = []
-        self.action_calls: list[CanvasProviderInvokeActionRequest] = []
-        self.close_calls: list[CanvasProviderCloseRequest] = []
+        self.open_calls: list[CanvasOpenContext] = []
+        self.action_calls: list[CanvasActionContext] = []
+        self.close_calls: list[CanvasCloseContext] = []
 
     def _fail_if_requested(self, operation: str) -> None:
         if self.failing_operation != operation:
@@ -58,7 +56,7 @@ class _ScenarioCanvasHandler(CanvasHandler):
             raise CanvasError("scenario_canvas_error", f"{operation} failed")
         raise RuntimeError(f"{operation} failed unexpectedly")
 
-    async def on_open(self, ctx: CanvasProviderOpenRequest) -> CanvasProviderOpenResult:
+    async def on_open(self, ctx: CanvasOpenContext) -> CanvasProviderOpenResult:
         self.open_calls.append(ctx)
         self._fail_if_requested("open")
         return CanvasProviderOpenResult(
@@ -67,12 +65,12 @@ class _ScenarioCanvasHandler(CanvasHandler):
             url="https://example.test/scenario-counter",
         )
 
-    async def on_action(self, ctx: CanvasProviderInvokeActionRequest) -> dict[str, int]:
+    async def on_action(self, ctx: CanvasActionContext) -> dict[str, int]:
         self.action_calls.append(ctx)
         self._fail_if_requested("action")
         return {"newValue": 42}
 
-    async def on_close(self, ctx: CanvasProviderCloseRequest) -> None:
+    async def on_close(self, ctx: CanvasCloseContext) -> None:
         self.close_calls.append(ctx)
         self._fail_if_requested("close")
 
@@ -80,9 +78,7 @@ class _ScenarioCanvasHandler(CanvasHandler):
 def _operation_calls(
     handler: _ScenarioCanvasHandler,
     operation: str,
-) -> Sequence[
-    CanvasProviderOpenRequest | CanvasProviderInvokeActionRequest | CanvasProviderCloseRequest
-]:
+) -> Sequence[CanvasOpenContext | CanvasActionContext | CanvasCloseContext]:
     if operation == "open":
         return handler.open_calls
     if operation == "action":

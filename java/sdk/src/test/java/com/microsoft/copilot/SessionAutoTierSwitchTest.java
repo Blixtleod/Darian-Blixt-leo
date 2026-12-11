@@ -7,6 +7,8 @@ package com.microsoft.copilot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,10 +21,16 @@ import com.microsoft.copilot.rpc.SessionCapabilities;
 import com.microsoft.copilot.rpc.SessionUiCapabilities;
 import com.microsoft.copilot.rpc.SetModelOptions;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -42,25 +50,25 @@ class SessionAutoTierSwitchTest {
             session.setCapabilities(new SessionCapabilities().setUi(new SessionUiCapabilities().setElicitation(true)));
             var stub = sockets.stubServer();
 
-            assertDoesNotThrow(() -> session.getUi().elicitation(
+            var elicitation = assertDoesNotThrow(() -> session.getUi().elicitation(
                     new ElicitationParams().setRequestedSchema(new ElicitationSchema().setProperties(Map.of()))));
-            assertFalse(stub.readOneMessage().path("params").has("message"));
+            assertFalse(stub.acknowledge(elicitation).path("params").has("message"));
 
-            assertDoesNotThrow(() -> session.getUi().elicitation(
+            elicitation = assertDoesNotThrow(() -> session.getUi().elicitation(
                     new ElicitationParams().setMessage("Choose").setRequestedSchema(new ElicitationSchema())));
-            assertFalse(stub.readOneMessage().path("params").path("requestedSchema").has("properties"));
+            assertFalse(stub.acknowledge(elicitation).path("params").path("requestedSchema").has("properties"));
 
-            assertDoesNotThrow(() -> session.getUi().confirm(null));
-            assertFalse(stub.readOneMessage().path("params").has("message"));
+            var confirmation = assertDoesNotThrow(() -> session.getUi().confirm(null));
+            assertFalse(stub.acknowledge(confirmation).path("params").has("message"));
 
-            assertDoesNotThrow(() -> session.getUi().select(null, new String[]{"one"}));
-            assertFalse(stub.readOneMessage().path("params").has("message"));
+            var selection = assertDoesNotThrow(() -> session.getUi().select(null, new String[]{"one"}));
+            assertFalse(stub.acknowledge(selection).path("params").has("message"));
 
-            assertDoesNotThrow(() -> session.getUi().input(null, null));
-            assertFalse(stub.readOneMessage().path("params").has("message"));
+            var input = assertDoesNotThrow(() -> session.getUi().input(null, null));
+            assertFalse(stub.acknowledge(input).path("params").has("message"));
 
-            assertDoesNotThrow(() -> session.log(null, null, null, null));
-            assertFalse(stub.readOneMessage().path("params").has("message"));
+            var log = assertDoesNotThrow(() -> session.log(null, null, null, null));
+            assertFalse(stub.acknowledge(log).path("params").has("message"));
         }
     }
 
@@ -80,8 +88,8 @@ class SessionAutoTierSwitchTest {
     void legacy_model_switch_preserves_reasoning_and_omits_provider() throws Exception {
         try (var sockets = new SocketPair()) {
             var session = new CopilotSession("sess-legacy", sockets.client());
-            session.setModel("gpt-5", "high");
-            var params = sockets.stubServer().readOneMessage().get("params");
+            var future = session.setModel("gpt-5", "high");
+            var params = sockets.stubServer().acknowledge(future).get("params");
             assertEquals("gpt-5", params.get("modelId").asText());
             assertEquals("high", params.get("reasoningEffort").asText());
             assertFalse(params.has("providerId"));
@@ -93,8 +101,8 @@ class SessionAutoTierSwitchTest {
     void model_switch_with_summary_preserves_its_wire_fields() throws Exception {
         try (var sockets = new SocketPair()) {
             var session = new CopilotSession("sess-summary", sockets.client());
-            session.setModel("gpt-5", "high", "concise", null);
-            var params = sockets.stubServer().readOneMessage().get("params");
+            var future = session.setModel("gpt-5", "high", "concise", null);
+            var params = sockets.stubServer().acknowledge(future).get("params");
             assertEquals("gpt-5", params.get("modelId").asText());
             assertEquals("high", params.get("reasoningEffort").asText());
             assertEquals("concise", params.get("reasoningSummary").asText());
@@ -109,15 +117,16 @@ class SessionAutoTierSwitchTest {
             var session = new CopilotSession("sess-null-model", sockets.client());
             var stub = sockets.stubServer();
 
-            session.setModel((String) null);
-            assertNullModelWasOmitted(stub.readOneMessage().get("params"));
-            session.setModel((String) null, (String) null);
-            assertNullModelWasOmitted(stub.readOneMessage().get("params"));
-            session.setModel((String) null, (String) null, (com.microsoft.copilot.rpc.ModelCapabilitiesOverride) null);
-            assertNullModelWasOmitted(stub.readOneMessage().get("params"));
-            session.setModel((String) null, (String) null, (String) null,
+            var future = session.setModel((String) null);
+            assertNullModelWasOmitted(stub.acknowledge(future).get("params"));
+            future = session.setModel((String) null, (String) null);
+            assertNullModelWasOmitted(stub.acknowledge(future).get("params"));
+            future = session.setModel((String) null, (String) null,
                     (com.microsoft.copilot.rpc.ModelCapabilitiesOverride) null);
-            assertNullModelWasOmitted(stub.readOneMessage().get("params"));
+            assertNullModelWasOmitted(stub.acknowledge(future).get("params"));
+            future = session.setModel((String) null, (String) null, (String) null,
+                    (com.microsoft.copilot.rpc.ModelCapabilitiesOverride) null);
+            assertNullModelWasOmitted(stub.acknowledge(future).get("params"));
         }
     }
 
@@ -131,11 +140,11 @@ class SessionAutoTierSwitchTest {
                             .setReasoningEffort(true))
                     .setLimits(new com.microsoft.copilot.rpc.ModelCapabilitiesOverride.Limits().setMaxPromptTokens(0));
 
-            session.setModel(new SetModelOptions().setModel("auto")
+            var future = session.setModel(new SetModelOptions().setModel("auto")
                     .setAutoTier(AutoTier.fromValue("provider-future-tier")).setReasoningEffort("xhigh")
                     .setReasoningSummary("detailed").setModelCapabilities(capabilities));
 
-            var params = stub.readOneMessage().get("params");
+            var params = stub.acknowledge(future).get("params");
             assertEquals("sess-capabilities", params.path("sessionId").asText());
             assertEquals("provider-future-tier", params.path("autoTier").asText());
             assertEquals("xhigh", params.path("reasoningEffort").asText());
@@ -152,14 +161,14 @@ class SessionAutoTierSwitchTest {
             var session = new CopilotSession("sess-1", sockets.client());
             var stub = sockets.stubServer();
 
-            session.setModel(new SetModelOptions().setModel("auto"));
+            var future = session.setModel(new SetModelOptions().setModel("auto"));
 
-            var params = stub.readOneMessage().get("params");
+            var params = stub.acknowledge(future).get("params");
             assertEquals("auto", params.get("modelId").asText());
             assertFalse(params.has("autoTier"), "an unset preference must not appear on the wire");
 
-            session.setModel(new SetModelOptions().setModel("auto").setAutoTier(null));
-            assertFalse(stub.readOneMessage().path("params").has("autoTier"),
+            future = session.setModel(new SetModelOptions().setModel("auto").setAutoTier(null));
+            assertFalse(stub.acknowledge(future).path("params").has("autoTier"),
                     "a null convenience option must leave the preference unchanged");
         }
     }
@@ -169,9 +178,9 @@ class SessionAutoTierSwitchTest {
         try (var sockets = new SocketPair()) {
             var session = new CopilotSession("sess-unset-effort", sockets.client());
 
-            session.setModel(new SetModelOptions().setModel("auto").setAutoTier(AutoTier.FAST));
+            var future = session.setModel(new SetModelOptions().setModel("auto").setAutoTier(AutoTier.FAST));
 
-            var params = sockets.stubServer().readOneMessage().get("params");
+            var params = sockets.stubServer().acknowledge(future).get("params");
             assertEquals("fast", params.path("autoTier").asText());
             assertFalse(params.has("reasoningEffort"), "an unset effort must not reset the current override");
         }
@@ -183,18 +192,19 @@ class SessionAutoTierSwitchTest {
             var session = new CopilotSession("sess-reset-effort", sockets.client());
             var options = new SetModelOptions().setModel("auto").setReasoningEffort(null);
 
-            session.setModel(options);
-            var reset = sockets.stubServer().readOneMessage().get("params");
+            var future = session.setModel(options);
+            var reset = sockets.stubServer().acknowledge(future).get("params");
             assertTrue(reset.has("reasoningEffort"), "an explicit reset must be present: " + reset);
             assertTrue(reset.get("reasoningEffort").isNull(), "an explicit reset must send JSON null: " + reset);
 
             options.setReasoningEffort("high");
-            session.setModel(options);
-            assertEquals("high", sockets.stubServer().readOneMessage().path("params").path("reasoningEffort").asText());
+            future = session.setModel(options);
+            assertEquals("high",
+                    sockets.stubServer().acknowledge(future).path("params").path("reasoningEffort").asText());
 
             options.setReasoningEffort(null);
-            session.setModel(options);
-            var reusedReset = sockets.stubServer().readOneMessage().get("params");
+            future = session.setModel(options);
+            var reusedReset = sockets.stubServer().acknowledge(future).get("params");
             assertTrue(reusedReset.has("reasoningEffort"),
                     "a reused option must preserve an explicit reset: " + reusedReset);
             assertTrue(reusedReset.get("reasoningEffort").isNull());
@@ -207,10 +217,10 @@ class SessionAutoTierSwitchTest {
             var session = new CopilotSession("sess-2", sockets.client());
             var stub = sockets.stubServer();
 
-            session.setModel(
+            var future = session.setModel(
                     new SetModelOptions().setModel("auto").setAutoTier(AutoTier.FAST).setReasoningEffort("high"));
 
-            var sent = stub.readOneMessage();
+            var sent = stub.acknowledge(future);
             assertEquals("session.model.switchTo", sent.get("method").asText());
             var params = sent.get("params");
             assertEquals("fast", params.get("autoTier").asText());
@@ -225,9 +235,9 @@ class SessionAutoTierSwitchTest {
             var session = new CopilotSession("sess-3", sockets.client());
             var stub = sockets.stubServer();
 
-            session.setModel(new SetModelOptions().setModel("auto").setResetAutoTier(true));
+            var future = session.setModel(new SetModelOptions().setModel("auto").setResetAutoTier(true));
 
-            var sent = stub.readOneMessage();
+            var sent = stub.acknowledge(future);
             assertEquals("session.model.switchTo", sent.get("method").asText());
             var params = sent.get("params");
             assertTrue(params.has("autoTier"), "clearing must send the property");
@@ -258,6 +268,194 @@ class SessionAutoTierSwitchTest {
         }
     }
 
+    @Test
+    void switchModel_returns_applied_outcome() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-applied", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), false);
+
+            var pending = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            runtime.serveOne();
+            var result = pending.get(5, TimeUnit.SECONDS);
+
+            assertEquals("applied", result.status());
+            assertEquals("gpt-4.1", result.modelId());
+            assertEquals("gpt-4.1", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void switchModel_surfaces_required_confirmation() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-confirm", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+
+            var pending = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            var params = runtime.serveOne();
+            var result = pending.get(5, TimeUnit.SECONDS);
+
+            assertFalse(params.has("compactionDecision"), "an unanswered switch must not send a decision");
+            assertEquals("confirmation_required", result.status());
+            assertEquals("claude-sonnet-4.6", result.modelId());
+            assertEquals(64000.0, result.confirmation().targetLimit());
+            assertEquals("Claude Sonnet 4.6", result.confirmation().historyConversionModelDisplayName());
+            assertEquals("claude-sonnet-4.6", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void switchModel_long_context_applies_without_compaction() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-long-context", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+            var first = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            var firstParams = runtime.serveOne();
+            assertFalse(firstParams.has("contextTier"));
+            assertEquals(256000.0, first.get(5, TimeUnit.SECONDS).confirmation().longContextLimit());
+
+            var pending = session.switchModel(new SetModelOptions().setModel("gpt-4.1").setContextTier("long_context"));
+            var params = runtime.serveOne();
+            assertEquals("long_context", params.path("contextTier").asText());
+            assertFalse(params.has("compactionDecision"));
+            assertEquals("applied", pending.get(5, TimeUnit.SECONDS).status());
+            assertEquals("gpt-4.1", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void switchModel_compact_decision_applies_switch() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-compact", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+            var first = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            runtime.serveOne();
+            assertEquals("confirmation_required", first.get(5, TimeUnit.SECONDS).status());
+
+            var pending = session
+                    .switchModel(new SetModelOptions().setModel("gpt-4.1").setCompactionDecision("compact"));
+            var params = runtime.serveOne();
+            var result = pending.get(5, TimeUnit.SECONDS);
+
+            assertEquals("compact", params.path("compactionDecision").asText());
+            assertEquals("applied", result.status());
+            assertEquals("gpt-4.1", result.modelId());
+            assertEquals("gpt-4.1", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void switchModel_cancel_decision_keeps_model() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-switch-cancel", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+            var first = session.switchModel(new SetModelOptions().setModel("gpt-4.1"));
+            runtime.serveOne();
+            assertEquals("confirmation_required", first.get(5, TimeUnit.SECONDS).status());
+
+            var pending = session
+                    .switchModel(new SetModelOptions().setModel("gpt-4.1").setCompactionDecision("cancel"));
+            var params = runtime.serveOne();
+            var result = pending.get(5, TimeUnit.SECONDS);
+
+            assertEquals("cancel", params.path("compactionDecision").asText());
+            assertEquals("cancelled", result.status());
+            assertEquals("claude-sonnet-4.6", result.modelId());
+            assertEquals("claude-sonnet-4.6", runtime.activeModel);
+        }
+    }
+
+    /**
+     * Mirrors the runtime's switch contract: without a decision a switch that needs
+     * compaction changes nothing and asks for one.
+     */
+    @Test
+    void setModel_reports_required_confirmation_as_typed_exception() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-set-confirm", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), true);
+
+            var options = session.setModel(new SetModelOptions().setModel("gpt-4.1"));
+            var params = runtime.serveOne();
+            var error = awaitConfirmationRequired(options);
+
+            assertFalse(params.has("compactionDecision"), "an unanswered switch must not send a decision");
+            assertEquals("confirmation_required", error.getResult().status());
+            assertEquals("claude-sonnet-4.6", error.getResult().modelId());
+            assertEquals("GPT-4.1", error.getResult().confirmation().targetModelDisplayName());
+            assertEquals(120000.0, error.getResult().confirmation().currentTokens());
+            assertEquals(64000.0, error.getResult().confirmation().targetLimit());
+            assertEquals("Claude Sonnet 4.6", error.getResult().confirmation().historyConversionModelDisplayName());
+            assertEquals("claude-sonnet-4.6", runtime.activeModel);
+
+            var plain = session.setModel("gpt-4.1");
+            runtime.serveOne();
+            assertEquals("confirmation_required", awaitConfirmationRequired(plain).getResult().status());
+            var effort = session.setModel("gpt-4.1", "high");
+            runtime.serveOne();
+            assertEquals("confirmation_required", awaitConfirmationRequired(effort).getResult().status());
+            assertEquals("claude-sonnet-4.6", runtime.activeModel);
+        }
+    }
+
+    @Test
+    void setModel_completes_when_switch_applied() throws Exception {
+        try (var sockets = new SocketPair()) {
+            var session = new CopilotSession("sess-set-applied", sockets.client());
+            var runtime = new ModelSwitchRuntime(sockets.stubServer(), false);
+
+            var options = session.setModel(new SetModelOptions().setModel("gpt-4.1"));
+            runtime.serveOne();
+            assertNull(options.get(5, TimeUnit.SECONDS));
+            assertEquals("gpt-4.1", runtime.activeModel);
+
+            var plain = session.setModel("gpt-5.4");
+            runtime.serveOne();
+            assertNull(plain.get(5, TimeUnit.SECONDS));
+            assertEquals("gpt-5.4", runtime.activeModel);
+        }
+    }
+
+    private static ModelSwitchConfirmationRequiredException awaitConfirmationRequired(CompletableFuture<Void> pending) {
+        var failure = assertThrows(ExecutionException.class, () -> pending.get(5, TimeUnit.SECONDS));
+        return assertInstanceOf(ModelSwitchConfirmationRequiredException.class, failure.getCause());
+    }
+
+    private static final class ModelSwitchRuntime {
+
+        private final StubServer stub;
+        private final boolean needsCompaction;
+        private String activeModel = "claude-sonnet-4.6";
+
+        ModelSwitchRuntime(StubServer stub, boolean needsCompaction) {
+            this.stub = stub;
+            this.needsCompaction = needsCompaction;
+        }
+
+        JsonNode serveOne() throws Exception {
+            var request = stub.readOneMessage();
+            assertEquals("session.model.switchTo", request.path("method").asText());
+            var params = request.path("params");
+            var decision = params.path("compactionDecision").asText(null);
+            var result = new LinkedHashMap<String, Object>();
+            if ("cancel".equals(decision)) {
+                result.put("status", "cancelled");
+            } else if (needsCompaction && !"compact".equals(decision)
+                    && !"long_context".equals(params.path("contextTier").asText())) {
+                result.put("status", "confirmation_required");
+                result.put("confirmation",
+                        Map.of("targetModelDisplayName", "GPT-4.1", "currentTokens", 120000, "targetLimit", 64000,
+                                "longContextLimit", 256000, "historyConversionModelDisplayName", "Claude Sonnet 4.6"));
+            } else {
+                activeModel = params.path("modelId").asText();
+                result.put("status", "applied");
+            }
+            result.put("modelId", activeModel);
+            result.put("deferred", false);
+            stub.respond(request, result);
+            return params;
+        }
+    }
+
     private static void assertNullModelWasOmitted(JsonNode params) {
         assertEquals("sess-null-model", params.path("sessionId").asText());
         assertFalse(params.has("modelId"));
@@ -269,9 +467,9 @@ class SessionAutoTierSwitchTest {
             var session = new CopilotSession("sess-6", sockets.client());
             var stub = sockets.stubServer();
 
-            session.setAutoTier(AutoTier.FAST);
+            var future = session.setAutoTier(AutoTier.FAST);
 
-            var sent = stub.readOneMessage();
+            var sent = stub.acknowledge(future);
             assertEquals("session.model.switchAutoTier", sent.get("method").asText());
             var params = sent.get("params");
             assertEquals("fast", params.get("autoTier").asText());
@@ -285,9 +483,9 @@ class SessionAutoTierSwitchTest {
             var session = new CopilotSession("sess-7", sockets.client());
             var stub = sockets.stubServer();
 
-            session.setAutoTier(null);
+            var future = session.setAutoTier(null);
 
-            var sent = stub.readOneMessage();
+            var sent = stub.acknowledge(future);
             assertEquals("session.model.switchAutoTier", sent.get("method").asText());
             var params = sent.get("params");
             assertTrue(params.has("autoTier"), "returning to provider-default routing must send the property");
@@ -338,13 +536,46 @@ class SessionAutoTierSwitchTest {
         private static final ObjectMapper MAPPER = JsonRpcClient.getObjectMapper();
 
         private final InputStream in;
+        private final OutputStream out;
 
         StubServer(Socket socket) {
             try {
                 this.in = socket.getInputStream();
+                this.out = socket.getOutputStream();
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
+        }
+
+        JsonNode acknowledge(CompletableFuture<?> future) throws Exception {
+            var request = readOneMessage();
+            var result = MAPPER.createObjectNode();
+            switch (request.path("method").asText()) {
+                case "session.ui.elicitation" -> result.put("action", "cancel");
+                case "session.model.switchTo" ->
+                    result.put("modelId", request.path("params").path("modelId").asText("auto"));
+                case "session.model.switchAutoTier" -> {
+                    result.put("status", "pending");
+                    result.set("pendingAutoTier", request.path("params").get("autoTier"));
+                }
+                case "session.log" -> {
+                }
+                default -> throw new AssertionError("Unexpected RPC: " + request);
+            }
+            respond(request, result);
+            future.get(3, TimeUnit.SECONDS);
+            return request;
+        }
+
+        void respond(JsonNode request, Object result) throws Exception {
+            var response = new LinkedHashMap<String, Object>();
+            response.put("jsonrpc", "2.0");
+            response.put("id", request.get("id"));
+            response.put("result", result);
+            byte[] body = MAPPER.writeValueAsBytes(response);
+            out.write(("Content-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(body);
+            out.flush();
         }
 
         JsonNode readOneMessage() throws Exception {

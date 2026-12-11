@@ -230,13 +230,6 @@ async fn memory_store_is_rebound_by_session_resume() {
         json!({ "jsonrpc": "2.0", "id": request["id"], "result": { "sessionId": session_id } }),
     )
     .await;
-    let reload = read_frame(&mut fixture.reader).await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    write_frame(
-        &mut fixture.writer,
-        json!({ "jsonrpc": "2.0", "id": reload["id"], "result": {} }),
-    )
-    .await;
     timeout(TIMEOUT, resume).await.unwrap().unwrap();
 
     assert_eq!(resume_calls.lock().unwrap().len(), 1);

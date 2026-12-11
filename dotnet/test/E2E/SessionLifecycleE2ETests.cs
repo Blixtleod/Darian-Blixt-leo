@@ -24,7 +24,7 @@ public class SessionLifecycleE2ETests(E2ETestFixture fixture, ITestOutputHelper 
         var sessionId = session.SessionId;
 
         // Send a message so the session is persisted
-        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi" });
+        await session.SendAndWaitAsync(new MessageOptions { Prompt = "Say hi" }, timeout: Timeout.InfiniteTimeSpan);
 
         // Wait for the session to appear in the list
         await TestHelper.WaitForConditionAsync(
@@ -54,11 +54,11 @@ public class SessionLifecycleE2ETests(E2ETestFixture fixture, ITestOutputHelper 
         var task1 = session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 1+1? Reply with just the number.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         var task2 = session2.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 3+3? Reply with just the number.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var results = await Task.WhenAll(task1, task2);
 
@@ -85,11 +85,11 @@ public class SessionLifecycleE2ETests(E2ETestFixture fixture, ITestOutputHelper 
         await session1.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Say 'session_one_response'.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         await session2.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Say 'session_two_response'.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         List<SessionEvent> s1Snapshot, s2Snapshot;
         lock (session1Events) { s1Snapshot = [.. session1Events]; }

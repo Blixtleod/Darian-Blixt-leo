@@ -21,8 +21,7 @@ use copilot_sdk::handler::{
     ShellAuthenticationResponse, UserInputHandler, UserInputResponse,
 };
 use copilot_sdk::rpc::{
-    CanvasProviderInvokeActionRequest, CanvasProviderOpenRequest, CanvasProviderOpenResult,
-    ModelSetAllowedModelsRequest, OpenCanvasInstance, SendRequest,
+    CanvasProviderOpenResult, ModelSetAllowedModelsRequest, OpenCanvasInstance, SendRequest,
 };
 use copilot_sdk::types::{
     CanvasProviderIdentity, CloudSessionOptions, CloudSessionRepository, CommandContext,
@@ -46,6 +45,7 @@ const PERMISSION_CONFIRMATION_METHOD: &str = "session.permissions.handlePendingP
 
 #[derive(Clone, Debug)]
 struct CapturedTraceEvent {
+    level: tracing::Level,
     fields: HashMap<String, String>,
 }
 
@@ -212,6 +212,7 @@ impl Subscriber for CaptureSubscriber {
             .lock()
             .unwrap()
             .push(CapturedTraceEvent {
+                level: *event.metadata().level(),
                 fields: visitor.fields,
             });
         self.capture.changed.notify_one();
@@ -333,7 +334,7 @@ impl McpAuthHandler for CancelMcpAuthHandler {
 impl CanvasHandler for TestCanvasHandler {
     async fn on_open(
         &self,
-        ctx: CanvasProviderOpenRequest,
+        ctx: copilot_sdk::canvas::CanvasOpenContext,
     ) -> CanvasResult<CanvasProviderOpenResult> {
         Ok(CanvasProviderOpenResult {
             url: Some(format!("https://example.test/{}", ctx.canvas_id)),
@@ -342,7 +343,10 @@ impl CanvasHandler for TestCanvasHandler {
         })
     }
 
-    async fn on_action(&self, ctx: CanvasProviderInvokeActionRequest) -> CanvasResult<Value> {
+    async fn on_action(
+        &self,
+        ctx: copilot_sdk::canvas::CanvasActionContext,
+    ) -> CanvasResult<Value> {
         Ok(serde_json::json!({
             "actionName": ctx.action_name,
             "input": ctx.input,
@@ -1354,9 +1358,6 @@ async fn session_open_registers_mcp_auth_interest_only_with_handler() {
                 )
                 .await;
             }
-            if resumes {
-                respond_to_reload(&mut server_read, &mut server_write).await;
-            }
             let _session = timeout(TIMEOUT, handle).await.unwrap().unwrap();
             if !with_auth {
                 let no_extra_request =
@@ -1460,21 +1461,6 @@ async fn server_respond_create(
     .await;
 }
 
-async fn respond_to_reload(
-    reader: &mut (impl tokio::io::AsyncRead + Unpin),
-    writer: &mut (impl AsyncWrite + Unpin),
-) {
-    let reload = read_framed(reader).await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    let id = reload["id"].as_u64().unwrap();
-    write_framed(
-        writer,
-        &serde_json::to_vec(&serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }))
-            .unwrap(),
-    )
-    .await;
-}
-
 #[tokio::test]
 async fn create_session_forwards_refresh_custom_instructions_only_when_set() {
     for refresh in [Some(true), Some(false), None] {
@@ -1555,9 +1541,6 @@ async fn create_and_resume_forward_permission_mode_and_surface_the_result() {
                     "result": body,
                 });
                 write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
-                if resume {
-                    respond_to_reload(&mut server_read, &mut server_write).await;
-                }
             });
 
             let (session, ()) = timeout(TIMEOUT, Box::pin(async { tokio::join!(open, server) }))
@@ -1610,9 +1593,6 @@ async fn resume_reports_created_from_events_and_create_reports_none() {
                 "result": body,
             });
             write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
-            if resume {
-                respond_to_reload(&mut server_read, &mut server_write).await;
-            }
         });
 
         let (session, ()) = timeout(TIMEOUT, Box::pin(async { tokio::join!(open, server) }))
@@ -1670,7 +1650,6 @@ async fn cold_resume_session_omits_unset_diagnostics() {
     );
 
     server_respond_create(&mut server_write, &request, "diagnostics-default").await;
-    respond_to_reload(&mut server_read, &mut server_write).await;
     timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
 }
 
@@ -1786,12 +1765,6 @@ async fn create_and_resume_send_github_telemetry_forwarding_when_callback_regist
         "id": id,
         "result": { "sessionId": session_id },
     });
-    write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
-
-    let reload = read_framed(&mut server_read).await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    let id = reload["id"].as_u64().unwrap();
-    let response = serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} });
     write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
 
     timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
@@ -2134,9 +2107,9 @@ async fn send_forwards_agent_authored_only_when_marked() {
     let handle = tokio::spawn({
         let session = session.clone();
         async move {
-            session
-                .send(MessageOptions::new("relayed").with_agent_authored(true))
-                .await
+            let mut options = MessageOptions::new("relayed");
+            options.agent_authored = Some(true);
+            session.send(options).await
         }
     });
     let request = server.read_request().await;
@@ -2146,11 +2119,7 @@ async fn send_forwards_agent_authored_only_when_marked() {
 
     let handle = tokio::spawn({
         let session = session.clone();
-        async move {
-            session
-                .send(MessageOptions::new("plain").with_agent_authored(false))
-                .await
-        }
+        async move { session.send(MessageOptions::new("plain")).await }
     });
     let request = server.read_request().await;
     assert!(
@@ -2668,6 +2637,49 @@ async fn owner_connection_loss_retires_retained_session_subscriptions() {
     }
 }
 
+/// A CLI that writes its last events and exits at once must not lose them: the
+/// reader routes every frame it read before the end of stream, and the event
+/// loop delivers what was routed before it closes the subscriptions.
+#[tokio::test]
+async fn events_written_just_before_transport_eof_reach_subscribers() {
+    use copilot_sdk::subscription::RecvErrorKind;
+
+    const BURST: usize = 300;
+    let (session, mut server) = create_session_pair().await;
+    let mut events = session.subscribe();
+    for n in 0..BURST {
+        server
+            .send_event(
+                "assistant.message_delta",
+                serde_json::json!({ "deltaContent": format!("chunk {n}") }),
+            )
+            .await;
+    }
+    server
+        .send_event("session.idle", serde_json::json!({}))
+        .await;
+    drop(server);
+
+    for n in 0..BURST {
+        let event = timeout(TIMEOUT, events.recv())
+            .await
+            .unwrap_or_else(|_| panic!("event {n} stalled"))
+            .unwrap_or_else(|error| panic!("event {n} lost at end of stream: {error:?}"));
+        assert_eq!(event.event_type, "assistant.message_delta");
+        assert_eq!(event.data["deltaContent"], format!("chunk {n}"));
+    }
+    let idle = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("session.idle stalled")
+        .expect("session.idle lost at end of stream");
+    assert_eq!(idle.event_type, "session.idle");
+    let error = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("subscription must close after the drain")
+        .unwrap_err();
+    assert!(matches!(error.kind(), RecvErrorKind::Closed), "{error:?}");
+}
+
 #[tokio::test]
 async fn replacing_router_registration_retires_only_previous_session() {
     use copilot_sdk::subscription::RecvErrorKind;
@@ -3180,7 +3192,6 @@ async fn shell_authentication_wire_flag_follows_handler() {
         "resumed-shell-authentication",
     )
     .await;
-    respond_to_reload(&mut server_read, &mut server_write).await;
     let _session = timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
 }
 
@@ -3358,17 +3369,14 @@ async fn shell_authentication_prompt_closes_when_resume_retires_its_session() {
     });
     // The retired session's reply can land anywhere in the resume handshake.
     let mut prompt_result = None;
-    let mut reloaded = false;
-    while prompt_result.is_none() || !reloaded {
+    let mut responded_to_resume = false;
+    while prompt_result.is_none() || !responded_to_resume {
         let message = timeout(TIMEOUT, server.read_response()).await.unwrap();
         match message["method"].as_str() {
             Some("session.resume") => {
                 let created = serde_json::json!({ "sessionId": session_id, "workspacePath": "/tmp/workspace" });
                 server.respond(&message, created).await;
-            }
-            Some("session.skills.reload") => {
-                server.respond(&message, serde_json::json!({})).await;
-                reloaded = true;
+                responded_to_resume = true;
             }
             Some(other) => panic!("unexpected request {other}"),
             None => {
@@ -3851,12 +3859,12 @@ async fn user_input_requested_notification_does_not_double_dispatch() {
 
 #[tokio::test]
 async fn managed_review_forwards_original_typed_permission_handler_request() {
-    use copilot_sdk::PermissionRequestData;
     use copilot_sdk::rpc::SessionPermissionsManagedReviewRequiredParams;
+    use copilot_sdk::{PermissionRequestData, PermissionRequestKind};
 
     struct ForwardingHandler {
         session: Arc<std::sync::OnceLock<std::sync::Weak<copilot_sdk::session::Session>>>,
-        completed: tokio::sync::mpsc::UnboundedSender<(bool, bool)>,
+        completed: tokio::sync::mpsc::UnboundedSender<(bool, bool, bool)>,
     }
 
     #[async_trait]
@@ -3869,6 +3877,7 @@ async fn managed_review_forwards_original_typed_permission_handler_request() {
         ) -> PermissionResult {
             let session = self.session.get().unwrap().upgrade().unwrap();
             assert_eq!(session.id(), &session_id);
+            let unknown = data.kind == Some(PermissionRequestKind::Unknown);
             let original = serde_json::to_value(&data).unwrap();
             let borrowed = session
                 .rpc()
@@ -3887,7 +3896,7 @@ async fn managed_review_forwards_original_typed_permission_handler_request() {
                 })
                 .await
                 .unwrap();
-            self.completed.send((borrowed, owned)).unwrap();
+            self.completed.send((borrowed, owned, unknown)).unwrap();
             PermissionResult::no_result()
         }
     }
@@ -3909,6 +3918,7 @@ async fn managed_review_forwards_original_typed_permission_handler_request() {
         ("write", true),
         ("future-permission", true),
         ("write", false),
+        ("future-permission", false),
     ] {
         let original = serde_json::json!({
             "kind": kind,
@@ -3943,9 +3953,10 @@ async fn managed_review_forwards_original_typed_permission_handler_request() {
             );
             server.respond(&request, serde_json::json!(required)).await;
         }
+        // An unrecognized kind is `Unknown`; the request forwarded above keeps its wire string.
         assert_eq!(
             timeout(TIMEOUT, results.recv()).await.unwrap(),
-            Some((true, false)),
+            Some((true, false, kind == "future-permission")),
         );
     }
 
@@ -4028,11 +4039,6 @@ async fn request_permission_after_session_start_in_app_span(resume: bool) {
         "workspacePath": "/tmp/workspace",
     });
     server.respond(&request, result).await;
-    if resume {
-        let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-        assert_eq!(reload["method"], "session.skills.reload");
-        server.respond(&reload, serde_json::json!({})).await;
-    }
     let _session = timeout(TIMEOUT, start_handle).await.unwrap().unwrap();
 
     server
@@ -8525,26 +8531,12 @@ async fn rejoined_request_reaches_its_handler(before_disconnect_returns: bool) {
     server
         .respond(&request, serde_json::json!({ "sessionId": "rejoined" }))
         .await;
-    // The held request is answered as soon as the session registers, which
-    // can be before or after the resume's own follow-up reload.
-    let mut answered = false;
-    for _ in 0..2 {
-        let request = timeout(TIMEOUT, server.read_request())
-            .await
-            .expect("the request that arrived before resume was never answered");
-        match request["method"].as_str() {
-            Some("session.skills.reload") => {
-                server.respond(&request, serde_json::json!({})).await;
-            }
-            Some("session.permissions.handlePendingPermissionRequest") => {
-                assert_eq!(request["params"]["requestId"], "after-rejoin");
-                server.respond(&request, serde_json::json!({})).await;
-                answered = true;
-            }
-            other => panic!("unexpected request {other:?}"),
-        }
-    }
-    assert!(answered);
+    let answer = timeout(TIMEOUT, server.read_request())
+        .await
+        .expect("the request that arrived before resume was never answered");
+    assert_eq!(answer["method"], PERMISSION_CONFIRMATION_METHOD);
+    assert_eq!(answer["params"]["requestId"], "after-rejoin");
+    server.respond(&answer, serde_json::json!({})).await;
     let _session = timeout(TIMEOUT, resume).await.unwrap().unwrap();
     assert_eq!(handled.try_recv().as_deref(), Ok("after-rejoin"));
 }
@@ -8741,22 +8733,12 @@ async fn deleting_a_disconnected_session_discards_its_held_requests() {
                     serde_json::json!({ "sessionId": server.session_id }),
                 )
                 .await;
-            let mut answered = false;
-            for _ in 0..2 {
-                let request = timeout(TIMEOUT, server.read_request()).await.expect(
-                    "the old deletion reply discarded a replacement conversation's request",
-                );
-                match request["method"].as_str() {
-                    Some("session.skills.reload") => {}
-                    Some(PERMISSION_CONFIRMATION_METHOD) => {
-                        assert_eq!(request["params"]["requestId"], "after-new-disconnect");
-                        answered = true;
-                    }
-                    other => panic!("unexpected request {other:?}"),
-                }
-                server.respond(&request, serde_json::json!({})).await;
-            }
-            assert!(answered);
+            let answer = timeout(TIMEOUT, server.read_request())
+                .await
+                .expect("the old deletion reply discarded a replacement conversation's request");
+            assert_eq!(answer["method"], PERMISSION_CONFIRMATION_METHOD);
+            assert_eq!(answer["params"]["requestId"], "after-new-disconnect");
+            server.respond(&answer, serde_json::json!({})).await;
             let _session = timeout(TIMEOUT, resume).await.unwrap().unwrap();
         }
         client.force_stop();
@@ -8839,9 +8821,6 @@ async fn resume_during_a_disconnect_keeps_its_registration() {
     server
         .respond(&request, serde_json::json!({ "sessionId": "shared" }))
         .await;
-    let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-    assert_eq!(reload["method"], "session.skills.reload");
-    server.respond(&reload, serde_json::json!({})).await;
     let _session = timeout(TIMEOUT, resume)
         .await
         .unwrap()
@@ -9103,53 +9082,50 @@ async fn events_read_before_the_connection_closes_reach_subscribers() {
 }
 
 #[tokio::test]
-async fn unreadable_session_event_closes_subscription() {
-    use copilot_sdk::subscription::RecvErrorKind;
-
+async fn unreadable_session_event_warns_and_keeps_the_connection_open() {
+    let (traces, _guard) = capture_traces();
     let (session, mut server) = create_session_pair().await;
     let mut events = session.subscribe();
     let deep = (0..200).fold(serde_json::json!(0), |value, _| Value::Array(vec![value]));
-    let mut frames = Vec::new();
-    for (id, result) in [
-        ("before", serde_json::json!({ "content": "before" })),
-        (
-            "deep",
-            serde_json::json!({ "content": "deep", "structuredContent": deep }),
-        ),
-        ("after", serde_json::json!({ "content": "after" })),
-    ] {
-        let body = serde_json::to_vec(&serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": "session.event",
-            "params": {
-                "sessionId": server.session_id,
-                "event": {
-                    "id": id,
-                    "timestamp": "2025-01-01T00:00:00Z",
-                    "type": "tool.execution_complete",
-                    "data": { "toolCallId": id, "success": true, "result": result },
-                },
-            },
-        }))
-        .unwrap();
-        frames.extend_from_slice(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes());
-        frames.extend_from_slice(&body);
+    for (id, content) in [("deep", deep), ("after", Value::Null)] {
+        server
+            .send_event(
+                "tool.execution_complete",
+                serde_json::json!({
+                    "toolCallId": id, "success": true,
+                    "result": { "content": id, "structuredContent": content }
+                }),
+            )
+            .await;
     }
-    server.write.write_all(&frames).await.unwrap();
 
-    // Keep the peer open: the unreadable event, not EOF, must close the stream.
     timeout(TIMEOUT, async {
-        let before = events.recv().await.expect("the earlier event is delivered");
-        assert_eq!(before.id, "before");
-        let error = events
-            .recv()
-            .await
-            .expect_err("the subscription must not silently skip an unreadable event");
-        assert!(matches!(error.kind(), RecvErrorKind::Closed), "{error:?}");
+        let event = events.recv().await.expect("subscription remains open");
+        assert_eq!(event.data["toolCallId"], "after");
+        let (sent, ()) = tokio::join!(
+            session.send(MessageOptions::new("still connected")),
+            async {
+                let request = server.read_request().await;
+                assert_eq!(request["method"], "session.send");
+                server
+                    .respond(&request, serde_json::json!({ "messageId": "reply" }))
+                    .await;
+            }
+        );
+        assert_eq!(sent.unwrap(), "reply");
     })
     .await
-    .expect("the subscription must expose the interrupted event stream");
-    drop(server);
+    .expect("the connection must keep serving after the unreadable event");
+
+    let diagnostics = traces.events.lock().unwrap();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|event| event.level == tracing::Level::WARN
+                && event.message_contains("unreadable notification")
+                && event.field_is("method", "session.event")),
+        "missing warning for the dropped event: {diagnostics:?}"
+    );
 }
 
 #[tokio::test]
@@ -9311,12 +9287,6 @@ async fn resume_session_sends_canvas_fields_and_captures_open_canvases() {
             }
         },
     });
-    write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
-
-    let reload = read_framed(&mut server_read).await;
-    assert_eq!(reload["method"], "session.skills.reload");
-    let id = reload["id"].as_u64().unwrap();
-    let response = serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} });
     write_framed(&mut server_write, &serde_json::to_vec(&response).unwrap()).await;
 
     let session = timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
@@ -10057,6 +10027,64 @@ async fn create_session_pair_with_commands(
         .await
 }
 
+/// A `command.execute` the CLI wrote just before its end of stream reaches
+/// subscribers, but its handler is not started: no connection is left to carry
+/// the acknowledgement.
+#[tokio::test]
+async fn command_execute_drained_after_transport_eof_does_not_start_its_handler() {
+    use copilot_sdk::subscription::RecvErrorKind;
+
+    let last_ctx = Arc::new(parking_lot::Mutex::new(None));
+    let commands = vec![CommandDefinition::new(
+        "deploy",
+        Arc::new(CountingCommandHandler {
+            last_ctx: last_ctx.clone(),
+            error_to_return: None,
+        }),
+    )];
+    let (session, mut server, _) = create_session_pair_with_commands(commands).await;
+    let mut events = session.subscribe();
+
+    server
+        .send_event(
+            "command.execute",
+            serde_json::json!({
+                "requestId": "req-deploy-eof",
+                "command": "/deploy production",
+                "commandName": "deploy",
+                "args": "production",
+            }),
+        )
+        .await;
+    server
+        .send_event("session.idle", serde_json::json!({}))
+        .await;
+    drop(server);
+
+    let command = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("command.execute stalled")
+        .expect("command.execute lost at end of stream");
+    assert_eq!(command.event_type, "command.execute");
+    let idle = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("session.idle stalled")
+        .expect("session.idle lost at end of stream");
+    assert_eq!(idle.event_type, "session.idle");
+    let error = timeout(TIMEOUT, events.recv())
+        .await
+        .expect("subscription must close after the drain")
+        .unwrap_err();
+    assert!(matches!(error.kind(), RecvErrorKind::Closed), "{error:?}");
+    for _ in 0..16 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        last_ctx.lock().is_none(),
+        "a command drained after the end of stream must not run its handler"
+    );
+}
+
 #[tokio::test]
 async fn command_execute_unknown_command_acks_with_error() {
     let (session, mut server, _) = create_session_pair_with_commands(vec![]).await;
@@ -10777,11 +10805,7 @@ async fn check_startup_callback_ownership(
         assert!(
             matches!(
                 request["method"].as_str(),
-                Some(
-                    "session.eventLog.registerInterest"
-                        | "session.skills.reload"
-                        | "session.options.update"
-                )
+                Some("session.eventLog.registerInterest" | "session.options.update")
             ),
             "unexpected startup RPC: {request}"
         );
@@ -10825,12 +10849,6 @@ async fn check_startup_callback_ownership(
             }
         }
         StartupOutcome::Success => {
-            if phase == "session.skills.reload" {
-                server
-                    .respond_error(&request, -32003, "skills reload failed")
-                    .await;
-                request = timeout(TIMEOUT, server.read_request()).await.unwrap();
-            }
             assert_eq!(request["method"], "session.options.update");
             server
                 .respond(&request, serde_json::json!({ "success": true }))
@@ -10956,19 +10974,6 @@ async fn startup_callbacks_owned_through_mode_patch() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn startup_callbacks_owned_through_skills_reload() {
-    for outcome in [StartupOutcome::Cancellation, StartupOutcome::Success] {
-        Box::pin(check_startup_callback_ownership(
-            StartupRoute::Resume,
-            "session.skills.reload",
-            outcome,
-            true,
-        ))
-        .await;
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn startup_callbacks_survive_successful_setup() {
     for route in [
         StartupRoute::Local,
@@ -11020,11 +11025,6 @@ async fn mode_patch_cleanup_retires_github_token_provider() {
                     serde_json::json!({ "sessionId": server.session_id }),
                 )
                 .await;
-            if resume {
-                let reload = timeout(TIMEOUT, server.read_request()).await.unwrap();
-                assert_eq!(reload["method"], "session.skills.reload");
-                server.respond(&reload, serde_json::json!({})).await;
-            }
             let patch = timeout(TIMEOUT, server.read_request()).await.unwrap();
             assert_eq!(patch["method"], "session.options.update");
             request_test_token(&mut server, 920, &registration_id, "github.com").await;
@@ -11395,6 +11395,48 @@ async fn on_get_trace_context_called_on_session_create_and_send() {
 }
 
 #[tokio::test]
+async fn resume_completes_without_reloading_skills() {
+    let (client, read, write) = make_client();
+    let mut server = FakeServer {
+        read,
+        write,
+        session_id: "resume-without-reload".into(),
+    };
+    let session_id = SessionId::new(&server.session_id);
+    let mut resume = Box::pin(
+        client.resume_session(
+            copilot_sdk::ResumeSessionOptions::new(session_id.clone())
+                .with_skills(|skills| skills.with_enabled(true)),
+        ),
+    );
+
+    let request = timeout(TIMEOUT, async {
+        tokio::select! {
+            request = server.read_request() => request,
+            _ = &mut resume => panic!("resume finished before the server responded"),
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(request["method"], "session.resume");
+    assert_eq!(request["params"]["skills"]["enabled"], true);
+    server
+        .respond(&request, serde_json::json!({ "sessionId": session_id }))
+        .await;
+
+    let session = timeout(TIMEOUT, async {
+        tokio::select! {
+            biased;
+            request = server.read_request() => panic!("unexpected resume follow-up: {request}"),
+            result = &mut resume => result.unwrap(),
+        }
+    })
+    .await
+    .expect("resume must complete with only the session.resume response");
+    assert_eq!(session.id(), &session_id);
+}
+
+#[tokio::test]
 async fn on_get_trace_context_called_on_session_resume() {
     use copilot_sdk::types::ResumeSessionOptions;
     let (client, mut server, calls) = trace_client("00-resume-trace-01", None, "trace-resume");
@@ -11407,7 +11449,6 @@ async fn on_get_trace_context_called_on_session_resume() {
         }
     });
 
-    // resume sends `session.resume` then `session.skills.reload`.
     let req = server.read_request().await;
     assert_eq!(req["method"], "session.resume");
     assert_eq!(req["params"]["traceparent"], "00-resume-trace-01");
@@ -11421,10 +11462,6 @@ async fn on_get_trace_context_called_on_session_resume() {
             serde_json::json!({"sessionId": "trace-resume", "workspacePath": "/tmp/ws"}),
         )
         .await;
-    let reload_req = server.read_request().await;
-    assert_eq!(reload_req["method"], "session.skills.reload");
-    server.respond(&reload_req, serde_json::json!({})).await;
-
     timeout(TIMEOUT, resume_handle).await.unwrap().unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), 1);
 }
@@ -11607,4 +11644,204 @@ async fn tool_invocation_names_the_sub_agent_and_request_behind_the_call() {
     assert_eq!(root_call["requestId"], "req-root");
     assert_eq!(blank_agent_call.get("agentId"), None);
     assert_eq!(blank_agent_call["requestId"], "req-blank-agent");
+}
+
+#[tokio::test]
+async fn canvas_open_can_invoke_session_rpcs_during_rehydration_before_session_exists() {
+    use copilot_sdk::canvas::{CanvasActionContext, CanvasCloseContext, CanvasOpenContext};
+
+    struct RehydrationContextHandler {
+        seen_open_cwd: Arc<parking_lot::Mutex<Option<String>>>,
+        seen_action_session_id: Arc<parking_lot::Mutex<Option<String>>>,
+        seen_close_session_id: Arc<parking_lot::Mutex<Option<String>>>,
+    }
+
+    #[async_trait]
+    impl CanvasHandler for RehydrationContextHandler {
+        async fn on_open(&self, ctx: CanvasOpenContext) -> CanvasResult<CanvasProviderOpenResult> {
+            *self.seen_open_cwd.lock() = ctx.working_directory;
+            assert!(!ctx.session.cancellation_token().is_cancelled());
+            let _sub = ctx.session.subscribe();
+            // Exercise typed session `rpc()` while `resume_session` is still in
+            // flight, before the owned `Session` exists.
+            let list = ctx.session.rpc().canvas().list().await.map_err(|err| {
+                copilot_sdk::canvas::CanvasError::new("rpc_error", err.to_string())
+            })?;
+            Ok(CanvasProviderOpenResult {
+                url: Some(format!("https://example.test/{}", list.canvases.len())),
+                title: Some(ctx.session.id().as_str().to_owned()),
+                status: Some("ready".to_owned()),
+            })
+        }
+
+        async fn on_action(&self, ctx: CanvasActionContext) -> CanvasResult<Value> {
+            *self.seen_action_session_id.lock() = Some(ctx.session.id().as_str().to_owned());
+            Ok(serde_json::json!({
+                "sessionId": ctx.session.id().as_str(),
+                "cwd": ctx.working_directory,
+            }))
+        }
+
+        async fn on_close(&self, ctx: CanvasCloseContext) -> CanvasResult<()> {
+            *self.seen_close_session_id.lock() = Some(ctx.session.id().as_str().to_owned());
+            Ok(())
+        }
+    }
+
+    let seen_open_cwd = Arc::new(parking_lot::Mutex::new(None));
+    let seen_action_session_id = Arc::new(parking_lot::Mutex::new(None));
+    let seen_close_session_id = Arc::new(parking_lot::Mutex::new(None));
+    let handler = Arc::new(RehydrationContextHandler {
+        seen_open_cwd: seen_open_cwd.clone(),
+        seen_action_session_id: seen_action_session_id.clone(),
+        seen_close_session_id: seen_close_session_id.clone(),
+    });
+
+    let (client, mut server_read, mut server_write) = make_client();
+    let resume_task = tokio::spawn({
+        let client = client.clone();
+        let handler = handler.clone();
+        async move {
+            client
+                .resume_session(
+                    copilot_sdk::ResumeSessionOptions::new(SessionId::from("sess-rehydrate"))
+                        .with_canvases(|group| {
+                            group
+                                .with_definitions([test_canvas("timeline")])
+                                .with_handler(handler)
+                        }),
+                )
+                .await
+        }
+    });
+
+    // Receive `session.resume` and deliberately hold its response so `Session`
+    // does not exist yet when `canvas.open` rehydration arrives.
+    let resume_req = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(resume_req["method"], "session.resume");
+    let resume_id = resume_req["id"].clone();
+
+    // Send `canvas.open` during the in-flight resume.
+    let open_frame = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 901,
+        "method": "canvas.open",
+        "params": {
+            "sessionId": "sess-rehydrate",
+            "extensionId": "project:timeline",
+            "canvasId": "timeline",
+            "instanceId": "timeline-1",
+            "session": { "workingDirectory": "/workspace/rust" }
+        }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &open_frame).await;
+
+    // Answer `session.canvas.list` issued by `on_open`.
+    let list_req = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(list_req["method"], "session.canvas.list");
+    assert_eq!(list_req["params"]["sessionId"], "sess-rehydrate");
+    let list_reply = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": list_req["id"],
+        "result": { "canvases": [] }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &list_reply).await;
+
+    // Now read the `canvas.open` response before `session.resume` has even completed.
+    let open_resp = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(open_resp["id"], 901);
+    assert_eq!(open_resp["result"]["url"], "https://example.test/0");
+    assert_eq!(open_resp["result"]["title"], "sess-rehydrate");
+    assert!(!resume_task.is_finished());
+
+    // Finish `session.resume` (and answer any post-resume setup RPCs such as `session.skills.reload`).
+    let resume_reply = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": resume_id,
+        "result": { "sessionId": "sess-rehydrate" }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &resume_reply).await;
+    let session = timeout(TIMEOUT, async {
+        let mut resume_task = resume_task;
+        loop {
+            tokio::select! {
+                res = &mut resume_task => return res.unwrap().unwrap(),
+                req = read_framed(&mut server_read) => {
+                    if let Some(id) = req.get("id") {
+                        let reply = serde_json::to_vec(&serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {}
+                        }))
+                        .unwrap();
+                        write_framed(&mut server_write, &reply).await;
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(session.id().as_str(), "sess-rehydrate");
+
+    // Verify `canvas.action.invoke` and `canvas.close` also receive `session`.
+    let action_frame = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 902,
+        "method": "canvas.action.invoke",
+        "params": {
+            "sessionId": "sess-rehydrate",
+            "extensionId": "project:timeline",
+            "canvasId": "timeline",
+            "instanceId": "timeline-1",
+            "actionName": "refresh",
+            "session": { "workingDirectory": "/workspace/rust" }
+        }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &action_frame).await;
+    let action_resp = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(action_resp["id"], 902);
+    assert_eq!(action_resp["result"]["sessionId"], "sess-rehydrate");
+    assert_eq!(action_resp["result"]["cwd"], "/workspace/rust");
+
+    let close_frame = serde_json::to_vec(&serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 903,
+        "method": "canvas.close",
+        "params": {
+            "sessionId": "sess-rehydrate",
+            "extensionId": "project:timeline",
+            "canvasId": "timeline",
+            "instanceId": "timeline-1",
+            "session": { "workingDirectory": "/workspace/rust" }
+        }
+    }))
+    .unwrap();
+    write_framed(&mut server_write, &close_frame).await;
+    let close_resp = timeout(TIMEOUT, read_framed(&mut server_read))
+        .await
+        .unwrap();
+    assert_eq!(close_resp["id"], 903);
+
+    assert_eq!(seen_open_cwd.lock().as_deref(), Some("/workspace/rust"));
+    assert_eq!(
+        seen_action_session_id.lock().as_deref(),
+        Some("sess-rehydrate")
+    );
+    assert_eq!(
+        seen_close_session_id.lock().as_deref(),
+        Some("sess-rehydrate")
+    );
 }

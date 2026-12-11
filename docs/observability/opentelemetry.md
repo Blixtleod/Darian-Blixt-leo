@@ -209,6 +209,14 @@ The `github.copilot.skill.invoked` event and its content, source-category,
 trigger, and plugin fields remain Copilot-specific. Skill content retains its
 existing capture gate.
 
+`execute_tool` spans and `github.copilot.skill.invoked` events carry
+`github.copilot.model_call.span_id` and, when available,
+`github.copilot.model_call.response_id` for the issuing `chat`, independently
+of content capture. Program child tools inherit their program's issuing call
+without changing span parenting. Skill events also carry the issuing call's
+`github.copilot.turn_id`, `github.copilot.interaction_id`, and
+`github.copilot.initiator` when known, including events on agent spans.
+
 The skill attributes and span refinements have Development stability; the
 process attributes have Release Candidate stability.
 

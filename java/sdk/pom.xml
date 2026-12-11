@@ -128,6 +128,12 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
+            <version>1.14.5</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
             <version>5.25.0</version>
@@ -174,6 +180,10 @@
                             <compilerArgs combine.children="append">
                                 <arg>-processorpath</arg>
                                 <arg>${project.build.outputDirectory}</arg>
+                                <arg>--add-modules</arg>
+                                <arg>java.management</arg>
+                                <arg>--add-reads</arg>
+                                <arg>com.microsoft.copilot.java=java.management</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -357,9 +367,10 @@
                     <excludedGroups>${java.test.excluded.groups}</excludedGroups>
                     <forkNode implementation="org.apache.maven.plugin.surefire.extensions.SurefireForkNodeFactory" />
                     <!-- Initialize inline mocking without Mockito's external self-attachment. -->
-                    <argLine>${testExecutionAgentArgs} -javaagent:"${project.build.directory}/mockito-agent.jar" ${surefire.jvm.args} --add-opens com.microsoft.copilot.java/com.microsoft.copilot.e2e=ALL-UNNAMED</argLine>
+                    <argLine>${testExecutionAgentArgs} -javaagent:"${project.build.directory}/mockito-agent.jar" ${surefire.jvm.args} --add-opens com.microsoft.copilot.java/com.microsoft.copilot.e2e=ALL-UNNAMED --add-modules java.management --add-reads com.microsoft.copilot.java=java.management</argLine>
                     <rerunFailingTestsCount>0</rerunFailingTestsCount>
                     <systemPropertyVariables>
+                        <project.build.directory>${project.build.directory}</project.build.directory>
                         <copilot.tests.dir>${copilot.tests.dir}</copilot.tests.dir>
                         <copilot.sdk.dir>${copilot.sdk.root}</copilot.sdk.dir>
                         <copilot.java.compat.fixtures.dir>${project.build.directory}/generated-test-resources/java-compatibility</copilot.java.compat.fixtures.dir>

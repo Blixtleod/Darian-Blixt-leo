@@ -32,6 +32,48 @@ fn initialization_client() -> (Client, tokio::io::DuplexStream) {
 }
 
 #[tokio::test]
+async fn force_stop_releases_unpolled_prepared_events_after_producer_exit() {
+    let (client, _peer) = initialization_client();
+    let prepared = client.prepare_session(Default::default()).unwrap();
+    let mut subscription = prepared.subscribe();
+    let event = std::sync::Arc::new(SessionEvent {
+        id: "unread".into(),
+        timestamp: "2025-01-01T00:00:00Z".into(),
+        parent_id: None,
+        ephemeral: None,
+        agent_id: None,
+        debug_cli_received_at_ms: None,
+        debug_ws_forwarded_at_ms: None,
+        event_type: "assistant.message".into(),
+        data: json!({"content": "retained until force-stop"}),
+    });
+    let retained = std::sync::Arc::downgrade(&event);
+    prepared.event_tx.send(&event).unwrap();
+    drop(event);
+    drop(prepared);
+    assert!(
+        retained.upgrade().is_some(),
+        "ordinary shutdown must allow draining"
+    );
+
+    client.force_stop();
+
+    assert!(
+        retained.upgrade().is_none(),
+        "force-stop must release unpolled content"
+    );
+    assert!(matches!(
+        subscription.recv().await.unwrap_err().kind(),
+        crate::subscription::RecvErrorKind::Closed
+    ));
+    let prepared = client.prepare_session(Default::default()).unwrap();
+    assert!(matches!(
+        prepared.subscribe().recv().await.unwrap_err().kind(),
+        crate::subscription::RecvErrorKind::Closed
+    ));
+}
+
+#[tokio::test]
 async fn initialization_churn_reclaims_successful_and_rejected_attempts() {
     let (client, _peer) = initialization_client();
     for index in 0..32 {
@@ -252,9 +294,9 @@ async fn cli_preparation_preserves_runtime_owned_auth_identity_on_create_and_res
     ] {
         let prepared = prepared.expect("CLI preparation must not decode identity as credentials");
         let (fetch_managed_settings, request) = match &prepared.kind {
-            super::PreparedKind::CliCreate { config, options } => {
-                (config.github.fetch_managed_settings, options)
-            }
+            super::PreparedKind::CliCreate {
+                config, options, ..
+            } => (config.github.fetch_managed_settings, options),
             super::PreparedKind::CliResume { config, options } => {
                 (config.github.fetch_managed_settings, options)
             }

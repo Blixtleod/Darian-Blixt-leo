@@ -137,13 +137,26 @@ public final class ServerSessionsApi {
 
     /**
      * Lists canonical live session identities owned by this engine. Includes SDK and protocol sessions without scanning saved history or consulting terminal views.
+     * <p>
+     * Invokes the method with no params, applying the runtime defaults.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
     CompletableFuture<SessionsListActiveResult> listActive() {
-        return caller.invoke("sessions.listActive", java.util.Map.of(), SessionsListActiveResult.class);
+        return listActive(null);
+    }
+
+    /**
+     * Lists canonical live session identities owned by this engine. Includes SDK and protocol sessions without scanning saved history or consulting terminal views.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<SessionsListActiveResult> listActive(SessionsListActiveParams params) {
+        return caller.invoke("sessions.listActive", params == null ? java.util.Map.of() : params, SessionsListActiveResult.class);
     }
 
     /**
@@ -224,7 +237,7 @@ public final class ServerSessionsApi {
     }
 
     /**
-     * Resolves a UUID prefix across persisted sessions, including incomplete and detached sessions. Requires a trusted in-process CLI host.
+     * Resolves a UUID prefix across resident and persisted sessions, including incomplete and detached sessions. Requires a trusted in-process CLI host.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
@@ -399,6 +412,17 @@ public final class ServerSessionsApi {
     @CopilotExperimental
     public CompletableFuture<Void> releaseLock(SessionsReleaseLockParams params) {
         return caller.invoke("sessions.releaseLock", params, Void.class);
+    }
+
+    /**
+     * Atomically claims the in-use lock for an unused local session ID before the session is created. Internal: backs the CLI's `--new-session-id` collision check. A later create with the same ID takes over the claim, and `sessions.releaseLock` releases it.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<SessionsReserveNewResult> reserveNew(SessionsReserveNewParams params) {
+        return caller.invoke("sessions.reserveNew", params, SessionsReserveNewResult.class);
     }
 
     /**

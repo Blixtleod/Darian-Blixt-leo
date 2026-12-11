@@ -23,7 +23,9 @@ public record ModelSwitchConfirmation(
     /** Target model token limit used by the compaction preflight. */
     @JsonProperty("targetLimit") Double targetLimit,
     /** Effective prompt-token limit with the target model's long_context tier, present only when that tier can fit the conversation and managed policy permits it. Resubmit the switch with contextTier set to long_context to avoid compaction. */
-    @JsonProperty("longContextLimit") Double longContextLimit
+    @JsonProperty("longContextLimit") Double longContextLimit,
+    /** Display name of the model whose compacted form of the earlier conversation the target model cannot read, present only when switching first needs that model to rewrite it as a text summary, which takes one extra model request. Resubmit the switch with compactionDecision set to compact to rewrite it and switch, or to cancel to keep the current model and history. */
+    @JsonProperty("historyConversionModelDisplayName") String historyConversionModelDisplayName
 ) {
 
     /**
@@ -49,6 +51,7 @@ public record ModelSwitchConfirmation(
         private Double currentTokens;
         private Double targetLimit;
         private Double longContextLimit;
+        private String historyConversionModelDisplayName;
 
         /**
          * Sets the {@code targetModelDisplayName} property.
@@ -95,6 +98,17 @@ public record ModelSwitchConfirmation(
         }
 
         /**
+         * Sets the {@code historyConversionModelDisplayName} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder historyConversionModelDisplayName(String value) {
+            this.historyConversionModelDisplayName = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -104,7 +118,7 @@ public record ModelSwitchConfirmation(
             if (targetModelDisplayName == null) throw new IllegalStateException("Missing required property: targetModelDisplayName");
             if (currentTokens == null) throw new IllegalStateException("Missing required property: currentTokens");
             if (targetLimit == null) throw new IllegalStateException("Missing required property: targetLimit");
-            return new ModelSwitchConfirmation(targetModelDisplayName, currentTokens, targetLimit, longContextLimit);
+            return new ModelSwitchConfirmation(targetModelDisplayName, currentTokens, targetLimit, longContextLimit, historyConversionModelDisplayName);
         }
     }
 }

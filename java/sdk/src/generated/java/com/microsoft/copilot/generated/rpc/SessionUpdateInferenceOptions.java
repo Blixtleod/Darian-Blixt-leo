@@ -10,6 +10,7 @@ package com.microsoft.copilot.generated.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
@@ -37,6 +38,9 @@ null clears it. Requires effective CAPI disablement. */
     @JsonProperty("enableReasoningSummaries") Boolean enableReasoningSummaries,
     /** Context tier for models with tiered pricing. The session uses this to derive effective `modelCapabilitiesOverrides` so compaction, truncation, token display, and request limits honor the selected tier. */
     @JsonProperty("contextTier") OptionsUpdateContextTier contextTier,
+    /** Service tier preference for model requests. Pass `{ tier: "default" }` to turn flex processing off. */
+    @CopilotExperimental
+    @JsonProperty("serviceTier") ServiceTierOptions serviceTier,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -67,6 +71,7 @@ null clears it. Requires effective CAPI disablement. */
         private boolean $presence4;
         private Boolean enableReasoningSummaries;
         private OptionsUpdateContextTier contextTier;
+        private ServiceTierOptions serviceTier;
 
         /**
          * Sets the {@code capabilities} property.
@@ -147,6 +152,18 @@ null clears it. Requires effective CAPI disablement. */
         }
 
         /**
+         * Sets the {@code serviceTier} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder serviceTier(ServiceTierOptions value) {
+            this.serviceTier = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -155,7 +172,7 @@ null clears it. Requires effective CAPI disablement. */
         public SessionUpdateInferenceOptions build() {
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence4 && defaultProvider == null) $explicitNulls.add("defaultProvider");
-            return new SessionUpdateInferenceOptions(capabilities, reasoningEffort, reasoningSummary, verbosity, defaultProvider, enableReasoningSummaries, contextTier, $explicitNulls);
+            return new SessionUpdateInferenceOptions(capabilities, reasoningEffort, reasoningSummary, verbosity, defaultProvider, enableReasoningSummaries, contextTier, serviceTier, $explicitNulls);
         }
     }
 
@@ -175,7 +192,7 @@ null clears it. Requires effective CAPI disablement. */
             if (!tree.isObject()) return context.reportInputMismatch(SessionUpdateInferenceOptions.class, "Expected a JSON object");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("defaultProvider") && tree.get("defaultProvider").isNull()) $explicitNulls.add("defaultProvider");
-            return new SessionUpdateInferenceOptions(readProperty(context, tree, "capabilities", new com.fasterxml.jackson.core.type.TypeReference<ModelCapabilitiesOverride>() {}), readProperty(context, tree, "reasoningEffort", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningSummary", new com.fasterxml.jackson.core.type.TypeReference<OptionsUpdateReasoningSummary>() {}), readProperty(context, tree, "verbosity", new com.fasterxml.jackson.core.type.TypeReference<Verbosity>() {}), readProperty(context, tree, "defaultProvider", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "enableReasoningSummaries", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "contextTier", new com.fasterxml.jackson.core.type.TypeReference<OptionsUpdateContextTier>() {}), $explicitNulls);
+            return new SessionUpdateInferenceOptions(readProperty(context, tree, "capabilities", new com.fasterxml.jackson.core.type.TypeReference<ModelCapabilitiesOverride>() {}), readProperty(context, tree, "reasoningEffort", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningSummary", new com.fasterxml.jackson.core.type.TypeReference<OptionsUpdateReasoningSummary>() {}), readProperty(context, tree, "verbosity", new com.fasterxml.jackson.core.type.TypeReference<Verbosity>() {}), readProperty(context, tree, "defaultProvider", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "enableReasoningSummaries", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "contextTier", new com.fasterxml.jackson.core.type.TypeReference<OptionsUpdateContextTier>() {}), readProperty(context, tree, "serviceTier", new com.fasterxml.jackson.core.type.TypeReference<ServiceTierOptions>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

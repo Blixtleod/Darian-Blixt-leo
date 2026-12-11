@@ -64,7 +64,9 @@ class TestSkillBehavior:
         assert session.session_id is not None
 
         # The skill instructs the model to include a marker - verify it appears
-        message = await session.send_and_wait("Say hello briefly using the test skill.")
+        message = await session.send_and_wait(
+            "Say hello briefly using the test skill.", timeout=float("inf")
+        )
         assert message is not None
         assert SKILL_MARKER in message.data.content
 

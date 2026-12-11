@@ -20,9 +20,7 @@ import type {
 
 /** Verified host admission identity, independent of inference authentication. @experimental */
 export type AhpSessionAuthentication =
-    | { mode: "github"; identity: string }
-    | { mode: "custom"; identity: string }
-    | { mode: "none" };
+    { mode: "github"; identity: string } | { mode: "custom"; identity: string } | { mode: "none" };
 
 /** Explicit host-wide admission policy. @experimental */
 export type AhpHostAuthentication =

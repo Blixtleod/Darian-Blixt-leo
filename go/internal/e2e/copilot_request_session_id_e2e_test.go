@@ -121,7 +121,7 @@ func TestCopilotRequestSessionID(t *testing.T) {
 		}
 		capiSessionID = session.SessionID
 
-		result, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say OK."})
+		result, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say OK."})
 		if err != nil {
 			t.Fatalf("send_and_wait failed: %v", err)
 		}
@@ -160,7 +160,7 @@ func TestCopilotRequestSessionID(t *testing.T) {
 		}
 		byokSessionID := session.SessionID
 
-		result, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say OK."})
+		result, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say OK."})
 		if err != nil {
 			t.Fatalf("send_and_wait failed: %v", err)
 		}
@@ -210,7 +210,7 @@ func TestCopilotRequestTraceContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create session: %v", err)
 	}
-	result, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "Say OK."})
+	result, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "Say OK."})
 	if err != nil {
 		t.Fatalf("send_and_wait failed: %v", err)
 	}

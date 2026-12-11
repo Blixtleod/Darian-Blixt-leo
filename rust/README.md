@@ -607,7 +607,7 @@ CLI first, then set `COPILOT_CLI_PATH` to that CLI when you run the example.
 
 ### Session
 
-Created via `Client::create_session` or `Client::resume_session`. Owns an internal event loop that dispatches CLI callbacks to the focused handler traits you install on `CreateSessionOptions`, and broadcasts session events through `subscribe()`.
+Created via `Client::create_session` or `Client::resume_session`. Owns an internal event loop that dispatches CLI callbacks to the focused handler traits you install on `CreateSessionOptions`, and delivers every session event to each `subscribe()` subscription.
 
 `CreateSessionOptions::working_directory` sets the session working directory. When unset, the runtime uses its process working directory.
 
@@ -820,6 +820,18 @@ if snapshot.policy_helper_capabilities.as_ref().is_some_and(|c| c.recheck) {
 New RPCs land in the namespace immediately as the schema regenerates;
 helpers are added on top only when an ergonomic story is worth the
 maintenance.
+
+**Breaking change:** `SessionUpdateToolOptions`, the `tools` patch passed to
+`session.rpc().options().update(...)`, adds `programmatic_tool_calling`
+(`Option<ProtocolProgrammaticToolCallingOptions>`). Exhaustive struct literals must add the
+field (`None` leaves the current setting unchanged) or use `..Default::default()`, and
+exhaustive patterns must add it or `..`.
+
+**Breaking change:** `SessionUpdateExecutionOptions`, the `execution` patch passed to
+`session.rpc().options().update(...)`, adds the experimental `next_action_prediction`
+(`Option<NextActionPredictionOptions>`). Exhaustive struct literals must add the field
+(`None` leaves the current setting unchanged) or use `..Default::default()`, and exhaustive
+patterns must add it or `..`.
 
 #### Typed MCP installation and removal payloads (breaking change)
 
@@ -1720,6 +1732,8 @@ When streaming is off (the default), only the final `assistant.message` and `ass
 
 **Breaking change:** `SessionResumeData` adds `responses_reasoning_kept` and `responses_reasoning_overridden` (`Option<bool>`), so exhaustive literals must add both fields (use `None` when absent or `..Default::default()`), and exhaustive patterns must add them or `..`.
 
+**Breaking change:** `McpOauthRequiredData` adds `configured_scope` (`Option<String>`) so dynamic MCP OAuth servers can expose configured `oauthScopes` without `static_client_config`. Because `McpOauthRequiredData` is not `#[non_exhaustive]`, exhaustive struct literals must add `configured_scope: None` or `..Default::default()`, and exhaustive destructuring patterns must add `configured_scope` or `..`. Handlers that need `configured_scope` can override `McpAuthHandler::handle_with_configured_scope` without changing existing `McpAuthRequest` literals or patterns.
+
 After session shutdown or owner connection loss, `session.subscribe()` returns an immediately closed subscription: `recv()` reports `RecvErrorKind::Closed`, and stream iteration ends. Ordinary shutdown lets existing subscriptions drain already-published events. `Client::force_stop()` instead closes live and prepared subscriptions immediately and discards unread live and resume-bootstrap events, without waiting for producer shutdown. Retaining the `Session` does not retain the event producer or prevent its event loop from terminating.
 
 When the event loop retires, it also releases registered tool-handler captures, even if the application retains the `Session`. Tool replacements reject local admission and late acknowledgments after retirement. An already-admitted tool call retains its selected handler for its existing completion or cancellation path.
@@ -1728,19 +1742,19 @@ When the event loop retires, it also releases registered tool-handler captures, 
 
 `session.subscribe()` can only be called once the session exists. On create, events dispatched before a subscriber is installed are not delivered. Ephemeral events such as `session.idle` are not written to the session log either, so `get_events` can't recover them afterwards.
 
-On resume with no active prepared subscriber, the SDK instead retains all routed startup events, durable and ephemeral, in an ordered bootstrap queue. The first `session.subscribe()` call claims that queue synchronously, even before the subscription is polled. It receives the complete prefix and any events dispatched while catching up, then atomically switches to bounded live delivery. Later subscribers receive newly dispatched live events immediately, even while the owner is draining.
+On resume with no active prepared subscriber, the SDK instead retains all routed startup events, durable and ephemeral, in an ordered bootstrap queue. The first `session.subscribe()` call claims that queue synchronously, even before the subscription is polled. It receives the complete prefix and any events dispatched while catching up, then atomically switches to live delivery. Later subscribers receive newly dispatched live events immediately, even while the owner is draining.
 
 **The resume bootstrap is unbounded until its owner catches up.** Subscribe and drain promptly: a caller that never subscribes or cannot catch up can retain arbitrarily many events. Dropping the owner discards its unread backlog without transferring it to another subscriber. Stopping the session event loop releases an unclaimed backlog; a claimed backlog can still drain after ordinary shutdown without keeping the sender alive. Client force-stop discards the backlog even after it has been claimed. The client routes every session event it reads to its session without a bound, so a busy connection does not drop events before they reach the session.
 
 For create and resume calls with a client-known session ID, the SDK starts its event loop before sending the RPC so it can answer session-scoped requests issued during startup. Cloud creates with a server-assigned ID register the loop after the response identifies the session.
 
-`Client::prepare_session` / `Client::prepare_resume_session` let observers subscribe before protocol activity begins, including multiple startup observers. They return a `PreparedSession` that owns the session's broadcast channel up front:
+`Client::prepare_session` / `Client::prepare_resume_session` let observers subscribe before protocol activity begins, including multiple startup observers. They return a `PreparedSession` that owns the session's event queue up front:
 
 ```rust,no_run
 # use copilot_sdk::{Client, CreateSessionOptions};
 # async fn example(client: &Client) -> Result<(), copilot_sdk::Error> {
 let prepared = client.prepare_session(
-    CreateSessionOptions::default().with_events(|group| group.with_buffer_capacity(2048)),
+    CreateSessionOptions::default(),
 )?;
 
 // Installed before any wire activity happens.
@@ -1758,7 +1772,7 @@ let session = prepared.start().await?;
 
 `prepare_*` is synchronous and inert — it validates the buffer capacity, allocates a local channel and cancellation token, and touches neither the router nor the transport until `start()` is first polled. `start(self)` consumes the handle and `PreparedSession` is deliberately not `Clone`, so a prepared session can never spawn two event loops. Dropping an unstarted handle leaves no state and closes its subscriptions; dropping the `start()` future cancels the startup, unregisters the session, and lets a same-ID retry succeed. Cleanup removes only the exact registration that startup owned, so a retry started while an abandoned attempt is still unwinding is never evicted by it.
 
-Prepared subscriptions and live delivery use a finite buffer — `session::DEFAULT_EVENT_BUFFER_CAPACITY` (512) unless `event_buffer_capacity` overrides it, and `Some(0)` is rejected as `ErrorKind::InvalidConfig` rather than clamped. Subscribers that fall behind observe `RecvErrorKind::Lagged` with the skipped count instead of applying backpressure, so a prepared consumer that needs a lossless view of a large startup burst must configure enough capacity or drain concurrently with `start()`. An active prepared subscriber disables the implicit resume bootstrap; a resume started without one uses the one-shot bootstrap described above.
+Session subscriptions, prepared or live, each own an unbounded FIFO queue, so startup bursts arrive whole without concurrent draining. Enqueueing never awaits consumers or calls their event handlers; subscriber wakers run outside SDK locks. A slow subscriber holds back neither the session nor another subscriber. Unread backlogs consume memory until the subscription is dropped or the client is force-stopped, even if the subscription is never polled. `SessionEventOptions::buffer_capacity` is compatibility-only; `Some(0)` remains invalid. Only `Client::subscribe_lifecycle` keeps a bounded buffer and can report `RecvErrorKind::Lagged`. An active prepared subscriber disables the implicit resume bootstrap; a resume started without one uses the one-shot bootstrap described above.
 
 For cloud sessions where the server assigns the session ID, notifications can't be routed until the create response arrives; the guarantee is that _routed_ events are never dropped for lack of a receiver. Pin `session_id` for full pre-response coverage.
 
@@ -2138,8 +2152,7 @@ none of them are scheduled for removal.
   SDK-managed flags, including an interpreter's script path when needed.
 - **`Client::prepare_session` / `prepare_resume_session`** — return an inert
   `PreparedSession` whose `subscribe()` installs an event receiver before any
-  protocol activity, including multiple startup observers, subject to bounded
-  delivery. Without a prepared observer, resume retains routed events for the
+  protocol activity, including multiple startup observers. Without a prepared observer, resume retains routed events for the
   first `Session::subscribe()` owner until it catches up; create remains
   live-only. Other SDKs install event callbacks before session startup.
 

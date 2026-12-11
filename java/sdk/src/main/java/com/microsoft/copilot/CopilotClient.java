@@ -4,8 +4,6 @@
 
 package com.microsoft.copilot;
 
-import com.microsoft.copilot.rpc.SessionPermissionOptions;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -139,6 +137,7 @@ public final class CopilotClient implements AutoCloseable {
     private final CliServerManager serverManager;
     private final LifecycleEventManager lifecycleManager = new LifecycleEventManager();
     private final List<AtomicReference<Function<String, ? extends CompletionStage<?>>>> extensionHostStateHandlers = new CopyOnWriteArrayList<>();
+    private final List<AtomicReference<Function<AuthChange, ? extends CompletionStage<?>>>> authChangedHandlers = new CopyOnWriteArrayList<>();
     private final Map<String, CopilotSession> sessions = new ConcurrentHashMap<>();
     private final Object resumeRegistrationLock = new Object();
     private final java.util.Set<CopilotSession> unretiredSessions = ConcurrentHashMap.newKeySet();
@@ -595,29 +594,13 @@ public final class CopilotClient implements AutoCloseable {
                     gitHubTokenProviders, unretiredSessions);
             dispatcher.registerHandlers(connectedRpc);
             var extensionStateTail = new AtomicReference<>(CompletableFuture.<Void>completedFuture(null));
-            connectedRpc.registerMethodHandler("runtimeHost.extensionHostStateChanged", (requestId, params) -> {
-                var sessionId = params.required("sessionId").asText();
-                var subscriptions = List.copyOf(extensionHostStateHandlers);
-                // Submit off the RPC reader because the configured executor can run inline.
-                extensionStateTail.set(extensionStateTail.get().thenComposeAsync(ignored -> {
-                    var delivery = CompletableFuture.<Void>completedFuture(null);
-                    for (var subscription : subscriptions) {
-                        delivery = delivery.thenComposeAsync(previous -> {
-                            var handler = subscription.get();
-                            if (connectedRpc.isClosed() || handler == null) {
-                                return CompletableFuture.<Void>completedFuture(null);
-                            }
-                            return handler.apply(sessionId).thenApply(result -> (Void) null);
-                        }, executor).exceptionally(error -> {
-                            LOG.log(Level.WARNING, "Extension-state observer failed", error);
-                            return null;
-                        });
-                    }
-                    return delivery;
-                }).exceptionally(error -> {
-                    LOG.log(Level.WARNING, "Extension-state delivery failed", error);
-                    return null;
-                }));
+            connectedRpc.registerMethodHandler("runtimeHost.extensionHostStateChanged",
+                    (requestId, params) -> deliverToObservers(connectedRpc, extensionStateTail,
+                            extensionHostStateHandlers, params.required("sessionId").asText(), "Extension-state"));
+            var authChangedTail = new AtomicReference<>(CompletableFuture.<Void>completedFuture(null));
+            connectedRpc.registerMethodHandler("account.authChanged", (requestId, params) -> {
+                var notification = AuthChange.fromParams(params);
+                deliverToObservers(connectedRpc, authChangedTail, authChangedHandlers, notification, "Account auth");
             });
             if (inProcessTransport != null && inProcessTransport.host() instanceof FfiRuntimeHost nativeHost) {
                 var uiHandler = ((InProcessRuntimeConnection) runtimeConnection).getRunOnUiThread();
@@ -1170,10 +1153,12 @@ public final class CopilotClient implements AutoCloseable {
      * The session maintains conversation state and can be used to send messages and
      * receive responses. Remember to close the session when done.
      * <p>
-     * A permission handler is required when creating a session. Use
+     * A permission handler is optional. Use
      * {@link com.microsoft.copilot.rpc.PermissionHandler#APPROVE_ALL} to approve
      * all permission requests, or provide a custom handler to control permissions
-     * selectively.
+     * selectively. Without a handler, this client does not handle permission
+     * requests; when no connected client does, the runtime denies requests that
+     * need approval with {@code user-not-available}.
      *
      * <p>
      * Example:
@@ -1184,24 +1169,16 @@ public final class CopilotClient implements AutoCloseable {
      * }</pre>
      *
      * @param config
-     *            configuration for the session, including the required
-     *            {@link SessionPermissionOptions#setOnRequest(com.microsoft.copilot.rpc.PermissionHandler)}
-     *            handler
+     *            configuration for the session, or {@code null} for defaults
      * @return a future that resolves with the created CopilotSession
-     * @throws IllegalArgumentException
-     *             if {@code config} is {@code null} or does not have a permission
-     *             handler set
      * @see CreateSessionOptions
      * @see com.microsoft.copilot.rpc.PermissionHandler#APPROVE_ALL
      */
     public CompletableFuture<CopilotSession> createSession(CreateSessionOptions config) {
-        if (config == null || config.getPermissions().getOnRequest() == null) {
-            return CompletableFuture.failedFuture(
-                    new IllegalArgumentException("An onPermissionRequest handler is required when creating a session. "
-                            + "For example, to allow all permissions, use: "
-                            + "new CreateSessionOptions().setPermissions(new SessionPermissionOptions()"
-                            + ".setOnRequest(PermissionHandler.APPROVE_ALL))"));
-        }
+        return createSessionWithOptions(config != null ? config : new CreateSessionOptions());
+    }
+
+    private CompletableFuture<CopilotSession> createSessionWithOptions(CreateSessionOptions config) {
         if (config.getInteraction().isAutoModeRecovery()
                 && config.getInteraction().getOnAutoModeSwitchRequest() == null) {
             return CompletableFuture
@@ -1532,7 +1509,8 @@ public final class CopilotClient implements AutoCloseable {
      * This restores a previously saved session, allowing you to continue a
      * conversation. The session's history is preserved.
      * <p>
-     * A permission handler is required when resuming a session. Use
+     * A permission handler is optional, with the same behavior as
+     * {@link #createSession(CreateSessionOptions)}. Use
      * {@link com.microsoft.copilot.rpc.PermissionHandler#APPROVE_ALL} to approve
      * all permission requests, or provide a custom handler to control permissions
      * selectively.
@@ -1540,28 +1518,21 @@ public final class CopilotClient implements AutoCloseable {
      * @param sessionId
      *            the ID of the session to resume
      * @param config
-     *            configuration for the resumed session, including the required
-     *            {@link SessionPermissionOptions#setOnRequest(com.microsoft.copilot.rpc.PermissionHandler)}
-     *            handler
+     *            configuration for the resumed session, or {@code null} for
+     *            defaults
      * @return a future that resolves with the resumed CopilotSession. Cancelling it
      *         asks the runtime to cancel the pending {@code session.resume}; the
      *         local registration is rolled back only if the runtime does not resume
      *         the session, otherwise the client still completes its local setup.
-     * @throws IllegalArgumentException
-     *             if {@code config} is {@code null} or does not have a permission
-     *             handler set
      * @see #listSessions()
      * @see #getLastSessionId()
      * @see com.microsoft.copilot.rpc.PermissionHandler#APPROVE_ALL
      */
     public CompletableFuture<CopilotSession> resumeSession(String sessionId, ResumeSessionOptions config) {
-        if (config == null || config.getPermissions().getOnRequest() == null) {
-            return CompletableFuture.failedFuture(
-                    new IllegalArgumentException("An onPermissionRequest handler is required when resuming a session. "
-                            + "For example, to allow all permissions, use: "
-                            + "new ResumeSessionOptions().setPermissions(new SessionPermissionOptions()"
-                            + ".setOnRequest(PermissionHandler.APPROVE_ALL))"));
-        }
+        return resumeSessionWithOptions(sessionId, config != null ? config : new ResumeSessionOptions());
+    }
+
+    private CompletableFuture<CopilotSession> resumeSessionWithOptions(String sessionId, ResumeSessionOptions config) {
         if (config.getInteraction().isAutoModeRecovery()
                 && config.getInteraction().getOnAutoModeSwitchRequest() == null) {
             return CompletableFuture
@@ -2449,6 +2420,56 @@ public final class CopilotClient implements AutoCloseable {
                 extensionHostStateHandlers.remove(subscription);
             }
         };
+    }
+
+    /**
+     * Observes changes to this connection's signed-in account. Internal; events
+     * never carry a token.
+     */
+    AutoCloseable onAuthChanged(Consumer<AuthChange> handler) {
+        java.util.Objects.requireNonNull(handler, "handler must not be null");
+        return onAuthChangedAsync(notification -> {
+            handler.accept(notification);
+            return CompletableFuture.completedFuture(null);
+        });
+    }
+
+    /** Asynchronous form of {@link #onAuthChanged(Consumer)}. */
+    AutoCloseable onAuthChangedAsync(Function<AuthChange, ? extends CompletionStage<?>> handler) {
+        java.util.Objects.requireNonNull(handler, "handler must not be null");
+        var subscription = new AtomicReference<Function<AuthChange, ? extends CompletionStage<?>>>(handler);
+        authChangedHandlers.add(subscription);
+        return () -> {
+            var registered = subscription.getAndSet(null);
+            if (registered != null) {
+                authChangedHandlers.remove(subscription);
+            }
+        };
+    }
+
+    private <T> void deliverToObservers(JsonRpcClient connectedRpc, AtomicReference<CompletableFuture<Void>> tail,
+            List<AtomicReference<Function<T, ? extends CompletionStage<?>>>> observers, T value, String label) {
+        var subscriptions = List.copyOf(observers);
+        // Submit off the RPC reader because the configured executor can run inline.
+        tail.set(tail.get().thenComposeAsync(ignored -> {
+            var delivery = CompletableFuture.<Void>completedFuture(null);
+            for (var subscription : subscriptions) {
+                delivery = delivery.thenComposeAsync(previous -> {
+                    var handler = subscription.get();
+                    if (connectedRpc.isClosed() || handler == null) {
+                        return CompletableFuture.<Void>completedFuture(null);
+                    }
+                    return handler.apply(value).thenApply(result -> (Void) null);
+                }, executor).exceptionally(error -> {
+                    LOG.log(Level.WARNING, label + " observer failed", error);
+                    return null;
+                });
+            }
+            return delivery;
+        }).exceptionally(error -> {
+            LOG.log(Level.WARNING, label + " delivery failed", error);
+            return null;
+        }));
     }
 
     /**

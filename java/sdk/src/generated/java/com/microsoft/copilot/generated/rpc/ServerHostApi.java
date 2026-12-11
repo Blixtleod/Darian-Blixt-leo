@@ -166,14 +166,18 @@ public final class ServerHostApi {
     }
 
     /**
-     * Publishes the original SDK controller's existing local foreground selection without requesting a UI switch. Null clears selection. Only the original runtime controller can publish, and the selected local session must belong to this host.
+     * Publishes the original SDK controller's existing local foreground selection without requesting a UI switch. Null clears selection. Publication requests return an exact cleanup receipt; conditional clears preserve successor selections. Only the original runtime controller can publish, and the selected local session must belong to this host.
+     *
+     * @return a future that completes with the {@code HostForegroundSessionUpdate} value,
+     *     or {@code null} when the result is absent. Callers must handle the
+     *     {@code null} completion value.
      *
      * @apiNote This method is experimental and may change in a future version.
      * @since 1.0.0
      */
     @CopilotExperimental
-    CompletableFuture<Void> setForegroundSession(HostSetForegroundSessionParams params) {
-        return caller.invoke("host.setForegroundSession", params, Void.class);
+    CompletableFuture<HostForegroundSessionUpdate> setForegroundSession(HostSetForegroundSessionParams params) {
+        return caller.invoke("host.setForegroundSession", params, HostForegroundSessionUpdate.class);
     }
 
     /**

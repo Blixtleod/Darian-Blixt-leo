@@ -28,7 +28,11 @@ record SandboxSettingsLoadResult(
     @JsonProperty("resolved") Object resolved,
     /** The stored sandbox object, or an empty object when the user has no override. */
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    @JsonProperty("stored") Object stored
+    @JsonProperty("stored") Object stored,
+    /** Runtime execution OS target when supported, omitted when unknown. */
+    @JsonProperty("executionTarget") SandboxExecutionTarget executionTarget,
+    /** Verbatim authored userPolicy.filesystem projection preserving absent keys and explicit empty arrays. */
+    @JsonProperty("authoredFilesystem") SandboxAuthoredFilesystem authoredFilesystem
 ) {
 
     /**
@@ -55,6 +59,8 @@ record SandboxSettingsLoadResult(
         private boolean $presence1;
         private Object stored;
         private boolean $presence2;
+        private SandboxExecutionTarget executionTarget;
+        private SandboxAuthoredFilesystem authoredFilesystem;
 
         /**
          * Sets the {@code settingsPath} property.
@@ -92,6 +98,28 @@ record SandboxSettingsLoadResult(
         }
 
         /**
+         * Sets the {@code executionTarget} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder executionTarget(SandboxExecutionTarget value) {
+            this.executionTarget = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code authoredFilesystem} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder authoredFilesystem(SandboxAuthoredFilesystem value) {
+            this.authoredFilesystem = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -101,7 +129,7 @@ record SandboxSettingsLoadResult(
             if (settingsPath == null) throw new IllegalStateException("Missing required property: settingsPath");
             if (!$presence1) throw new IllegalStateException("Missing required property: resolved");
             if (!$presence2) throw new IllegalStateException("Missing required property: stored");
-            return new SandboxSettingsLoadResult(settingsPath, resolved, stored);
+            return new SandboxSettingsLoadResult(settingsPath, resolved, stored, executionTarget, authoredFilesystem);
         }
     }
 }

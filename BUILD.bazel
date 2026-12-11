@@ -15,8 +15,6 @@ SHARED_CODEGEN_INPUTS = [
     "scripts/codegen/legacy-events.ts",
     "scripts/codegen/utils.ts",
     "scripts/runtime-layout.mjs",
-    "//third_party/build-tools:prettier",
-    "//third_party/build-tools:tsx_codegen",
 ]
 
 HAND_WRITTEN_DOTNET_INPUTS = glob(
@@ -285,7 +283,6 @@ genrule(
         "scripts/codegen/session-management.ts",
         "scripts/codegen/utils.ts",
         "scripts/runtime-layout.mjs",
-        "//third_party/build-tools:tsx_java",
     ],
     outs = ["projections/java.tar"],
     cmd = """

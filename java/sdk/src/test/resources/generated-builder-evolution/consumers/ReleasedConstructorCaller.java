@@ -10,7 +10,6 @@ import com.microsoft.copilot.generated.UserInputRequestedEvent.UserInputRequeste
 import com.microsoft.copilot.generated.ElicitationCompletedEvent.ElicitationCompletedEventData;
 import com.microsoft.copilot.generated.ElicitationCompletedAction;
 import com.microsoft.copilot.generated.ElicitationRequestedEvent.ElicitationRequestedEventData;
-import com.microsoft.copilot.generated.rpc.SessionAccountsLoginBeginResult;
 import com.microsoft.copilot.generated.rpc.MarketplaceInfo;
 import com.microsoft.copilot.generated.rpc.SandboxConfigUserPolicyFilesystem;
 import com.microsoft.copilot.generated.rpc.LocalSessionMetadataValue;
@@ -46,9 +45,6 @@ public final class ReleasedConstructorCaller {
         var metadata = LocalSessionMetadataValue.builder().sessionId("session").startTime("start")
                 .modifiedTime("modified").summary("summary").name("name").clientName("client").isRemote(false)
                 .isDetached(true).mcTaskId("task").build();
-        var login = SessionAccountsLoginBeginResult.builder().flowId("legacy-flow")
-                .step(Map.of("kind", "awaiting")).build();
-        Object step = login.step();
         System.out.println(mapper.writeValueAsString(skill));
         System.out.println(mapper.writeValueAsString(blocker));
         System.out.println(mapper.writeValueAsString(filesystem));
@@ -56,8 +52,6 @@ public final class ReleasedConstructorCaller {
         System.out.println(mapper.writeValueAsString(CommandQueuedEventData.builder().requestId("legacy-request").command("/help").build()));
         System.out.println(mapper.writeValueAsString(MarketplaceInfo.builder().name("market").source("source")
                 .isDefault(false).managed(true).available(false).build()));
-        System.out.println(mapper.writeValueAsString(
-                Map.of("flowId", login.flowId(), "step", step)));
         System.out.println(mapper.writeValueAsString(SessionMetadataSnapshotResult.builder()
                 .sessionId("snapshot-session").startTime(OffsetDateTime.parse("2026-01-02T03:04:05Z"))
                 .modifiedTime(OffsetDateTime.parse("2026-01-02T04:05:06Z"))

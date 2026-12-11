@@ -39,6 +39,8 @@ record SessionMcpOauthAuthenticateParams(
     @JsonProperty("sandboxProxy") String sandboxProxy,
     /** Static OAuth client settings for this attempt. */
     @JsonProperty("staticClientConfig") McpOauthFlowStaticClientConfig staticClientConfig,
+    /** Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope. */
+    @JsonProperty("configuredScope") String configuredScope,
     /** Bypass cached grants for explicit account selection. */
     @JsonProperty("forceReauth") Boolean forceReauth,
     /** Fail with browser_required when silent authentication cannot complete. */
@@ -103,6 +105,7 @@ record SessionMcpOauthAuthenticateParams(
         private Object store;
         private String sandboxProxy;
         private McpOauthFlowStaticClientConfig staticClientConfig;
+        private String configuredScope;
         private Boolean forceReauth;
         private Boolean browserless;
         private Boolean forceDeviceCode;
@@ -202,6 +205,18 @@ record SessionMcpOauthAuthenticateParams(
         @com.microsoft.copilot.CopilotExperimental
         public Builder staticClientConfig(McpOauthFlowStaticClientConfig value) {
             this.staticClientConfig = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code configuredScope} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder configuredScope(String value) {
+            this.configuredScope = value;
             return this;
         }
 
@@ -418,7 +433,7 @@ record SessionMcpOauthAuthenticateParams(
         public SessionMcpOauthAuthenticateParams build() {
             if (flowId == null) throw new IllegalStateException("Missing required property: flowId");
             if (serverUrl == null) throw new IllegalStateException("Missing required property: serverUrl");
-            return new SessionMcpOauthAuthenticateParams(sessionId, flowId, serverUrl, sessionless, store, sandboxProxy, staticClientConfig, forceReauth, browserless, forceDeviceCode, skipBrowserOpen, authorizationTimeoutMs, deviceCodePollIntervalMs, deviceCodeOfferTimeoutMs, clientName, clientIdMetadataUrl, callbackSuccessMessage, redirectPort, skipCachedAccessToken, includeExistingTokenScopes, preservePendingFlowReplacementFlags, wwwAuthenticateParams, resourceMetadata, serverName);
+            return new SessionMcpOauthAuthenticateParams(sessionId, flowId, serverUrl, sessionless, store, sandboxProxy, staticClientConfig, configuredScope, forceReauth, browserless, forceDeviceCode, skipBrowserOpen, authorizationTimeoutMs, deviceCodePollIntervalMs, deviceCodeOfferTimeoutMs, clientName, clientIdMetadataUrl, callbackSuccessMessage, redirectPort, skipCachedAccessToken, includeExistingTokenScopes, preservePendingFlowReplacementFlags, wwwAuthenticateParams, resourceMetadata, serverName);
         }
     }
 }

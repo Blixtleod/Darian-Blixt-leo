@@ -5,6 +5,34 @@ use serde_json::json;
 use super::*;
 
 #[test]
+fn catalog_release_debug_redacts_the_handle_without_changing_wire() {
+    use crate::generated::api_types::{
+        CatalogReleasableHandle, CatalogReleasableHandleKind, CatalogReleaseHandlesRequest,
+    };
+
+    let request = CatalogReleaseHandlesRequest {
+        handles: vec![CatalogReleasableHandle {
+            kind: CatalogReleasableHandleKind::Candidate,
+            handle: "catalog-handle-not-for-diagnostics".to_owned(),
+        }],
+    };
+    let diagnostic = format!("{request:?}");
+    assert!(
+        !diagnostic.contains(&request.handles[0].handle),
+        "{diagnostic}"
+    );
+    assert_eq!(
+        serde_json::to_value(request).unwrap(),
+        serde_json::json!({
+            "handles": [{
+                "kind": "candidate",
+                "handle": "catalog-handle-not-for-diagnostics",
+            }],
+        })
+    );
+}
+
+#[test]
 fn saved_provider_conversion_preserves_settings_without_credentials() {
     for kind in [
         Some("openai"),

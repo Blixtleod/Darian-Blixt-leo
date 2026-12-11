@@ -16,228 +16,232 @@ import (
 	"reflect"
 )
 
-func unmarshalAuthInfo(data []byte) (AuthInfo, error) {
+func unmarshalAccountAuthenticateBeginRequest(data []byte) (AccountAuthenticateBeginRequest, error) {
 	if string(data) == "null" {
 		return nil, nil
 	}
 	type rawUnion struct {
-		Type AuthInfoType `json:"type"`
+		Kind AccountAuthenticateBeginRequestKind `json:"kind"`
 	}
 	var raw rawUnion
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, err
 	}
 
-	switch raw.Type {
-	case AuthInfoTypeAccount:
-		var d AccountAuthInfo
+	switch raw.Kind {
+	case AccountAuthenticateBeginRequestKindEntra:
+		var d AccountAuthenticateBeginRequestEntra
 		if err := json.Unmarshal(data, &d); err != nil {
 			return nil, err
 		}
 		return &d, nil
-	case AuthInfoTypeAPIKey:
-		var d APIKeyAuthInfo
+	case AccountAuthenticateBeginRequestKindEntraEmu:
+		var d AccountAuthenticateBeginRequestEntraEmu
 		if err := json.Unmarshal(data, &d); err != nil {
 			return nil, err
 		}
 		return &d, nil
-	case AuthInfoTypeCopilotAPIToken:
-		var d CopilotAPITokenAuthInfo
+	case AccountAuthenticateBeginRequestKindGitHub:
+		var d AccountAuthenticateBeginRequestGitHub
 		if err := json.Unmarshal(data, &d); err != nil {
 			return nil, err
 		}
 		return &d, nil
-	case AuthInfoTypeEnv:
-		var d EnvAuthInfo
+	case AccountAuthenticateBeginRequestKindGitHubEnterpriseCloud:
+		var d AccountAuthenticateBeginRequestGitHubEnterpriseCloud
 		if err := json.Unmarshal(data, &d); err != nil {
 			return nil, err
 		}
 		return &d, nil
-	case AuthInfoTypeGhCLI:
-		var d GhCLIAuthInfo
-		if err := json.Unmarshal(data, &d); err != nil {
-			return nil, err
-		}
-		return &d, nil
-	case AuthInfoTypeHMAC:
-		var d HMACAuthInfo
-		if err := json.Unmarshal(data, &d); err != nil {
-			return nil, err
-		}
-		return &d, nil
-	case AuthInfoTypeToken:
-		var d TokenAuthInfo
-		if err := json.Unmarshal(data, &d); err != nil {
-			return nil, err
-		}
-		return &d, nil
-	case AuthInfoTypeTokenProvider:
-		var d TokenProviderAuthInfo
-		if err := json.Unmarshal(data, &d); err != nil {
-			return nil, err
-		}
-		return &d, nil
-	case AuthInfoTypeUser:
-		var d UserAuthInfo
+	case AccountAuthenticateBeginRequestKindMicrosoft365Copilot:
+		var d AccountAuthenticateBeginRequestMicrosoft365Copilot
 		if err := json.Unmarshal(data, &d); err != nil {
 			return nil, err
 		}
 		return &d, nil
 	default:
-		return &RawAuthInfoData{Discriminator: raw.Type, Raw: data}, nil
+		return &RawAccountAuthenticateBeginRequestData{Discriminator: raw.Kind, Raw: data}, nil
 	}
 }
 
-func (r RawAuthInfoData) MarshalJSON() ([]byte, error) {
+func (r RawAccountAuthenticateBeginRequestData) MarshalJSON() ([]byte, error) {
 	if r.Raw != nil {
 		return r.Raw, nil
 	}
 	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
+		Kind AccountAuthenticateBeginRequestKind `json:"kind"`
 	}{
-		Type: r.Discriminator,
+		Kind: r.Discriminator,
 	})
 }
 
-func (r AccountAuthInfo) MarshalJSON() ([]byte, error) {
-	type alias AccountAuthInfo
+func (r AccountAuthenticateBeginRequestEntra) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateBeginRequestEntra
 	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
+		Kind AccountAuthenticateBeginRequestKind `json:"kind"`
 		alias
 	}{
-		Type:  r.Type(),
+		Kind:  r.Kind(),
 		alias: alias(r),
 	})
 }
 
-func (r APIKeyAuthInfo) MarshalJSON() ([]byte, error) {
-	type alias APIKeyAuthInfo
+func (r AccountAuthenticateBeginRequestEntraEmu) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateBeginRequestEntraEmu
 	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
+		Kind AccountAuthenticateBeginRequestKind `json:"kind"`
 		alias
 	}{
-		Type:  r.Type(),
+		Kind:  r.Kind(),
 		alias: alias(r),
 	})
 }
 
-func (r CopilotAPITokenAuthInfo) MarshalJSON() ([]byte, error) {
-	type alias CopilotAPITokenAuthInfo
+func (r AccountAuthenticateBeginRequestGitHub) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateBeginRequestGitHub
 	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
+		Kind AccountAuthenticateBeginRequestKind `json:"kind"`
 		alias
 	}{
-		Type:  r.Type(),
+		Kind:  r.Kind(),
 		alias: alias(r),
 	})
 }
 
-func (r EnvAuthInfo) MarshalJSON() ([]byte, error) {
-	type alias EnvAuthInfo
+func (r AccountAuthenticateBeginRequestGitHubEnterpriseCloud) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateBeginRequestGitHubEnterpriseCloud
 	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
+		Kind AccountAuthenticateBeginRequestKind `json:"kind"`
 		alias
 	}{
-		Type:  r.Type(),
+		Kind:  r.Kind(),
 		alias: alias(r),
 	})
 }
 
-func (r GhCLIAuthInfo) MarshalJSON() ([]byte, error) {
-	type alias GhCLIAuthInfo
+func (r AccountAuthenticateBeginRequestMicrosoft365Copilot) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateBeginRequestMicrosoft365Copilot
 	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
+		Kind AccountAuthenticateBeginRequestKind `json:"kind"`
 		alias
 	}{
-		Type:  r.Type(),
+		Kind:  r.Kind(),
 		alias: alias(r),
 	})
 }
 
-func (r HMACAuthInfo) MarshalJSON() ([]byte, error) {
-	type alias HMACAuthInfo
-	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
-		alias
-	}{
-		Type:  r.Type(),
-		alias: alias(r),
-	})
-}
-
-func (r TokenAuthInfo) MarshalJSON() ([]byte, error) {
-	type alias TokenAuthInfo
-	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
-		alias
-	}{
-		Type:  r.Type(),
-		alias: alias(r),
-	})
-}
-
-func (r TokenProviderAuthInfo) MarshalJSON() ([]byte, error) {
-	type alias TokenProviderAuthInfo
-	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
-		alias
-	}{
-		Type:  r.Type(),
-		alias: alias(r),
-	})
-}
-
-func (r UserAuthInfo) MarshalJSON() ([]byte, error) {
-	type alias UserAuthInfo
-	return json.Marshal(struct {
-		Type AuthInfoType `json:"type"`
-		alias
-	}{
-		Type:  r.Type(),
-		alias: alias(r),
-	})
-}
-
-func (r *AccountAllUsers) UnmarshalJSON(data []byte) error {
-	type rawAccountAllUsers struct {
-		AuthInfo    json.RawMessage `json:"authInfo"`
-		SelectionID *string         `json:"selectionId,omitempty"`
-		Token       *string         `json:"token,omitempty"`
+func unmarshalAccountAuthenticateStep(data []byte) (AccountAuthenticateStep, error) {
+	if string(data) == "null" {
+		return nil, nil
 	}
-	var raw rawAccountAllUsers
+	type rawUnion struct {
+		Kind AccountAuthenticateStepKind `json:"kind"`
+	}
+	var raw rawUnion
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
+		return nil, err
 	}
-	if raw.AuthInfo != nil {
-		value, err := unmarshalAuthInfo(raw.AuthInfo)
-		if err != nil {
-			return err
+
+	switch raw.Kind {
+	case AccountAuthenticateStepKindCompleted:
+		var d AccountAuthenticateStepCompleted
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
 		}
-		r.AuthInfo = value
+		return &d, nil
+	case AccountAuthenticateStepKindDeviceCode:
+		var d AccountAuthenticateStepDeviceCode
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AccountAuthenticateStepKindFailed:
+		var d AccountAuthenticateStepFailed
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AccountAuthenticateStepKindOpenURL:
+		var d AccountAuthenticateStepOpenURL
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AccountAuthenticateStepKindPlaintextConsentRequired:
+		var d AccountAuthenticateStepPlaintextConsentRequired
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	default:
+		return &RawAccountAuthenticateStepData{Discriminator: raw.Kind, Raw: data}, nil
 	}
-	r.SelectionID = raw.SelectionID
-	r.Token = raw.Token
-	return nil
 }
 
-func (r *AccountGetCurrentAuthResult) UnmarshalJSON(data []byte) error {
-	type rawAccountGetCurrentAuthResult struct {
-		AuthErrors []string        `json:"authErrors,omitzero"`
-		AuthInfo   json.RawMessage `json:"authInfo,omitempty"`
+func (r RawAccountAuthenticateStepData) MarshalJSON() ([]byte, error) {
+	if r.Raw != nil {
+		return r.Raw, nil
 	}
-	var raw rawAccountGetCurrentAuthResult
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	r.AuthErrors = raw.AuthErrors
-	if raw.AuthInfo != nil {
-		value, err := unmarshalAuthInfo(raw.AuthInfo)
-		if err != nil {
-			return err
-		}
-		r.AuthInfo = value
-	}
-	return nil
+	return json.Marshal(struct {
+		Kind AccountAuthenticateStepKind `json:"kind"`
+	}{
+		Kind: r.Discriminator,
+	})
+}
+
+func (r AccountAuthenticateStepCompleted) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateStepCompleted
+	return json.Marshal(struct {
+		Kind AccountAuthenticateStepKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
+func (r AccountAuthenticateStepDeviceCode) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateStepDeviceCode
+	return json.Marshal(struct {
+		Kind AccountAuthenticateStepKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
+func (r AccountAuthenticateStepFailed) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateStepFailed
+	return json.Marshal(struct {
+		Kind AccountAuthenticateStepKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
+func (r AccountAuthenticateStepOpenURL) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateStepOpenURL
+	return json.Marshal(struct {
+		Kind AccountAuthenticateStepKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
+func (r AccountAuthenticateStepPlaintextConsentRequired) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthenticateStepPlaintextConsentRequired
+	return json.Marshal(struct {
+		Kind AccountAuthenticateStepKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
 }
 
 func unmarshalAccountLoginProcessRequest(data []byte) (AccountLoginProcessRequest, error) {
@@ -585,26 +589,6 @@ func (r AccountLoginProcessResultWeb) MarshalJSON() ([]byte, error) {
 		Kind:  r.Kind(),
 		alias: alias(r),
 	})
-}
-
-func (r *AccountLogoutRequest) UnmarshalJSON(data []byte) error {
-	type rawAccountLogoutRequest struct {
-		AuthInfo    json.RawMessage `json:"authInfo,omitempty"`
-		SelectionID *string         `json:"selectionId,omitempty"`
-	}
-	var raw rawAccountLogoutRequest
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	if raw.AuthInfo != nil {
-		value, err := unmarshalAuthInfo(raw.AuthInfo)
-		if err != nil {
-			return err
-		}
-		r.AuthInfo = value
-	}
-	r.SelectionID = raw.SelectionID
-	return nil
 }
 
 func unmarshalAgentMetadataGenerationResult(data []byte) (agentMetadataGenerationResult, error) {
@@ -967,6 +951,7 @@ func (r *AhpConnectionCreateRequest) UnmarshalJSON(data []byte) error {
 	type rawAhpConnectionCreateRequest struct {
 		ClientID  *string         `json:"clientId,omitempty"`
 		LogID     *string         `json:"logId,omitempty"`
+		SessionID *string         `json:"sessionId,omitempty"`
 		Transport json.RawMessage `json:"transport"`
 	}
 	var raw rawAhpConnectionCreateRequest
@@ -975,6 +960,7 @@ func (r *AhpConnectionCreateRequest) UnmarshalJSON(data []byte) error {
 	}
 	r.ClientID = raw.ClientID
 	r.LogID = raw.LogID
+	r.SessionID = raw.SessionID
 	if raw.Transport != nil {
 		value, err := unmarshalAhpConnectionTransport(raw.Transport)
 		if err != nil {
@@ -1632,6 +1618,188 @@ func (r AttachmentSessionReference) MarshalJSON() ([]byte, error) {
 	type alias AttachmentSessionReference
 	return json.Marshal(struct {
 		Type AttachmentType `json:"type"`
+		alias
+	}{
+		Type:  r.Type(),
+		alias: alias(r),
+	})
+}
+
+func unmarshalAuthInfo(data []byte) (AuthInfo, error) {
+	if string(data) == "null" {
+		return nil, nil
+	}
+	type rawUnion struct {
+		Type AuthInfoType `json:"type"`
+	}
+	var raw rawUnion
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+
+	switch raw.Type {
+	case AuthInfoTypeAccount:
+		var d AccountAuthInfo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AuthInfoTypeAPIKey:
+		var d APIKeyAuthInfo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AuthInfoTypeCopilotAPIToken:
+		var d CopilotAPITokenAuthInfo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AuthInfoTypeEnv:
+		var d EnvAuthInfo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AuthInfoTypeGhCLI:
+		var d GhCLIAuthInfo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AuthInfoTypeHMAC:
+		var d HMACAuthInfo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AuthInfoTypeToken:
+		var d TokenAuthInfo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AuthInfoTypeTokenProvider:
+		var d TokenProviderAuthInfo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case AuthInfoTypeUser:
+		var d UserAuthInfo
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	default:
+		return &RawAuthInfoData{Discriminator: raw.Type, Raw: data}, nil
+	}
+}
+
+func (r RawAuthInfoData) MarshalJSON() ([]byte, error) {
+	if r.Raw != nil {
+		return r.Raw, nil
+	}
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
+	}{
+		Type: r.Discriminator,
+	})
+}
+
+func (r AccountAuthInfo) MarshalJSON() ([]byte, error) {
+	type alias AccountAuthInfo
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
+		alias
+	}{
+		Type:  r.Type(),
+		alias: alias(r),
+	})
+}
+
+func (r APIKeyAuthInfo) MarshalJSON() ([]byte, error) {
+	type alias APIKeyAuthInfo
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
+		alias
+	}{
+		Type:  r.Type(),
+		alias: alias(r),
+	})
+}
+
+func (r CopilotAPITokenAuthInfo) MarshalJSON() ([]byte, error) {
+	type alias CopilotAPITokenAuthInfo
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
+		alias
+	}{
+		Type:  r.Type(),
+		alias: alias(r),
+	})
+}
+
+func (r EnvAuthInfo) MarshalJSON() ([]byte, error) {
+	type alias EnvAuthInfo
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
+		alias
+	}{
+		Type:  r.Type(),
+		alias: alias(r),
+	})
+}
+
+func (r GhCLIAuthInfo) MarshalJSON() ([]byte, error) {
+	type alias GhCLIAuthInfo
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
+		alias
+	}{
+		Type:  r.Type(),
+		alias: alias(r),
+	})
+}
+
+func (r HMACAuthInfo) MarshalJSON() ([]byte, error) {
+	type alias HMACAuthInfo
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
+		alias
+	}{
+		Type:  r.Type(),
+		alias: alias(r),
+	})
+}
+
+func (r TokenAuthInfo) MarshalJSON() ([]byte, error) {
+	type alias TokenAuthInfo
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
+		alias
+	}{
+		Type:  r.Type(),
+		alias: alias(r),
+	})
+}
+
+func (r TokenProviderAuthInfo) MarshalJSON() ([]byte, error) {
+	type alias TokenProviderAuthInfo
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
+		alias
+	}{
+		Type:  r.Type(),
+		alias: alias(r),
+	})
+}
+
+func (r UserAuthInfo) MarshalJSON() ([]byte, error) {
+	type alias UserAuthInfo
+	return json.Marshal(struct {
+		Type AuthInfoType `json:"type"`
 		alias
 	}{
 		Type:  r.Type(),
@@ -3182,6 +3350,14 @@ func (r CatalogReferenceInstallationResultOutcome) MarshalJSON() ([]byte, error)
 	})
 }
 
+func (r CatalogReleasableHandle) String() string {
+	return fmt.Sprintf("CatalogReleasableHandle{Handle:<redacted>, Kind:%+v}", r.Kind)
+}
+
+func (r CatalogReleasableHandle) GoString() string {
+	return fmt.Sprintf("CatalogReleasableHandle{Handle:<redacted>, Kind:%#v}", r.Kind)
+}
+
 func unmarshalCatalogResourceGeneratedFeedResult(data []byte) (CatalogResourceGeneratedFeedResult, error) {
 	if string(data) == "null" {
 		return nil, nil
@@ -3910,6 +4086,105 @@ func (r *CommandsRespondToQueuedCommandRequest) UnmarshalJSON(data []byte) error
 	return nil
 }
 
+func unmarshalConnectorEndpoints(data []byte) (ConnectorEndpoints, error) {
+	if string(data) == "null" {
+		return nil, nil
+	}
+	type rawUnion struct {
+		Kind ConnectorEndpointsKind `json:"kind"`
+	}
+	var raw rawUnion
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+
+	switch raw.Kind {
+	case ConnectorEndpointsKindRegional:
+		var d ConnectorEndpointsRegional
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	case ConnectorEndpointsKindSingle:
+		var d ConnectorEndpointsSingle
+		if err := json.Unmarshal(data, &d); err != nil {
+			return nil, err
+		}
+		return &d, nil
+	default:
+		return &RawConnectorEndpointsData{Discriminator: raw.Kind, Raw: data}, nil
+	}
+}
+
+func (r RawConnectorEndpointsData) MarshalJSON() ([]byte, error) {
+	if r.Raw != nil {
+		return r.Raw, nil
+	}
+	return json.Marshal(struct {
+		Kind ConnectorEndpointsKind `json:"kind"`
+	}{
+		Kind: r.Discriminator,
+	})
+}
+
+func (r ConnectorEndpointsRegional) MarshalJSON() ([]byte, error) {
+	type alias ConnectorEndpointsRegional
+	return json.Marshal(struct {
+		Kind ConnectorEndpointsKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
+func (r ConnectorEndpointsSingle) MarshalJSON() ([]byte, error) {
+	type alias ConnectorEndpointsSingle
+	return json.Marshal(struct {
+		Kind ConnectorEndpointsKind `json:"kind"`
+		alias
+	}{
+		Kind:  r.Kind(),
+		alias: alias(r),
+	})
+}
+
+func (r *ConnectorCatalogEntry) UnmarshalJSON(data []byte) error {
+	type rawConnectorCatalogEntry struct {
+		Description      *string                `json:"description,omitempty"`
+		DisplayName      string                 `json:"displayName"`
+		Documentation    *string                `json:"documentation,omitempty"`
+		Endpoints        json.RawMessage        `json:"endpoints,omitempty"`
+		Logo             *string                `json:"logo,omitempty"`
+		Name             string                 `json:"name"`
+		ReleaseTag       *string                `json:"releaseTag,omitempty"`
+		RuntimeServerIDs []string               `json:"runtimeServerIds"`
+		Status           ConnectorCatalogStatus `json:"status"`
+		Tier             *string                `json:"tier,omitempty"`
+	}
+	var raw rawConnectorCatalogEntry
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	r.Description = raw.Description
+	r.DisplayName = raw.DisplayName
+	r.Documentation = raw.Documentation
+	if raw.Endpoints != nil {
+		value, err := unmarshalConnectorEndpoints(raw.Endpoints)
+		if err != nil {
+			return err
+		}
+		r.Endpoints = value
+	}
+	r.Logo = raw.Logo
+	r.Name = raw.Name
+	r.ReleaseTag = raw.ReleaseTag
+	r.RuntimeServerIDs = raw.RuntimeServerIDs
+	r.Status = raw.Status
+	r.Tier = raw.Tier
+	return nil
+}
+
 func unmarshalConnectorConnectResult(data []byte) (ConnectorConnectResult, error) {
 	if string(data) == "null" {
 		return nil, nil
@@ -3988,6 +4263,40 @@ func (r ConnectorConnectResultPending) MarshalJSON() ([]byte, error) {
 		Kind:  r.Kind(),
 		alias: alias(r),
 	})
+}
+
+func (r *ConnectorDiscoveryCatalogEntry) UnmarshalJSON(data []byte) error {
+	type rawConnectorDiscoveryCatalogEntry struct {
+		Description   *string                `json:"description,omitempty"`
+		DisplayName   string                 `json:"displayName"`
+		Documentation *string                `json:"documentation,omitempty"`
+		Endpoints     json.RawMessage        `json:"endpoints,omitempty"`
+		Logo          *string                `json:"logo,omitempty"`
+		Name          string                 `json:"name"`
+		ReleaseTag    *string                `json:"releaseTag,omitempty"`
+		Status        ConnectorCatalogStatus `json:"status"`
+		Tier          *string                `json:"tier,omitempty"`
+	}
+	var raw rawConnectorDiscoveryCatalogEntry
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	r.Description = raw.Description
+	r.DisplayName = raw.DisplayName
+	r.Documentation = raw.Documentation
+	if raw.Endpoints != nil {
+		value, err := unmarshalConnectorEndpoints(raw.Endpoints)
+		if err != nil {
+			return err
+		}
+		r.Endpoints = value
+	}
+	r.Logo = raw.Logo
+	r.Name = raw.Name
+	r.ReleaseTag = raw.ReleaseTag
+	r.Status = raw.Status
+	r.Tier = raw.Tier
+	return nil
 }
 
 func (r ConnectRequest) String() string {
@@ -9099,6 +9408,7 @@ func (r *MCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 		CallbackSuccessMessage              *string                         `json:"callbackSuccessMessage,omitempty"`
 		ClientIDMetadataURL                 *string                         `json:"clientIdMetadataUrl,omitempty"`
 		ClientName                          *string                         `json:"clientName,omitempty"`
+		ConfiguredScope                     *string                         `json:"configuredScope,omitempty"`
 		DeviceCodeOfferTimeoutMs            *int64                          `json:"deviceCodeOfferTimeoutMs,omitempty"`
 		DeviceCodePollIntervalMs            *int64                          `json:"deviceCodePollIntervalMs,omitempty"`
 		FlowID                              string                          `json:"flowId"`
@@ -9127,6 +9437,7 @@ func (r *MCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 	r.CallbackSuccessMessage = raw.CallbackSuccessMessage
 	r.ClientIDMetadataURL = raw.ClientIDMetadataURL
 	r.ClientName = raw.ClientName
+	r.ConfiguredScope = raw.ConfiguredScope
 	r.DeviceCodeOfferTimeoutMs = raw.DeviceCodeOfferTimeoutMs
 	r.DeviceCodePollIntervalMs = raw.DeviceCodePollIntervalMs
 	r.FlowID = raw.FlowID
@@ -14278,6 +14589,7 @@ func (r *SessionMCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 		CallbackSuccessMessage              *string                         `json:"callbackSuccessMessage,omitempty"`
 		ClientIDMetadataURL                 *string                         `json:"clientIdMetadataUrl,omitempty"`
 		ClientName                          *string                         `json:"clientName,omitempty"`
+		ConfiguredScope                     *string                         `json:"configuredScope,omitempty"`
 		DeviceCodeOfferTimeoutMs            *int64                          `json:"deviceCodeOfferTimeoutMs,omitempty"`
 		DeviceCodePollIntervalMs            *int64                          `json:"deviceCodePollIntervalMs,omitempty"`
 		FlowID                              string                          `json:"flowId"`
@@ -14306,6 +14618,7 @@ func (r *SessionMCPOauthAuthenticateRequest) UnmarshalJSON(data []byte) error {
 	r.CallbackSuccessMessage = raw.CallbackSuccessMessage
 	r.ClientIDMetadataURL = raw.ClientIDMetadataURL
 	r.ClientName = raw.ClientName
+	r.ConfiguredScope = raw.ConfiguredScope
 	r.DeviceCodeOfferTimeoutMs = raw.DeviceCodeOfferTimeoutMs
 	r.DeviceCodePollIntervalMs = raw.DeviceCodePollIntervalMs
 	r.FlowID = raw.FlowID
@@ -15037,6 +15350,7 @@ func (r *SessionUpdateInferenceOptions) UnmarshalJSON(data []byte) error {
 		EnableReasoningSummaries *bool                          `json:"enableReasoningSummaries,omitempty"`
 		ReasoningEffort          *string                        `json:"reasoningEffort,omitempty"`
 		ReasoningSummary         *OptionsUpdateReasoningSummary `json:"reasoningSummary,omitempty"`
+		ServiceTier              *ServiceTierOptions            `json:"serviceTier,omitempty"`
 		Verbosity                *Verbosity                     `json:"verbosity,omitempty"`
 	}
 	var raw rawSessionUpdateInferenceOptions
@@ -15045,6 +15359,7 @@ func (r *SessionUpdateInferenceOptions) UnmarshalJSON(data []byte) error {
 	raw.EnableReasoningSummaries = r.EnableReasoningSummaries
 	raw.ReasoningEffort = r.ReasoningEffort
 	raw.ReasoningSummary = r.ReasoningSummary
+	raw.ServiceTier = r.ServiceTier
 	raw.Verbosity = r.Verbosity
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -15061,6 +15376,7 @@ func (r *SessionUpdateInferenceOptions) UnmarshalJSON(data []byte) error {
 	r.EnableReasoningSummaries = raw.EnableReasoningSummaries
 	r.ReasoningEffort = raw.ReasoningEffort
 	r.ReasoningSummary = raw.ReasoningSummary
+	r.ServiceTier = raw.ServiceTier
 	r.Verbosity = raw.Verbosity
 	return nil
 }
@@ -17347,6 +17663,11 @@ func (r UserSettingsValidateRequest) MarshalJSON() ([]byte, error) {
 	return settingsMarshalJSON(wire(r))
 }
 
+func (r UserSettingsWriteAllIfUnchangedRequest) MarshalJSON() ([]byte, error) {
+	type wire UserSettingsWriteAllIfUnchangedRequest
+	return settingsMarshalJSON(wire(r))
+}
+
 func (r UserSettingsWriteAllRequest) MarshalJSON() ([]byte, error) {
 	type wire UserSettingsWriteAllRequest
 	return settingsMarshalJSON(wire(r))
@@ -17697,6 +18018,12 @@ func settingsGeneratedValue(value any) (any, bool) {
 		return wire(v), true
 	case *UserSettingsValidateRequest:
 		type wire UserSettingsValidateRequest
+		return (*wire)(v), true
+	case UserSettingsWriteAllIfUnchangedRequest:
+		type wire UserSettingsWriteAllIfUnchangedRequest
+		return wire(v), true
+	case *UserSettingsWriteAllIfUnchangedRequest:
+		type wire UserSettingsWriteAllIfUnchangedRequest
 		return (*wire)(v), true
 	case UserSettingsWriteAllRequest:
 		type wire UserSettingsWriteAllRequest

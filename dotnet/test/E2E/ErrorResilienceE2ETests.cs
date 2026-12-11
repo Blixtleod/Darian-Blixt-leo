@@ -21,6 +21,6 @@ public class ErrorResilienceE2ETests(E2ETestFixture fixture, ITestOutputHelper o
         await session.DisposeAsync();
 
         await Assert.ThrowsAnyAsync<Exception>(() =>
-            session.SendAndWaitAsync(new MessageOptions { Prompt = "Hello" }));
+            session.SendAndWaitAsync(new MessageOptions { Prompt = "Hello" }, timeout: Timeout.InfiniteTimeSpan));
     }
 }

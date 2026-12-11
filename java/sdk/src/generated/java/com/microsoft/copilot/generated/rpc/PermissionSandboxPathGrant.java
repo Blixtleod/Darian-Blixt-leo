@@ -35,7 +35,9 @@ record PermissionSandboxPathGrant(
     /** readonlyPaths entries the grant removes, exactly as written in the policy, because a read-only entry for the same location would otherwise keep the path read-only. A host that persists the path must remove these entries from its stored readonlyPaths too. */
     @JsonProperty("removedReadonlyPaths") List<String> removedReadonlyPaths,
     /** Policy spelling to persist for the grant. This can differ from path when a managed allowlist names the same location through an environment expression. Hosts that persist sandbox settings must save this value when present. When it is absent, they must escape every literal `$` in path as `$$` before saving path so the policy grammar does not interpret it as an environment reference. */
-    @JsonProperty("persistedPath") String persistedPath
+    @JsonProperty("persistedPath") String persistedPath,
+    /** True when the blocked operation is a shell command that is not proven read-only, so re-running it after the grant could repeat steps it already completed. Hosts can then also offer to accept the grant without re-running, with session.sandbox.grantPathWithoutRerunForRequest. Absent when re-running is safe or the operation is not a shell command. */
+    @JsonProperty("rerunMayRepeatSideEffects") Boolean rerunMayRepeatSideEffects
 ) {
 
     /**
@@ -64,6 +66,7 @@ record PermissionSandboxPathGrant(
         private PermissionSandboxPathGrantAccess access;
         private List<String> removedReadonlyPaths;
         private String persistedPath;
+        private Boolean rerunMayRepeatSideEffects;
 
         /**
          * Sets the {@code path} property.
@@ -126,6 +129,18 @@ record PermissionSandboxPathGrant(
         }
 
         /**
+         * Sets the {@code rerunMayRepeatSideEffects} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder rerunMayRepeatSideEffects(Boolean value) {
+            this.rerunMayRepeatSideEffects = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -134,7 +149,7 @@ record PermissionSandboxPathGrant(
         public PermissionSandboxPathGrant build() {
             if (path == null) throw new IllegalStateException("Missing required property: path");
             if (access == null) throw new IllegalStateException("Missing required property: access");
-            return new PermissionSandboxPathGrant(path, deniedPath, access, removedReadonlyPaths, persistedPath);
+            return new PermissionSandboxPathGrant(path, deniedPath, access, removedReadonlyPaths, persistedPath, rerunMayRepeatSideEffects);
         }
     }
 }

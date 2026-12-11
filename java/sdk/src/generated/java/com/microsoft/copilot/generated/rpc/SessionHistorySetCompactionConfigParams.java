@@ -34,8 +34,9 @@ model name it accepts, sent with default limits for that name; for a
 named provider, another of that provider's model selection IDs. An Azure
 provider, a model from a different provider, or a model the session's
 catalog or allowed-model policy rejects leaves compaction on the
-session's model. Takes precedence over any runtime experiment that picks
-a compaction model. Blank values are ignored. */
+session's model. Takes precedence over the model the runtime picks for
+some session models, such as GPT-6 Luna for GPT-6 Astra. Blank values
+are ignored. */
     @JsonProperty("model") String model,
     /** Summarization instruction sent as the final user message of a
 compaction request, replacing the built-in prompt entirely; the caller

@@ -10,6 +10,7 @@ package com.microsoft.copilot.generated.rpc;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.microsoft.copilot.CopilotExperimental;
 import javax.annotation.processing.Generated;
 
 /**
@@ -42,6 +43,9 @@ public record CurrentModel(
     @JsonProperty("pendingAutoTier") AutoTier pendingAutoTier,
     /** Auto preference currently claimed by an in-progress activation. Null means the activation is returning to provider-default routing. */
     @JsonProperty("activatingAutoTier") AutoTier activatingAutoTier,
+    /** Service tier preference recorded on the session. Omitted when no preference was set. This is the preference, not the tier of any particular request: a request uses the standard tier when its resolved model does not advertise the preferred tier. */
+    @CopilotExperimental
+    @JsonProperty("serviceTier") ServiceTierOptions serviceTier,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -76,6 +80,7 @@ public record CurrentModel(
         private boolean $presence8;
         private AutoTier activatingAutoTier;
         private boolean $presence9;
+        private ServiceTierOptions serviceTier;
 
         /**
          * Sets the {@code modelId} property.
@@ -190,6 +195,18 @@ public record CurrentModel(
         }
 
         /**
+         * Sets the {@code serviceTier} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder serviceTier(ServiceTierOptions value) {
+            this.serviceTier = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -199,7 +216,7 @@ public record CurrentModel(
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence8 && pendingAutoTier == null) $explicitNulls.add("pendingAutoTier");
             if ($presence9 && activatingAutoTier == null) $explicitNulls.add("activatingAutoTier");
-            return new CurrentModel(modelId, providerId, planBaseModelId, planBaseProviderId, reasoningEffort, contextTier, autoTier, fusionTier, pendingAutoTier, activatingAutoTier, $explicitNulls);
+            return new CurrentModel(modelId, providerId, planBaseModelId, planBaseProviderId, reasoningEffort, contextTier, autoTier, fusionTier, pendingAutoTier, activatingAutoTier, serviceTier, $explicitNulls);
         }
     }
 
@@ -221,7 +238,7 @@ public record CurrentModel(
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("pendingAutoTier") && tree.get("pendingAutoTier").isNull()) $explicitNulls.add("pendingAutoTier");
             if (tree.has("activatingAutoTier") && tree.get("activatingAutoTier").isNull()) $explicitNulls.add("activatingAutoTier");
-            return new CurrentModel(readProperty(context, tree, "modelId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "providerId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "planBaseModelId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "planBaseProviderId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffort", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "contextTier", new com.fasterxml.jackson.core.type.TypeReference<ContextTier>() {}), readProperty(context, tree, "autoTier", new com.fasterxml.jackson.core.type.TypeReference<AutoTier>() {}), readProperty(context, tree, "fusionTier", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "pendingAutoTier", new com.fasterxml.jackson.core.type.TypeReference<AutoTier>() {}), readProperty(context, tree, "activatingAutoTier", new com.fasterxml.jackson.core.type.TypeReference<AutoTier>() {}), $explicitNulls);
+            return new CurrentModel(readProperty(context, tree, "modelId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "providerId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "planBaseModelId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "planBaseProviderId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffort", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "contextTier", new com.fasterxml.jackson.core.type.TypeReference<ContextTier>() {}), readProperty(context, tree, "autoTier", new com.fasterxml.jackson.core.type.TypeReference<AutoTier>() {}), readProperty(context, tree, "fusionTier", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "pendingAutoTier", new com.fasterxml.jackson.core.type.TypeReference<AutoTier>() {}), readProperty(context, tree, "activatingAutoTier", new com.fasterxml.jackson.core.type.TypeReference<AutoTier>() {}), readProperty(context, tree, "serviceTier", new com.fasterxml.jackson.core.type.TypeReference<ServiceTierOptions>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

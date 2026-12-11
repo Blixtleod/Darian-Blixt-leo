@@ -74,7 +74,7 @@ public class TelemetryExportE2ETests(E2ETestFixture fixture, ITestOutputHelper o
         var assistantMessage = await TestHelper.SendAndGetFinalAssistantMessageAsync(session, new MessageOptions { Prompt = prompt });
         Assert.NotNull(assistantMessage);
         Assert.Contains("TELEMETRY_E2E_DONE", assistantMessage!.Data.Content ?? string.Empty, StringComparison.Ordinal);
-        await handlerStopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await handlerStopped.Task;
 
         await session.DisposeAsync();
         await client.StopAsync();

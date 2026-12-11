@@ -293,11 +293,12 @@ public class MessageOptions {
      * The runtime copies it unchanged into
      * {@code _meta["com.github.copilot/turnId"]} on every MCP {@code tools/call}
      * made while serving that turn, including calls from sub-agents and Autopilot
-     * continuations. When a running turn consumes the message as visible user
-     * steering, the value (or its absence) replaces the turn's ID from the next
-     * model call onward. The {@code user.message} event for the message echoes it
-     * as {@code clientTurnId} and is persisted like other events; the value stamped
-     * on MCP calls is held in memory only and is not restored on resume.
+     * continuations. When a running turn consumes the message as steering of any
+     * source, the value (or, for visible user steering, its absence) replaces the
+     * turn's ID from the next model call onward. The {@code user.message} event for
+     * the message echoes it as {@code clientTurnId} and is persisted like other
+     * events; the value stamped on MCP calls is held in memory only and is not
+     * restored on resume.
      *
      * @param clientTurnId
      *            the client turn ID, or {@code null} to omit it

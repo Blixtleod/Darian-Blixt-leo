@@ -66,6 +66,16 @@ public final class ModelCallFailureEvent extends SessionEvent {
         @JsonProperty("inferenceGateway") Boolean inferenceGateway,
         /** Whether the failure originated from an API response or the request transport */
         @JsonProperty("failureKind") ModelCallFailureKind failureKind,
+        /** Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added. */
+        @JsonProperty("transportErrorKind") String transportErrorKind,
+        /** Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes. */
+        @JsonProperty("transportErrorPhase") String transportErrorPhase,
+        /** Typed transport failure class: configuration, connection, timeout, or incomplete_stream. Absent for API failures and older runtimes. */
+        @JsonProperty("transportFailureClass") String transportFailureClass,
+        /** Allowlisted network error code recognized on this attempt. Absent when no code is recognized or for older runtimes. */
+        @JsonProperty("transportNetworkErrorCode") String transportNetworkErrorCode,
+        /** Whether the existing transport classifier identifies connection establishment as the failure stage. Absent for API failures and older runtimes. */
+        @JsonProperty("transportConnectStage") Boolean transportConnectStage,
         /** Serialized (uncompressed) byte length of the failed request body, before any Content-Encoding. A content-free size signal. */
         @JsonProperty("requestBodyBytes") Long requestBodyBytes,
         /** Byte length of the failed request body actually sent on the wire, after any Content-Encoding. Equals requestBodyBytes when the body was not compressed. */
@@ -98,6 +108,14 @@ public final class ModelCallFailureEvent extends SessionEvent {
         @JsonProperty("websocketFallbackReconnectAttempted") Boolean websocketFallbackReconnectAttempted,
         /** Whether the HTTP fallback started during this model call, rather than being inherited from an earlier call */
         @JsonProperty("websocketFallbackStartedThisCall") Boolean websocketFallbackStartedThisCall,
+        /** Recovery action taken for this failed physical WebSocket attempt, such as stale_reconnect, lost_turn_retry, http_fallback, or returned. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. New disposition labels can be added. */
+        @JsonProperty("websocketAttemptDisposition") String websocketAttemptDisposition,
+        /** Whether this failed physical WebSocket attempt reused an existing connection. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. */
+        @JsonProperty("websocketConnectionReused") Boolean websocketConnectionReused,
+        /** Whether the provider sent a response.created frame before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. */
+        @JsonProperty("websocketSawResponseCreated") Boolean websocketSawResponseCreated,
+        /** Whether any response chunk had already been forwarded to the consumer before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. */
+        @JsonProperty("websocketStreamedToConsumer") Boolean websocketStreamedToConsumer,
         /** Effective maximum prompt-token limit for the failed call */
         @JsonProperty("maxPromptTokens") Long maxPromptTokens,
         /** Effective maximum output-token limit for the failed call */
@@ -171,6 +189,11 @@ public final class ModelCallFailureEvent extends SessionEvent {
             private ModelCallFailureTransport transport;
             private Boolean inferenceGateway;
             private ModelCallFailureKind failureKind;
+            private String transportErrorKind;
+            private String transportErrorPhase;
+            private String transportFailureClass;
+            private String transportNetworkErrorCode;
+            private Boolean transportConnectStage;
             private Long requestBodyBytes;
             private Long requestBodyWireBytes;
             private ModelCallRequestBodyEncoding requestBodyEncoding;
@@ -187,6 +210,10 @@ public final class ModelCallFailureEvent extends SessionEvent {
             private Long websocketFallbackCloseCode;
             private Boolean websocketFallbackReconnectAttempted;
             private Boolean websocketFallbackStartedThisCall;
+            private String websocketAttemptDisposition;
+            private Boolean websocketConnectionReused;
+            private Boolean websocketSawResponseCreated;
+            private Boolean websocketStreamedToConsumer;
             private Long maxPromptTokens;
             private Long maxOutputTokens;
             private Boolean isByok;
@@ -372,6 +399,61 @@ public final class ModelCallFailureEvent extends SessionEvent {
             }
 
             /**
+             * Sets the {@code transportErrorKind} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder transportErrorKind(String value) {
+                this.transportErrorKind = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code transportErrorPhase} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder transportErrorPhase(String value) {
+                this.transportErrorPhase = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code transportFailureClass} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder transportFailureClass(String value) {
+                this.transportFailureClass = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code transportNetworkErrorCode} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder transportNetworkErrorCode(String value) {
+                this.transportNetworkErrorCode = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code transportConnectStage} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder transportConnectStage(Boolean value) {
+                this.transportConnectStage = value;
+                return this;
+            }
+
+            /**
              * Sets the {@code requestBodyBytes} property.
              * @param value the property value
              * @return this builder
@@ -544,6 +626,50 @@ public final class ModelCallFailureEvent extends SessionEvent {
              */
             public Builder websocketFallbackStartedThisCall(Boolean value) {
                 this.websocketFallbackStartedThisCall = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code websocketAttemptDisposition} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder websocketAttemptDisposition(String value) {
+                this.websocketAttemptDisposition = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code websocketConnectionReused} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder websocketConnectionReused(Boolean value) {
+                this.websocketConnectionReused = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code websocketSawResponseCreated} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder websocketSawResponseCreated(Boolean value) {
+                this.websocketSawResponseCreated = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code websocketStreamedToConsumer} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder websocketStreamedToConsumer(Boolean value) {
+                this.websocketStreamedToConsumer = value;
                 return this;
             }
 
@@ -754,7 +880,7 @@ public final class ModelCallFailureEvent extends SessionEvent {
              */
             public ModelCallFailureEventData build() {
                 if (source == null) throw new IllegalStateException("Missing required property: source");
-                return new ModelCallFailureEventData(model, parentToolCallId, initiator, apiCallId, providerCallId, serviceRequestId, instructionUpdateDeliveryId, instructionUpdateLatestEventId, rte, statusCode, durationMs, apiEndpoint, transport, inferenceGateway, failureKind, requestBodyBytes, requestBodyWireBytes, requestBodyEncoding, requestBodyCompressionFallback, requestBodyCompressionFallbackFrom, requestBodyCompressionRejectedStatus, retryAttempt, incompleteStreamReason, streamDoneReceived, websocketFallbackReason, websocketFallbackAfterMs, websocketFallbackErrorKind, websocketFallbackStatusCode, websocketFallbackCloseCode, websocketFallbackReconnectAttempted, websocketFallbackStartedThisCall, maxPromptTokens, maxOutputTokens, isByok, byokKind, modelProvider, providerType, isAuto, reasoningEffort, interactionType, source, errorMessage, badRequestKind, errorCode, errorType, productStateError, quotaSnapshots, requestFingerprint, fusion);
+                return new ModelCallFailureEventData(model, parentToolCallId, initiator, apiCallId, providerCallId, serviceRequestId, instructionUpdateDeliveryId, instructionUpdateLatestEventId, rte, statusCode, durationMs, apiEndpoint, transport, inferenceGateway, failureKind, transportErrorKind, transportErrorPhase, transportFailureClass, transportNetworkErrorCode, transportConnectStage, requestBodyBytes, requestBodyWireBytes, requestBodyEncoding, requestBodyCompressionFallback, requestBodyCompressionFallbackFrom, requestBodyCompressionRejectedStatus, retryAttempt, incompleteStreamReason, streamDoneReceived, websocketFallbackReason, websocketFallbackAfterMs, websocketFallbackErrorKind, websocketFallbackStatusCode, websocketFallbackCloseCode, websocketFallbackReconnectAttempted, websocketFallbackStartedThisCall, websocketAttemptDisposition, websocketConnectionReused, websocketSawResponseCreated, websocketStreamedToConsumer, maxPromptTokens, maxOutputTokens, isByok, byokKind, modelProvider, providerType, isAuto, reasoningEffort, interactionType, source, errorMessage, badRequestKind, errorCode, errorType, productStateError, quotaSnapshots, requestFingerprint, fusion);
             }
         }
     }

@@ -51,6 +51,17 @@ public final class ServerUserSettingsApi {
     }
 
     /**
+     * Reads normalized user settings for an explicit host context, preserving its paths and literal hook environment. Returns JSON text so that nested settings do not consume the JSON-RPC envelope's nesting budget.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<String> loadForConfigDirJson(UserSettingsLoadForConfigDirJsonParams params) {
+        return caller.invoke("user.settings.loadForConfigDirJson", params, String.class);
+    }
+
+    /**
      * Reads a repository's checked-in settings document as stored, normalized, together with any diagnostic raised while reading it. This is the repository half of the layering `user.settings.get` reports: `user.settings.loadWithWarning` reads the user's own document, and this reads the one a repository checks in to govern the keys `user.settings.listGovernanceKeys` lists as repo-governable. A document that fails to parse, or that sets a key a repository may not govern, is reported through `warning` while the settings that did load are still returned, so a consumer surfaces the diagnostic and continues rather than failing the session. When `repoRoot` is the user's home directory the Claude-compatible configuration is skipped, so a home-directory session does not inherit a personal config as repository policy.
      *
      * @apiNote This method is experimental and may change in a future version.
@@ -316,6 +327,17 @@ public final class ServerUserSettingsApi {
     @CopilotExperimental
     CompletableFuture<Void> writeAll(UserSettingsWriteAllParams params) {
         return caller.invoke("user.settings.writeAll", params, Void.class);
+    }
+
+    /**
+     * Replaces the entire user settings object only when the file still contains exactly expectedFileText, including whitespace and comments. The comparison and replacement share the settings transaction and file locks. Returns false without writing or recording mutations on a mismatch. A missing file compares as "{}\n"; other read errors and write errors reject. Successful writes record changes to showReasoning and logLevel for startup cleanup. An explicit context requires a trusted host or direct SDK caller; otherwise the configured host profile applies. Settings editors can use this operation to save raw edits without overwriting another writer.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<Boolean> writeAllIfUnchanged(UserSettingsWriteAllIfUnchangedParams params) {
+        return caller.invoke("user.settings.writeAllIfUnchanged", params, Boolean.class);
     }
 
     /**

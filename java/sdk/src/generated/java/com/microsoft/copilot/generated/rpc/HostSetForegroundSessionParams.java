@@ -26,7 +26,11 @@ import javax.annotation.processing.Generated;
 record HostSetForegroundSessionParams(
     /** Existing local session, or null to clear the foreground selection. */
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    @JsonProperty("sessionId") String sessionId
+    @JsonProperty("sessionId") String sessionId,
+    /** Return a new publication identity for conditional cleanup. Requires a non-null sessionId. Defaults to false. */
+    @JsonProperty("returnPublication") Boolean returnPublication,
+    /** Clear only this matching publication and session incarnation. Requires a null sessionId. */
+    @JsonProperty("expectedPublication") HostForegroundSessionPublication expectedPublication
 ) {
 
     /**
@@ -52,6 +56,8 @@ record HostSetForegroundSessionParams(
         private Builder() {}
         private String sessionId;
         private boolean $presence0;
+        private Boolean returnPublication;
+        private HostForegroundSessionPublication expectedPublication;
 
         /**
          * Sets the {@code sessionId} property.
@@ -67,6 +73,30 @@ record HostSetForegroundSessionParams(
         }
 
         /**
+         * Sets the {@code returnPublication} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder returnPublication(Boolean value) {
+            this.returnPublication = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code expectedPublication} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder expectedPublication(HostForegroundSessionPublication value) {
+            this.expectedPublication = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -74,7 +104,7 @@ record HostSetForegroundSessionParams(
          */
         public HostSetForegroundSessionParams build() {
             if (!$presence0) throw new IllegalStateException("Missing required property: sessionId");
-            return new HostSetForegroundSessionParams(sessionId);
+            return new HostSetForegroundSessionParams(sessionId, returnPublication, expectedPublication);
         }
     }
 }

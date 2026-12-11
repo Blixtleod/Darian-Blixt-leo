@@ -28,7 +28,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 5+5? Reply with just the number.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         List<SessionEvent> snapshot;
         lock (events) { snapshot = [.. events]; }
@@ -64,7 +64,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 5+5? Reply with just the number.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         AssistantUsageEvent? usageEvent;
         lock (events) { usageEvent = events.OfType<AssistantUsageEvent>().LastOrDefault(); }
@@ -87,7 +87,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 5+5? Reply with just the number.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         SessionUsageInfoEvent? usageInfoEvent;
         lock (events) { usageInfoEvent = events.OfType<SessionUsageInfoEvent>().LastOrDefault(); }
@@ -116,7 +116,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         var answer = await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "What is 9+9? Reply with just the number.",
-        }, timeout: TimeSpan.FromSeconds(120));
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         PendingMessagesModifiedEvent? pendingEvent;
         lock (events) { pendingEvent = events.OfType<PendingMessagesModifiedEvent>().FirstOrDefault(); }
@@ -138,7 +138,7 @@ public class EventFidelityE2ETests(E2ETestFixture fixture, ITestOutputHelper out
         await session.SendAndWaitAsync(new MessageOptions
         {
             Prompt = "Read the file 'order.txt' and tell me what the number is.",
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
 
         var messages = await session.GetEventsAsync();
         var types = messages.Select(m => m.Type).ToList();

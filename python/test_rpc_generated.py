@@ -1,6 +1,10 @@
 """Tests for generated RPC method behavior."""
 
 import json
+import os
+import subprocess
+import sys
+import time
 import typing
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -8,8 +12,10 @@ from inspect import Parameter, signature
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from dateutil.parser import ParserError, parse
 
 from copilot._generated import rpc as generated_rpc
+from copilot._generated import session_events as generated_events
 from copilot._generated.rpc import (
     RPC,
     CustomizationReloadOutcome,
@@ -29,10 +35,14 @@ from copilot._generated.rpc import (
     UserSettingsProblemsRequest,
     UserSettingsSetRequest,
     UserSettingsValidateRequest,
+    UserSettingsWriteAllIfUnchangedRequest,
     UserSettingsWriteAllRequest,
     UserSettingsWriteKeyRequest,
     _AgentGeneratedMetadata,
     _AgentMetadataGenerationRequest,
+    _CatalogReleasableHandle,
+    _CatalogReleasableHandleKind,
+    _CatalogReleaseHandlesRequest,
     _InternalServerRpc,
     _InternalSessionRpc,
     _SettingsRedactValueForDisplayRequest,
@@ -45,7 +55,10 @@ from copilot._generated.rpc import (
 )
 from copilot._jsonrpc import JsonRpcClient
 from copilot.rpc import (
-    AccountsGetActiveResult,
+    Account,
+    AccountGetQuotaRequest,
+    AccountLogoutRequest,
+    AuthInfoType,
     AutopilotObjectiveState,
     AutopilotObjectiveStatus,
     BuiltinToolInputSchemaType,
@@ -53,6 +66,7 @@ from copilot.rpc import (
     CommandsApi,
     CommandsInvokeRequest,
     CommandsRespondToQueuedCommandRequest,
+    CopilotUserResponse,
     ExtensionSources,
     ExternalToolTextResultForLlm,
     HandlePendingToolCallRequest,
@@ -71,6 +85,7 @@ from copilot.rpc import (
     ModelCapabilities,
     ModelsListRequest,
     ModelsListTokenPriceUnitsRequest,
+    ModelSwitchConfirmation,
     PendingPermissionRequest,
     QueuedCommandHandled,
     QueuedCommandNotHandled,
@@ -82,6 +97,7 @@ from copilot.rpc import (
     SandboxConfig,
     SandboxConfigSource,
     ServerRpc,
+    SessionAuthStatus,
     SessionImportRequest,
     SessionLifecycleMode,
     SessionList,
@@ -98,22 +114,144 @@ from copilot.rpc import (
     SlashCommandTextResult,
     TaskAgentInfo,
     UIElicitationSchemaType,
+    UISnapshot,
     UpdateSubagentSettingsRequest,
     UserSettingsLoadRepoResult,
     UserSettingsRepoHookSources,
+    WorkflowAgentOptions,
 )
 
 
-def test_rpc_third_party_policy_preserves_positional_arguments():
+@pytest.mark.parametrize("decode", [generated_rpc.from_datetime, generated_events.from_datetime])
+@pytest.mark.parametrize(
+    ("wire", "expected"),
+    [
+        ("2026-01-02T03:04:05.123Z", "2026-01-02T03:04:05.123000+00:00"),
+        ("2024-02-29T23:59:59.000Z", "2024-02-29T23:59:59+00:00"),
+        ("2026-01-02T03:04:05.123456+05:30", "2026-01-02T03:04:05.123456+05:30"),
+        ("2026-01-02T03:04:05", "2026-01-02T03:04:05"),
+        ("Fri, 02 Jan 2026 03:04:05 GMT", "2026-01-02T03:04:05+00:00"),
+    ],
+)
+def test_generated_timestamps_preserve_precision_timezone_and_legacy_formats(
+    decode, wire, expected
+):
+    assert decode(wire).isoformat() == expected
+
+
+@pytest.mark.parametrize("decode", [generated_rpc.from_datetime, generated_events.from_datetime])
+def test_generated_timestamps_keep_dateutil_utc_tzinfo(decode):
+    wire = "2026-01-02T03:04:05.123Z"
+    parsed = decode(wire)
+    assert type(parsed.tzinfo) is type(parse(wire).tzinfo)
+    assert type(decode(parsed.isoformat()).tzinfo) is type(parsed.tzinfo)
+
+
+@pytest.mark.parametrize("decode", [generated_rpc.from_datetime, generated_events.from_datetime])
+def test_generated_timestamps_match_dateutil_on_fixed_utc_host(decode, monkeypatch):
+    for name, value in [
+        ("tzname", ("UTC", "UTC")),
+        ("daylight", 0),
+        ("timezone", 0),
+        ("altzone", 0),
+    ]:
+        monkeypatch.setattr(time, name, value)
+    wire = "2026-01-02T03:04:05.123Z"
+    parsed = decode(wire)
+    assert type(parsed.tzinfo) is type(parse(wire).tzinfo)
+    assert parsed == parse(wire)
+
+
+def test_generated_timestamps_match_dateutil_across_dst_on_utc_named_host():
+    # dateutil picks "Z"'s tzinfo per date on a host whose standard zone is named UTC, so the
+    # simulated host must be in place before the generated modules are imported.
+    code = (
+        "import dateutil.parser, dateutil.tz, time, types\n"
+        "from datetime import datetime, timezone\n"
+        "time.tzname, time.daylight, time.timezone, time.altzone = ('UTC', 'BST'), 1, 0, -3600\n"
+        "time.localtime = lambda ts: types.SimpleNamespace(\n"
+        "    tm_isdst=int(4 <= datetime.fromtimestamp(ts, timezone.utc).month <= 10)\n"
+        ")\n"
+        "from copilot._generated import rpc, session_events\n"
+        "from dateutil.parser import parse\n"
+        "for wire in ['2026-01-02T03:04:05.123Z', '2026-07-02T03:04:05.123Z']:\n"
+        "    for decode in (rpc.from_datetime, session_events.from_datetime):\n"
+        "        got, want = decode(wire), parse(wire)\n"
+        "        assert got == want and got.utcoffset() == want.utcoffset(), (wire, got, want)\n"
+        "        assert got.tzname() == want.tzname(), (wire, got, want)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("decode", [generated_rpc.from_datetime, generated_events.from_datetime])
+@pytest.mark.parametrize(
+    "wire",
+    [
+        "2026-02-30T03:04:05.123Z",
+        "2026-01-02T03:04:60.123Z",
+        "2026-01-02T24:00:00.000Z",
+        "not-a-timestamp",
+    ],
+)
+def test_generated_timestamps_preserve_invalid_date_errors(decode, wire):
+    with pytest.raises(ParserError):
+        decode(wire)
+
+
+def test_model_switch_confirmation_preserves_positional_long_context_limit():
+    confirmation = ModelSwitchConfirmation(100, 200, "target", 300)
+    wire = {
+        "currentTokens": 100,
+        "targetLimit": 200,
+        "targetModelDisplayName": "target",
+        "longContextLimit": 300,
+    }
+    assert confirmation.to_dict() == wire
+
+    wire["historyConversionModelDisplayName"] = "producer"
+    confirmation = ModelSwitchConfirmation.from_dict(wire)
+    assert confirmation.long_context_limit == 300
+    assert confirmation.history_conversion_model_display_name == "producer"
+    assert confirmation.to_dict() == wire
+
+
+def test_workflow_agent_options_preserve_existing_positional_arguments():
+    assert WorkflowAgentOptions(None, None, "run").to_dict() == {"label": "run"}
+
+    schema = {"type": "object"}
+    options = WorkflowAgentOptions("explore", None, "run", "model", "high", schema)
+    assert options.to_dict() == {
+        "agent": "explore",
+        "label": "run",
+        "model": "model",
+        "reasoningEffort": "high",
+        "schema": schema,
+    }
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("session_mcp_get_third_party_policy_result", True),
+        ("extensions_begin_process_shutdown_result", 2),
+    ],
+)
+def test_rpc_additions_preserve_positional_arguments(field, value):
     parameters = signature(RPC).parameters
     old_positional = [
         name
         for name, parameter in parameters.items()
-        if parameter.kind == Parameter.POSITIONAL_OR_KEYWORD
-        and name != "session_mcp_get_third_party_policy_result"
+        if parameter.kind == Parameter.POSITIONAL_OR_KEYWORD and name != field
     ]
     values = [object() for _ in old_positional]
-    rpc = RPC(*values, session_mcp_get_third_party_policy_result=True)
+    rpc = RPC(*values, **{field: value})
 
     for name in (
         "session_mcp_external_client_exchange_result",
@@ -121,11 +259,18 @@ def test_rpc_third_party_policy_preserves_positional_arguments():
         "session_mcp_inspect_configuration_request",
     ):
         assert getattr(rpc, name) is values[old_positional.index(name)]
-    assert rpc.session_mcp_get_third_party_policy_result is True
-    assert parameters["session_mcp_get_third_party_policy_result"].kind == Parameter.KEYWORD_ONLY
+    assert getattr(rpc, field) == value
+    assert parameters[field].kind == Parameter.KEYWORD_ONLY
 
 
-def test_rpc_third_party_policy_serialization(monkeypatch):
+@pytest.mark.parametrize(
+    ("field", "wire_name", "value"),
+    [
+        ("session_mcp_get_third_party_policy_result", "SessionMcpGetThirdPartyPolicyResult", False),
+        ("extensions_begin_process_shutdown_result", "ExtensionsBeginProcessShutdownResult", 0),
+    ],
+)
+def test_rpc_optional_additions_serialization(monkeypatch, field, wire_name, value):
     placeholder = Mock()
     placeholder.to_dict.return_value = None
     for name in (
@@ -151,15 +296,46 @@ def test_rpc_third_party_policy_serialization(monkeypatch):
     )
     arguments = [placeholder] * positional_count
     omitted = RPC(*arguments)
-    disabled = RPC(*arguments, session_mcp_get_third_party_policy_result=False)
+    present = RPC(*arguments, **{field: value})
 
-    assert omitted.session_mcp_get_third_party_policy_result is None
-    assert "SessionMcpGetThirdPartyPolicyResult" not in omitted.to_dict()
-    assert disabled.to_dict()["SessionMcpGetThirdPartyPolicyResult"] is False
+    assert getattr(omitted, field) is None
+    assert wire_name not in omitted.to_dict()
+    assert present.to_dict()[wire_name] == value
 
 
 def test_extension_sources_preserve_existing_positional_arguments():
     assert ExtensionSources(None, None, False).to_dict() == {"user": False}
+
+
+def test_ui_snapshot_preserves_existing_positional_arguments():
+    snapshot = UISnapshot(
+        False,
+        0,
+        [],
+        [],
+        [],
+        False,
+        [],
+        [],
+        [],
+        False,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        {"assistant.message": 2},
+        7,
+    )
+
+    assert snapshot.plugin_activation_policy is None
+    assert snapshot.plugin_activation_snapshot is None
+    assert snapshot.primary_event_counts == {"assistant.message": 2}
+    assert snapshot.working_directory_revision == 7
+    assert snapshot.metadata is None
+    assert snapshot.to_dict()["primaryEventCounts"] == {"assistant.message": 2}
+    assert snapshot.to_dict()["workingDirectoryRevision"] == 7
 
 
 def test_utility_model_fields_preserve_existing_positional_arguments():
@@ -410,6 +586,12 @@ def test_mcp_secret_save_repr_hides_credential_without_changing_wire():
         ("set", UserSettingsSetRequest, {}, "settings"),
         ("_update", _UserSettingsUpdateRequest, {"key": "statusLine"}, "value"),
         ("_write_all", UserSettingsWriteAllRequest, {}, "settings"),
+        (
+            "_write_all_if_unchanged",
+            UserSettingsWriteAllIfUnchangedRequest,
+            {"expectedFileText": "{}\n"},
+            "settings",
+        ),
         ("_write_key", UserSettingsWriteKeyRequest, {"key": "statusLine"}, "value"),
         (
             "_apply_top_key",
@@ -547,6 +729,22 @@ async def test_settings_update_preserves_circular_reference_error():
         )
 
     client.request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("integer", [-(2**63), 2**64 - 1])
+async def test_conditional_settings_write_preserves_supported_integers(integer):
+    client = Mock(request=AsyncMock(return_value=True))
+    payload = {
+        "settings": {"custom": {"nested": [integer]}},
+        "expectedFileText": '{"custom":{}}\n',
+    }
+    params = UserSettingsWriteAllIfUnchangedRequest.from_dict(deepcopy(payload))
+
+    assert await _InternalServerRpc(client).user.settings._write_all_if_unchanged(params) is True
+
+    client.request.assert_awaited_once_with("user.settings.writeAllIfUnchanged", payload)
+    assert params.to_dict() == payload
 
 
 @pytest.mark.parametrize(
@@ -746,6 +944,25 @@ async def test_raw_setting_write_keeps_required_null():
     )
     client.request.assert_awaited_once_with(
         "user.settings.writeKey", {"key": "showReasoning", "value": None}
+    )
+
+
+@pytest.mark.asyncio
+async def test_catalog_release_handle_preserves_typed_request_wire():
+    client = Mock(request=AsyncMock(return_value=[True]))
+    handle = _CatalogReleasableHandle(
+        kind=_CatalogReleasableHandleKind.CANDIDATE,
+        handle="candidate-to-release",
+    )
+    request = _CatalogReleaseHandlesRequest(handles=[handle])
+    assert handle.handle not in repr(request)
+
+    released = await _InternalServerRpc(client).catalog._release_handles(request)
+
+    assert released == [True]
+    client.request.assert_awaited_once_with(
+        "catalog.releaseHandles",
+        {"handles": [{"kind": "candidate", "handle": "candidate-to-release"}]},
     )
 
 
@@ -1187,17 +1404,83 @@ async def test_mcp_start_request_preserves_header_values(config):
     )
 
 
-def test_active_account_result_preserves_null_and_identity_metadata():
+@pytest.mark.asyncio
+async def test_get_active_account_decodes_flat_account_or_null():
     payload = {
-        "account": None,
-        "authInfo": {"type": "user", "host": "https://github.com", "login": "octocat"},
+        "accountId": "github:octocat",
+        "host": "https://github.com",
+        "kind": "gitHub",
+        "supportsInference": True,
+        "login": "octocat",
     }
-    result = AccountsGetActiveResult.from_dict(payload)
-    assert result.auth_info is not None
-    assert result.auth_info.login == "octocat"
-    assert result.account is None
-    assert result.to_dict() == payload
-    assert AccountsGetActiveResult().to_dict() == {"account": None}
+    client = Mock()
+    client.request = AsyncMock(side_effect=[payload, None])
+    accounts = SessionRpc(client, "account-session").account
+
+    account = await accounts.get_active()
+    assert isinstance(account, Account)
+    assert account.to_dict() == payload
+    assert await accounts.get_active() is None
+    client.request.assert_awaited_with(
+        "session.account.getActive", {"sessionId": "account-session"}
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("auth_type", "extra"),
+    [
+        (AuthInfoType.TOKEN, {}),
+        (AuthInfoType.ENV, {"envVar": "GH_TOKEN"}),
+        (AuthInfoType.GH_CLI, {}),
+    ],
+)
+async def test_get_current_auth_decodes_credential_free_token_identities(auth_type, extra):
+    identity = {"type": auth_type.value, "host": "https://github.com", "login": "octocat", **extra}
+    client = Mock(request=AsyncMock(return_value={"authInfo": identity}))
+
+    current = await ServerRpc(client).account.get_current_auth()
+    assert current.auth_info is not None
+    assert current.auth_info.type == auth_type
+    assert current.to_dict() == {"authInfo": identity}
+
+
+def test_account_requests_keep_the_legacy_positional_selectors():
+    assert AccountLogoutRequest(None, "credential").to_dict() == {"selectionId": "credential"}
+    assert AccountLogoutRequest(account_id="saved-account").to_dict() == {
+        "accountId": "saved-account"
+    }
+    assert AccountGetQuotaRequest("token", "credential").to_dict() == {
+        "gitHubToken": "token",
+        "selectionId": "credential",
+    }
+    assert AccountGetQuotaRequest(account_id="saved-account").to_dict() == {
+        "accountId": "saved-account"
+    }
+
+
+def test_session_auth_status_preserves_its_positional_fields():
+    status = SessionAuthStatus(
+        True, AuthInfoType.USER, "business", True, "https://github.com", "octocat", "Signed in"
+    )
+    expected = {
+        "isAuthenticated": True,
+        "authType": "user",
+        "copilotPlan": "business",
+        "hasGitHubToken": True,
+        "host": "https://github.com",
+        "login": "octocat",
+        "statusMessage": "Signed in",
+    }
+    assert status.to_dict() == expected
+
+    with_user = SessionAuthStatus(True, copilot_user=CopilotUserResponse(copilot_plan="business"))
+    wire = {
+        "isAuthenticated": True,
+        "copilotUser": {"copilot_plan": "business"},
+    }
+    assert with_user.to_dict() == wire
+    assert SessionAuthStatus.from_dict(wire) == with_user
 
 
 def test_model_list_round_trips_metadata_without_remapping_existing_fields():

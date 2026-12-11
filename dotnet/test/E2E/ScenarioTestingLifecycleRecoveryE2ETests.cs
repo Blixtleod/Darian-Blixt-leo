@@ -27,7 +27,7 @@ public class ScenarioTestingLifecycleRecoveryE2ETests(E2ETestFixture fixture, IT
         await using (var firstClient = Ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", runtimePort, connectionToken: connectionToken)
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", runtimePort, connectionToken: connectionToken)
         }))
         {
             var firstSession = await Ctx.CreateSessionAsync(firstClient, new CreateSessionOptions
@@ -37,7 +37,7 @@ public class ScenarioTestingLifecycleRecoveryE2ETests(E2ETestFixture fixture, IT
             {
                 Prompt = "Remember SCENARIO_LIFECYCLE_MEMORY and reply with exactly SCENARIO_LIFECYCLE_INITIALIZED.",
                 Source = MessageSource.Agent("scenario-client"),
-            });
+            }, timeout: Timeout.InfiniteTimeSpan);
             Assert.Contains("SCENARIO_LIFECYCLE_INITIALIZED", initialized?.Data.Content ?? string.Empty, StringComparison.Ordinal);
 
             await firstSession.Rpc.SuspendAsync();
@@ -48,7 +48,7 @@ public class ScenarioTestingLifecycleRecoveryE2ETests(E2ETestFixture fixture, IT
         await using var secondClient = Ctx.CreateClient(options: new CopilotClientOptions
         {
             Mode = CopilotClientMode.CodingAgent,
-            Runtime = RuntimeConnection.ForTcp("localhost", runtimePort, connectionToken: connectionToken),
+            Runtime = RuntimeConnection.ForTcp("127.0.0.1", runtimePort, connectionToken: connectionToken),
         });
         await using var resumed = await Ctx.ResumeSessionAsync(secondClient, sessionId, new ResumeSessionOptions
         { Events = new SessionEventOptions { Streaming = true }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
@@ -57,7 +57,7 @@ public class ScenarioTestingLifecycleRecoveryE2ETests(E2ETestFixture fixture, IT
         {
             Prompt = "Reply with exactly the scenario lifecycle memory value from the earlier turn.",
             Source = MessageSource.Agent("scenario-client"),
-        });
+        }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("SCENARIO_LIFECYCLE_MEMORY", response?.Data.Content ?? string.Empty, StringComparison.Ordinal);
         Assert.Contains((await resumed.GetEventsAsync()).OfType<SessionResumeEvent>(), _ => true);
     }

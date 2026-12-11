@@ -156,15 +156,22 @@ class CapiProxy:
         if shutdown_error is not None:
             raise shutdown_error
 
-    async def configure(self, file_path: str, work_dir: str):
-        """Send configuration to the proxy."""
+    async def configure(self, file_path: str, work_dir: str, *, replay_only: bool = False):
+        """Send configuration to the proxy.
+
+        Args:
+            file_path: The snapshot to replay and, unless ``replay_only``, record into.
+            work_dir: The working directory the snapshot's paths are relative to.
+            replay_only: If True, never rewrite the snapshot, so a hand-written
+                fixture keeps fields a recording does not capture.
+        """
         if not self._proxy_url:
             raise RuntimeError("Proxy not started")
 
         async with httpx.AsyncClient(timeout=None) as client:
             resp = await client.post(
                 f"{self._proxy_url}/config",
-                json={"filePath": file_path, "workDir": work_dir},
+                json={"filePath": file_path, "workDir": work_dir, "replayOnly": replay_only},
             )
             if resp.status_code != 200:
                 raise RuntimeError(f"Proxy config failed with status {resp.status_code}")

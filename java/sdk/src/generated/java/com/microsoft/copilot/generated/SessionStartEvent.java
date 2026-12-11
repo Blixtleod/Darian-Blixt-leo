@@ -10,6 +10,7 @@ package com.microsoft.copilot.generated;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.microsoft.copilot.CopilotExperimental;
 import java.time.OffsetDateTime;
 import javax.annotation.processing.Generated;
 
@@ -64,6 +65,9 @@ public final class SessionStartEvent extends SessionEvent {
         @JsonProperty("reasoningSummary") ReasoningSummary reasoningSummary,
         /** Output verbosity level used for model calls, if applicable (e.g. "low", "medium", "high") */
         @JsonProperty("verbosity") Verbosity verbosity,
+        /** Service tier preference selected at session creation time. Omitted when no preference is set. */
+        @CopilotExperimental
+        @JsonProperty("serviceTier") ServiceTierOptions serviceTier,
         /** Context tier selected at session creation time for models with tiered context pricing; null when no tier is selected (e.g., non-tiered model) */
         @JsonProperty("contextTier") ContextTier contextTier,
         /** True when contextTier is a managed-policy default. Omitted for user-authored and legacy values. */
@@ -121,8 +125,9 @@ public final class SessionStartEvent extends SessionEvent {
             private Boolean reasoningEffortManaged;
             private ReasoningSummary reasoningSummary;
             private Verbosity verbosity;
+            private ServiceTierOptions serviceTier;
             private ContextTier contextTier;
-            private boolean $presence14;
+            private boolean $presence15;
             private Boolean contextTierManaged;
             private AutoTier autoTier;
             private Boolean autoTierManaged;
@@ -289,6 +294,18 @@ public final class SessionStartEvent extends SessionEvent {
             }
 
             /**
+             * Sets the {@code serviceTier} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            @com.microsoft.copilot.CopilotExperimental
+            public Builder serviceTier(ServiceTierOptions value) {
+                this.serviceTier = value;
+                return this;
+            }
+
+            /**
              * Sets the {@code contextTier} property.
              * @param value the property value
              * @return this builder
@@ -296,7 +313,7 @@ public final class SessionStartEvent extends SessionEvent {
              */
             public Builder contextTier(ContextTier value) {
                 this.contextTier = value;
-                this.$presence14 = true;
+                this.$presence15 = true;
                 return this;
             }
 
@@ -413,8 +430,8 @@ public final class SessionStartEvent extends SessionEvent {
                 if (startTime == null) throw new IllegalStateException("Missing required property: startTime");
                 java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
                 if ($presence1 && providerRouting == null) $explicitNulls.add("providerRouting");
-                if ($presence14 && contextTier == null) $explicitNulls.add("contextTier");
-                return new SessionStartEventData(maxToolTurns, providerRouting, sessionId, version, producer, copilotVersion, startTime, selectedModel, providerId, reasoningEffort, reasoningEffortModel, reasoningEffortManaged, reasoningSummary, verbosity, contextTier, contextTierManaged, autoTier, autoTierManaged, sessionLimits, context, gitHubMcpToolConfig, alreadyInUse, remoteSteerable, detachedFromSpawningParentSessionId, $explicitNulls);
+                if ($presence15 && contextTier == null) $explicitNulls.add("contextTier");
+                return new SessionStartEventData(maxToolTurns, providerRouting, sessionId, version, producer, copilotVersion, startTime, selectedModel, providerId, reasoningEffort, reasoningEffortModel, reasoningEffortManaged, reasoningSummary, verbosity, serviceTier, contextTier, contextTierManaged, autoTier, autoTierManaged, sessionLimits, context, gitHubMcpToolConfig, alreadyInUse, remoteSteerable, detachedFromSpawningParentSessionId, $explicitNulls);
             }
         }
 
@@ -436,7 +453,7 @@ public final class SessionStartEvent extends SessionEvent {
                 java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
                 if (tree.has("providerRouting") && tree.get("providerRouting").isNull()) $explicitNulls.add("providerRouting");
                 if (tree.has("contextTier") && tree.get("contextTier").isNull()) $explicitNulls.add("contextTier");
-                return new SessionStartEventData(readProperty(context, tree, "maxToolTurns", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "providerRouting", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "sessionId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "version", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "producer", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "copilotVersion", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "startTime", new com.fasterxml.jackson.core.type.TypeReference<OffsetDateTime>() {}), readProperty(context, tree, "selectedModel", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "providerId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffort", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffortModel", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffortManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "reasoningSummary", new com.fasterxml.jackson.core.type.TypeReference<ReasoningSummary>() {}), readProperty(context, tree, "verbosity", new com.fasterxml.jackson.core.type.TypeReference<Verbosity>() {}), readProperty(context, tree, "contextTier", new com.fasterxml.jackson.core.type.TypeReference<ContextTier>() {}), readProperty(context, tree, "contextTierManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "autoTier", new com.fasterxml.jackson.core.type.TypeReference<AutoTier>() {}), readProperty(context, tree, "autoTierManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "sessionLimits", new com.fasterxml.jackson.core.type.TypeReference<SessionLimitsConfig>() {}), readProperty(context, tree, "context", new com.fasterxml.jackson.core.type.TypeReference<WorkingDirectoryContext>() {}), readProperty(context, tree, "githubMcpToolConfig", new com.fasterxml.jackson.core.type.TypeReference<GitHubMcpToolConfig>() {}), readProperty(context, tree, "alreadyInUse", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "remoteSteerable", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "detachedFromSpawningParentSessionId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), $explicitNulls);
+                return new SessionStartEventData(readProperty(context, tree, "maxToolTurns", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "providerRouting", new com.fasterxml.jackson.core.type.TypeReference<Object>() {}), readProperty(context, tree, "sessionId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "version", new com.fasterxml.jackson.core.type.TypeReference<Long>() {}), readProperty(context, tree, "producer", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "copilotVersion", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "startTime", new com.fasterxml.jackson.core.type.TypeReference<OffsetDateTime>() {}), readProperty(context, tree, "selectedModel", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "providerId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffort", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffortModel", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "reasoningEffortManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "reasoningSummary", new com.fasterxml.jackson.core.type.TypeReference<ReasoningSummary>() {}), readProperty(context, tree, "verbosity", new com.fasterxml.jackson.core.type.TypeReference<Verbosity>() {}), readProperty(context, tree, "serviceTier", new com.fasterxml.jackson.core.type.TypeReference<ServiceTierOptions>() {}), readProperty(context, tree, "contextTier", new com.fasterxml.jackson.core.type.TypeReference<ContextTier>() {}), readProperty(context, tree, "contextTierManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "autoTier", new com.fasterxml.jackson.core.type.TypeReference<AutoTier>() {}), readProperty(context, tree, "autoTierManaged", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "sessionLimits", new com.fasterxml.jackson.core.type.TypeReference<SessionLimitsConfig>() {}), readProperty(context, tree, "context", new com.fasterxml.jackson.core.type.TypeReference<WorkingDirectoryContext>() {}), readProperty(context, tree, "githubMcpToolConfig", new com.fasterxml.jackson.core.type.TypeReference<GitHubMcpToolConfig>() {}), readProperty(context, tree, "alreadyInUse", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "remoteSteerable", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "detachedFromSpawningParentSessionId", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), $explicitNulls);
             }
 
             private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

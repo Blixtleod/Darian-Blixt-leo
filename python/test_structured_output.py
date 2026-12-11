@@ -50,7 +50,7 @@ def fake_session(events=(), admission_error=None):
     client = Mock()
     session = CopilotSession("session-1", client)
 
-    async def request(method, params):
+    async def request(method, params, *, response_future=None):
         if method == "session.sendAndWait":
             raise JsonRpcError(-32601, "Method not found")
         assert method == "session.send"
@@ -119,7 +119,7 @@ async def test_wait_correlates_errors_independently_of_message_events(
     admitted = loop.create_future()
     original = client.request.side_effect
 
-    async def request(method, params):
+    async def request(method, params, *, response_future=None):
         result = await original(method, params)
         admitted.set_result(None)
         return result
@@ -159,7 +159,7 @@ async def test_plain_wait_ignores_prior_idle_and_correlates_its_start(before_ack
     admission = asyncio.get_running_loop().create_future()
     sending = asyncio.Event()
 
-    async def request(method, params):
+    async def request(method, params, *, response_future=None):
         if method == "session.sendAndWait":
             raise JsonRpcError(-32601, "Method not found")
         assert method == "session.send"
@@ -238,7 +238,7 @@ async def test_plain_wait_preserves_pre_ack_outcome_through_retirement(terminal)
     session, client = fake_session()
     final = assistant()
 
-    async def request(method, params):
+    async def request(method, params, *, response_future=None):
         if method == "session.sendAndWait":
             raise JsonRpcError(-32601, "Method not found")
         assert method == "session.send"
@@ -316,7 +316,7 @@ async def test_autopilot_terminal_isolates_concurrent_waits(structured):
     session, client = fake_session()
     admitted = asyncio.Queue()
 
-    async def request(method, params):
+    async def request(method, params, *, response_future=None):
         if method == "session.sendAndWait":
             raise JsonRpcError(-32601, "Method not found")
         assert method == "session.send"
@@ -484,7 +484,7 @@ async def test_wait_cleanup(kind, monkeypatch):
     timeout_context = asyncio.timeout(None)
     monkeypatch.setattr(asyncio, "timeout_at", lambda _: timeout_context)
 
-    async def request(method, params):
+    async def request(method, params, *, response_future=None):
         if method == "session.sendAndWait":
             raise JsonRpcError(-32601, "Method not found")
         admitted.set_result(None)
@@ -524,7 +524,7 @@ async def test_concurrent_typed_waits_keep_their_own_origin():
     session, client = fake_session()
     admitted = asyncio.Queue()
 
-    async def request(method, params):
+    async def request(method, params, *, response_future=None):
         if method == "session.sendAndWait":
             raise JsonRpcError(-32601, "Method not found")
         origin = params["prompt"]
@@ -559,7 +559,7 @@ async def test_disconnect_while_admission_is_pending_cancels_rpc_wait():
     entered = asyncio.Event()
     cancelled = asyncio.Event()
 
-    async def request(method, params):
+    async def request(method, params, *, response_future):
         entered.set()
         try:
             await asyncio.Future()

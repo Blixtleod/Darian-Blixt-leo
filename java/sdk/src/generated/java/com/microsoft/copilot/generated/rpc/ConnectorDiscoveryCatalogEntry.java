@@ -37,6 +37,10 @@ public record ConnectorDiscoveryCatalogEntry(
     @JsonProperty("tier") String tier,
     /** Release tag. */
     @JsonProperty("releaseTag") String releaseTag,
+    /** Provider documentation HTTPS URL without userinfo, query, or fragment. */
+    @JsonProperty("documentation") String documentation,
+    /** Display-only canonical upstream MCP HTTPS endpoints without userinfo, query, or fragment; connections still use the GitHub proxy. */
+    @JsonProperty("endpoints") ConnectorEndpoints endpoints,
     /** Status. */
     @JsonProperty("status") ConnectorCatalogStatus status
 ) {
@@ -68,6 +72,8 @@ public record ConnectorDiscoveryCatalogEntry(
         private String logo;
         private String tier;
         private String releaseTag;
+        private String documentation;
+        private ConnectorEndpoints endpoints;
         private ConnectorCatalogStatus status;
 
         /**
@@ -143,6 +149,30 @@ public record ConnectorDiscoveryCatalogEntry(
         }
 
         /**
+         * Sets the {@code documentation} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder documentation(String value) {
+            this.documentation = value;
+            return this;
+        }
+
+        /**
+         * Sets the {@code endpoints} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder endpoints(ConnectorEndpoints value) {
+            this.endpoints = value;
+            return this;
+        }
+
+        /**
          * Sets the {@code status} property.
          * @param value the property value
          * @return this builder
@@ -164,7 +194,7 @@ public record ConnectorDiscoveryCatalogEntry(
             if (name == null) throw new IllegalStateException("Missing required property: name");
             if (displayName == null) throw new IllegalStateException("Missing required property: displayName");
             if (status == null) throw new IllegalStateException("Missing required property: status");
-            return new ConnectorDiscoveryCatalogEntry(name, displayName, description, logo, tier, releaseTag, status);
+            return new ConnectorDiscoveryCatalogEntry(name, displayName, description, logo, tier, releaseTag, documentation, endpoints, status);
         }
     }
 }

@@ -399,6 +399,131 @@ public class SchemaGeneratorTest {
         assertContainsSchema(schemas, "TestSealedShape", expected);
     }
 
+    @Test
+    void classSchemaIncludesInheritedFields() {
+        String base = """
+                public class TestInheritBase {
+                    public String reportId;
+                    private String author;
+                    public String getAuthor() { return author; }
+                    public void setAuthor(String author) { this.author = author; }
+                }
+                """;
+        String middle = """
+                public class TestInheritMiddle extends TestInheritBase {
+                    public int count;
+                }
+                """;
+        String derived = """
+                public class TestInheritDerived extends TestInheritMiddle {
+                    public String color;
+                    public TestInheritDerived schemaTargetDerived() { return null; }
+                }
+                """;
+        List<String> schemas = compileAndCapture(base, middle, derived);
+        // Superclass fields come first, as Jackson binds them
+        String expected = "Map.of(\"type\", \"object\", \"properties\", "
+                + "Map.ofEntries(Map.entry(\"reportId\", Map.of(\"type\", \"string\")), "
+                + "Map.entry(\"author\", Map.of(\"type\", \"string\")), "
+                + "Map.entry(\"count\", Map.of(\"type\", \"integer\")), "
+                + "Map.entry(\"color\", Map.of(\"type\", \"string\"))), "
+                + "\"required\", List.of(\"reportId\", \"author\", \"count\", \"color\"))";
+        assertContainsSchema(schemas, "schemaTargetDerived", expected);
+    }
+
+    @Test
+    void classSchemaFieldHidesInheritedFieldAndSkipsPlatformSuperclass() {
+        String base = """
+                public class TestHideBase {
+                    public String id;
+                    public String note;
+                }
+                """;
+        String derived = """
+                public class TestHideDerived extends TestHideBase {
+                    public long id;
+                }
+                """;
+        String platformChild = """
+                public class TestPlatformChild extends java.util.EventObject {
+                    public String label;
+                    public TestPlatformChild() { super(""); }
+                }
+                """;
+        String holder = """
+                public class TestHideHolder {
+                    public TestHideDerived schemaTargetHidden() { return null; }
+                    public TestPlatformChild schemaTargetPlatform() { return null; }
+                }
+                """;
+        List<String> schemas = compileAndCapture(base, derived, platformChild, holder);
+        String hidden = "Map.of(\"type\", \"object\", \"properties\", "
+                + "Map.ofEntries(Map.entry(\"id\", Map.of(\"type\", \"integer\")), "
+                + "Map.entry(\"note\", Map.of(\"type\", \"string\"))), " + "\"required\", List.of(\"id\", \"note\"))";
+        assertContainsSchema(schemas, "schemaTargetHidden", hidden);
+        String platform = "Map.of(\"type\", \"object\", \"properties\", "
+                + "Map.ofEntries(Map.entry(\"label\", Map.of(\"type\", \"string\"))), "
+                + "\"required\", List.of(\"label\"))";
+        assertContainsSchema(schemas, "schemaTargetPlatform", platform);
+    }
+
+    @Test
+    void classSchemaSkipsInheritedFieldsWithoutJacksonAccessors() {
+        String base = """
+                public class TestBindBase {
+                    private String internal;
+                    private String tag;
+                    private boolean flag;
+                    protected int level;
+                    private void setTag(String tag) { this.tag = tag; }
+                    public boolean isFlag() { return flag; }
+                }
+                """;
+        String derived = """
+                public class TestBindDerived extends TestBindBase {
+                    private String own;
+                    public TestBindDerived schemaTargetBind() { return null; }
+                }
+                """;
+        List<String> schemas = compileAndCapture(base, derived);
+        // Inherited: public, public getter or any setter. Own fields: all, as before
+        String expected = "Map.of(\"type\", \"object\", \"properties\", "
+                + "Map.ofEntries(Map.entry(\"tag\", Map.of(\"type\", \"string\")), "
+                + "Map.entry(\"flag\", Map.of(\"type\", \"boolean\")), "
+                + "Map.entry(\"own\", Map.of(\"type\", \"string\"))), "
+                + "\"required\", List.of(\"tag\", \"flag\", \"own\"))";
+        assertContainsSchema(schemas, "schemaTargetBind", expected);
+    }
+
+    @Test
+    void classSchemaMatchesInheritedFieldsToJacksonAccessorNames() {
+        String base = """
+                public class TestNamingBase {
+                    private Boolean enabled;
+                    private String url;
+                    private String id;
+                    private String hidden;
+                    public Boolean isEnabled() { return enabled; }
+                    public String getURL() { return url; }
+                    public String getId() { return id; }
+                    public String isHidden() { return hidden; }
+                }
+                """;
+        String derived = """
+                public class TestNamingDerived extends TestNamingBase {
+                    public TestNamingDerived schemaTargetNaming() { return null; }
+                }
+                """;
+        List<String> schemas = compileAndCapture(base, derived);
+        // Boolean is-getters count, getURL names "url", a String is-getter does not
+        String expected = "Map.of(\"type\", \"object\", \"properties\", "
+                + "Map.ofEntries(Map.entry(\"enabled\", Map.of(\"type\", \"boolean\")), "
+                + "Map.entry(\"url\", Map.of(\"type\", \"string\")), "
+                + "Map.entry(\"id\", Map.of(\"type\", \"string\"))), "
+                + "\"required\", List.of(\"enabled\", \"url\", \"id\"))";
+        assertContainsSchema(schemas, "schemaTargetNaming", expected);
+    }
+
     private void assertContainsSchema(List<String> schemas, String methodName, String expectedSchema) {
         String expected = methodName + "=" + expectedSchema;
         assertTrue(schemas.stream().anyMatch(s -> s.equals(expected)),

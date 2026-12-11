@@ -41,7 +41,6 @@ public final class ToolExecutionCompleteEvent extends SessionEvent {
         /** IDs of accepted assistant messages whose output this tool result consumed, referring to assistant.message.data.messageId across the agent tree. Captured from the returned snapshot, including partial agent reads. An empty list means no model-produced dependency; absence means provenance is unavailable. */
         @JsonProperty("causalDependencies") List<String> causalDependencies,
         /** Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent. */
-        @CopilotExperimental
         @JsonProperty("programToolCallId") String programToolCallId,
         /** Unique identifier for the completed tool call */
         @JsonProperty("toolCallId") String toolCallId,
@@ -142,7 +141,6 @@ public final class ToolExecutionCompleteEvent extends SessionEvent {
              * @return this builder
              * @since 2.0.0
              */
-            @com.microsoft.copilot.CopilotExperimental
             public Builder programToolCallId(String value) {
                 this.programToolCallId = value;
                 return this;

@@ -18,8 +18,7 @@ import (
 func TestScenarioTestingSendsE2E(t *testing.T) {
 	t.Parallel()
 	t.Run("should send complete scenario message wire shape", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
+		ctx := testDeadlineContext(t)
 		f := newGeneratedRPCFixture(t, ctx)
 
 		var captured map[string]any
@@ -135,8 +134,7 @@ func TestScenarioTestingSendsE2E(t *testing.T) {
 	})
 
 	t.Run("should not invoke send when scenario cancels before dispatch", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
+		ctx := testDeadlineContext(t)
 		f := newGeneratedRPCFixture(t, ctx)
 		var calls atomic.Int64
 		f.server.SetRequestHandler("session.send", func(json.RawMessage) (json.RawMessage, *jsonrpc2.Error) {
@@ -160,8 +158,7 @@ func TestScenarioTestingSendsE2E(t *testing.T) {
 	})
 
 	t.Run("should not replay scenario send after ambiguous transport loss", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
+		ctx := testDeadlineContext(t)
 		f := newGeneratedRPCFixture(t, ctx)
 		var calls atomic.Int64
 		capturedRequests := make(chan map[string]any, 1)

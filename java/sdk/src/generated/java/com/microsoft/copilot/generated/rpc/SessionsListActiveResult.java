@@ -23,7 +23,9 @@ import javax.annotation.processing.Generated;
 @JsonIgnoreProperties(ignoreUnknown = true)
 record SessionsListActiveResult(
     /** Native identities of the engine's live sessions, including protocol-created sessions. */
-    @JsonProperty("sessionIds") List<String> sessionIds
+    @JsonProperty("sessionIds") List<String> sessionIds,
+    /** Requested activity flags. Omitted by default; unreadable state fails the request. */
+    @JsonProperty("activity") List<SessionsListActiveActivity> activity
 ) {
 
     /**
@@ -46,6 +48,7 @@ record SessionsListActiveResult(
     public static final class Builder {
         private Builder() {}
         private List<String> sessionIds;
+        private List<SessionsListActiveActivity> activity;
 
         /**
          * Sets the {@code sessionIds} property.
@@ -59,6 +62,17 @@ record SessionsListActiveResult(
         }
 
         /**
+         * Sets the {@code activity} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        public Builder activity(List<SessionsListActiveActivity> value) {
+            this.activity = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -66,7 +80,7 @@ record SessionsListActiveResult(
          */
         public SessionsListActiveResult build() {
             if (sessionIds == null) throw new IllegalStateException("Missing required property: sessionIds");
-            return new SessionsListActiveResult(sessionIds);
+            return new SessionsListActiveResult(sessionIds, activity);
         }
     }
 }

@@ -27,6 +27,17 @@ public final class ServerExtensionsApi {
     }
 
     /**
+     * Signals extension children across every session and engine before process exit. Requires a trusted in-process CLI host. Latches shutdown so concurrent hosts inherit the signal, without closing sessions or their protocol peers. Each host retains its normal ordered teardown. Returns the number of signaled hosts; registry failures are logged.
+     *
+     * @apiNote This method is experimental and may change in a future version.
+     * @since 1.0.0
+     */
+    @CopilotExperimental
+    CompletableFuture<Long> beginProcessShutdown() {
+        return caller.invoke("extensions.beginProcessShutdown", java.util.Map.of(), Long.class);
+    }
+
+    /**
      * Discovers user and enabled installed-plugin extensions from persisted Copilot home state, including enablement preferences. Launch-scoped additional plugins are not included.
      *
      * @apiNote This method is experimental and may change in a future version.

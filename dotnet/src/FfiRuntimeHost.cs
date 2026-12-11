@@ -282,11 +282,26 @@ internal sealed partial class FfiRuntimeHost : IDisposable
 
     private void FeedInbound(IntPtr bytesPtr, UIntPtr bytesLen)
     {
-        var length = checked((int)bytesLen.ToUInt64());
-        var buffer = ArrayPool<byte>.Shared.Rent(length);
-        Marshal.Copy(bytesPtr, buffer, 0, length);
-        // Writes after shutdown are rejected; their rental is left to the GC.
-        _ = _receiveStream.TryFeed(new ArraySegment<byte>(buffer, 0, length));
+        if (_receiveStream.IsCompleted)
+        {
+            return;
+        }
+
+        // Both native callback entry points run this; a managed exception must not unwind into native code.
+        try
+        {
+            var length = checked((int)bytesLen.ToUInt64());
+            var buffer = ArrayPool<byte>.Shared.Rent(length);
+            Marshal.Copy(bytesPtr, buffer, 0, length);
+            // A callback racing shutdown or failure can still be rejected; its rental is left to the GC.
+            _ = _receiveStream.TryFeed(new ArraySegment<byte>(buffer, 0, length));
+        }
+        catch (Exception ex)
+        {
+            // Fail only the stream. Closing the connection from inside its own callback cannot
+            // establish quiescence, so native cleanup remains with the owner's Dispose.
+            _receiveStream.Fail(ex);
+        }
     }
 
     private void DisposeNativeCallback()
@@ -765,12 +780,26 @@ internal sealed partial class FfiRuntimeHost : IDisposable
             public ArraySegment<byte> Leftover;
         }
 
-        private ReceiveBuffers? _buffers = new();
+        private volatile ReceiveBuffers? _buffers = new();
 
-        public bool TryFeed(ArraySegment<byte> data) => Volatile.Read(ref _buffers)?.Chunks.Writer.TryWrite(data) == true;
+        public volatile bool IsCompleted;
+
+        public bool TryFeed(ArraySegment<byte> data) => _buffers?.Chunks.Writer.TryWrite(data) == true;
+
+        // Chunks already queued stay with the reader; the read after them faults with the cause.
+        public void Fail(Exception cause)
+        {
+            IsCompleted = true;
+            _buffers?.Chunks.Writer.TryComplete(
+                new IOException("The in-process runtime connection failed to receive a frame.", cause));
+        }
 
         // A retired host may stay alive. Detach the backlog and wake any read still using it.
-        public void Complete() => Interlocked.Exchange(ref _buffers, null)?.Chunks.Writer.TryComplete();
+        public void Complete()
+        {
+            IsCompleted = true;
+            Interlocked.Exchange(ref _buffers, null)?.Chunks.Writer.TryComplete();
+        }
 
 #if NET
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
@@ -779,7 +808,7 @@ internal sealed partial class FfiRuntimeHost : IDisposable
 
         private async ValueTask<int> ReadCoreAsync(Memory<byte> buffer, CancellationToken cancellationToken)
         {
-            var buffers = Volatile.Read(ref _buffers);
+            var buffers = _buffers;
             if (buffers is null || buffers.Leftover.Count == 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();

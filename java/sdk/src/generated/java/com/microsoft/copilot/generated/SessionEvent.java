@@ -46,6 +46,7 @@ import javax.annotation.processing.Generated;
     @JsonSubTypes.Type(value = SessionIndexedSearchEvent.class, name = "session.indexed_search"),
     @JsonSubTypes.Type(value = SessionWarningEvent.class, name = "session.warning"),
     @JsonSubTypes.Type(value = SessionModelChangeEvent.class, name = "session.model_change"),
+    @JsonSubTypes.Type(value = SessionServiceTierChangedEvent.class, name = "session.service_tier_changed"),
     @JsonSubTypes.Type(value = SessionModelDeselectedEvent.class, name = "session.model_deselected"),
     @JsonSubTypes.Type(value = SessionAutoTierRecommendationEvent.class, name = "session.auto_tier_recommendation"),
     @JsonSubTypes.Type(value = SessionFeedbackNudgeEvent.class, name = "session.feedback_nudge"),
@@ -81,6 +82,7 @@ import javax.annotation.processing.Generated;
     @JsonSubTypes.Type(value = PendingMessagesModifiedEvent.class, name = "pending_messages.modified"),
     @JsonSubTypes.Type(value = AssistantTurnStartEvent.class, name = "assistant.turn_start"),
     @JsonSubTypes.Type(value = AssistantTurnRetryEvent.class, name = "assistant.turn_retry"),
+    @JsonSubTypes.Type(value = AssistantServiceTierWaitEvent.class, name = "assistant.service_tier_wait"),
     @JsonSubTypes.Type(value = AgentInterruptedEvent.class, name = "agent.interrupted"),
     @JsonSubTypes.Type(value = AssistantIntentEvent.class, name = "assistant.intent"),
     @JsonSubTypes.Type(value = AssistantFusionPhaseStartedEvent.class, name = "assistant.fusion_phase_started"),
@@ -193,7 +195,8 @@ import javax.annotation.processing.Generated;
     @JsonSubTypes.Type(value = SessionCanvasRecordedEvent.class, name = "session.canvas.recorded"),
     @JsonSubTypes.Type(value = SessionCanvasRemovedEvent.class, name = "session.canvas.removed"),
     @JsonSubTypes.Type(value = SessionExtensionsAttachmentsPushedEvent.class, name = "session.extensions.attachments_pushed"),
-    @JsonSubTypes.Type(value = McpAppToolCallCompleteEvent.class, name = "mcp_app.tool_call_complete")
+    @JsonSubTypes.Type(value = McpAppToolCallCompleteEvent.class, name = "mcp_app.tool_call_complete"),
+    @JsonSubTypes.Type(value = NextActionPredictionChangedEvent.class, name = "next_action_prediction.changed")
 })
 @javax.annotation.processing.Generated("copilot-sdk-codegen")
 public abstract sealed class SessionEvent permits
@@ -218,6 +221,7 @@ public abstract sealed class SessionEvent permits
         SessionIndexedSearchEvent,
         SessionWarningEvent,
         SessionModelChangeEvent,
+        SessionServiceTierChangedEvent,
         SessionModelDeselectedEvent,
         SessionAutoTierRecommendationEvent,
         SessionFeedbackNudgeEvent,
@@ -253,6 +257,7 @@ public abstract sealed class SessionEvent permits
         PendingMessagesModifiedEvent,
         AssistantTurnStartEvent,
         AssistantTurnRetryEvent,
+        AssistantServiceTierWaitEvent,
         AgentInterruptedEvent,
         AssistantIntentEvent,
         AssistantFusionPhaseStartedEvent,
@@ -366,6 +371,7 @@ public abstract sealed class SessionEvent permits
         SessionCanvasRemovedEvent,
         SessionExtensionsAttachmentsPushedEvent,
         McpAppToolCallCompleteEvent,
+        NextActionPredictionChangedEvent,
         UnknownSessionEvent {
 
     /** Unique event identifier (UUID v4), generated when the event is emitted. */

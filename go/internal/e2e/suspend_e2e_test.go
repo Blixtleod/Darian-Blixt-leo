@@ -1,17 +1,13 @@
 package e2e
 
 import (
-	"context"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/internal/e2e/testharness"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
-
-const suspendTimeout = 60 * time.Second
 
 func TestSuspendE2E(t *testing.T) {
 	t.Parallel()
@@ -61,12 +57,7 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatalf("Send failed: %v", err)
 		}
 
-		var request copilot.PermissionRequest
-		select {
-		case request = <-permissionRequested:
-		case <-time.After(suspendTimeout):
-			t.Fatal("Timed out waiting for permission request")
-		}
+		request := <-permissionRequested
 		customReq, ok := request.(*copilot.PermissionRequestCustomTool)
 		if !ok {
 			t.Fatalf("Expected custom-tool permission request, got %#v", request)
@@ -75,7 +66,7 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatalf("Expected permission request for suspend_cancel_permission_tool, got %#v", request)
 		}
 
-		if err := suspendSession(t.Context(), session); err != nil {
+		if _, err := session.RPC.Suspend(t.Context(), nil); err != nil {
 			t.Fatalf("Suspend failed: %v", err)
 		}
 
@@ -125,7 +116,7 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatalf("Send failed: %v", err)
 		}
 
-		toolEvents, err := waitForExternalToolResults(toolEventCh, suspendTimeout)
+		toolEvents, err := waitForExternalToolResults(t, toolEventCh)
 		if err != nil {
 			t.Fatalf("waiting for external tool request: %v", err)
 		}
@@ -134,24 +125,12 @@ func TestSuspendE2E(t *testing.T) {
 			t.Fatal("Expected external tool request id to be populated")
 		}
 
-		select {
-		case value := <-toolStarted:
-			if value != "sigma" {
-				t.Fatalf("Expected tool to start with value sigma, got %q", value)
-			}
-		case <-time.After(suspendTimeout):
-			t.Fatal("Timed out waiting for tool to start")
+		if value := <-toolStarted; value != "sigma" {
+			t.Fatalf("Expected tool to start with value sigma, got %q", value)
 		}
 
-		if err := suspendSession(t.Context(), session); err != nil {
+		if _, err := session.RPC.Suspend(t.Context(), nil); err != nil {
 			t.Fatalf("Suspend failed: %v", err)
 		}
 	})
-}
-
-func suspendSession(ctx context.Context, session *copilot.Session) error {
-	ctx, cancel := context.WithTimeout(ctx, suspendTimeout)
-	defer cancel()
-	_, err := session.RPC.Suspend(ctx)
-	return err
 }

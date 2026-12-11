@@ -11,6 +11,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.microsoft.copilot.CopilotExperimental;
+import java.util.Map;
 import javax.annotation.processing.Generated;
 
 /**
@@ -24,12 +25,14 @@ import javax.annotation.processing.Generated;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 record ProvidersResolveContextParams(
-    /** Path to the host's provider configuration file. */
+    /** Path to the host's provider configuration file. Native wire requests can omit this path for environment-only resolution. */
     @JsonProperty("path") String path,
     /** Whether the host selected the path explicitly. */
     @JsonProperty("isExplicitSource") Boolean isExplicitSource,
     /** Model selected by the host, when present. */
-    @JsonProperty("cliModel") String cliModel
+    @JsonProperty("cliModel") String cliModel,
+    /** Exact environment snapshot. Omit to read the process environment; an empty map disables ambient discovery. */
+    @JsonProperty("environment") Map<String, String> environment
 ) {
 
     /**
@@ -56,6 +59,7 @@ record ProvidersResolveContextParams(
         private String path;
         private Boolean isExplicitSource;
         private String cliModel;
+        private Map<String, String> environment;
 
         /**
          * Sets the {@code path} property.
@@ -94,15 +98,26 @@ record ProvidersResolveContextParams(
         }
 
         /**
+         * Sets the {@code environment} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder environment(Map<String, String> value) {
+            this.environment = value;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
          * @since 2.0.0
          */
         public ProvidersResolveContextParams build() {
-            if (path == null) throw new IllegalStateException("Missing required property: path");
             if (isExplicitSource == null) throw new IllegalStateException("Missing required property: isExplicitSource");
-            return new ProvidersResolveContextParams(path, isExplicitSource, cliModel);
+            return new ProvidersResolveContextParams(path, isExplicitSource, cliModel, environment);
         }
     }
 }

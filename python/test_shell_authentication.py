@@ -400,7 +400,8 @@ class TestShellAuthenticationHandler:
         )
         await asyncio.wait_for(started.wait(), timeout=1)
 
-        client._client = Mock(_loop=asyncio.get_running_loop())
+        loop = asyncio.get_running_loop()
+        client._client = Mock(_loop=loop, _call_soon_after_notifications=loop.call_soon_threadsafe)
         await asyncio.to_thread(client._handle_connection_close)
         assert await asyncio.wait_for(pending, timeout=1) == {"action": "cancel"}
 
@@ -413,7 +414,8 @@ class TestShellAuthenticationHandler:
         client._sessions["session-1"] = session
 
         # The reader queued this request before it saw the connection close.
-        client._client = Mock(_loop=asyncio.get_running_loop())
+        loop = asyncio.get_running_loop()
+        client._client = Mock(_loop=loop, _call_soon_after_notifications=loop.call_soon_threadsafe)
         await asyncio.to_thread(client._handle_connection_close)
         answer = await client._handle_shell_authentication_request(dict(WIRE_REQUEST))
 

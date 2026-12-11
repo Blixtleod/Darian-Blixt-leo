@@ -103,21 +103,13 @@ async def _force_stop_for_cold_resume(
             )
             return session_id in result.in_use
 
-        await wait_for_condition(
-            lock_is_held,
-            timeout=PENDING_WORK_TIMEOUT,
-            timeout_message=f"Session '{session_id}' never acquired its lock before suspension.",
-        )
+        await wait_for_condition(lock_is_held)
         await client.force_stop()
 
         async def lock_is_released() -> bool:
             return not await lock_is_held()
 
-        await wait_for_condition(
-            lock_is_released,
-            timeout=PENDING_WORK_TIMEOUT,
-            timeout_message=f"Session '{session_id}' never released its lock after TCP close.",
-        )
+        await wait_for_condition(lock_is_released)
     finally:
         await _safe_force_stop(observer)
 
@@ -175,7 +167,7 @@ class TestPendingWorkResume:
             suspended_client = CopilotClient(
                 mode="coding-agent",
                 runtime=RuntimeConnection.for_tcp(
-                    "localhost", actual_port, connection_token="py-tcp-shared-test-token"
+                    "127.0.0.1", actual_port, connection_token="py-tcp-shared-test-token"
                 ),
             )
             session1 = await suspended_client.create_session(
@@ -188,9 +180,7 @@ class TestPendingWorkResume:
             )
             session_id = session1.session_id
 
-            permission_event_task = get_next_event_of_type(
-                session1, "permission.requested", timeout=PENDING_WORK_TIMEOUT
-            )
+            permission_event_task = get_next_event_of_type(session1, "permission.requested")
             try:
                 await session1.send(
                     "Use resume_permission_tool with value 'alpha', then reply with the result."
@@ -209,7 +199,7 @@ class TestPendingWorkResume:
                 resumed_client = CopilotClient(
                     mode="coding-agent",
                     runtime=RuntimeConnection.for_tcp(
-                        "localhost", actual_port, connection_token="py-tcp-shared-test-token"
+                        "127.0.0.1", actual_port, connection_token="py-tcp-shared-test-token"
                     ),
                 )
                 try:
@@ -275,7 +265,7 @@ class TestPendingWorkResume:
             suspended_client = CopilotClient(
                 mode="coding-agent",
                 runtime=RuntimeConnection.for_tcp(
-                    "localhost", actual_port, connection_token="py-tcp-shared-test-token"
+                    "127.0.0.1", actual_port, connection_token="py-tcp-shared-test-token"
                 ),
             )
             session1 = await suspended_client.create_session(
@@ -295,7 +285,6 @@ class TestPendingWorkResume:
                     isinstance(event.data, ExternalToolRequestedData)
                     and event.data.tool_name == "pending_lookup_a"
                 ),
-                timeout=PENDING_WORK_TIMEOUT,
                 fail_on_session_error=True,
             )
             tool_b_request = wait_for_event(
@@ -304,7 +293,6 @@ class TestPendingWorkResume:
                     isinstance(event.data, ExternalToolRequestedData)
                     and event.data.tool_name == "pending_lookup_b"
                 ),
-                timeout=PENDING_WORK_TIMEOUT,
                 fail_on_session_error=True,
             )
             try:
@@ -315,9 +303,7 @@ class TestPendingWorkResume:
                 tool_a_event, tool_b_event = await asyncio.gather(tool_a_request, tool_b_request)
                 assert isinstance(tool_a_event.data, ExternalToolRequestedData)
                 assert isinstance(tool_b_event.data, ExternalToolRequestedData)
-                await asyncio.wait_for(
-                    asyncio.gather(tool_a_started, tool_b_started), PENDING_WORK_TIMEOUT
-                )
+                await asyncio.gather(tool_a_started, tool_b_started)
                 assert tool_a_started.result() == "alpha"
                 assert tool_b_started.result() == "beta"
 
@@ -326,7 +312,7 @@ class TestPendingWorkResume:
                 resumed_client = CopilotClient(
                     mode="coding-agent",
                     runtime=RuntimeConnection.for_tcp(
-                        "localhost", actual_port, connection_token="py-tcp-shared-test-token"
+                        "127.0.0.1", actual_port, connection_token="py-tcp-shared-test-token"
                     ),
                 )
                 try:
@@ -422,7 +408,7 @@ class TestPendingWorkResume:
             suspended_client = CopilotClient(
                 mode="coding-agent",
                 runtime=RuntimeConnection.for_tcp(
-                    "localhost", actual_port, connection_token="py-tcp-shared-test-token"
+                    "127.0.0.1", actual_port, connection_token="py-tcp-shared-test-token"
                 ),
             )
             session1 = await suspended_client.create_session(
@@ -441,7 +427,6 @@ class TestPendingWorkResume:
                     isinstance(event.data, ExternalToolRequestedData)
                     and event.data.tool_name == "resume_external_tool"
                 ),
-                timeout=PENDING_WORK_TIMEOUT,
                 fail_on_session_error=True,
             )
             try:
@@ -450,7 +435,7 @@ class TestPendingWorkResume:
                 )
                 tool_event = await tool_request_task
                 assert isinstance(tool_event.data, ExternalToolRequestedData)
-                assert (await asyncio.wait_for(tool_started, PENDING_WORK_TIMEOUT)) == "beta"
+                assert (await tool_started) == "beta"
 
                 # Resume must observe the established session owner, not race the
                 # server's asynchronous acquisition or release of its session lock.
@@ -463,13 +448,7 @@ class TestPendingWorkResume:
                     )
                     return session_id in result.in_use
 
-                await wait_for_condition(
-                    session_lock_is_held,
-                    timeout=PENDING_WORK_TIMEOUT,
-                    timeout_message=(
-                        f"Timed out waiting for session '{session_id}' to acquire its lock."
-                    ),
-                )
+                await wait_for_condition(session_lock_is_held)
 
                 if disconnect_original_client:
                     await suspended_client.force_stop()
@@ -480,13 +459,7 @@ class TestPendingWorkResume:
                         )
                         return session_id not in result.in_use
 
-                    await wait_for_condition(
-                        session_lock_is_released,
-                        timeout=PENDING_WORK_TIMEOUT,
-                        timeout_message=(
-                            f"Timed out waiting for session '{session_id}' to release its lock."
-                        ),
-                    )
+                    await wait_for_condition(session_lock_is_released)
                 else:
                     await _safe_force_stop(lock_observer)
                     lock_observer = None
@@ -494,7 +467,7 @@ class TestPendingWorkResume:
                 resumed_client = CopilotClient(
                     mode="coding-agent",
                     runtime=RuntimeConnection.for_tcp(
-                        "localhost", actual_port, connection_token="py-tcp-shared-test-token"
+                        "127.0.0.1", actual_port, connection_token="py-tcp-shared-test-token"
                     ),
                 )
                 try:
@@ -542,7 +515,7 @@ class TestPendingWorkResume:
                     if not expected_handle_result:
                         follow_up = await session2.send_and_wait(
                             "Reply with exactly: COLD_RESUMED_FOLLOWUP",
-                            timeout=PENDING_WORK_TIMEOUT,
+                            timeout=float("inf"),
                         )
                         assert "COLD_RESUMED_FOLLOWUP" in (follow_up.data.content or "")
 

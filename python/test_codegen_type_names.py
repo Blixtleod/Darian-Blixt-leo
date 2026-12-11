@@ -306,7 +306,6 @@ def test_assisted_approval_assessment_is_a_discriminated_union():
 def test_account_deserializes_base_identity_metadata():
     payload = {
         "accountId": "entra:opaque-account",
-        "active": False,
         "host": "https://login.microsoftonline.com",
         "kind": "entra",
         "supportsInference": False,
@@ -317,7 +316,6 @@ def test_account_deserializes_base_identity_metadata():
 
     assert isinstance(value, rpc.Account)
     assert value.account_id == "entra:opaque-account"
-    assert value.active is False
     assert value.label == "person@contoso.example"
     assert value.supports_inference is False
     assert value.to_dict() == payload

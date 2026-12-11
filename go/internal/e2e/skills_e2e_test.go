@@ -64,7 +64,7 @@ func TestSkillsE2E(t *testing.T) {
 		}
 
 		// The skill instructs the model to include a marker - verify it appears
-		message, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		message, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Say hello briefly using the test skill.",
 		})
 		if err != nil {

@@ -623,7 +623,7 @@ impl CopilotWebSocketForwarderBuilder {
 
         let cancel = CancellationToken::new();
         let loop_cancel = cancel.clone();
-        let on_response = self.on_send_response_message.clone();
+        let on_response = self.on_send_response_message;
         tokio::spawn(async move {
             loop {
                 let message = tokio::select! {
@@ -1391,7 +1391,7 @@ impl CopilotRequestDispatcher {
 
         let handler = self.handler.clone();
         let dispatcher = Arc::clone(self);
-        let exchange_for_task = exchange.clone();
+        let exchange_for_task = exchange;
         tokio::spawn(async move {
             // Tokio isolates a panic to this task; catch it so the runtime
             // still gets an answer for this request.
@@ -1511,7 +1511,7 @@ fn headers_from_wire(wire: &HashMap<String, Vec<String>>) -> HeaderMap {
             continue;
         };
         for value in values {
-            let Ok(header_value) = HeaderValue::from_str(value) else {
+            let Ok(header_value) = HeaderValue::from_bytes(value.as_bytes()) else {
                 continue;
             };
             headers.append(header_name.clone(), header_value);

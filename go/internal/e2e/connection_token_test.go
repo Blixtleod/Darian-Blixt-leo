@@ -46,7 +46,7 @@ func TestConnectionToken(t *testing.T) {
 		}
 
 		bad := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{
-			Host: "localhost", Port: port,
+			Host: "127.0.0.1", Port: port,
 			ConnectionToken: "wrong",
 		},
 		})
@@ -60,7 +60,7 @@ func TestConnectionToken(t *testing.T) {
 			t.Errorf("expected AUTHENTICATION_FAILED error, got: %v", err)
 		}
 
-		none := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: "localhost", Port: port}})
+		none := copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: "127.0.0.1", Port: port}})
 		t.Cleanup(func() { none.ForceStop() })
 
 		err = none.Start(t.Context())

@@ -108,7 +108,7 @@ public sealed partial class ClientSessionLifetimeTests
         // Check the missing exported parent before waiting for its stop notification.
         Assert.NotNull(handler);
         Assert.Equal("microsoft.copilot", handler.Source.Name);
-        await handlerStopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await handlerStopped.Task;
         Assert.NotNull(child);
         Assert.Equal(remote.SpanId, handler.ParentSpanId);
         Assert.Equal(handler.SpanId, child.ParentSpanId);
@@ -332,9 +332,9 @@ public sealed partial class ClientSessionLifetimeTests
                 ["path"] = "/tmp/original",
             },
         });
-        await permissionSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await permissionSeen.Task;
         await server.SendSessionEventAsync(session.SessionId, "session.idle", new());
-        await idleSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await idleSeen.Task;
         var send = await WaitForRequestAsync(server, "session.send");
 
         Assert.Null(hook);

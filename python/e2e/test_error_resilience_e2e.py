@@ -18,5 +18,5 @@ class TestErrorResilience:
         )
         await session.disconnect()
 
-        with pytest.raises(Exception):
-            await session.send_and_wait("Hello")
+        with pytest.raises(RuntimeError, match="Session is disconnected"):
+            await session.send_and_wait("Hello", timeout=float("inf"))

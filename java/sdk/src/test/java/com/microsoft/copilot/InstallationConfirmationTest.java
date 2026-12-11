@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Closeable;
@@ -43,6 +43,7 @@ import com.microsoft.copilot.rpc.InstallationConfirmationHandler;
 import com.microsoft.copilot.rpc.RuntimeConnection;
 
 @AllowCopilotExperimental
+@CaptureExpectedExceptions
 class InstallationConfirmationTest {
 
     private static final int TIMEOUT_SECONDS = 15;

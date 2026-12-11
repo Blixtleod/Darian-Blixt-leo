@@ -661,6 +661,8 @@ Cancellation and timeout stop waiting without aborting the agent.
 
 ## Permission Handling
 
+A `SessionPermissionOptions.setOnRequest` handler is optional when you create or resume a session. When omitted, this client doesn't handle permission requests; if no other connected client does, the runtime denies requests that need approval with `user-not-available`.
+
 `PermissionHandler.APPROVE_ALL` approves requests when managed settings are disabled. When the session sets `SessionGitHubOptions.setFetchManagedSettings(true)`, it completes exceptionally. Custom handlers can inspect `request.getManagedApprovalRequired()` for human-facing confirmation logic.
 
 When handling `PermissionRequestedEvent` directly, convert its generated event values with `PermissionRequest.fromJsonValue(...)` to access the typed metadata:

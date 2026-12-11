@@ -77,6 +77,7 @@ export function createLocalModelJsonCodec() {
         "user.settings.update",
         "user.settings.validate",
         "user.settings.writeAll",
+        "user.settings.writeAllIfUnchanged",
         "user.settings.writeKey",
     ]);
 

@@ -32,6 +32,8 @@ record ExtensionsHostState(
     @JsonProperty("userOptedOut") Boolean userOptedOut,
     /** Extension configuration, session negotiation, or initial extension startup remains active. */
     @JsonProperty("initialStartupPending") Boolean initialStartupPending,
+    /** Retained extension outcome when the original application supplies readiness. */
+    @JsonProperty("reconciliation") ExtensionsHostReconciliation reconciliation,
     @com.fasterxml.jackson.annotation.JsonIgnore java.util.Set<String> $explicitNulls
 ) {
 
@@ -60,6 +62,8 @@ record ExtensionsHostState(
         private boolean $presence0;
         private Boolean userOptedOut;
         private Boolean initialStartupPending;
+        private ExtensionsHostReconciliation reconciliation;
+        private boolean $presence3;
 
         /**
          * Sets the {@code configDir} property.
@@ -99,6 +103,19 @@ record ExtensionsHostState(
         }
 
         /**
+         * Sets the {@code reconciliation} property.
+         * @param value the property value
+         * @return this builder
+         * @since 2.0.0
+         */
+        @com.microsoft.copilot.CopilotExperimental
+        public Builder reconciliation(ExtensionsHostReconciliation value) {
+            this.reconciliation = value;
+            this.$presence3 = true;
+            return this;
+        }
+
+        /**
          * Builds a record after checking required property presence.
          * @return a new record
          * @throws IllegalStateException if a required property is missing
@@ -109,7 +126,8 @@ record ExtensionsHostState(
             if (initialStartupPending == null) throw new IllegalStateException("Missing required property: initialStartupPending");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if ($presence0 && configDir == null) $explicitNulls.add("configDir");
-            return new ExtensionsHostState(configDir, userOptedOut, initialStartupPending, $explicitNulls);
+            if ($presence3 && reconciliation == null) $explicitNulls.add("reconciliation");
+            return new ExtensionsHostState(configDir, userOptedOut, initialStartupPending, reconciliation, $explicitNulls);
         }
     }
 
@@ -118,6 +136,7 @@ record ExtensionsHostState(
     public java.util.Map<String, Object> $nullableProperties() {
         java.util.Map<String, Object> values = new java.util.LinkedHashMap<>();
         if ($explicitNulls.contains("configDir") && configDir == null) values.put("configDir", null);
+        if ($explicitNulls.contains("reconciliation") && reconciliation == null) values.put("reconciliation", null);
         return values;
     }
 
@@ -129,7 +148,8 @@ record ExtensionsHostState(
             if (!tree.isObject()) return context.reportInputMismatch(ExtensionsHostState.class, "Expected a JSON object");
             java.util.Set<String> $explicitNulls = new java.util.LinkedHashSet<>();
             if (tree.has("configDir") && tree.get("configDir").isNull()) $explicitNulls.add("configDir");
-            return new ExtensionsHostState(readProperty(context, tree, "configDir", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "userOptedOut", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "initialStartupPending", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), $explicitNulls);
+            if (tree.has("reconciliation") && tree.get("reconciliation").isNull()) $explicitNulls.add("reconciliation");
+            return new ExtensionsHostState(readProperty(context, tree, "configDir", new com.fasterxml.jackson.core.type.TypeReference<String>() {}), readProperty(context, tree, "userOptedOut", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "initialStartupPending", new com.fasterxml.jackson.core.type.TypeReference<Boolean>() {}), readProperty(context, tree, "reconciliation", new com.fasterxml.jackson.core.type.TypeReference<ExtensionsHostReconciliation>() {}), $explicitNulls);
         }
 
         private static <T> T readProperty(com.fasterxml.jackson.databind.DeserializationContext context,

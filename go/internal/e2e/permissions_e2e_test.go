@@ -61,7 +61,7 @@ func TestPermissionsE2E(t *testing.T) {
 			t.Fatalf("Failed to write test file: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Edit test.txt and replace 'original' with 'modified'",
 		})
 		if err != nil {
@@ -171,7 +171,7 @@ func TestPermissionsE2E(t *testing.T) {
 			t.Fatalf("Failed to create session: %v", err)
 		}
 		sessionID := session1.SessionID
-		if _, err = session1.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"}); err != nil {
+		if _, err = session1.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 1+1?"}); err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 		if err := session1.Disconnect(); err != nil {
@@ -200,7 +200,7 @@ func TestPermissionsE2E(t *testing.T) {
 			}
 		})
 
-		if _, err = session2.SendAndWait(t.Context(), copilot.MessageOptions{
+		if _, err = session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Run 'node --version'",
 		}); err != nil {
 			t.Fatalf("Failed to send message: %v", err)
@@ -224,7 +224,7 @@ func TestPermissionsE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 
-		message, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		message, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Run 'echo test'. If you can't, say 'failed'.",
 		})
 		if err != nil {

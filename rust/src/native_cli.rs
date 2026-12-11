@@ -1,6 +1,7 @@
 //! Repository-private construction for the native CLI, not a published SDK mode.
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
@@ -314,6 +315,43 @@ pub async fn shutdown_otel(client: &Client) -> Result<(), Error> {
     client.call("host.telemetry.shutdown", None).await.map(drop)
 }
 
+/// The saved proxy settings the CLI applies to its own process at startup.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedProxySettings {
+    /// The effective saved `proxyUrl`.
+    pub proxy_url: Option<String>,
+    /// The effective saved `proxyKerberosServicePrincipal`.
+    pub proxy_kerberos_service_principal: Option<String>,
+}
+
+/// Resolve the saved user proxy settings, merged with device policy, before
+/// any runtime host starts. `context` names the user settings file as the
+/// runtime's settings reads do (`configDir`, `homeDirectory`, `environment`).
+/// The process environment is not changed. This reads files and device
+/// policy, so call it off async worker threads.
+pub fn saved_proxy_settings(
+    runtime_image: &Path,
+    context: &Value,
+) -> Result<SavedProxySettings, Error> {
+    let context = serde_json::to_vec(context)
+        .map_err(|error| Error::with_message(ErrorKind::InvalidConfig, error.to_string()))?;
+    let result = crate::ffi::cli_saved_proxy_settings(runtime_image, &context)?;
+    serde_json::from_slice(&result)
+        .map_err(|error| Error::with_message(ErrorKind::InvalidConfig, error.to_string()))
+}
+
+/// Grant an attached CLI logger its process log and rotation sidecars.
+pub fn admit_process_log(client: &Client, path: &Path) -> Result<(), Error> {
+    let host = client.inner.ffi_host.lock().clone().ok_or_else(|| {
+        Error::with_message(
+            ErrorKind::InvalidConfig,
+            "CLI process logging requires an active in-process connection",
+        )
+    })?;
+    host.admit_cli_process_log(path)
+}
+
 /// Install an owner-scoped timing consumer during the native CLI's connection setup.
 ///
 /// The consumer performs only in-memory initialization; release admission and endpoint
@@ -358,7 +396,14 @@ pub async fn start_for_client<E>(
 where
     E: From<Error>,
 {
-    start_configured(options, None, client_type, validate_image).await
+    start_configured(
+        options,
+        None,
+        client_type,
+        StartupConfig::default(),
+        validate_image,
+    )
+    .await
 }
 
 /// Start the native CLI with host defaults applied before connection admission.
@@ -374,13 +419,74 @@ pub async fn start_with_host_configuration<E>(
 where
     E: From<Error>,
 {
-    start_configured(options, Some(configuration), client_type, validate_image).await
+    start_configured(
+        options,
+        Some(configuration),
+        client_type,
+        StartupConfig::default(),
+        validate_image,
+    )
+    .await
 }
 
-async fn start_configured<E>(
+/// Startup settings for the repository's CLI-owned host.
+#[derive(Default)]
+pub struct StartupConfig {
+    /// Apply CLI startup policy even when no live process auth owner is supplied.
+    pub cli_host: bool,
+    /// The host environment variable to read; never the credential itself.
+    pub token_env_var: Option<String>,
+    /// The host already found `token_env_var` unset or empty, so the runtime
+    /// must not read the process value.
+    pub token_env_unset: bool,
+    /// Resolved CLI cache directory, independent of its state directory.
+    pub cache_directory: Option<String>,
+    /// Resolved directory of the CLI's account state when it differs from its
+    /// state directory.
+    pub auth_directory: Option<String>,
+    /// Root of the CLI's bundled binaries and assets (process-wide).
+    pub bundle_root: Option<PathBuf>,
+    /// Opt the process into the allocator release of a long-running host.
+    pub allocator_release: bool,
+    /// Host version in the process user agent, such as Node's `process.version`.
+    pub process_version: Option<String>,
+    /// Debug Entra broker URL for this process.
+    pub debug_entra_broker_url: Option<String>,
+}
+
+/// Start the native CLI with its host defaults and startup settings before admission.
+pub async fn start_configured<E>(
     options: ClientOptions,
     configuration: Option<Value>,
     client_type: Option<&str>,
+    startup: StartupConfig,
+    validate_image: impl FnOnce(&Client) -> Result<(), E>,
+) -> Result<Client, E>
+where
+    E: From<Error>,
+{
+    start_configured_with_cli_entrypoint(
+        options,
+        configuration,
+        client_type,
+        startup,
+        None,
+        validate_image,
+    )
+    .await
+}
+
+/// Start the native CLI with a caller-provided executable path.
+///
+/// This internal entry point avoids process-environment mutation when the
+/// embedding host already knows its CLI executable.
+#[doc(hidden)]
+pub async fn start_configured_with_cli_entrypoint<E>(
+    options: ClientOptions,
+    configuration: Option<Value>,
+    client_type: Option<&str>,
+    startup: StartupConfig,
+    cli_entrypoint: Option<&Path>,
     validate_image: impl FnOnce(&Client) -> Result<(), E>,
 ) -> Result<Client, E>
 where
@@ -402,13 +508,37 @@ where
         .unwrap_or_else(|| "copilot-developer-cli".to_owned());
     // Keep SDK startup out of the native host's nested initialization frames.
     let client = Box::pin(async move {
-        let mut options = options.into_startup()?;
-        options.in_process_host_configuration = configuration;
+        let mut options = startup_options(options, configuration, startup)?;
+        options.in_process_cli_entrypoint = cli_entrypoint.map(Path::to_path_buf);
         Client::start_with_options(options, Some(integration_id), client_type).await
     })
     .await
     .map_err(E::from)?;
     finish_start(client, validate_image)
+}
+
+/// The SDK startup options of the native CLI's in-process runtime.
+pub(crate) fn startup_options(
+    options: ClientOptions,
+    configuration: Option<Value>,
+    startup: StartupConfig,
+) -> Result<crate::StartupOptions, Error> {
+    let mut options = options.into_startup()?;
+    options.in_process_host_configuration = configuration;
+    options.in_process_cli_host = startup.cli_host;
+    options.in_process_auth_token_env_var = startup.token_env_var;
+    options.in_process_auth_token_env_unset = startup.token_env_unset;
+    options.in_process_cache_directory = startup.cache_directory;
+    options.in_process_auth_directory = startup.auth_directory;
+    options.in_process_cli_bundle_root = startup.bundle_root;
+    options.in_process_cli_allocator_release = startup.allocator_release;
+    options.in_process_cli_process_version = startup.process_version;
+    options.in_process_cli_debug_entra_broker_url = startup.debug_entra_broker_url;
+    // The runtime's own account uses the CLI's Entra app.
+    options.in_process_startup_entra = true;
+    // The CLI reads its token only from its own flags and variables.
+    options.in_process_ignore_inherited_sdk_token = true;
+    Ok(options)
 }
 
 /// Open the original CLI stdio stream with its live process principal.

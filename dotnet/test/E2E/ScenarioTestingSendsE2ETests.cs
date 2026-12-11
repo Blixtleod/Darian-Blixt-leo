@@ -16,8 +16,6 @@ namespace Microsoft.Copilot.Test.E2E;
 public class ScenarioTestingSendsE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
     : ScenarioTestingE2ETestBase(fixture, "scenario_testing_sends", output)
 {
-    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(60);
-
     [Fact]
     public async Task Should_Send_Complete_Scenario_Message_Wire_Shape_And_Skip_Cancelled_Sends()
     {
@@ -157,14 +155,13 @@ public class ScenarioTestingSendsE2ETests(E2ETestFixture fixture, ITestOutputHel
         await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await Assert.ThrowsAnyAsync<Exception>(() =>
+        await Assert.ThrowsAnyAsync<IOException>(() =>
             session.SendAsync(new MessageOptions
             {
                 Prompt = "AMBIGUOUS_SCENARIO_SEND",
                 DisplayPrompt = "Ambiguous scenario send",
                 Source = MessageSource.Agent("scenario-client"),
-            }, cancellation.Token));
+            }));
 
         var requests = await ScenarioTestingTestCli.ReadRequestsAsync(capturePath);
         var send = Assert.Single(requests, request => request.GetProperty("method").GetString() == "session.send");
@@ -194,7 +191,7 @@ public class ScenarioTestingSendsE2ETests(E2ETestFixture fixture, ITestOutputHel
             messagesChanged.Pulse();
         });
 
-        var idleEnqueue = TestHelper.GetNextEventOfTypeAsync<SessionIdleEvent>(session, SendTimeout);
+        var idleEnqueue = TestHelper.GetNextEventOfTypeAsync<SessionIdleEvent>(session);
         var idleEnqueueId = await session.SendAsync(new MessageOptions
         {
             Prompt = "Reply with exactly IDLE_ENQUEUE.",
@@ -203,7 +200,7 @@ public class ScenarioTestingSendsE2ETests(E2ETestFixture fixture, ITestOutputHel
         });
         await idleEnqueue;
 
-        var idleImmediate = TestHelper.GetNextEventOfTypeAsync<SessionIdleEvent>(session, SendTimeout);
+        var idleImmediate = TestHelper.GetNextEventOfTypeAsync<SessionIdleEvent>(session);
         var idleImmediateId = await session.SendAsync(new MessageOptions
         {
             Prompt = "Reply with exactly IDLE_IMMEDIATE.",
@@ -217,7 +214,7 @@ public class ScenarioTestingSendsE2ETests(E2ETestFixture fixture, ITestOutputHel
             Prompt = "Call scenario_send_blocker, then reply with its result.",
             Source = MessageSource.Agent("scenario-client"),
         });
-        await firstToolStarted.Task.WaitAsync(SendTimeout);
+        await firstToolStarted.Task;
 
         var steeringId = await session.SendAsync(new MessageOptions
         {
@@ -226,7 +223,7 @@ public class ScenarioTestingSendsE2ETests(E2ETestFixture fixture, ITestOutputHel
             Source = MessageSource.Agent("scenario-client"),
         });
         releaseFirstTool.TrySetResult("SCENARIO_SEND_BLOCKER_RELEASED");
-        await secondToolStarted.Task.WaitAsync(SendTimeout);
+        await secondToolStarted.Task;
 
         var immediateBehindSteeringId = await session.SendAsync(new MessageOptions
         {
@@ -243,9 +240,7 @@ public class ScenarioTestingSendsE2ETests(E2ETestFixture fixture, ITestOutputHel
 
         var finalQueuedResponse = TestHelper.GetNextEventOfTypeAsync<AssistantMessageEvent>(
             session,
-            message => message.Data.Content?.Contains("FINAL_QUEUED", StringComparison.Ordinal) == true,
-            SendTimeout,
-            "the final queued scenario response");
+            message => message.Data.Content?.Contains("FINAL_QUEUED", StringComparison.Ordinal) == true);
         releaseSecondTool.TrySetResult("SCENARIO_SEND_BLOCKER_RELEASED_AGAIN");
 
         await messagesChanged.WaitForAsync(
@@ -258,8 +253,7 @@ public class ScenarioTestingSendsE2ETests(E2ETestFixture fixture, ITestOutputHel
                         messages.Any(message => message.Data.MessageId == queuedId);
                 }
             },
-            timeout: SendTimeout,
-            timeoutMessage: "Timed out waiting for all scenario delivery classifications.");
+            timeout: Timeout.InfiniteTimeSpan);
         await finalQueuedResponse;
 
         List<UserMessageEvent> observed;

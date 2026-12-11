@@ -229,6 +229,9 @@ type Client struct {
 	extensionHostStateHandlers      map[uint64]func(string)
 	nextExtensionHostStateHandlerID uint64
 
+	authChangedHandlers      map[uint64]func(*rpc.AccountAuthChangedNotification)
+	nextAuthChangedHandlerID uint64
+
 	startStopMux              sync.RWMutex // protects process and state during start/[force]stop
 	startWaitMux              sync.Mutex   // guards startWaiters and startWaitHandoff; see lockStartStop
 	startWaiters              []chan struct{}
@@ -1319,8 +1322,9 @@ func (c *Client) ensureConnected(ctx context.Context) (*jsonrpc2.Client, error) 
 // Sessions maintain conversation state, handle events, and manage tool execution.
 // If the client is not connected, this will automatically start the runtime.
 //
-// The config parameter is optional. If no OnPermissionRequest handler is provided,
-// permission requests are surfaced as events for the caller to resolve manually.
+// The config parameter is optional. If no permission handler is provided and no
+// other connected client handles permissions, the runtime denies requests that
+// need approval (user-not-available).
 //
 // Returns the created session or an error if session creation fails.
 //
@@ -1401,6 +1405,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 		config = &sessionOptions{}
 	}
 	runtimeRefreshHandler := config.OnMCPAuthRuntimeRefresh
+	configuredScopeHandler := config.OnMCPAuthWithConfiguredScope
 	permissionEnvelopeHandler := config.OnPermissionRequestWithEnvelope
 	recovery := config.AutoModeRecovery
 	if recovery && config.OnAutoModeSwitchRequest == nil {
@@ -1448,6 +1453,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 	req.AllowMultipleToolCalls = config.AllowMultipleToolCalls
 	req.ReasoningSummary = config.ReasoningSummary
 	req.ContextTier = config.ContextTier
+	req.ServiceTier = config.ServiceTier
 	req.ConfigDir = config.ConfigDirectory
 	req.EnableConfigDiscovery = config.EnableConfigDiscovery
 	req.ExtensionSources = config.ExtensionSources
@@ -1527,6 +1533,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 	req.LargeOutput = config.LargeOutput
 	req.ToolSearch = config.ToolSearch
 	req.ImageGeneration = config.ImageGeneration
+	req.ProgrammaticToolCalling = config.ProgrammaticToolCalling
 	req.Memory = config.Memory
 	req.GitHubToken = config.GitHubToken
 	req.GitHubTokenProviderRegistrationID = registrationID
@@ -1674,6 +1681,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 		s.registerPermissionHandlerWithPrompt(config.OnPermissionRequestWithPrompt)
 		s.registerPermissionHandlerWithEnvelope(permissionEnvelopeHandler)
 		s.registerMCPAuthHandlers(config.OnMCPAuthRequest, runtimeRefreshHandler)
+		s.registerMCPAuthConfiguredScopeHandler(configuredScopeHandler)
 		if handler := userInputHandlerFor(config.OnUserInputRequest, config.OnAttributedUserInputRequest); handler != nil {
 			s.registerAttributedUserInputHandler(handler)
 		}
@@ -1885,7 +1893,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 			return nil, err
 		}
 	}
-	if config.OnMCPAuthRequest != nil || runtimeRefreshHandler != nil {
+	if config.OnMCPAuthRequest != nil || runtimeRefreshHandler != nil || configuredScopeHandler != nil {
 		if _, err := transport.Request(ctx, "session.eventLog.registerInterest", map[string]any{
 			"sessionId": session.SessionID,
 			"eventType": "mcp.oauth_required",
@@ -1894,20 +1902,21 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 		}
 	}
 
-	session.workspacePath = response.WorkspacePath
-	session.permissionModeResult = response.PermissionModeResult
+	session.setWorkspacePath(response.WorkspacePath)
+	session.setPermissionModeResult(response.PermissionModeResult)
 
-	if err := c.updateSessionOptionsForMode(ctx, session, optBackInFields{
+	appliedOptions, err := c.updateSessionOptionsForMode(ctx, session, optBackInFields{
 		SkipCustomInstructions: config.SkipCustomInstructions,
 		CustomAgentsLocalOnly:  config.CustomAgentsLocalOnly,
 		CoauthorEnabled:        config.CoauthorEnabled,
 		ManageScheduleEnabled:  config.ManageScheduleEnabled,
 		IncludedBuiltinSkills:  config.IncludedBuiltinSkills,
-	}, useServerGeneratedID && recovery); err != nil {
+	}, useServerGeneratedID && recovery)
+	if err != nil {
 		return failSetup(err)
 	}
 
-	if err := c.captureAhpSession(session, req); err != nil {
+	if err := c.captureAhpSession(session, req, appliedOptions); err != nil {
 		return failSetup(err)
 	}
 	if registrationID != "" {
@@ -1934,6 +1943,7 @@ func (c *Client) ResumeSessionWithLifecycleMode(ctx context.Context, sessionID s
 
 func (c *Client) resumeSession(ctx context.Context, sessionID string, config *resumeOptions) (*Session, error) {
 	runtimeRefreshHandler := config.OnMCPAuthRuntimeRefresh
+	configuredScopeHandler := config.OnMCPAuthWithConfiguredScope
 	permissionEnvelopeHandler := config.OnPermissionRequestWithEnvelope
 	recovery := config.AutoModeRecovery
 	if recovery && config.OnAutoModeSwitchRequest == nil {
@@ -2011,6 +2021,7 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 	req.AllowMultipleToolCalls = config.AllowMultipleToolCalls
 	req.ReasoningSummary = config.ReasoningSummary
 	req.ContextTier = config.ContextTier
+	req.ServiceTier = config.ServiceTier
 	systemMessage := c.systemMessageForMode(config.SystemMessage)
 	wireSystemMessage, transformCallbacks := extractTransformCallbacks(systemMessage)
 	req.SystemMessage = wireSystemMessage
@@ -2124,6 +2135,7 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 	req.LargeOutput = config.LargeOutput
 	req.ToolSearch = config.ToolSearch
 	req.ImageGeneration = config.ImageGeneration
+	req.ProgrammaticToolCalling = config.ProgrammaticToolCalling
 	req.Memory = config.Memory
 	req.GitHubToken = config.GitHubToken
 	req.GitHubTokenProviderRegistrationID = registrationID
@@ -2191,6 +2203,7 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 	session.registerPermissionHandlerWithPrompt(config.OnPermissionRequestWithPrompt)
 	session.registerPermissionHandlerWithEnvelope(permissionEnvelopeHandler)
 	session.registerMCPAuthHandlers(config.OnMCPAuthRequest, runtimeRefreshHandler)
+	session.registerMCPAuthConfiguredScopeHandler(configuredScopeHandler)
 	if handler := userInputHandlerFor(config.OnUserInputRequest, config.OnAttributedUserInputRequest); handler != nil {
 		session.registerAttributedUserInputHandler(handler)
 	}
@@ -2350,9 +2363,9 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 		c.sessionsMux.Unlock()
 	}
 
-	session.workspacePath = response.WorkspacePath
-	session.transcriptRecovery = response.TranscriptRecovery
-	session.permissionModeResult = response.PermissionModeResult
+	session.setWorkspacePath(response.WorkspacePath)
+	session.setTranscriptRecovery(response.TranscriptRecovery)
+	session.setPermissionModeResult(response.PermissionModeResult)
 	session.setOpenCanvases(response.OpenCanvases)
 	session.setCapabilities(response.Capabilities)
 	if recovery {
@@ -2370,7 +2383,7 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 			return nil, err
 		}
 	}
-	if config.OnMCPAuthRequest != nil || runtimeRefreshHandler != nil {
+	if config.OnMCPAuthRequest != nil || runtimeRefreshHandler != nil || configuredScopeHandler != nil {
 		if _, err := transport.Request(ctx, "session.eventLog.registerInterest", map[string]any{
 			"sessionId": sessionID,
 			"eventType": "mcp.oauth_required",
@@ -2380,18 +2393,19 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 		}
 	}
 
-	if err := c.updateSessionOptionsForMode(ctx, session, optBackInFields{
+	appliedOptions, err := c.updateSessionOptionsForMode(ctx, session, optBackInFields{
 		SkipCustomInstructions: config.SkipCustomInstructions,
 		CustomAgentsLocalOnly:  config.CustomAgentsLocalOnly,
 		CoauthorEnabled:        config.CoauthorEnabled,
 		ManageScheduleEnabled:  config.ManageScheduleEnabled,
 		IncludedBuiltinSkills:  config.IncludedBuiltinSkills,
-	}, false); err != nil {
+	}, false)
+	if err != nil {
 		restoreReplacedSession()
 		return nil, err
 	}
 
-	if err := c.captureAhpSession(session, req); err != nil {
+	if err := c.captureAhpSession(session, req, appliedOptions); err != nil {
 		restoreReplacedSession()
 		return nil, err
 	}
@@ -2732,6 +2746,77 @@ func (c *Client) handleExtensionHostStateChanged(event rpc.HostRetainSessionRequ
 			}()
 		}
 	}()
+}
+
+// OnAuthChanged observes changes to this connection's signed-in account. Events
+// carry credential-free state and never a token. The returned function removes only
+// this subscription.
+//
+// Internal: OnAuthChanged is an internal SDK API and is not part of the public surface.
+func (c *Client) OnAuthChanged(handler func(event *rpc.AccountAuthChangedNotification)) func() {
+	c.lifecycleHandlersMux.Lock()
+	if c.authChangedHandlers == nil {
+		c.authChangedHandlers = make(map[uint64]func(*rpc.AccountAuthChangedNotification))
+	}
+	id := c.nextAuthChangedHandlerID
+	c.nextAuthChangedHandlerID++
+	c.authChangedHandlers[id] = handler
+	c.lifecycleHandlersMux.Unlock()
+	return func() {
+		c.lifecycleHandlersMux.Lock()
+		delete(c.authChangedHandlers, id)
+		c.lifecycleHandlersMux.Unlock()
+	}
+}
+
+// accountAdapter delivers account.authChanged notifications to OnAuthChanged
+// observers. Each connection owns its delivery tail.
+type accountAdapter struct {
+	client           *Client
+	connectionClosed <-chan struct{}
+	tail             <-chan struct{}
+}
+
+func (a *accountAdapter) AuthChanged(event *rpc.AccountAuthChangedNotification) error {
+	c := a.client
+	c.lifecycleHandlersMux.Lock()
+	previous := a.tail
+	done := make(chan struct{})
+	a.tail = done
+	handlers := make([]uint64, 0, len(c.authChangedHandlers))
+	for id := range c.authChangedHandlers {
+		handlers = append(handlers, id)
+	}
+	c.lifecycleHandlersMux.Unlock()
+	go func() {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		sort.Slice(handlers, func(i, j int) bool { return handlers[i] < handlers[j] })
+		for _, id := range handlers {
+			select {
+			case <-a.connectionClosed:
+				return
+			default:
+			}
+			c.lifecycleHandlersMux.Lock()
+			handler, active := c.authChangedHandlers[id]
+			c.lifecycleHandlersMux.Unlock()
+			if !active {
+				continue
+			}
+			func() {
+				defer func() {
+					if failure := recover(); failure != nil {
+						log.Printf("Account auth observer failed: %v", failure)
+					}
+				}()
+				handler(event)
+			}()
+		}
+	}()
+	return nil
 }
 
 // On subscribes to all session lifecycle events.
@@ -3787,6 +3872,7 @@ func (c *Client) setupNotificationHandler() {
 	}
 	rpc.RegisterClientGlobalAPIHandlers(c.client, handlers)
 	connectionClosed := c.client.ConnectionClosed()
+	rpc.RegisterInternalAccountHandler(c.client, &accountAdapter{client: c, connectionClosed: connectionClosed})
 	// Each connection owns its delivery tail; subscriptions survive restarts.
 	var extensionHostStateTail <-chan struct{}
 	c.client.SetRequestHandler("runtimeHost.extensionHostStateChanged",

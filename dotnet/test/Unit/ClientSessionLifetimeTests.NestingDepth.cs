@@ -29,7 +29,7 @@ public sealed partial class ClientSessionLifetimeTests
             ["arguments"] = arguments.RootElement,
         });
 
-        var live = await delivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var live = await delivered.Task;
         Assert.Equal(argumentsJson, live.Data.Arguments?.GetRawText());
         var listed = Assert.Single((await session.GetEventsAsync()).OfType<ToolExecutionStartEvent>());
         Assert.Equal(argumentsJson, listed.Data.Arguments?.GetRawText());

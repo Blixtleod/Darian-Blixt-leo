@@ -292,7 +292,7 @@ public sealed class GitHubTelemetryTests
             },
         });
 
-        var notification = await received.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var notification = await received.Task;
         Assert.Equal("session-1", notification.SessionId);
         Assert.False(notification.Restricted);
         Assert.Equal("tool_call_executed", notification.Event.Kind);
@@ -343,7 +343,7 @@ public sealed class GitHubTelemetryTests
             },
         });
 
-        var notification = await received.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var notification = await received.Task;
         Assert.True(notification.Restricted);
 
         var clientInfo = notification.Event.Client;

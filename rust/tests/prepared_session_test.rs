@@ -194,13 +194,6 @@ impl FakeServer {
             .await;
     }
 
-    /// Answer the best-effort `session.skills.reload` that follows a resume.
-    async fn answer_skills_reload(&mut self) {
-        let request = self.read_request().await;
-        assert_eq!(request["method"], "session.skills.reload");
-        self.respond(&request, json!({})).await;
-    }
-
     /// The permission callback runs after publication on the session loop,
     /// proving preceding events were dispatched without claiming a subscription.
     async fn await_publication(&mut self, session_id: &str, published: &tokio::sync::Notify) {
@@ -319,16 +312,16 @@ async fn cli_send_admission_is_invocation_session_and_owner_bound_before_complet
     let wrong_session = server
         .send_admission_callback(9000, &first_request, "other-session")
         .await;
-    assert_eq!(wrong_session["error"]["code"], -32603);
+    assert_eq!(wrong_session["error"]["code"], -32602);
     assert_eq!(
         wrong_session["error"]["message"],
-        "RPC error -32602: Unknown or mismatched send admission callback"
+        "Unknown or mismatched send admission callback"
     );
     let (_other_client, mut other_server) = make_client();
     let wrong_owner = other_server
         .send_admission_callback(9001, &first_request, "admission-session")
         .await;
-    assert_eq!(wrong_owner["error"]["code"], -32603);
+    assert_eq!(wrong_owner["error"]["code"], -32602);
     assert_eq!(
         wrong_owner["error"]["message"],
         wrong_session["error"]["message"]
@@ -358,7 +351,7 @@ async fn cli_send_admission_is_invocation_session_and_owner_bound_before_complet
     let duplicate = server
         .send_admission_callback(9003, &second_request, "admission-session")
         .await;
-    assert_eq!(duplicate["error"]["code"], -32603);
+    assert_eq!(duplicate["error"]["code"], -32602);
     assert_eq!(
         duplicate["error"]["message"],
         wrong_session["error"]["message"]
@@ -376,6 +369,90 @@ async fn cli_send_admission_is_invocation_session_and_owner_bound_before_complet
         timeout(TIMEOUT, first).await.unwrap().unwrap().unwrap(),
         json!({"messageId": "first-message"})
     );
+}
+
+#[cfg(feature = "local-runtime")]
+#[tokio::test]
+async fn cli_send_messages_admission_precedes_waited_completion() {
+    let (client, mut server) = make_client();
+    let (admitted, receipt) = tokio::sync::oneshot::channel();
+    let sending = tokio::spawn(async move {
+        copilot_sdk::cli_host::send_messages_with_admission(
+            &client,
+            &SessionId::new("batch-admission"),
+            json!({"messages": [{"prompt": "batch"}], "wait": true}),
+            move || async move {
+                admitted.send(()).unwrap();
+                Ok(())
+            },
+        )
+        .await
+    });
+
+    let request = server.read_request().await;
+    assert_eq!(request["method"], "session.sendMessages");
+    assert_eq!(request["params"]["wait"], true);
+    assert_eq!(request["params"]["messages"][0]["prompt"], "batch");
+    assert!(request["params"]["sendAdmissionId"].is_string());
+
+    let accepted = server
+        .send_admission_callback(9005, &request, "batch-admission")
+        .await;
+    assert_eq!(accepted["result"], Value::Null);
+    timeout(TIMEOUT, receipt).await.unwrap().unwrap();
+    assert!(
+        !sending.is_finished(),
+        "admission cannot complete a wait:true batch"
+    );
+
+    server
+        .respond(&request, json!({"messageIds": ["batch-message"]}))
+        .await;
+    assert_eq!(
+        timeout(TIMEOUT, sending).await.unwrap().unwrap().unwrap(),
+        json!({"messageIds": ["batch-message"]})
+    );
+}
+
+#[cfg(feature = "local-runtime")]
+#[tokio::test]
+async fn cli_send_admission_callback_failure_keeps_the_admitted_send() {
+    let (client, mut server) = make_client();
+    let sending = tokio::spawn(async move {
+        copilot_sdk::cli_host::send_with_admission(
+            &client,
+            &SessionId::new("failed-callback"),
+            json!({"prompt": "admitted", "wait": true}),
+            || async {
+                Err(copilot_sdk::Error::with_message(
+                    ErrorKind::Rpc { code: -32603 },
+                    "admission callback failed",
+                ))
+            },
+        )
+        .await
+    });
+
+    let request = server.read_request().await;
+    let accepted = server
+        .send_admission_callback(9006, &request, "failed-callback")
+        .await;
+    assert_eq!(accepted["result"], Value::Null);
+    server.expect_quiet().await;
+    assert!(
+        !sending.is_finished(),
+        "a failed callback must not drop the admitted send"
+    );
+
+    server
+        .respond(&request, json!({"messageId": "admitted-message"}))
+        .await;
+    let error = timeout(TIMEOUT, sending)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.message(), Some("admission callback failed"));
 }
 
 #[cfg(feature = "local-runtime")]
@@ -424,10 +501,10 @@ async fn cli_send_admission_releases_callbacks_on_cancel_failure_and_owner_stop(
             let stale = server
                 .send_admission_callback(9100, &request, "cancelled-admission")
                 .await;
-            assert_eq!(stale["error"]["code"], -32603, "{outcome}: {stale}");
+            assert_eq!(stale["error"]["code"], -32602, "{outcome}: {stale}");
             assert_eq!(
                 stale["error"]["message"],
-                "RPC error -32602: Unknown or mismatched send admission callback"
+                "Unknown or mismatched send admission callback"
             );
         }
     }
@@ -792,7 +869,6 @@ async fn cli_prepared_resume_preserves_cli_policy_and_early_events() {
     server
         .respond(&request, json!({ "sessionId": session_id.as_str() }))
         .await;
-    server.answer_skills_reload().await;
     let update = server.read_request().await;
     assert_eq!(update["method"], "session.options.update");
     assert_eq!(update["params"]["git"]["coauthorEnabled"], true);
@@ -829,8 +905,6 @@ async fn prepared_resume_delivers_pre_response_burst() {
     server
         .respond(&resume_req, json!({ "sessionId": session_id.as_str() }))
         .await;
-    server.answer_skills_reload().await;
-
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap();
     expect_startup_burst(&mut events).await;
     let mut late = session.subscribe();
@@ -845,14 +919,14 @@ async fn prepared_resume_delivers_pre_response_burst() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Lag is observable, never silent
+// 3. Startup bursts remain lossless without concurrent draining
 // ---------------------------------------------------------------------------
 
-/// An undersized buffer with a consumer that does not drain surfaces
-/// `Lagged` rather than silently losing events, and the live tail stays
-/// consumable afterwards.
+/// A consumer that does not drain a startup burst far past the configured
+/// capacity still receives every event, in order, with no `Lagged`: session
+/// queues are unbounded, so `buffer_capacity` no longer limits delivery.
 #[tokio::test]
-async fn undersized_buffer_reports_lag_and_keeps_live_tail() {
+async fn undersized_buffer_still_delivers_the_whole_burst_in_order() {
     let (client, mut server) = make_client();
     let session_id = SessionId::new("prepared-lag");
     let published = Arc::new(tokio::sync::Notify::new());
@@ -872,8 +946,7 @@ async fn undersized_buffer_reports_lag_and_keeps_live_tail() {
 
     let create_req = server.read_request().await;
     server.send_startup_burst(session_id.as_str()).await;
-    // The whole burst is published before anything is read, so the lag and
-    // the retained tail below are exact.
+    // The whole burst is published before anything is read.
     server
         .await_publication(session_id.as_str(), &published)
         .await;
@@ -882,23 +955,13 @@ async fn undersized_buffer_reports_lag_and_keeps_live_tail() {
         .await;
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap();
 
-    // The loss is explicit rather than silent.
-    let error = timeout(TIMEOUT, events.recv()).await.unwrap().unwrap_err();
-    let RecvErrorKind::Lagged(lag) = error.kind() else {
-        panic!("expected lag, got {error:?}");
-    };
-    let skipped = usize::try_from(lag.skipped()).unwrap();
-    assert!(skipped > 0, "lag must report the skipped count");
-
-    // The retained tail resumes exactly where the skipped count says, stays
-    // in order without gaps, and ends with the burst's idle and the fence.
-    for index in skipped..BURST {
+    for index in 0..BURST {
         expect_event_id(&mut events, &format!("evt-{index}")).await;
     }
     expect_event_id(&mut events, "evt-idle").await;
     expect_event_id(&mut events, "publication-fence").await;
 
-    // The live tail is still consumable after a lag.
+    // Live delivery continues after the burst.
     server
         .send_event(session_id.as_str(), "evt-live", "assistant.message", false)
         .await;
@@ -1048,7 +1111,6 @@ async fn cancelled_prepared_resume_cleans_up_and_allows_retry() {
     server
         .respond(&retry_req, json!({ "sessionId": session_id.as_str() }))
         .await;
-    server.answer_skills_reload().await;
     let session = timeout(TIMEOUT, retry).await.unwrap().unwrap().unwrap();
     assert_eq!(session.id(), &session_id);
     drop(session);
@@ -1258,9 +1320,7 @@ async fn create_mcp_auth_interest_error_preserves_kind_and_cleans_up() {
     await_no_registrations(&client).await;
 }
 
-/// The resume counterpart. Interest registration runs before the
-/// best-effort `session.skills.reload`, so a failure must abort the
-/// startup without issuing the reload.
+/// A failed MCP interest registration also aborts resume setup.
 #[tokio::test(start_paused = true)]
 async fn resume_mcp_auth_interest_error_preserves_kind_and_cleans_up() {
     let (client, mut server) = make_client();
@@ -1425,7 +1485,8 @@ async fn resume_bootstrap_retains_all_startup_phases_and_keeps_later_subscribers
                         })
                         .with_mcp(|group| {
                             group.with_on_auth_request(Arc::new(CancelMcpAuthHandler))
-                        }),
+                        })
+                        .with_git(|group| group.with_coauthor_enabled(false)),
                 )
                 .await
         }
@@ -1459,15 +1520,20 @@ async fn resume_bootstrap_retains_all_startup_phases_and_keeps_later_subscribers
         .await;
     server.respond(&interest, json!({})).await;
 
-    let reload = server.read_request().await;
-    assert_eq!(reload["method"], "session.skills.reload");
+    let patch = server.read_request().await;
+    assert_eq!(patch["method"], "session.options.update");
     server
-        .send_event(session_id.as_str(), "during-reload", "session.idle", true)
+        .send_event(
+            session_id.as_str(),
+            "during-mode-patch",
+            "session.idle",
+            true,
+        )
         .await;
     server
         .await_publication(session_id.as_str(), &published)
         .await;
-    server.respond(&reload, json!({})).await;
+    server.respond(&patch, json!({ "success": true })).await;
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap();
 
     server
@@ -1500,7 +1566,7 @@ async fn resume_bootstrap_retains_all_startup_phases_and_keeps_later_subscribers
     expect_startup_burst(&mut first).await;
     for id in [
         "publication-fence",
-        "during-reload",
+        "during-mode-patch",
         "publication-fence",
         "post-setup",
         "publication-fence",
@@ -1561,7 +1627,6 @@ async fn check_structured_output_preserves_bootstrap(cancel: bool) {
     server
         .respond(&resume, json!({ "sessionId": session_id.as_str() }))
         .await;
-    server.answer_skills_reload().await;
     let session = Arc::new(timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap());
     let waiting = tokio::spawn({
         let session = session.clone();
@@ -1699,7 +1764,6 @@ async fn check_populated_resume_cleanup(cancel: bool) {
     server
         .respond(&request, json!({ "sessionId": session_id.as_str() }))
         .await;
-    server.answer_skills_reload().await;
     let session = timeout(TIMEOUT, retry).await.unwrap().unwrap().unwrap();
     let mut events = session.subscribe();
     server
@@ -1753,7 +1817,6 @@ async fn check_stopping_resume_bootstrap(claim: bool) {
     server
         .respond(&resume, json!({ "sessionId": session_id.as_str() }))
         .await;
-    server.answer_skills_reload().await;
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap();
     // The startup burst, its idle and the fence wait for a first subscriber.
     assert_eq!(
@@ -1794,9 +1857,9 @@ async fn check_stopping_resume_bootstrap(claim: bool) {
 }
 
 #[tokio::test]
-async fn active_prepared_resume_subscription_remains_bounded() {
+async fn active_prepared_resume_subscription_keeps_every_event() {
     let (client, mut server) = make_client();
-    let session_id = SessionId::new("prepared-resume-bounded");
+    let session_id = SessionId::new("prepared-resume-unbounded");
     let published = Arc::new(tokio::sync::Notify::new());
     let prepared = client
         .prepare_resume_session(
@@ -1817,13 +1880,11 @@ async fn active_prepared_resume_subscription_remains_bounded() {
     server
         .respond(&resume, json!({ "sessionId": session_id.as_str() }))
         .await;
-    server.answer_skills_reload().await;
     let session = timeout(TIMEOUT, start).await.unwrap().unwrap().unwrap();
-    let error = timeout(TIMEOUT, events.recv()).await.unwrap().unwrap_err();
-    let RecvErrorKind::Lagged(lag) = error.kind() else {
-        panic!("expected bounded prepared delivery to lag, got {error:?}");
-    };
-    assert_eq!(lag.skipped(), (BURST + 1) as u64);
+    for index in 0..BURST {
+        expect_event_id(&mut events, &format!("evt-{index}")).await;
+    }
+    expect_event_id(&mut events, "evt-idle").await;
     expect_event_id(&mut events, "publication-fence").await;
     let mut late = session.subscribe();
     server
@@ -1949,7 +2010,10 @@ async fn stale_resume_guard_does_not_unregister_same_id_retry() {
 
     let mut first = Box::pin(
         client
-            .prepare_resume_session(ResumeSessionOptions::new(session_id.clone()))
+            .prepare_resume_session(
+                ResumeSessionOptions::new(session_id.clone())
+                    .with_mcp(|group| group.with_on_auth_request(Arc::new(CancelMcpAuthHandler))),
+            )
             .unwrap()
             .start(),
     );
@@ -1957,14 +2021,17 @@ async fn stale_resume_guard_does_not_unregister_same_id_retry() {
     let first_req = server.read_request().await;
     assert_eq!(first_req["method"], "session.resume");
 
-    // Keep the first startup guard pending on skills reload so the ordinary
-    // retry can replace it before the first caller is cancelled.
+    // Keep the first startup guard pending on MCP interest registration so
+    // the retry can replace it before the first caller is cancelled.
     server
         .respond(&first_req, json!({ "sessionId": session_id.as_str() }))
         .await;
     let _ = timeout(DRIVE, &mut first).await;
-    let first_reload = server.read_request().await;
-    assert_eq!(first_reload["method"], "session.skills.reload");
+    let first_interest = server.read_request().await;
+    assert_eq!(
+        first_interest["method"],
+        "session.eventLog.registerInterest"
+    );
 
     let prepared = client
         .prepare_resume_session(
@@ -1985,14 +2052,10 @@ async fn stale_resume_guard_does_not_unregister_same_id_retry() {
         "a stale startup guard unregistered the live retry",
     );
 
-    // Hand the surviving startup to a task: resume issues a follow-up
-    // `session.skills.reload` that only makes progress while it is polled.
-    let second = tokio::spawn(second);
     server
         .respond(&second_req, json!({ "sessionId": session_id.as_str() }))
         .await;
-    server.answer_skills_reload().await;
-    let session = timeout(TIMEOUT, second).await.unwrap().unwrap().unwrap();
+    let session = timeout(TIMEOUT, second).await.unwrap().unwrap();
 
     server
         .send_event(

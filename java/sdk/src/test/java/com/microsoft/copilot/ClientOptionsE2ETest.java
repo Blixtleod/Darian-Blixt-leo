@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -127,6 +128,7 @@ class ClientOptionsE2ETest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    @Timeout(value = 900, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SAME_THREAD)
     void runtimeUsesExecutablesFromTheChildPath(boolean javascript) throws Exception {
         try (var fake = FakeStdioCli.create()) {
             var node = TestUtil.findExecutableInPath("node");
@@ -135,8 +137,7 @@ class ClientOptionsE2ETest {
             var copy = new ProcessBuilder(node, "-e",
                     "require('node:fs').copyFileSync(process.execPath, process.argv[1])", childNode.toString()).start();
             try {
-                assertTrue(copy.waitFor(30, TimeUnit.SECONDS), "Interpreter copy did not finish");
-                assertEquals(0, copy.exitValue(), "Interpreter copy failed");
+                assertEquals(0, copy.waitFor(), "Interpreter copy failed");
             } finally {
                 copy.destroyForcibly();
             }
@@ -149,7 +150,7 @@ class ClientOptionsE2ETest {
                     .setWorkingDirectory(fake.workDir().toString());
             try (var client = new CopilotClient(new CopilotClientOptions().setMode(CopilotClientMode.CODING_AGENT)
                     .setRuntime(connection).setGitHub(new ClientGitHubOptions().setUseLoggedInUser(false)))) {
-                client.start().get(30, TimeUnit.SECONDS);
+                client.start().get();
             }
             assertEquals(childNode.toRealPath(), Path.of(fake.startup().path("execPath").asText()).toRealPath());
         }

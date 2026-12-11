@@ -125,7 +125,7 @@ func TestSessionConfigE2E(t *testing.T) {
 		}
 
 		// Turn 1: vision off — no image_url expected
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: viewImagePrompt}); err != nil {
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: viewImagePrompt}); err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
@@ -149,7 +149,7 @@ func TestSessionConfigE2E(t *testing.T) {
 		}
 
 		// Turn 2: vision on — image_url expected in new exchanges
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: viewImagePrompt}); err != nil {
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: viewImagePrompt}); err != nil {
 			t.Fatalf("Failed to send second message: %v", err)
 		}
 
@@ -177,7 +177,7 @@ func TestSessionConfigE2E(t *testing.T) {
 		}
 
 		// Turn 1: vision on — image_url expected
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: viewImagePrompt}); err != nil {
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: viewImagePrompt}); err != nil {
 			t.Fatalf("Failed to send message: %v", err)
 		}
 
@@ -201,7 +201,7 @@ func TestSessionConfigE2E(t *testing.T) {
 		}
 
 		// Turn 2: vision off — no image_url expected in new exchanges
-		if _, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: viewImagePrompt}); err != nil {
+		if _, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: viewImagePrompt}); err != nil {
 			t.Fatalf("Failed to send second message: %v", err)
 		}
 
@@ -236,7 +236,7 @@ func TestSessionConfigNewOptionsCopilotRequestE2E(t *testing.T) {
 		}
 		defer session.Disconnect()
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt:      "Summarize the attached PDF with citations enabled.",
 			Attachments: []copilot.Attachment{createPDFAttachment()},
 		})
@@ -278,7 +278,7 @@ func TestSessionConfigNewOptionsCopilotRequestE2E(t *testing.T) {
 		}
 		resumeClient := ctx.NewClient(func(o *copilot.ClientOptions) {
 			o.Runtime = copilot.TCPConnection{
-				Host: "localhost", Port: runtimePort,
+				Host: "127.0.0.1", Port: runtimePort,
 				ConnectionToken: connectionToken,
 			}
 		})
@@ -290,7 +290,7 @@ func TestSessionConfigNewOptionsCopilotRequestE2E(t *testing.T) {
 		}
 		defer session2.Disconnect()
 
-		_, err = session2.SendAndWait(t.Context(), copilot.MessageOptions{
+		_, err = session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt:      "Summarize the attached PDF with citations enabled.",
 			Attachments: []copilot.Attachment{createPDFAttachment()},
 		})
@@ -362,7 +362,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 1+1?"})
 		if err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}
@@ -387,7 +387,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 
-		message, err := session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"})
+		message, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 1+1?"})
 		if err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}
@@ -426,7 +426,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = session2.Disconnect() })
 
-		message, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 2+2?"})
+		message, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 2+2?"})
 		if err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}
@@ -472,7 +472,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 1+1?"})
 		if err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}
@@ -504,7 +504,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 
-		_, err = session.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"})
+		_, err = session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 1+1?"})
 		if err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}
@@ -537,7 +537,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 			t.Fatalf("CreateSession failed: %v", err)
 		}
 
-		message, err := session.SendAndWait(t.Context(), copilot.MessageOptions{
+		message, err := session.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Read the file marker.txt and tell me what it says",
 		})
 		if err != nil {
@@ -572,7 +572,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = session2.Disconnect() })
 
-		message, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{
+		message, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{
 			Prompt: "Read the file resume-marker.txt and tell me what it says",
 		})
 		if err != nil {
@@ -604,7 +604,7 @@ func TestSessionConfigExtrasE2E(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = session2.Disconnect() })
 
-		message, err := session2.SendAndWait(t.Context(), copilot.MessageOptions{Prompt: "What is 1+1?"})
+		message, err := session2.SendAndWait(testDeadlineContext(t), copilot.MessageOptions{Prompt: "What is 1+1?"})
 		if err != nil {
 			t.Fatalf("SendAndWait failed: %v", err)
 		}

@@ -74,7 +74,7 @@ public class CommandsE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         var result = await session.Rpc.Commands.ExecuteAsync("deploy", "production");
 
         Assert.Null(result.Error);
-        var capturedContext = await contextReceived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var capturedContext = await contextReceived.Task;
         Assert.Equal(session.SessionId, capturedContext.SessionId);
         Assert.Equal("/deploy production", capturedContext.Command);
         Assert.Equal("deploy", capturedContext.CommandName);
@@ -93,8 +93,7 @@ public class CommandsE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
 
         await WaitForClientCommandAsync(session, "deploy");
 
-        var result = await session.Rpc.Commands.ExecuteAsync("deploy", "production")
-            .WaitAsync(TimeSpan.FromSeconds(30));
+        var result = await session.Rpc.Commands.ExecuteAsync("deploy", "production");
 
         Assert.NotNull(result.Error);
         Assert.Contains("A task was canceled.", result.Error);

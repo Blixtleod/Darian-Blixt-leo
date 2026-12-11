@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.microsoft.copilot.CopilotExperimental;
+import com.microsoft.copilot.generated.rpc.ProtocolExternalToolTargetBinding;
 import com.microsoft.copilot.tool.Param;
 
 /**
@@ -105,6 +106,14 @@ import com.microsoft.copilot.tool.Param;
  *            when {@code true}, replace a same-named built-in for the executing
  *            model and otherwise ignore this tool; takes precedence over
  *            {@code overridesBuiltInTool}
+ * @param targetBinding
+ *            declares that this tool acts on a target the host binds to the
+ *            session, such as its pull request, unless the call's arguments
+ *            name another one through the input parameters it lists; the
+ *            handler must then act only on that target when the arguments name
+ *            no other, rejecting any identifier in the arguments, such as a
+ *            review thread ID, that belongs to a different target; {@code null}
+ *            when unset
  * @see SessionToolOptions#setDefinitions(java.util.List)
  * @see ToolHandler
  * @since 1.0.0
@@ -117,11 +126,50 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
         @JsonProperty("metadata") Map<String, Object> metadata, @JsonProperty("isTerminal") Boolean isTerminal,
         @JsonProperty("namespace") ToolNamespace namespace, @JsonProperty("idempotent") Boolean idempotent,
         @JsonProperty("exposure") ToolExposure exposure,
-        @JsonProperty("onlyOverridesBuiltInTool") Boolean onlyOverridesBuiltInTool) {
+        @JsonProperty("onlyOverridesBuiltInTool") Boolean onlyOverridesBuiltInTool,
+        @JsonProperty("targetBinding") ProtocolExternalToolTargetBinding targetBinding) {
 
     @JsonProperty("hasHandler")
     private boolean hasHandler() {
         return handler != null;
+    }
+
+    /**
+     * Creates a tool without a host-bound target.
+     *
+     * @param name
+     *            the tool name
+     * @param description
+     *            the model-visible description
+     * @param parameters
+     *            the input schema
+     * @param handler
+     *            the execution handler
+     * @param overridesBuiltInTool
+     *            whether the tool can replace a built-in
+     * @param skipPermission
+     *            whether to skip the permission request
+     * @param defer
+     *            the deferral mode
+     * @param metadata
+     *            opaque host metadata
+     * @param isTerminal
+     *            whether a successful call ends the turn
+     * @param namespace
+     *            the discovery namespace
+     * @param idempotent
+     *            whether repeating a call has no additional effect
+     * @param exposure
+     *            which agents automatically receive the tool
+     * @param onlyOverridesBuiltInTool
+     *            whether to ignore the tool unless it replaces a built-in
+     */
+    public ToolDefinition(String name, String description, Object parameters, ToolHandler handler,
+            Boolean overridesBuiltInTool, Boolean skipPermission, ToolDefer defer, Map<String, Object> metadata,
+            Boolean isTerminal, ToolNamespace namespace, Boolean idempotent, ToolExposure exposure,
+            Boolean onlyOverridesBuiltInTool) {
+        this(name, description, parameters, handler, overridesBuiltInTool, skipPermission, defer, metadata, isTerminal,
+                namespace, idempotent, exposure, onlyOverridesBuiltInTool, null);
     }
 
     /**
@@ -488,7 +536,7 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
     @CopilotExperimental
     public ToolDefinition overridesBuiltInTool(boolean value) {
         return new ToolDefinition(name, description, parameters, handler, value, skipPermission, defer, metadata,
-                isTerminal, namespace, idempotent, exposure, onlyOverridesBuiltInTool);
+                isTerminal, namespace, idempotent, exposure, onlyOverridesBuiltInTool, targetBinding);
     }
 
     /**
@@ -502,7 +550,7 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
     @CopilotExperimental
     public ToolDefinition onlyOverridesBuiltInTool(boolean value) {
         return new ToolDefinition(name, description, parameters, handler, overridesBuiltInTool, skipPermission, defer,
-                metadata, isTerminal, namespace, idempotent, exposure, value);
+                metadata, isTerminal, namespace, idempotent, exposure, value, targetBinding);
     }
 
     /**
@@ -517,7 +565,7 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
     @CopilotExperimental
     public ToolDefinition skipPermission(boolean value) {
         return new ToolDefinition(name, description, parameters, handler, overridesBuiltInTool, value, defer, metadata,
-                isTerminal, namespace, idempotent, exposure, onlyOverridesBuiltInTool);
+                isTerminal, namespace, idempotent, exposure, onlyOverridesBuiltInTool, targetBinding);
     }
 
     /**
@@ -532,7 +580,7 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
     @CopilotExperimental
     public ToolDefinition defer(ToolDefer value) {
         return new ToolDefinition(name, description, parameters, handler, overridesBuiltInTool, skipPermission, value,
-                metadata, isTerminal, namespace, idempotent, exposure, onlyOverridesBuiltInTool);
+                metadata, isTerminal, namespace, idempotent, exposure, onlyOverridesBuiltInTool, targetBinding);
     }
 
     /**
@@ -546,7 +594,7 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
     @CopilotExperimental
     public ToolDefinition exposure(ToolExposure value) {
         return new ToolDefinition(name, description, parameters, handler, overridesBuiltInTool, skipPermission, defer,
-                metadata, isTerminal, namespace, idempotent, value, onlyOverridesBuiltInTool);
+                metadata, isTerminal, namespace, idempotent, value, onlyOverridesBuiltInTool, targetBinding);
     }
 
     /**
@@ -561,7 +609,7 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
     @CopilotExperimental
     public ToolDefinition metadata(Map<String, Object> value) {
         return new ToolDefinition(name, description, parameters, handler, overridesBuiltInTool, skipPermission, defer,
-                value, isTerminal, namespace, idempotent, exposure, onlyOverridesBuiltInTool);
+                value, isTerminal, namespace, idempotent, exposure, onlyOverridesBuiltInTool, targetBinding);
     }
 
     /**
@@ -576,7 +624,7 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
     @CopilotExperimental
     public ToolDefinition isTerminal(boolean value) {
         return new ToolDefinition(name, description, parameters, handler, overridesBuiltInTool, skipPermission, defer,
-                metadata, value, namespace, idempotent, exposure, onlyOverridesBuiltInTool);
+                metadata, value, namespace, idempotent, exposure, onlyOverridesBuiltInTool, targetBinding);
     }
 
     /**
@@ -591,7 +639,7 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
     @CopilotExperimental
     public ToolDefinition namespace(ToolNamespace value) {
         return new ToolDefinition(name, description, parameters, handler, overridesBuiltInTool, skipPermission, defer,
-                metadata, isTerminal, value, idempotent, exposure, onlyOverridesBuiltInTool);
+                metadata, isTerminal, value, idempotent, exposure, onlyOverridesBuiltInTool, targetBinding);
     }
 
     /**
@@ -607,10 +655,29 @@ public record ToolDefinition(@JsonProperty("name") String name, @JsonProperty("d
      * @return a new {@code ToolDefinition} with the hint applied
      * @since 1.0.15-preview.1
      */
-    @CopilotExperimental
     public ToolDefinition idempotent(boolean value) {
         return new ToolDefinition(name, description, parameters, handler, overridesBuiltInTool, skipPermission, defer,
-                metadata, isTerminal, namespace, value, exposure, onlyOverridesBuiltInTool);
+                metadata, isTerminal, namespace, value, exposure, onlyOverridesBuiltInTool, targetBinding);
+    }
+
+    /**
+     * Returns a copy with the {@code targetBinding} set.
+     * <p>
+     * The tool acts on the target the session's owner binds with the
+     * {@code boundTargets} option of the session's permissions configuration, such
+     * as its pull request, unless the call's arguments name another one through the
+     * input parameters the binding lists. The handler must then act only on that
+     * target when the arguments name no other, rejecting any identifier in the
+     * arguments, such as a review thread ID, that belongs to a different target.
+     *
+     * @param value
+     *            the binding; {@code null} to clear it
+     * @return a new {@code ToolDefinition} with the binding applied
+     */
+    @CopilotExperimental
+    public ToolDefinition targetBinding(ProtocolExternalToolTargetBinding value) {
+        return new ToolDefinition(name, description, parameters, handler, overridesBuiltInTool, skipPermission, defer,
+                metadata, isTerminal, namespace, idempotent, exposure, onlyOverridesBuiltInTool, value);
     }
 
     // ------------------------------------------------------------------

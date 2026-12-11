@@ -133,7 +133,7 @@ class DocumentationSamplesTest {
     }
 
     @Test
-    void docsAndJbangSamplesUseRequiredPermissionHandler() throws IOException {
+    void docsAndJbangSamplesSetPermissionHandler() throws IOException {
         for (Path path : documentationFiles()) {
             for (CodeSample sample : codeSamples(path)) {
                 String content = stripStringsAndComments(sample.code());

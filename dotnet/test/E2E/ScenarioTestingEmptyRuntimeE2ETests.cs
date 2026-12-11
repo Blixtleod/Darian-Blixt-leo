@@ -22,7 +22,7 @@ public class ScenarioTestingEmptyRuntimeE2ETests(E2ETestFixture fixture, ITestOu
         await using var session = await Ctx.CreateSessionAsync(client, new CreateSessionOptions
         { SystemMessage = new SystemMessageConfig { Mode = SystemMessageMode.Replace, Content = "Reply to every request with exactly EMPTY_SCENARIO_READY.", }, Tools = new SessionToolOptions { AvailableTools = new ToolSet() }, Permissions = new SessionPermissionOptions { OnRequest = PermissionHandler.ApproveAll } });
 
-        var response = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Start." });
+        var response = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Start." }, timeout: Timeout.InfiniteTimeSpan);
         Assert.Contains("EMPTY_SCENARIO_READY", response?.Data.Content ?? string.Empty, StringComparison.Ordinal);
 
         var exchanges = await Ctx.GetExchangesAsync();

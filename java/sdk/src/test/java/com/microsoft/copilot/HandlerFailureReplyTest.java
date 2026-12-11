@@ -4,6 +4,8 @@
 
 package com.microsoft.copilot;
 
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -48,6 +50,7 @@ import com.microsoft.copilot.rpc.ToolResultObject;
  * throws before returning its future or the future fails later. A failed
  * permission handler is answered with a denial.
  */
+@CaptureExpectedExceptions
 class HandlerFailureReplyTest {
 
     private static final String SESSION_ID = "handler-failure-session";
@@ -78,8 +81,10 @@ class HandlerFailureReplyTest {
 
     @Test
     void failedCommandHandlerRepliesWithItsOwnMessage() throws Exception {
+        var thrown = new IllegalStateException("boom");
+        var empty = new IllegalStateException("");
         CommandHandler throwing = context -> {
-            throw new IllegalStateException("boom");
+            throw thrown;
         };
         CommandHandler failed = context -> CompletableFuture.failedFuture(new IllegalStateException("boom"));
         CommandHandler async = context -> CompletableFuture.runAsync(() -> {
@@ -89,7 +94,7 @@ class HandlerFailureReplyTest {
             throw new IllegalStateException();
         });
         CommandHandler throwingEmptyMessage = context -> {
-            throw new IllegalStateException("");
+            throw empty;
         };
         CommandHandler failedEmptyMessage = context -> CompletableFuture.failedFuture(new IllegalStateException(""));
         CommandHandler asyncEmptyMessage = context -> CompletableFuture.runAsync(() -> {
@@ -101,32 +106,36 @@ class HandlerFailureReplyTest {
                 command("failed-empty-message", failedEmptyMessage),
                 command("async-empty-message", asyncEmptyMessage)));
 
-        assertEquals("boom", commandError("throws"));
+        ExpectedExceptionLogs.verify(thrown, () -> assertEquals("boom", commandError("throws")));
         assertEquals("boom", commandError("failed"));
         assertEquals("boom", commandError("async"));
         assertEquals("java.lang.IllegalStateException", commandError("async-no-message"));
         assertEquals("java.lang.IllegalStateException: ", commandError("failed-empty-message"));
         assertEquals("java.lang.IllegalStateException: ", commandError("async-empty-message"));
-        assertEquals("java.lang.IllegalStateException: ", commandError("throws-empty-message"));
+        ExpectedExceptionLogs.verify(empty,
+                () -> assertEquals("java.lang.IllegalStateException: ", commandError("throws-empty-message")));
     }
 
     @Test
     void commandHandlerThatThrowsAnErrorIsAnswered() throws Exception {
+        var failure = new AssertionError("boom");
         CommandHandler throwing = context -> {
-            throw new AssertionError("boom");
+            throw failure;
         };
         session.registerCommands(List.of(command("throws-error", throwing)));
 
-        assertEquals("boom", commandError("throws-error"));
+        ExpectedExceptionLogs.verify(failure, () -> assertEquals("boom", commandError("throws-error")));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"throws-error", "throws-exception", "fails-with-error"})
     void failedPermissionHandlerIsDenied(String failure) throws Exception {
+        var assertion = new AssertionError("boom");
+        var exception = new IllegalStateException("boom");
         PermissionHandler handler = (request, invocation) -> switch (failure) {
-            case "throws-error" -> throw new AssertionError("boom");
-            case "throws-exception" -> throw new IllegalStateException("boom");
-            default -> CompletableFuture.failedFuture(new AssertionError("boom"));
+            case "throws-error" -> throw assertion;
+            case "throws-exception" -> throw exception;
+            default -> CompletableFuture.failedFuture(assertion);
         };
         session.registerPermissionHandler(handler);
 
@@ -135,8 +144,9 @@ class HandlerFailureReplyTest {
         ObjectNode reply = permissionReplies.poll(5, TimeUnit.SECONDS);
         assertNotNull(reply, "No reply for " + failure);
         assertEquals("request-" + failure, reply.path("requestId").asText());
-        assertEquals(PermissionRequestResultKind.USER_NOT_AVAILABLE.getValue(),
-                reply.path("result").path("kind").asText());
+        ExpectedExceptionLogs.verify("throws-exception".equals(failure) ? exception : assertion,
+                () -> assertEquals(PermissionRequestResultKind.USER_NOT_AVAILABLE.getValue(),
+                        reply.path("result").path("kind").asText()));
     }
 
     @Test
@@ -153,8 +163,9 @@ class HandlerFailureReplyTest {
 
     @Test
     void permissionHandlerFatalErrorIsRethrownWithoutADenial() {
+        var rejection = new RejectedExecutionException("Controlled executor rejection");
         session.setExecutor(task -> {
-            throw new RejectedExecutionException("Controlled executor rejection");
+            throw rejection;
         });
         var fatal = new NoClassDefFoundError("boom");
         session.registerPermissionHandler((request, invocation) -> {
@@ -164,13 +175,16 @@ class HandlerFailureReplyTest {
         assertSame(fatal,
                 assertThrows(NoClassDefFoundError.class, () -> session.dispatchEvent(permissionRequested("fatal"))));
 
-        assertNull(permissionReplies.poll(), "A fatal handler error must not send a permission reply");
+        ExpectedExceptionLogs.verify(rejection,
+                () -> assertNull(permissionReplies.poll(), "A fatal handler error must not send a permission reply"));
     }
 
     @Test
     void failedToolHandlerRepliesWithItsOwnMessage() throws Exception {
+        var thrown = new IllegalStateException("boom");
+        var empty = new IllegalStateException("");
         ToolHandler throwing = invocation -> {
-            throw new IllegalStateException("boom");
+            throw thrown;
         };
         ToolHandler failed = invocation -> CompletableFuture.failedFuture(new IllegalStateException("boom"));
         ToolHandler async = invocation -> CompletableFuture.supplyAsync(() -> {
@@ -180,7 +194,7 @@ class HandlerFailureReplyTest {
             throw new IllegalStateException();
         });
         ToolHandler throwingEmptyMessage = invocation -> {
-            throw new IllegalStateException("");
+            throw empty;
         };
         ToolHandler failedEmptyMessage = invocation -> CompletableFuture.failedFuture(new IllegalStateException(""));
         ToolHandler asyncEmptyMessage = invocation -> CompletableFuture.supplyAsync(() -> {
@@ -190,13 +204,25 @@ class HandlerFailureReplyTest {
                 tool("async-no-message", asyncWithoutMessage), tool("throws-empty-message", throwingEmptyMessage),
                 tool("failed-empty-message", failedEmptyMessage), tool("async-empty-message", asyncEmptyMessage)));
 
-        assertEquals("boom", toolError("throws"));
+        ExpectedExceptionLogs.verify(thrown, () -> assertEquals("boom", toolError("throws")));
         assertEquals("boom", toolError("failed"));
         assertEquals("boom", toolError("async"));
         assertEquals("java.lang.IllegalStateException", toolError("async-no-message"));
         assertEquals("java.lang.IllegalStateException: ", toolError("failed-empty-message"));
         assertEquals("java.lang.IllegalStateException: ", toolError("async-empty-message"));
-        assertEquals("java.lang.IllegalStateException: ", toolError("throws-empty-message"));
+        ExpectedExceptionLogs.verify(empty,
+                () -> assertEquals("java.lang.IllegalStateException: ", toolError("throws-empty-message")));
+    }
+
+    @Test
+    void toolHandlerThatThrowsAnErrorIsAnswered() throws Exception {
+        var thrown = new AssertionError("boom");
+        ToolHandler throwing = invocation -> {
+            throw thrown;
+        };
+        session.registerTools(List.of(tool("throws-error", throwing)));
+
+        ExpectedExceptionLogs.verify(thrown, () -> assertEquals("boom", toolError("throws-error")));
     }
 
     @Test
@@ -234,13 +260,14 @@ class HandlerFailureReplyTest {
 
     @Test
     void toolResultThatFailsToSendIsReportedAndAnsweredWithTheError() throws Exception {
+        var rejected = new JsonRpcException(-32603, "tool result rejected");
         var rpc = mock(JsonRpcClient.class);
         var replies = new LinkedBlockingQueue<ObjectNode>();
         var sends = new AtomicInteger();
         when(rpc.invoke(eq("session.tools.handlePendingToolCall"), any(), any())).thenAnswer(invocation -> {
             replies.add(invocation.getArgument(1));
             return sends.getAndIncrement() == 0
-                    ? CompletableFuture.failedFuture(new JsonRpcException(-32603, "tool result rejected"))
+                    ? CompletableFuture.failedFuture(rejected)
                     : CompletableFuture.completedFuture(null);
         });
         session = new CopilotSession(SESSION_ID, rpc);
@@ -289,6 +316,7 @@ class HandlerFailureReplyTest {
             assertEquals(Level.SEVERE, failure.getLevel());
             assertEquals("External tool result delivery failed. sessionId=" + SESSION_ID
                     + ", requestId=request-delivers, tool=delivers", failure.getMessage());
+            ExpectedExceptionLogs.verify(rejected, () -> assertSame(rejected, failure.getThrown()));
         } finally {
             logger.removeHandler(handler);
         }
@@ -296,6 +324,7 @@ class HandlerFailureReplyTest {
 
     @Test
     void failedToolResultSendCompletesWithoutWaitingForTheSessionMonitor() throws Exception {
+        var rejected = new JsonRpcException(-32603, "tool result rejected");
         var rpc = mock(JsonRpcClient.class);
         var replies = new LinkedBlockingQueue<ObjectNode>();
         var delivery = new CompletableFuture<Object>();
@@ -339,8 +368,7 @@ class HandlerFailureReplyTest {
         holder.start();
         try {
             assertTrue(monitorHeld.await(5, TimeUnit.SECONDS));
-            var completer = CompletableFuture.runAsync(
-                    () -> delivery.completeExceptionally(new JsonRpcException(-32603, "tool result rejected")));
+            var completer = CompletableFuture.runAsync(() -> delivery.completeExceptionally(rejected));
             completer.get(5, TimeUnit.SECONDS);
         } finally {
             releaseMonitor.countDown();
@@ -349,35 +377,39 @@ class HandlerFailureReplyTest {
 
         ObjectNode answer = replies.poll(5, TimeUnit.SECONDS);
         assertNotNull(answer, "The call was not answered after its result failed to send");
-        assertEquals("tool result rejected", answer.path("error").asText(null));
+        ExpectedExceptionLogs.verify(rejected,
+                () -> assertEquals("tool result rejected", answer.path("error").asText(null)));
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void rejectedHandlerErrorIsAnsweredWithDeliveryError(boolean throwsSynchronously) throws Exception {
+        var rejected = new JsonRpcException(-32603, "tool error rejected");
+        var handlerFailure = new IllegalStateException("handler failed");
         var rpc = mock(JsonRpcClient.class);
         var replies = new LinkedBlockingQueue<ObjectNode>();
         var sends = new AtomicInteger();
         when(rpc.invoke(eq("session.tools.handlePendingToolCall"), any(), any())).thenAnswer(invocation -> {
             replies.add(invocation.getArgument(1));
             return sends.getAndIncrement() == 0
-                    ? CompletableFuture.failedFuture(new JsonRpcException(-32603, "tool error rejected"))
+                    ? CompletableFuture.failedFuture(rejected)
                     : CompletableFuture.completedFuture(null);
         });
         session = new CopilotSession(SESSION_ID, rpc);
         session.registerTools(List.of(tool("fails", invocation -> {
             if (throwsSynchronously) {
-                throw new IllegalStateException("handler failed");
+                throw handlerFailure;
             }
-            return CompletableFuture.failedFuture(new IllegalStateException("handler failed"));
+            return CompletableFuture.failedFuture(handlerFailure);
         })));
 
         var event = new ExternalToolRequestedEvent();
         event.setData(ExternalToolRequestedEvent.ExternalToolRequestedEventData.builder().requestId("request-fails")
                 .sessionId(SESSION_ID).toolCallId("tool-call-fails").toolName("fails").arguments(Map.of()).build());
         dispatch(event);
-        assertEquals("handler failed", replyError(replies, "fails"));
-        assertEquals("tool error rejected", replyError(replies, "fails"));
+        ExpectedExceptionLogs.verify(handlerFailure,
+                () -> assertEquals("handler failed", replyError(replies, "fails")));
+        ExpectedExceptionLogs.verify(rejected, () -> assertEquals("tool error rejected", replyError(replies, "fails")));
     }
 
     private String commandError(String name) throws Exception {

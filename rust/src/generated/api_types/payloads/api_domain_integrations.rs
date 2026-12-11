@@ -17,10 +17,10 @@ pub use session_events::{
     McpServerMetadata, McpServerSource, McpServerStatus, McpSkillOrigin, ModelChangeSource,
     ModelProviderKind, ModelProviderRef, OmittedBinaryOmittedReason, PermissionDecisionSource,
     PermissionMode, PermissionPromptRequest, PermissionRule, PermissionSandboxPathGrant,
-    PolicyHelperCapabilities, PolicyHelperFailure, ProviderQuotaState, ReasoningSummary,
-    RemediationAction, SensitivityLabel, SessionLimitsConfig, SessionMode, ShutdownType,
-    SkillSource, TaskBlocker, TaskCompletionOutcome, UsageGetMetricsResult,
-    UserInputImageAttachment, UserToolSessionApproval, Verbosity,
+    PolicyHelperCapabilities, PolicyHelperDiagnostic, PolicyHelperFailure, ProviderQuotaState,
+    ReasoningSummary, RemediationAction, SensitivityLabel, ServiceTierOptions, SessionLimitsConfig,
+    SessionMode, ShutdownType, SkillSource, TaskBlocker, TaskCompletionOutcome,
+    UsageGetMetricsResult, UserInputImageAttachment, UserToolSessionApproval, Verbosity,
 };
 
 use super::api_domain_shared::*;
@@ -779,10 +779,12 @@ pub(crate) struct ExtensionsHostState {
     pub config_dir: Option<String>,
     /// Extension configuration, session negotiation, or initial extension startup remains active.
     pub initial_startup_pending: bool,
+    /// Retained extension outcome when the original application supplies readiness.
+    pub reconciliation: Option<ExtensionsHostReconciliation>,
     /// An SDK create or resume explicitly disabled extensions for this session.
     pub user_opted_out: bool,
 }
-crate::record_serde::wire_record!(ExtensionsHostState { config_dir: "configDir" if is_none, initial_startup_pending: "initialStartupPending", user_opted_out: "userOptedOut" });
+crate::record_serde::wire_record!(ExtensionsHostState { config_dir: "configDir" if is_none, initial_startup_pending: "initialStartupPending", reconciliation: "reconciliation" if is_none, user_opted_out: "userOptedOut" });
 
 /// Session-owned extension source overrides. These do not enable extensions or activate plugins.
 ///
@@ -2071,6 +2073,8 @@ pub(crate) struct McpConfigMergeSourcesResult {
     pub odr_msix_disabled_server_names: Vec<String>,
     /// Server names discovered through the on-device registry.
     pub odr_server_names: Vec<String>,
+    /// Plugin MCP config files or server entries omitted as invalid, as the loader's messages; absent when none.
+    pub plugin_config_errors: Option<Vec<String>>,
     /// Invalid user entries omitted while valid siblings remained.
     #[doc(hidden)]
     pub(crate) user_config_errors: Vec<McpConfigSourceDiagnostic>,
@@ -2078,13 +2082,7 @@ pub(crate) struct McpConfigMergeSourcesResult {
     #[doc(hidden)]
     pub(crate) workspace_errors: Vec<McpConfigSourceDiagnostic>,
 }
-crate::record_serde::wire_record!(McpConfigMergeSourcesResult {
-    config: "config",
-    odr_msix_disabled_server_names: "odrMsixDisabledServerNames",
-    odr_server_names: "odrServerNames",
-    user_config_errors: "userConfigErrors",
-    workspace_errors: "workspaceErrors"
-});
+crate::record_serde::wire_record!(McpConfigMergeSourcesResult { config: "config", odr_msix_disabled_server_names: "odrMsixDisabledServerNames", odr_server_names: "odrServerNames", plugin_config_errors: "pluginConfigErrors" if is_none, user_config_errors: "userConfigErrors", workspace_errors: "workspaceErrors" });
 
 /// Persisted MCP document or fresh raw membership selection. Does not change the existing normalized list response.
 ///
@@ -2183,6 +2181,31 @@ impl McpConfigRemoveOptions {
         self
     }
 }
+
+/// The session's host-provided MCP configuration and its reload revision.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct McpConfigState {
+    /// Whether a host-driven MCP load has completed for this session.
+    pub ensured: bool,
+    /// The built-in GitHub MCP tool configuration, when one is set.
+    pub github_mcp_tool_config: Option<serde_json::Value>,
+    /// Whether the user widened the built-in GitHub MCP tool surface.
+    pub github_mcp_user_override: bool,
+    /// The host-provided MCP server map, when one is set.
+    pub mcp_servers: Option<serde_json::Value>,
+    /// Whether this session owns its MCP host rather than borrowing a parent host.
+    pub owns_host: bool,
+    /// Opaque reload revision. With `awaitReload`, the revision of the admitted configuration. Without it, a readiness token that also changes while managed MCP policy input is pending.
+    pub reload_revision: String,
+}
+crate::record_serde::wire_record!(McpConfigState { ensured: "ensured", github_mcp_tool_config: "githubMcpToolConfig" if is_none, github_mcp_user_override: "githubMcpUserOverride", mcp_servers: "mcpServers" if is_none, owns_host: "ownsHost", reload_revision: "reloadRevision" });
 
 /// MCP server name and replacement configuration to write to user configuration.
 ///
@@ -2685,6 +2708,21 @@ pub struct McpExternalClientSnapshot {
     pub tools: Vec<serde_json::Value>,
 }
 crate::record_serde::wire_record!(McpExternalClientSnapshot { config: "config" if is_none, instructions: "instructions" if is_none, server_capabilities: "serverCapabilities" if is_none, server_name: "serverName", server_version: "serverVersion", tools: "tools" });
+
+/// Selects whether the MCP configuration state read waits for an in-flight reload.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+#[derive(Debug, Clone, Default)]
+pub(crate) struct McpGetConfigStateRequest {
+    /// Wait until no reload holds the session's MCP reload lock, then read the admitted configuration and its reload revision. When omitted or false, read the current state without waiting.
+    pub await_reload: Option<bool>,
+}
+crate::record_serde::wire_record!(McpGetConfigStateRequest { await_reload: "awaitReload" if is_none });
 
 /// One invocation's GitHub MCP tool overrides.
 ///
@@ -3560,6 +3598,8 @@ pub(crate) struct McpOauthAuthenticateRequest {
     pub client_id_metadata_url: Option<String>,
     /// Display name for new dynamic client registrations.
     pub client_name: Option<String>,
+    /// Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope.
+    pub configured_scope: Option<String>,
     /// Delay before the runtime offers device authorization.
     pub device_code_offer_timeout_ms: Option<i64>,
     /// Override the device authorization poll interval in milliseconds.
@@ -3599,7 +3639,7 @@ pub(crate) struct McpOauthAuthenticateRequest {
     /// Challenge captured by the host, including an empty challenge.
     pub www_authenticate_params: Option<McpOauthWWWAuthenticateParams>,
 }
-crate::record_serde::wire_record!(McpOauthAuthenticateRequest { authorization_timeout_ms: "authorizationTimeoutMs" if is_none, browserless: "browserless" if is_none, callback_success_message: "callbackSuccessMessage" if is_none, client_id_metadata_url: "clientIdMetadataUrl" if is_none, client_name: "clientName" if is_none, device_code_offer_timeout_ms: "deviceCodeOfferTimeoutMs" if is_none, device_code_poll_interval_ms: "deviceCodePollIntervalMs" if is_none, flow_id: "flowId", force_device_code: "forceDeviceCode" if is_none, force_reauth: "forceReauth" if is_none, include_existing_token_scopes: "includeExistingTokenScopes" if is_none, preserve_pending_flow_replacement_flags: "preservePendingFlowReplacementFlags" if is_none, redirect_port: "redirectPort" if is_none, resource_metadata: "resourceMetadata" if is_none, sandbox_proxy: "sandboxProxy" if is_none, server_name: "serverName" if is_none, server_url: "serverUrl", sessionless: "sessionless" if is_none, skip_browser_open: "skipBrowserOpen" if is_none, skip_cached_access_token: "skipCachedAccessToken" if is_none, static_client_config: "staticClientConfig" if is_none, store: "store" if is_none, www_authenticate_params: "wwwAuthenticateParams" if is_none });
+crate::record_serde::wire_record!(McpOauthAuthenticateRequest { authorization_timeout_ms: "authorizationTimeoutMs" if is_none, browserless: "browserless" if is_none, callback_success_message: "callbackSuccessMessage" if is_none, client_id_metadata_url: "clientIdMetadataUrl" if is_none, client_name: "clientName" if is_none, configured_scope: "configuredScope" if is_none, device_code_offer_timeout_ms: "deviceCodeOfferTimeoutMs" if is_none, device_code_poll_interval_ms: "deviceCodePollIntervalMs" if is_none, flow_id: "flowId", force_device_code: "forceDeviceCode" if is_none, force_reauth: "forceReauth" if is_none, include_existing_token_scopes: "includeExistingTokenScopes" if is_none, preserve_pending_flow_replacement_flags: "preservePendingFlowReplacementFlags" if is_none, redirect_port: "redirectPort" if is_none, resource_metadata: "resourceMetadata" if is_none, sandbox_proxy: "sandboxProxy" if is_none, server_name: "serverName" if is_none, server_url: "serverUrl", sessionless: "sessionless" if is_none, skip_browser_open: "skipBrowserOpen" if is_none, skip_cached_access_token: "skipCachedAccessToken" if is_none, static_client_config: "staticClientConfig" if is_none, store: "store" if is_none, www_authenticate_params: "wwwAuthenticateParams" if is_none });
 
 /// Token projection for the existing host-delegated provider.
 ///
@@ -5156,7 +5196,7 @@ pub struct McpServerConfigHttp {
     pub oauth_grant_type: Option<McpServerConfigHttpOauthGrantType>,
     /// Whether the configured OAuth client is public and does not require a client secret.
     pub oauth_public_client: Option<bool>,
-    /// Non-empty array of valid RFC 6749 scope-token strings to request for the statically configured OAuth client when the server challenge omits scope or provides an empty scope. Requires a non-empty oauthClientId. These scopes take precedence over protected-resource metadata.
+    /// Non-empty array of valid RFC 6749 scope-token strings to request for this remote MCP OAuth server when the server challenge omits scope or provides an empty scope. Works with both statically configured and dynamically registered OAuth clients, and takes precedence over protected-resource metadata.
     pub oauth_scopes: Option<Vec<String>>,
     /// Set to `true` to use defaults, or provide an object with additional auth or OIDC settings.
     pub oidc: Option<serde_json::Value>,
@@ -8743,6 +8783,16 @@ pub type McpPlanSecretReference = String;
 ///
 /// </div>
 pub type McpSecretsSaveResult = McpSecretSaveResult;
+
+/// Number of extension hosts signaled across the process.
+///
+/// <div class="warning">
+///
+/// **Experimental.** This type is part of an experimental wire-protocol surface
+/// and may change or be removed in future SDK or CLI releases.
+///
+/// </div>
+pub(crate) type ExtensionsBeginProcessShutdownResult = i64;
 
 /// Canonical digest algorithm for a validated MCP card
 ///

@@ -10,7 +10,8 @@ import com.microsoft.copilot.rpc.SessionPermissionOptions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.microsoft.copilot.ExpectedExceptionLogs.assertThrows;
+import static com.microsoft.copilot.ExpectedExceptionLogs.verify;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -59,6 +60,7 @@ import com.microsoft.copilot.rpc.NetworkConfig;
 import com.microsoft.copilot.rpc.PermissionHandler;
 import com.microsoft.copilot.rpc.CreateSessionOptions;
 
+@CaptureExpectedExceptions
 class NetworkTest {
 
     private static final int TIMEOUT_SECONDS = 15;
@@ -182,7 +184,11 @@ class NetworkTest {
                 try {
                     actual.add(response.get(TIMEOUT_SECONDS, TimeUnit.SECONDS).toString());
                 } catch (ExecutionException error) {
-                    actual.add(assertInstanceOf(JsonRpcException.class, unwrap(error)).getCode());
+                    verify(error, () -> {
+                        assertEquals(METHOD_NOT_FOUND,
+                                assertInstanceOf(JsonRpcException.class, unwrap(error)).getCode());
+                        actual.add(assertInstanceOf(JsonRpcException.class, unwrap(error)).getCode());
+                    });
                 }
             }
 
@@ -368,10 +374,13 @@ class NetworkTest {
     @EnumSource(Callback.class)
     void answersMissingValuesAndPropagatesCallbackFailures(Callback callback) throws Exception {
         var outcome = new AtomicReference<>("unavailable");
+        var failed = new IllegalStateException("lookup failed");
+        var thrown = new IllegalStateException("lookup threw");
+        var nativeFailure = new UnsatisfiedLinkError("native lookup unavailable");
         var config = callback.configure(new NetworkConfig(), value -> switch (outcome.get()) {
-            case "failed" -> CompletableFuture.failedFuture(new IllegalStateException("lookup failed"));
-            case "thrown" -> throw new IllegalStateException("lookup threw");
-            case "error" -> throw new UnsatisfiedLinkError("native lookup unavailable");
+            case "failed" -> CompletableFuture.failedFuture(failed);
+            case "thrown" -> throw thrown;
+            case "error" -> throw nativeFailure;
             case "null future" -> null;
             default -> CompletableFuture.completedFuture(null);
         });
@@ -384,6 +393,18 @@ class NetworkTest {
                 outcome.set(failure);
                 var error = assertRpcError(server.request(callback, callback.sample));
                 errors.add(List.of(error.getCode(), error.getMessage()));
+                Throwable injected = switch (failure) {
+                    case "failed" -> failed;
+                    case "thrown" -> thrown;
+                    case "error" -> nativeFailure;
+                    default -> null;
+                };
+                if (injected != null) {
+                    verify(injected, () -> {
+                        assertEquals(-32603, error.getCode());
+                        assertEquals(injected.getMessage(), error.getMessage());
+                    });
+                }
             }
 
             assertEquals(
@@ -400,9 +421,10 @@ class NetworkTest {
     void executorRejectionFailsLookupWithoutRunningOnReader(Callback callback) throws Exception {
         var reject = new AtomicBoolean();
         var calls = new AtomicInteger();
+        var rejected = new RejectedExecutionException("saturated");
         Executor executor = task -> {
             if (reject.get()) {
-                throw new RejectedExecutionException("saturated");
+                throw rejected;
             }
             ForkJoinPool.commonPool().execute(task);
         };
@@ -420,10 +442,11 @@ class NetworkTest {
             reject.set(false);
             var answer = server.request(callback, callback.sample).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
-            assertEquals(
-                    List.of(-32603, callback.label + " callback could not be scheduled: saturated", 0,
-                            "{\"" + callback.resultField + "\":\"answer\"}"),
-                    List.of(error.getCode(), error.getMessage(), callsAfterRejection, answer.toString()));
+            verify(rejected,
+                    () -> assertEquals(
+                            List.of(-32603, callback.label + " callback could not be scheduled: saturated", 0,
+                                    "{\"" + callback.resultField + "\":\"answer\"}"),
+                            List.of(error.getCode(), error.getMessage(), callsAfterRejection, answer.toString())));
         }
     }
 
@@ -768,6 +791,8 @@ class NetworkTest {
                             sessionCreated.complete(null);
                             respond(rpc, id, Map.of("sessionId", params.get("sessionId").asText()));
                         });
+                        rpc.registerMethodHandler("session.detach",
+                                (id, params) -> respond(rpc, id, Map.of("success", true)));
                     });
                     connections.add(connection);
                     ready.complete(connection);

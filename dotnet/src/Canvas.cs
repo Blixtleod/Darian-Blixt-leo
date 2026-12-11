@@ -146,8 +146,13 @@ internal static class CanvasErrorHelpers
 /// <c>SessionOptionsBase.CanvasHandler</c>. The handler receives every
 /// inbound <c>canvas.open</c> / <c>canvas.close</c> / <c>canvas.action.invoke</c>
 /// JSON-RPC request the runtime issues for this session and decides — typically
-/// by inspecting <see cref="CanvasProviderOpenRequest.CanvasId"/> — which
+/// by inspecting <see cref="CanvasOpenContext.CanvasId"/> — which
 /// application-side canvas should handle the call.
+/// <para>
+/// Prefer <see cref="CanvasOpenContext.Session"/> over capturing an outer
+/// session variable, because rehydration can invoke <see cref="OnOpenAsync"/>
+/// before <see cref="CopilotClient.ResumeSessionAsync"/> returns.
+/// </para>
 /// <para>
 /// The SDK does not maintain a per-canvas registry; multiplexing across
 /// declared canvases is the implementor's responsibility.
@@ -162,10 +167,10 @@ internal static class CanvasErrorHelpers
 public interface ICanvasHandler
 {
     /// <summary>Open a new canvas instance.</summary>
-    Task<CanvasProviderOpenResult> OnOpenAsync(CanvasProviderOpenRequest context, CancellationToken cancellationToken = default);
+    Task<CanvasProviderOpenResult> OnOpenAsync(CanvasOpenContext context, CancellationToken cancellationToken = default);
 
     /// <summary>Canvas was closed by the user or agent. Default: no-op.</summary>
-    Task OnCloseAsync(CanvasProviderCloseRequest context, CancellationToken cancellationToken = default);
+    Task OnCloseAsync(CanvasCloseContext context, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Handle a non-lifecycle action declared by the canvas.
@@ -177,21 +182,152 @@ public interface ICanvasHandler
     /// <see cref="ToolResultObject"/> with <see cref="ToolResultObject.BinaryResultsForLlm"/>;
     /// any other value is rendered to the model as JSON text.
     /// </remarks>
-    Task<object?> OnActionAsync(CanvasProviderInvokeActionRequest context, CancellationToken cancellationToken = default);
+    Task<object?> OnActionAsync(CanvasActionContext context, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Context passed to <see cref="ICanvasHandler.OnOpenAsync"/>.
+/// </summary>
+/// <remarks>
+/// Exposes <see cref="Session"/> as the guaranteed live session handle during
+/// rehydration and live calls, and hoists <see cref="WorkingDirectory"/> to
+/// the top level.
+/// </remarks>
+[Experimental(Diagnostics.Experimental)]
+public sealed class CanvasOpenContext
+{
+    private readonly CanvasProviderOpenRequest _request;
+
+    /// <summary>Initializes a new <see cref="CanvasOpenContext"/>.</summary>
+    public CanvasOpenContext(CanvasProviderOpenRequest request, CopilotSession session)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(session);
+        _request = request;
+        Session = session;
+    }
+
+    /// <summary>Provider-local canvas identifier.</summary>
+    public string CanvasId => _request.CanvasId;
+
+    /// <summary>Owning provider identifier.</summary>
+    public string ExtensionId => _request.ExtensionId;
+
+    /// <summary>Host context supplied by the runtime.</summary>
+    public CanvasHostContext? Host => _request.Host;
+
+    /// <summary>Canvas open input.</summary>
+    public JsonElement? Input => _request.Input;
+
+    /// <summary>Stable caller-supplied canvas instance identifier.</summary>
+    public string InstanceId => _request.InstanceId;
+
+    /// <summary>Target session identifier.</summary>
+    public string SessionId => _request.SessionId;
+
+    /// <summary>Session working directory supplied by the runtime.</summary>
+    public string? WorkingDirectory => _request.Session?.WorkingDirectory;
+
+    /// <summary>Guaranteed live session handle for this canvas callback.</summary>
+    public CopilotSession Session { get; }
+}
+
+/// <summary>
+/// Context passed to <see cref="ICanvasHandler.OnCloseAsync"/>.
+/// </summary>
+[Experimental(Diagnostics.Experimental)]
+public sealed class CanvasCloseContext
+{
+    private readonly CanvasProviderCloseRequest _request;
+
+    /// <summary>Initializes a new <see cref="CanvasCloseContext"/>.</summary>
+    public CanvasCloseContext(CanvasProviderCloseRequest request, CopilotSession session)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(session);
+        _request = request;
+        Session = session;
+    }
+
+    /// <summary>Provider-local canvas identifier.</summary>
+    public string CanvasId => _request.CanvasId;
+
+    /// <summary>Owning provider identifier.</summary>
+    public string ExtensionId => _request.ExtensionId;
+
+    /// <summary>Host context supplied by the runtime.</summary>
+    public CanvasHostContext? Host => _request.Host;
+
+    /// <summary>Canvas instance identifier.</summary>
+    public string InstanceId => _request.InstanceId;
+
+    /// <summary>Target session identifier.</summary>
+    public string SessionId => _request.SessionId;
+
+    /// <summary>Session working directory supplied by the runtime.</summary>
+    public string? WorkingDirectory => _request.Session?.WorkingDirectory;
+
+    /// <summary>Guaranteed live session handle for this canvas callback.</summary>
+    public CopilotSession Session { get; }
+}
+
+/// <summary>
+/// Context passed to <see cref="ICanvasHandler.OnActionAsync"/>.
+/// </summary>
+[Experimental(Diagnostics.Experimental)]
+public sealed class CanvasActionContext
+{
+    private readonly CanvasProviderInvokeActionRequest _request;
+
+    /// <summary>Initializes a new <see cref="CanvasActionContext"/>.</summary>
+    public CanvasActionContext(CanvasProviderInvokeActionRequest request, CopilotSession session)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(session);
+        _request = request;
+        Session = session;
+    }
+
+    /// <summary>Action name to invoke.</summary>
+    public string ActionName => _request.ActionName;
+
+    /// <summary>Provider-local canvas identifier.</summary>
+    public string CanvasId => _request.CanvasId;
+
+    /// <summary>Owning provider identifier.</summary>
+    public string ExtensionId => _request.ExtensionId;
+
+    /// <summary>Host context supplied by the runtime.</summary>
+    public CanvasHostContext? Host => _request.Host;
+
+    /// <summary>Action input.</summary>
+    public JsonElement? Input => _request.Input;
+
+    /// <summary>Canvas instance identifier.</summary>
+    public string InstanceId => _request.InstanceId;
+
+    /// <summary>Target session identifier.</summary>
+    public string SessionId => _request.SessionId;
+
+    /// <summary>Session working directory supplied by the runtime.</summary>
+    public string? WorkingDirectory => _request.Session?.WorkingDirectory;
+
+    /// <summary>Guaranteed live session handle for this canvas callback.</summary>
+    public CopilotSession Session { get; }
 }
 
 /// <summary>
 /// Convenience base class for <see cref="ICanvasHandler"/> that supplies
-/// default no-op / no-handler implementations of the optional callbacks.
+/// default no-op / no-handler implementations of optional callbacks.
 /// </summary>
 [Experimental(Diagnostics.Experimental)]
 public abstract class CanvasHandlerBase : ICanvasHandler
 {
     /// <inheritdoc />
-    public abstract Task<CanvasProviderOpenResult> OnOpenAsync(CanvasProviderOpenRequest context, CancellationToken cancellationToken = default);
+    public abstract Task<CanvasProviderOpenResult> OnOpenAsync(CanvasOpenContext context, CancellationToken cancellationToken = default);
 
     /// <inheritdoc />
-    public virtual Task OnCloseAsync(CanvasProviderCloseRequest context, CancellationToken cancellationToken = default)
+    public virtual Task OnCloseAsync(CanvasCloseContext context, CancellationToken cancellationToken = default)
 #if NET
         => Task.CompletedTask;
 #else
@@ -199,6 +335,6 @@ public abstract class CanvasHandlerBase : ICanvasHandler
 #endif
 
     /// <inheritdoc />
-    public virtual Task<object?> OnActionAsync(CanvasProviderInvokeActionRequest context, CancellationToken cancellationToken = default)
+    public virtual Task<object?> OnActionAsync(CanvasActionContext context, CancellationToken cancellationToken = default)
         => Task.FromException<object?>(CanvasException.NoHandler());
 }

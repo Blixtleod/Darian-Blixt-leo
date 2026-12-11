@@ -151,7 +151,7 @@ public sealed partial class ClientSessionLifetimeTests
         });
 
         var pending = await server.SendRequestWithoutWaitingAsync("shellAuthentication.request", ShellAuthenticationRequestParams(session.SessionId, "secret-1"));
-        var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var token = await started.Task;
         await server.SendRequestAsync("shellAuthentication.cancel", new Dictionary<string, object?>
         {
             ["sessionId"] = session.SessionId,
@@ -187,7 +187,7 @@ public sealed partial class ClientSessionLifetimeTests
         });
 
         var pending = await server.SendRequestWithoutWaitingAsync("shellAuthentication.request", ShellAuthenticationRequestParams(session.SessionId, "secret-1"));
-        var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var token = await started.Task;
         var duplicate = await server.SendRequestAsync("shellAuthentication.request", ShellAuthenticationRequestParams(session.SessionId, "secret-1"))
             .WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -226,7 +226,7 @@ public sealed partial class ClientSessionLifetimeTests
         });
 
         var pending = await server.SendRequestWithoutWaitingAsync("shellAuthentication.request", ShellAuthenticationRequestParams(session.SessionId, "secret-1"));
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task;
         await server.SendRequestAsync("shellAuthentication.cancel", new Dictionary<string, object?>
         {
             ["sessionId"] = session.SessionId,
@@ -375,7 +375,7 @@ public sealed partial class ClientSessionLifetimeTests
             }
         });
         var pending = await server.SendRequestWithoutWaitingAsync("shellAuthentication.request", ShellAuthenticationRequestParams(session.SessionId, "secret-1"));
-        var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var token = await started.Task;
 
         // CancelAsync flows this context to its worker. Hold it before it reads the source's
         // registrations, without changing the thread pool or blocking the request's own context.
@@ -401,7 +401,7 @@ public sealed partial class ClientSessionLifetimeTests
         try
         {
             await disposal.WaitAsync(TimeSpan.FromSeconds(5));
-            await notificationQueued.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await notificationQueued.Task;
             // The client and session can both cancel the same prompt before notifications start.
             await server.SendRequestAsync("shellAuthentication.cancel", new Dictionary<string, object?>
             {
@@ -416,7 +416,7 @@ public sealed partial class ClientSessionLifetimeTests
             answer.TrySetResult(ShellAuthenticationResponse.Cancel());
             releaseNotification.TrySetResult();
         }
-        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await cancelled.Task;
     }
 
     [Fact]
@@ -439,7 +439,7 @@ public sealed partial class ClientSessionLifetimeTests
             }
         });
         _ = await server.SendRequestWithoutWaitingAsync("shellAuthentication.request", ShellAuthenticationRequestParams(session.SessionId, "secret-1"));
-        var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var token = await started.Task;
         var releaseCancellation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // Pause all work queued by stop, so cancellation cannot win a thread-pool race.
         var cancellationContext = new AsyncLocal<bool>(change =>

@@ -70,15 +70,18 @@ const (
 	SessionEventTypeAssistantFusionPhaseFailed SessionEventType = "assistant.fusion_phase_failed"
 	// Experimental: SessionEventTypeAssistantFusionPhaseStarted identifies an experimental
 	// event that may change or be removed.
-	SessionEventTypeAssistantFusionPhaseStarted      SessionEventType = "assistant.fusion_phase_started"
-	SessionEventTypeAssistantIdle                    SessionEventType = "assistant.idle"
-	SessionEventTypeAssistantIntent                  SessionEventType = "assistant.intent"
-	SessionEventTypeAssistantMessage                 SessionEventType = "assistant.message"
-	SessionEventTypeAssistantMessageDelta            SessionEventType = "assistant.message_delta"
-	SessionEventTypeAssistantMessageStart            SessionEventType = "assistant.message_start"
-	SessionEventTypeAssistantReasoning               SessionEventType = "assistant.reasoning"
-	SessionEventTypeAssistantReasoningDelta          SessionEventType = "assistant.reasoning_delta"
-	SessionEventTypeAssistantServerToolProgress      SessionEventType = "assistant.server_tool_progress"
+	SessionEventTypeAssistantFusionPhaseStarted SessionEventType = "assistant.fusion_phase_started"
+	SessionEventTypeAssistantIdle               SessionEventType = "assistant.idle"
+	SessionEventTypeAssistantIntent             SessionEventType = "assistant.intent"
+	SessionEventTypeAssistantMessage            SessionEventType = "assistant.message"
+	SessionEventTypeAssistantMessageDelta       SessionEventType = "assistant.message_delta"
+	SessionEventTypeAssistantMessageStart       SessionEventType = "assistant.message_start"
+	SessionEventTypeAssistantReasoning          SessionEventType = "assistant.reasoning"
+	SessionEventTypeAssistantReasoningDelta     SessionEventType = "assistant.reasoning_delta"
+	SessionEventTypeAssistantServerToolProgress SessionEventType = "assistant.server_tool_progress"
+	// Experimental: SessionEventTypeAssistantServiceTierWait identifies an experimental event
+	// that may change or be removed.
+	SessionEventTypeAssistantServiceTierWait         SessionEventType = "assistant.service_tier_wait"
 	SessionEventTypeAssistantStreamingDelta          SessionEventType = "assistant.streaming_delta"
 	SessionEventTypeAssistantToolCallDelta           SessionEventType = "assistant.tool_call_delta"
 	SessionEventTypeAssistantTurnEnd                 SessionEventType = "assistant.turn_end"
@@ -123,7 +126,10 @@ const (
 	SessionEventTypeModelCallFinalResult             SessionEventType = "model.call_final_result"
 	SessionEventTypeModelCallFinished                SessionEventType = "model.call_finished"
 	SessionEventTypeModelCallStart                   SessionEventType = "model.call_start"
-	SessionEventTypePendingMessagesModified          SessionEventType = "pending_messages.modified"
+	// Experimental: SessionEventTypeNextActionPredictionChanged identifies an experimental
+	// event that may change or be removed.
+	SessionEventTypeNextActionPredictionChanged SessionEventType = "next_action_prediction.changed"
+	SessionEventTypePendingMessagesModified     SessionEventType = "pending_messages.modified"
 	// Experimental: SessionEventTypePermissionAssentDetected identifies an experimental event
 	// that may change or be removed.
 	SessionEventTypePermissionAssentDetected SessionEventType = "permission.assentDetected"
@@ -249,20 +255,23 @@ const (
 	// Experimental: SessionEventTypeSessionSensitivityLabelObservation identifies an
 	// experimental event that may change or be removed.
 	SessionEventTypeSessionSensitivityLabelObservation SessionEventType = "session.sensitivity_label_observation"
-	SessionEventTypeSessionSessionLimitsChanged        SessionEventType = "session.session_limits_changed"
-	SessionEventTypeSessionShutdown                    SessionEventType = "session.shutdown"
-	SessionEventTypeSessionSkillsLoaded                SessionEventType = "session.skills_loaded"
-	SessionEventTypeSessionSnapshotRewind              SessionEventType = "session.snapshot_rewind"
-	SessionEventTypeSessionStart                       SessionEventType = "session.start"
-	SessionEventTypeSessionTaskComplete                SessionEventType = "session.task_complete"
-	SessionEventTypeSessionTitleChanged                SessionEventType = "session.title_changed"
-	SessionEventTypeSessionTodosChanged                SessionEventType = "session.todos_changed"
-	SessionEventTypeSessionToolsUpdated                SessionEventType = "session.tools_updated"
-	SessionEventTypeSessionTruncation                  SessionEventType = "session.truncation"
-	SessionEventTypeSessionUsageCheckpoint             SessionEventType = "session.usage_checkpoint"
-	SessionEventTypeSessionUsageInfo                   SessionEventType = "session.usage_info"
-	SessionEventTypeSessionWarning                     SessionEventType = "session.warning"
-	SessionEventTypeSessionWorkspaceFileChanged        SessionEventType = "session.workspace_file_changed"
+	// Experimental: SessionEventTypeSessionServiceTierChanged identifies an experimental event
+	// that may change or be removed.
+	SessionEventTypeSessionServiceTierChanged   SessionEventType = "session.service_tier_changed"
+	SessionEventTypeSessionSessionLimitsChanged SessionEventType = "session.session_limits_changed"
+	SessionEventTypeSessionShutdown             SessionEventType = "session.shutdown"
+	SessionEventTypeSessionSkillsLoaded         SessionEventType = "session.skills_loaded"
+	SessionEventTypeSessionSnapshotRewind       SessionEventType = "session.snapshot_rewind"
+	SessionEventTypeSessionStart                SessionEventType = "session.start"
+	SessionEventTypeSessionTaskComplete         SessionEventType = "session.task_complete"
+	SessionEventTypeSessionTitleChanged         SessionEventType = "session.title_changed"
+	SessionEventTypeSessionTodosChanged         SessionEventType = "session.todos_changed"
+	SessionEventTypeSessionToolsUpdated         SessionEventType = "session.tools_updated"
+	SessionEventTypeSessionTruncation           SessionEventType = "session.truncation"
+	SessionEventTypeSessionUsageCheckpoint      SessionEventType = "session.usage_checkpoint"
+	SessionEventTypeSessionUsageInfo            SessionEventType = "session.usage_info"
+	SessionEventTypeSessionWarning              SessionEventType = "session.warning"
+	SessionEventTypeSessionWorkspaceFileChanged SessionEventType = "session.workspace_file_changed"
 	// Experimental: SessionEventTypeSkillContextDelivered identifies an experimental event that
 	// may change or be removed.
 	SessionEventTypeSkillContextDelivered SessionEventType = "skill.context_delivered"
@@ -551,6 +560,31 @@ type InstructionUpdateData struct {
 
 func (*InstructionUpdateData) sessionEventData()      {}
 func (*InstructionUpdateData) Type() SessionEventType { return SessionEventTypeInstructionUpdate }
+
+// An ephemeral wait before retrying a model request after a service-tier capacity refusal. This event is experimental and is not persisted.
+type AssistantServiceTierWaitData struct {
+	// One-based number of this capacity wait within the model request
+	Attempt int64 `json:"attempt"`
+	// Message ids of output from the refused attempt that clients should discard
+	DiscardedMessageIDs []string `json:"discardedMessageIds,omitzero"`
+	// Reasoning ids from the refused attempt that clients should discard
+	DiscardedReasoningIDs []string `json:"discardedReasoningIds,omitzero"`
+	// Model identifier used for the refused request
+	Model *string `json:"model,omitempty"`
+	// Seconds of the service-tier wait budget left after this wait
+	RemainingBudgetSeconds float64 `json:"remainingBudgetSeconds"`
+	// Seconds the runtime waits before retrying
+	RetryAfterSeconds float64 `json:"retryAfterSeconds"`
+	// Service tier the runtime will retry
+	ServiceTier string `json:"serviceTier"`
+	// Identifier of the turn whose model request is waiting
+	TurnID string `json:"turnId"`
+}
+
+func (*AssistantServiceTierWaitData) sessionEventData() {}
+func (*AssistantServiceTierWaitData) Type() SessionEventType {
+	return SessionEventTypeAssistantServiceTierWait
+}
 
 // Assistant reasoning content for timeline display with complete thinking text
 type AssistantReasoningData struct {
@@ -1014,6 +1048,22 @@ type SessionUsageInfoData struct {
 func (*SessionUsageInfoData) sessionEventData()      {}
 func (*SessionUsageInfoData) Type() SessionEventType { return SessionEventTypeSessionUsageInfo }
 
+// Current memory-only suggestions; keep the snapshot with the highest (epoch, revision).
+// Experimental: NextActionPredictionChangedData is part of an experimental API and may change or be removed.
+type NextActionPredictionChangedData struct {
+	// Session incarnation; changes when the runtime owner is replaced.
+	Epoch int64 `json:"epoch"`
+	// Monotonic revision within this incarnation.
+	Revision int64 `json:"revision"`
+	// At most one reply and one steer; empty when disabled or after a cold resume.
+	Suggestions []NextActionSuggestion `json:"suggestions"`
+}
+
+func (*NextActionPredictionChangedData) sessionEventData() {}
+func (*NextActionPredictionChangedData) Type() SessionEventType {
+	return SessionEventTypeNextActionPredictionChanged
+}
+
 // Custom agent selection details including name and available tools
 type SubagentSelectedData struct {
 	// Human-readable display name of the selected custom agent
@@ -1147,6 +1197,8 @@ type SessionManagedSettingsResolvedData struct {
 	PermissionsContext *ManagedPermissionsContext `json:"permissionsContext,omitempty"`
 	// Explicit Policy Helper structured-failure and recheck capabilities supported by this runtime.
 	PolicyHelperCapabilities *PolicyHelperCapabilities `json:"policyHelperCapabilities,omitempty"`
+	// User-facing warnings the Policy Helper reported with the helper-derived policy in this snapshot. Read only when policyHelperCapabilities.diagnostics is true. Diagnostics never change which managed settings apply.
+	PolicyHelperDiagnostics []PolicyHelperDiagnostic `json:"policyHelperDiagnostics,omitzero"`
 	// The latest unresolved Policy Helper failure for this exact policy context. It remains present across retained-policy refresh failures and clears only after fresh success or authoritative removal.
 	PolicyHelperFailure *PolicyHelperFailure `json:"policyHelperFailure,omitempty"`
 	// Whether the policy-helper managed-settings layer was present. The policy helper is the weakest channel: it fills keys no enterprise source set and can never replace one.
@@ -1754,10 +1806,16 @@ type ModelCallFailureData struct {
 	RequestBodyWireBytes *int64 `json:"requestBodyWireBytes,omitempty"`
 	// Content-free structural summary of the failing request. Contains only counts and shape flags (no prompt content), so it is safe for unrestricted telemetry. Populated only for client-error (4xx) failures.
 	RequestFingerprint *ModelCallFailureRequestFingerprint `json:"requestFingerprint,omitempty"`
+	// Whether the runtime received this transport failure's response identifiers directly from GitHub, without a caller-supplied request handler.
+	// Internal: ResponseIDsFromGitHub is part of the SDK's internal API surface and is not intended for external use.
+	ResponseIDsFromGitHub *bool `json:"responseIdsFromGitHub,omitempty"`
 	// Zero-based orchestrator retry index of the failed attempt
 	RetryAttempt *int64 `json:"retryAttempt,omitempty"`
 	// Per-request treatment/eligibility signal returned by the Copilot API in the `X-GitHub-Copilot-Request-TE` response header for the associated model call; `false` when the header was absent or unparseable.
 	Rte *bool `json:"rte,omitempty"`
+	// Runtime-generated outgoing first-party request identifier for transport-failure telemetry. Never a configured client value or a response-header value.
+	// Internal: RuntimeRequestID is part of the SDK's internal API surface and is not intended for external use.
+	RuntimeRequestID *string `json:"runtimeRequestId,omitempty"`
 	// Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation
 	ServiceRequestID *string `json:"serviceRequestId,omitempty"`
 	// Where the failed model call originated
@@ -1768,6 +1826,20 @@ type ModelCallFailureData struct {
 	StreamDoneReceived *bool `json:"streamDoneReceived,omitempty"`
 	// Transport used for the failed model call (http or websocket)
 	Transport *ModelCallFailureTransport `json:"transport,omitempty"`
+	// Whether the existing transport classifier identifies connection establishment as the failure stage. Absent for API failures and older runtimes.
+	TransportConnectStage *bool `json:"transportConnectStage,omitempty"`
+	// Content-free cause of this attempt's transport failure, such as timeout, dns, tls, connection_reset, or unknown. Absent for API failures and older runtimes. New cause labels can be added.
+	TransportErrorKind *string `json:"transportErrorKind,omitempty"`
+	// Operation that failed on this attempt: connect, send, read, or unknown. Not the user's turn phase or an earlier fallback's operation. Absent for API failures and older runtimes.
+	TransportErrorPhase *string `json:"transportErrorPhase,omitempty"`
+	// Typed transport failure class: configuration, connection, timeout, or incomplete_stream. Absent for API failures and older runtimes.
+	TransportFailureClass *string `json:"transportFailureClass,omitempty"`
+	// Allowlisted network error code recognized on this attempt. Absent when no code is recognized or for older runtimes.
+	TransportNetworkErrorCode *string `json:"transportNetworkErrorCode,omitempty"`
+	// Recovery action taken for this failed physical WebSocket attempt, such as stale_reconnect, lost_turn_retry, http_fallback, or returned. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. New disposition labels can be added.
+	WebsocketAttemptDisposition *string `json:"websocketAttemptDisposition,omitempty"`
+	// Whether this failed physical WebSocket attempt reused an existing connection. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.
+	WebsocketConnectionReused *bool `json:"websocketConnectionReused,omitempty"`
 	// Milliseconds spent on the WebSocket attempt before falling back to HTTP
 	WebsocketFallbackAfterMs *int64 `json:"websocketFallbackAfterMs,omitempty"`
 	// WebSocket close code received before the HTTP fallback
@@ -1782,6 +1854,10 @@ type ModelCallFailureData struct {
 	WebsocketFallbackStartedThisCall *bool `json:"websocketFallbackStartedThisCall,omitempty"`
 	// HTTP status of the WebSocket upgrade rejection or WebSocket API error that triggered the HTTP fallback
 	WebsocketFallbackStatusCode *int32 `json:"websocketFallbackStatusCode,omitempty"`
+	// Whether the provider sent a response.created frame before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.
+	WebsocketSawResponseCreated *bool `json:"websocketSawResponseCreated,omitempty"`
+	// Whether any response chunk had already been forwarded to the consumer before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.
+	WebsocketStreamedToConsumer *bool `json:"websocketStreamedToConsumer,omitempty"`
 }
 
 func (*ModelCallFailureData) sessionEventData()      {}
@@ -2495,6 +2571,9 @@ type SessionModelChangeData struct {
 	ReasoningInvalidated *bool `json:"reasoningInvalidated,omitempty"`
 	// Reasoning summary mode after the model change, if applicable
 	ReasoningSummary *ReasoningSummary `json:"reasoningSummary,omitempty"`
+	// Service tier preference after the model configuration change. Omitted when the session has no preference or in older session histories.
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions `json:"serviceTier,omitempty"`
 	// Origin of the effective model change, when known.
 	Source *ModelChangeSource `json:"source,omitempty"`
 	// Output verbosity level after the model change, if applicable
@@ -2517,6 +2596,8 @@ func (*SessionRemoteSteerableChangedData) Type() SessionEventType {
 
 // OAuth authentication request for an MCP server
 type MCPOauthRequiredData struct {
+	// Space-delimited OAuth scopes configured for the server, used when the server challenge omits scope
+	ConfiguredScope *string `json:"configuredScope,omitempty"`
 	// Raw HTTP response details from the OAuth auth challenge, as observed by the runtime. Header order and casing are transport-dependent, and duplicate header names may appear multiple times.
 	HTTPResponse *MCPOauthHTTPResponse `json:"httpResponse,omitempty"`
 	// Why the runtime is requesting host-provided OAuth credentials.
@@ -2797,6 +2878,8 @@ type SessionSkillsLoadedData struct {
 	Errors []string `json:"errors,omitzero"`
 	// Array of resolved skill metadata
 	Skills []SkillsLoadedSkill `json:"skills"`
+	// Prompt-budget truncation summary when active model-invocable skills exceeded `SKILL_CHAR_BUDGET`. Omitted when no skills were truncated.
+	Truncation *SkillsTruncation `json:"truncation,omitempty"`
 	// Warnings from the published skill catalog. Older hosts can omit this snapshot.
 	Warnings []string `json:"warnings,omitzero"`
 }
@@ -3245,9 +3328,9 @@ type SessionErrorData struct {
 	DlpBlock *DlpBlockKind `json:"dlpBlock,omitempty"`
 	// Only set on `errorType: "rate_limit"`. When `true`, the runtime will follow this error with an `auto_mode_switch.requested` event (or silently switch if `continueOnAutoMode` is enabled). UI clients can use this flag to suppress duplicate rendering of the rate-limit error when they show their own auto-mode-switch prompt.
 	EligibleForAutoSwitch *bool `json:"eligibleForAutoSwitch,omitempty"`
-	// Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.
+	// Optional fine-grained runtime or Copilot API classification; an extensible string, not a closed enum. May be absent; clients must tolerate unknown values. Runtime-local codes include `ai_credit_soft_cap_exhausted` (`errorType: "session_limits"`) and `no_account` (`errorType: "authentication"`): the session has no account, or no credential resolves for its account, so no request was sent. Session RPC rejections for the same state carry `no_account` in their error data. Policy codes include `misalignment_policy_violation` and `cyber_policy`. `flex_capacity_unavailable` (`errorType: "capacity"`) means the flex service tier had no capacity within the session's wait budget; the service-tier preference is unchanged. CAPI rate limits normalize missing or unknown codes to `rate_limited`; recognized codes also include `user_model_rate_limited`, `user_global_rate_limited`, `user_weekly_rate_limited`, and `integration_rate_limited`. HTTP 402 quota failures forward upstream codes, including unknown values, or omit the field if no code is available. Other terminal CAPI query failures expose only reviewed codes. Direct BYOK provider codes use providerErrorCode instead. A code alone does not define remediation or retry policy.
 	ErrorCode *string `json:"errorCode,omitempty"`
-	// Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "context_limit", "query")
+	// Category of error (e.g., "authentication", "authorization", "policy", "quota", "rate_limit", "capacity", "context_limit", "query")
 	ErrorType string `json:"errorType"`
 	// Human-readable error message
 	Message string `json:"message"`
@@ -3263,6 +3346,8 @@ type SessionErrorData struct {
 	ProviderErrorType *string `json:"providerErrorType,omitempty"`
 	// What the user must do to recover, when the runtime knows of an action. The `message` never names a client affordance, so a client that offers one — a slash command, a settings pane, a link — renders it from this value.
 	Remediation *RemediationAction `json:"remediation,omitempty"`
+	// Seconds the provider suggested waiting before retrying, when it supplied one. Set on `errorCode: "flex_capacity_unavailable"` when the flex service tier had no capacity within the wait budget.
+	RetryAfterSeconds *float64 `json:"retryAfterSeconds,omitempty"`
 	// Copilot service request ID (x-copilot-service-request-id header) for CAPI log correlation
 	ServiceRequestID *string `json:"serviceRequestId,omitempty"`
 	// Error stack trace, when available
@@ -3339,6 +3424,9 @@ type SessionStartData struct {
 	RemoteSteerable *bool `json:"remoteSteerable,omitempty"`
 	// Model selected at session creation time, if any
 	SelectedModel *string `json:"selectedModel,omitempty"`
+	// Service tier preference selected at session creation time. Omitted when no preference is set.
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions `json:"serviceTier,omitempty"`
 	// Unique identifier for the session
 	SessionID string `json:"sessionId"`
 	// Session limits configured at session creation time, if any
@@ -3437,6 +3525,9 @@ type SessionResumeData struct {
 	ResumeTime time.Time `json:"resumeTime"`
 	// Model currently selected at resume time
 	SelectedModel *string `json:"selectedModel,omitempty"`
+	// Service tier preference in effect at resume time. Omitted when no preference is set or in older session histories.
+	// Experimental: ServiceTier is part of an experimental API and may change or be removed.
+	ServiceTier *ServiceTierOptions `json:"serviceTier,omitempty"`
 	// Session limits currently configured at resume time; null when no limits are active
 	SessionLimits *SessionLimitsConfig `json:"sessionLimits,omitempty"`
 	// True when this resume passively joined a session that already had live work running in the runtime - an agent turn, a native queue run, a queued resume continuation, or an in-flight send (for example, an extension joining a session another client was actively driving). False (or omitted) when the session had no live work or when the resume explicitly abandoned pending work, including cold resumes and suspended sessions that remain resident in memory.
@@ -3858,6 +3949,18 @@ func (*SessionAutopilotStoppedData) Type() SessionEventType {
 	return SessionEventTypeSessionAutopilotStopped
 }
 
+// The session service-tier preference changed. This durable event restores the preference on resume.
+// Experimental: SessionServiceTierChangedData is part of an experimental API and may change or be removed.
+type SessionServiceTierChangedData struct {
+	// The new service-tier preference.
+	ServiceTier ServiceTierOptions `json:"serviceTier"`
+}
+
+func (*SessionServiceTierChangedData) sessionEventData() {}
+func (*SessionServiceTierChangedData) Type() SessionEventType {
+	return SessionEventTypeSessionServiceTierChanged
+}
+
 // Tool execution completion results including success status, detailed output, and error information
 type ToolExecutionCompleteData struct {
 	// IDs of accepted assistant messages whose output this tool result consumed, referring to assistant.message.data.messageId across the agent tree. Captured from the returned snapshot, including partial agent reads. An empty list means no model-produced dependency; absence means provenance is unavailable.
@@ -3880,7 +3983,6 @@ type ToolExecutionCompleteData struct {
 	// Model identifier that generated this tool call
 	Model *string `json:"model,omitempty"`
 	// Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.
-	// Experimental: ProgramToolCallID is part of an experimental API and may change or be removed.
 	ProgramToolCallID *string `json:"programToolCallId,omitempty"`
 	// Tool execution result on success
 	Result *ToolExecutionCompleteResult `json:"result,omitempty"`
@@ -3951,7 +4053,6 @@ type ToolExecutionStartData struct {
 	// Model identifier that generated this tool call
 	Model *string `json:"model,omitempty"`
 	// Host-owned call ID of the run_program invocation that requested this child tool. Its result is program input, not a model message; agent attribution remains independent.
-	// Experimental: ProgramToolCallID is part of an experimental API and may change or be removed.
 	ProgramToolCallID *string `json:"programToolCallId,omitempty"`
 	// Whether the selected tool descriptor explicitly classifies this call as read-only.
 	ReadOnly *bool `json:"readOnly,omitempty"`
@@ -4297,7 +4398,7 @@ func (AssistedApprovalAssessmentCompleted) Status() AssistedApprovalAssessmentSt
 
 // A deterministic runtime or policy gate prevented automatic approval without consulting the judge.
 type AssistedApprovalAssessmentExcluded struct {
-	// Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, or `content-excluded`; consumers must tolerate future strings.
+	// Machine-readable exclusion reason. Current runtimes emit `managed-approval-required`, `sandbox-bypass`, `extension-permission-access`, `action-too-long`, `credential-minting`, `credential-exposure`, `authorization-history-incomplete`, `path-not-authorized`, `content-excluded`, or `unrepresentable-path`; consumers must tolerate future strings.
 	Reason string `json:"reason"`
 }
 
@@ -4513,6 +4614,15 @@ type CommandsChangedCommand struct {
 // End-to-end timing of a compaction attempt and the configuration it ran under, measured from the start of the compaction to its terminal event.
 // Internal: CompactionCompleteAttemptMetrics is an internal SDK API and is not part of the public surface.
 type CompactionCompleteAttemptMetrics struct {
+	// Estimated input tokens evaluated by the final summarizer pre-dispatch admission check. Absent when no admission check ran.
+	// Internal: AdmissionInputTokens is part of the SDK's internal API surface and is not intended for external use.
+	AdmissionInputTokens *float64 `json:"admissionInputTokens,omitempty"`
+	// Input token limit enforced by the final summarizer pre-dispatch admission check. Absent when no admission check ran.
+	// Internal: AdmissionLimitTokens is part of the SDK's internal API surface and is not intended for external use.
+	AdmissionLimitTokens *float64 `json:"admissionLimitTokens,omitempty"`
+	// Output tokens reserved by the final summarizer pre-dispatch admission check. Absent when unavailable.
+	// Internal: AdmissionOutputReserveTokens is part of the SDK's internal API surface and is not intended for external use.
+	AdmissionOutputReserveTokens *float64 `json:"admissionOutputReserveTokens,omitempty"`
 	// Time from the decision of the compaction's outcome to this event, in milliseconds. Absent when no outcome was decided.
 	// Internal: ApplyDelayMs is part of the SDK's internal API surface and is not intended for external use.
 	ApplyDelayMs *int64 `json:"applyDelayMs,omitempty"`
@@ -4528,13 +4638,19 @@ type CompactionCompleteAttemptMetrics struct {
 	// How the summarizer's context capacity was established: "authoritative" or "threshold_inferred".
 	// Internal: CapacitySource is part of the SDK's internal API surface and is not intended for external use.
 	CapacitySource *string `json:"capacitySource,omitempty"`
+	// Older tool outputs replaced with a placeholder in a summarizer retry after a context-limit rejection. Absent unless any were.
+	// Internal: ContextLimitOmittedToolOutputs is part of the SDK's internal API surface and is not intended for external use.
+	ContextLimitOmittedToolOutputs *int64 `json:"contextLimitOmittedToolOutputs,omitempty"`
+	// Times a summarizer request rejected for exceeding the context limit was retried with a smaller history. Absent when none was.
+	// Internal: ContextLimitShrinkCount is part of the SDK's internal API surface and is not intended for external use.
+	ContextLimitShrinkCount *int64 `json:"contextLimitShrinkCount,omitempty"`
 	// The deadline limit that ended the compaction, in milliseconds. Absent unless a deadline fired.
 	// Internal: DeadlineLimitMs is part of the SDK's internal API surface and is not intended for external use.
 	DeadlineLimitMs *int64 `json:"deadlineLimitMs,omitempty"`
 	// How long after its limit the deadline was observed to fire, in milliseconds. Absent unless a deadline fired.
 	// Internal: DeadlineOvershootMs is part of the SDK's internal API surface and is not intended for external use.
 	DeadlineOvershootMs *int64 `json:"deadlineOvershootMs,omitempty"`
-	// Deadline policy bounding the summarizer, such as "fixed" or "progress_aware"
+	// Deadline policy bounding the summarizer: "progress_aware". Events from older runtimes may report "fixed"
 	// Internal: DeadlinePolicy is part of the SDK's internal API surface and is not intended for external use.
 	DeadlinePolicy *string `json:"deadlinePolicy,omitempty"`
 	// Time a background compaction's summarizer was held for the turn's in-flight request to start responding before it was sent, in milliseconds. The compaction's deadline starts when the summarizer is sent. Absent when the summarizer was not held.
@@ -4549,7 +4665,7 @@ type CompactionCompleteAttemptMetrics struct {
 	// Sum of the sampled input token estimates of the summarizer requests that failed, whose usage the provider never reported. Absent when none failed.
 	// Internal: FailedRequestInputTokensEstimate is part of the SDK's internal API surface and is not intended for external use.
 	FailedRequestInputTokensEstimate *int64 `json:"failedRequestInputTokensEstimate,omitempty"`
-	// Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summary_parse", "plan_read", "history_write" or "background_apply". Absent when the summarizer request itself failed, or nothing failed.
+	// Step whose failure ended the compaction before or after its summarizer request: "session_read", "auth_hydration", "model_resolution", "context_breakdown", "token_limit", "start_publication", "pre_compact_hook", "output_hydration", "auth_missing", "agent_context_missing", "summarizer_setup", "summarizer_admission", "summary_parse", "plan_read", "history_write", "background_apply" or "checkpoint_boundary". Absent when the summarizer request itself failed, or nothing failed.
 	// Internal: FailureOperation is part of the SDK's internal API surface and is not intended for external use.
 	FailureOperation *string `json:"failureOperation,omitempty"`
 	// Conservative context limit inferred from current history and the automatic compaction threshold. Absent unless capacitySource is "threshold_inferred".
@@ -5143,6 +5259,54 @@ type ModelCallFailureRequestFingerprint struct {
 	UnmatchedToolResultCount *int64 `json:"unmatchedToolResultCount,omitempty"`
 }
 
+// One open Next Action Prediction suggestion: the user's next message (`reply`) or a correction for the running agent (`steer`).
+// Experimental: NextActionSuggestion is part of an experimental API and may change or be removed.
+type NextActionSuggestion struct {
+	// For a reply to a pending question, a suggested answer to each of its questions.
+	Answers *NextActionSuggestionAnswers `json:"answers,omitempty"`
+	// True when the runtime already applied it in autopilot mode, so there is nothing to take.
+	Applied *bool `json:"applied,omitempty"`
+	// For a suggestion made while the user typed, the input text it continues.
+	Continues *NextActionSuggestionContinues `json:"continues,omitempty"`
+	// For a steer, true when it relays someone else's instructions; show it with a warning.
+	ExternalInstruction *bool `json:"externalInstruction,omitempty"`
+	// Pass this ID to `nextActionPrediction.reportInteraction`; ordinary send and answer APIs need no prediction fields.
+	ID string `json:"id"`
+	// Whether it is a reply or a steer.
+	Kind NextActionSuggestionKind `json:"kind"`
+	// The message exactly as it would be sent.
+	Text string `json:"text"`
+}
+
+// A suggested answer to one question (one page) of a pending request.
+// Experimental: NextActionSuggestionAnswerField is part of an experimental API and may change or be removed.
+type NextActionSuggestionAnswerField struct {
+	// The form field it answers, absent for a legacy question or a plan review.
+	Field *string `json:"field,omitempty"`
+	// Options to preselect.
+	SelectedOptions []string `json:"selectedOptions,omitzero"`
+	// Ghost text for the question's free-response box.
+	Text *string `json:"text,omitempty"`
+}
+
+// Suggested answers for a pending question, one per page of the request.
+// Experimental: NextActionSuggestionAnswers is part of an experimental API and may change or be removed.
+type NextActionSuggestionAnswers struct {
+	// One per question.
+	Fields []NextActionSuggestionAnswerField `json:"fields"`
+	// As on the request's `.requested` event.
+	RequestID string `json:"requestId"`
+}
+
+// The unsent input text a suggestion continues.
+// Experimental: NextActionSuggestionContinues is part of an experimental API and may change or be removed.
+type NextActionSuggestionContinues struct {
+	// As reported with `updateInput`.
+	InputID string `json:"inputId"`
+	// The input's `updateInput` version it was made for.
+	Version int64 `json:"version"`
+}
+
 // Bounded runtime attribution, independent of free-text rationale. Telemetry revalidates this vocabulary before standard collection.
 type PermissionApprovalEvaluation struct {
 	// Stage that produced this attribution.
@@ -5274,7 +5438,7 @@ type PermissionPromptRequestExtensionLaunch struct {
 	// Assisted-approval information retained for this request, when present.
 	// Experimental: AssistedApproval is part of an experimental API and may change or be removed.
 	AssistedApproval *PermissionAssistedApproval `json:"assistedApproval,omitempty"`
-	// Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.
+	// Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.
 	Capabilities []string `json:"capabilities,omitzero"`
 	// Source-qualified identity of the extension to launch.
 	ExtensionName string `json:"extensionName"`
@@ -5390,6 +5554,10 @@ type PermissionPromptRequestPath struct {
 	// Assisted-approval judge information for this request; present only in assisted mode.
 	// Experimental: AssistedApproval is part of an experimental API and may change or be removed.
 	AssistedApproval *PermissionAssistedApproval `json:"assistedApproval,omitempty"`
+	// Complete shell command text that triggered this path prompt. Present only for shell path prompts.
+	FullCommandText *string `json:"fullCommandText,omitempty"`
+	// Human-readable description of what the triggering shell command intends to do. Present only for shell path prompts.
+	Intention *string `json:"intention,omitempty"`
 	// File paths that require explicit approval
 	Paths []string `json:"paths"`
 	// Canonical directory candidates that can be granted for file-tool read access in this logical session. Present only for read path prompts.
@@ -5589,7 +5757,7 @@ func (PermissionRequestExtensionEnvAccess) Kind() PermissionRequestKind {
 
 // Request approval before starting an extension process.
 type PermissionRequestExtensionLaunch struct {
-	// Contribution descriptions retained from historical capability-consent records. Absent for new launch requests.
+	// Contribution descriptions retained from historical capability-consent records, or permission-control capabilities ("handle permission requests", "observe permission requests") requiring fresh one-time confirmation during session join. Hosts should not offer persistent approval for permission-control prompts; the runtime treats session, location, or permanent approvals of them as approve-once.
 	Capabilities []string `json:"capabilities,omitzero"`
 	// Source-qualified identity of the extension to launch.
 	ExtensionName string `json:"extensionName"`
@@ -6268,8 +6436,20 @@ type SkillsLoadedSkill struct {
 	Path *string `json:"path,omitempty"`
 	// Source location type (e.g., project, personal-copilot, plugin, builtin, remote, sdk)
 	Source SkillSource `json:"source"`
+	// Whether this skill exceeded the active `SKILL_CHAR_BUDGET` prompt budget and was partially or completely redacted in the prompt catalog
+	Truncated *bool `json:"truncated,omitempty"`
 	// Whether the skill can be invoked by the user as a slash command
 	UserInvocable bool `json:"userInvocable"`
+}
+
+// Prompt-budget truncation summary when active model-invocable skills exceed `SKILL_CHAR_BUDGET`.
+type SkillsTruncation struct {
+	// Active skill prompt character budget (`SKILL_CHAR_BUDGET`, default 15,000)
+	CharBudget int64 `json:"charBudget"`
+	// Total UTF-16 character length of all active model-invocable skill entries before truncation
+	TotalChars int64 `json:"totalChars"`
+	// Number of active model-invocable skills whose descriptions or entries were redacted to fit the budget
+	TruncatedCount int64 `json:"truncatedCount"`
 }
 
 // One persisted structured system-message block and its cache intent
@@ -7736,6 +7916,17 @@ type ModelDeselectedReason string
 const (
 	// A host-managed provider snapshot no longer publishes the selected model.
 	ModelDeselectedReasonProviderWithdrawn ModelDeselectedReason = "provider_withdrawn"
+)
+
+// What a Next Action Prediction suggestion is for.
+// Experimental: NextActionSuggestionKind is part of an experimental API and may change or be removed.
+type NextActionSuggestionKind string
+
+const (
+	// The user's next message, for the empty input or a pending question.
+	NextActionSuggestionKindReply NextActionSuggestionKind = "reply"
+	// A correction for the running agent.
+	NextActionSuggestionKindSteer NextActionSuggestionKind = "steer"
 )
 
 // Binary result type discriminator. Use "image" for images and "resource" for other binary data.

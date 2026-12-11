@@ -15,17 +15,12 @@ import type {
 } from "./generated/rpc.js";
 import type { ContextTier } from "./generated/session-events.js";
 import type { CopilotSession } from "./session.js";
-import type { CustomAgentConfig } from "./types.js";
+import type { CustomAgentConfig, InternalShellContext, ServiceTierOptions } from "./types.js";
 
 export type { WorkflowRunResult };
 /** A value that can be represented losslessly on the SDK JSON wire. */
 export type JsonValue =
-    | null
-    | boolean
-    | number
-    | string
-    | JsonValue[]
-    | { [key: string]: JsonValue };
+    null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type {
     WorkflowAgentContextObservation,
     WorkflowAgentModelObservation,
@@ -200,11 +195,48 @@ export interface WorkflowMeta {
  * change or be removed in future SDK or CLI releases.
  */
 export interface WorkflowAgentOptions {
+    /**
+     * Cancel only this invocation, including while queued. Its await rejects
+     * with AbortError after runtime cancellation; parallel/pipeline return a
+     * null item without aborting the run. Requires AUTOIMPROVE and host-attested
+     * developer admission. Not serialized or included in the journal key.
+     * @internal
+     */
+    signal?: AbortSignal;
     label?: string;
     schema?: WorkflowJsonSchema;
     model?: string;
     reasoningEffort?: string;
     contextTier?: ContextTier;
+    serviceTier?: ServiceTierOptions;
+    /**
+     * Absolute, normalized, existing directory already authorized by the parent.
+     * Selecting it does not grant filesystem access.
+     * Permissions remain parent-owned; selecting another directory does not
+     * load its saved location approvals, and new approvals belong to the parent.
+     * Without sandbox, a different directory does not inherit parent MCP
+     * connections or server definitions. Its MCP servers come from the child agent definition and
+     * enabled discovery. The same directory retains normal MCP inheritance.
+     * Configuration discovery remains inherited from the parent session.
+     * Requires AUTOIMPROVE and host-attested developer admission on the parent.
+     * Setting experiments.flags alone does not enable this option.
+     * @internal
+     */
+    workingDirectory?: string;
+    /**
+     * Require a fresh sandbox with writes confined to workingDirectory (or the
+     * inherited working directory). Normal sandbox reads and inherited network
+     * restrictions remain in effect. Sandbox bypass and broader path grants are
+     * unavailable. Only built-in file, search and shell tools are available;
+     * host tools, MCP servers, LSP, hooks and further delegation are excluded.
+     * Requires the same developer admission as workingDirectory.
+     * An options object also enables the sandbox. Its `network` defaults to
+     * "inherit", which preserves inherited restrictions; "none" additionally
+     * denies outbound and local-network access for sandboxed tools, not
+     * runtime model requests.
+     * @internal
+     */
+    sandbox?: boolean | { network?: "inherit" | "none" };
     /**
      * Ordinary catalog agent name, or an opaque workflow-scoped custom-agent
      * reference from the currently executing workflow's `context.agents`.
@@ -225,6 +257,7 @@ export const WORKFLOW_AGENT_OPTION_KEYS = [
     "model",
     "reasoningEffort",
     "contextTier",
+    "serviceTier",
     "agent",
     "timeoutSeconds",
 ] as const;
@@ -329,6 +362,11 @@ export interface WorkflowContext<TArgs extends JsonValue = JsonValue> {
     session: CopilotSession;
     /** Cooperative cancellation signal for the current workflow run. */
     signal: AbortSignal;
+    /**
+     * Runtime-owned sandboxed process execution for host-attested built-ins.
+     * @internal
+     */
+    readonly shell: InternalShellContext;
 }
 
 /**

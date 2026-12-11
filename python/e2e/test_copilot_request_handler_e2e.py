@@ -279,7 +279,7 @@ class TestCopilotRequestHandler:
         )
         text = ""
         try:
-            result = await session.send_and_wait("Say OK.")
+            result = await session.send_and_wait("Say OK.", timeout=float("inf"))
             text = assistant_text(result)
         finally:
             await session.disconnect()

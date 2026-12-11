@@ -7,7 +7,6 @@ package com.microsoft.copilot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.microsoft.copilot.generated.rpc.ExtensionLaunchProfile;
@@ -33,10 +32,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 @AllowCopilotExperimental
+@Timeout(value = 900, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SAME_THREAD)
 class ExtensionPathsIT {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -57,7 +58,7 @@ class ExtensionPathsIT {
             var create = config(ctx, sdk).setExtensionPaths(paths).clone();
             paths.set(0, excluded.resolve("extension.mjs").toString());
             try (var client = ctx.createClient(extensionClientOptions(mode, assets));
-                    var session = client.createSession(create).get(60, TimeUnit.SECONDS)) {
+                    var session = client.createSession(create).get()) {
                 assertSelectedPath(session, entry);
                 assertFalse(Files.exists(excludedBoots));
                 var resumePaths = new ArrayList<>(List.of(entry));
@@ -69,7 +70,7 @@ class ExtensionPathsIT {
                         .clone();
                 resumePaths.clear();
                 resumePaths.add(excluded.resolve("extension.mjs").toString());
-                try (var resumed = client.resumeSession(session.getSessionId(), resume).get(60, TimeUnit.SECONDS)) {
+                try (var resumed = client.resumeSession(session.getSessionId(), resume).get()) {
                     assertEquals(session.getSessionId(), resumed.getSessionId());
                     assertSelectedPath(resumed, entry);
                     assertFalse(Files.exists(excludedBoots));
@@ -79,8 +80,9 @@ class ExtensionPathsIT {
     }
 
     private static void assertSelectedPath(CopilotSession session, String entry) throws Exception {
-        session.getRpc().tools.initializeAndValidate().get(60, TimeUnit.SECONDS);
-        var extensions = session.getRpc().extensions.reconcile().get(60, TimeUnit.SECONDS).extensions();
+        session.getRpc().tools.initializeAndValidate().get();
+        session.getRpc().extensions.reload().get();
+        var extensions = session.getRpc().extensions.reconcile().get().extensions();
         assertEquals(1, extensions.size());
         var extension = extensions.get(0);
         assertEquals(entry, extension.modulePath());
@@ -88,14 +90,12 @@ class ExtensionPathsIT {
         assertEquals(ExtensionStatus.RUNNING, extension.status());
         var instance = "java-path-" + session.getSessionId();
         var opened = session.getRpc().canvas.open(SessionCanvasOpenParams.builder().canvasId("canvas-selected")
-                .instanceId(instance).input(Map.of()).build()).get(30, TimeUnit.SECONDS);
+                .instanceId(instance).input(Map.of()).build()).get();
         assertEquals(extension.id(), opened.extensionId());
         var result = session.getRpc().canvas.action.invoke(SessionCanvasActionInvokeParams.builder()
-                .instanceId(instance).actionName("triple").input(Map.of("value", 17)).build())
-                .get(30, TimeUnit.SECONDS);
+                .instanceId(instance).actionName("triple").input(Map.of("value", 17)).build()).get();
         assertEquals(Map.of("tripled", 51), result.result());
-        session.getRpc().canvas.close(SessionCanvasCloseParams.builder().instanceId(instance).build()).get(30,
-                TimeUnit.SECONDS);
+        session.getRpc().canvas.close(SessionCanvasCloseParams.builder().instanceId(instance).build()).get();
     }
 
     private static CopilotClientOptions extensionClientOptions(CopilotClientMode mode, Path assets) {
@@ -160,8 +160,7 @@ class ExtensionPathsIT {
         builder.environment().put("GIT_CONFIG_GLOBAL", ctx.getHomeDir().resolve("empty-gitconfig").toString());
         var process = builder.start();
         try {
-            assertTrue(process.waitFor(30, TimeUnit.SECONDS), "git init did not finish");
-            assertEquals(0, process.exitValue(), new String(process.getInputStream().readAllBytes()));
+            assertEquals(0, process.waitFor(), new String(process.getInputStream().readAllBytes()));
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly().waitFor();

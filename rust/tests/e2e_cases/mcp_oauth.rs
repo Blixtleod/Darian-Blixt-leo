@@ -4,7 +4,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use copilot_sdk::handler::{McpAuthHandler, McpAuthRequest, McpAuthResult};
+use copilot_sdk::handler::{McpAuthHandler, McpAuthRequest, McpAuthResponse, McpAuthResult};
 use copilot_sdk::rpc::{McpAppsCallToolRequest, McpListToolsRequest, McpOauthLoginRequest};
 use copilot_sdk::session::Session;
 use copilot_sdk::session_events::{McpOauthRequestReason, McpServerStatus};
@@ -179,6 +179,82 @@ async fn should_satisfy_mcp_oauth_using_host_provided_token() {
 }
 
 #[tokio::test]
+async fn should_forward_configured_scope_without_static_client_to_handler() {
+    with_e2e_context_no_snapshot(|ctx| {
+        Box::pin(async move {
+            ctx.set_default_copilot_user();
+            let mut server = OAuthMcpServer::start(
+                ctx.repo_root()
+                    .join("test/harness/test-mcp-oauth-server.mjs"),
+            )
+            .await;
+            let server_name = "oauth-configured-scope-mcp";
+            std::fs::write(
+                ctx.home_dir().join("mcp-config.json"),
+                serde_json::json!({
+                    "mcpServers": {
+                        server_name: {
+                            "type": "http",
+                            "url": format!("{}/mcp", server.url),
+                            "tools": ["*"],
+                            "oauthScopes": ["mcp.configured.read", "mcp.configured.write"]
+                        }
+                    }
+                })
+                .to_string(),
+            )
+            .expect("write mcp-config.json");
+            let handler = Arc::new(ConfiguredScopeAuthHandler::default());
+            let client = ctx.start_client().await;
+            let session = client
+                .create_session(
+                    ctx.approve_all_session_config()
+                        .with_config_directory(ctx.home_dir().to_string_lossy().into_owned())
+                        .with_enable_config_discovery(true)
+                        .with_extensions(|group| group.with_enabled(false))
+                        .with_mcp(|group| group.with_on_auth_request(handler.clone())),
+                )
+                .await
+                .expect("create session");
+
+            session
+                .rpc()
+                .mcp()
+                .reload()
+                .await
+                .expect("reload MCP servers");
+            wait_for_mcp_server_status(&session, server_name, McpServerStatus::Connected).await;
+            let tools = session
+                .rpc()
+                .mcp()
+                .list_tools(McpListToolsRequest {
+                    server_name: server_name.to_string(),
+                })
+                .await
+                .expect("list MCP tools");
+            assert!(tools.tools.iter().any(|tool| tool.name == "whoami"));
+
+            let request = handler
+                .request
+                .lock()
+                .clone()
+                .expect("MCP auth handler should be invoked");
+            assert_eq!(request.server_name, server_name);
+            assert!(request.static_client_config.is_none());
+            assert_eq!(
+                handler.configured_scope.lock().as_deref(),
+                Some("mcp.configured.read mcp.configured.write")
+            );
+
+            session.disconnect().await.expect("disconnect session");
+            client.stop().await.expect("stop client");
+            server.stop().await;
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn should_request_replacement_tokens_across_mcp_oauth_lifecycle() {
     with_e2e_context_no_snapshot(|ctx| {
         Box::pin(async move {
@@ -321,6 +397,42 @@ async fn should_cancel_pending_mcp_oauth_request() {
         })
     })
     .await;
+}
+
+#[derive(Default)]
+struct ConfiguredScopeAuthHandler {
+    request: Mutex<Option<McpAuthRequest>>,
+    configured_scope: Mutex<Option<String>>,
+}
+
+#[async_trait]
+impl McpAuthHandler for ConfiguredScopeAuthHandler {
+    async fn handle(
+        &self,
+        _session_id: SessionId,
+        _request_id: RequestId,
+        _request: McpAuthRequest,
+    ) -> McpAuthResult {
+        panic!("expected handle_with_configured_scope to be invoked");
+    }
+
+    async fn handle_with_configured_scope(
+        &self,
+        _session_id: SessionId,
+        request_id: RequestId,
+        request: McpAuthRequest,
+        _runtime_refresh_supported: bool,
+        configured_scope: Option<String>,
+    ) -> McpAuthResponse {
+        assert_eq!(request.request_id, request_id);
+        *self.request.lock() = Some(request);
+        *self.configured_scope.lock() = configured_scope;
+        McpAuthResponse::Legacy(McpAuthResult::Token {
+            access_token: EXPECTED_TOKEN.to_string(),
+            token_type: Some("Bearer".to_string()),
+            expires_in: Some(3600),
+        })
+    }
 }
 
 #[derive(Default)]

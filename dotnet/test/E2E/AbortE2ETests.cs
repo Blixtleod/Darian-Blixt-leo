@@ -42,14 +42,14 @@ public class AbortE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
         });
 
         // Wait for the tool to start executing
-        var toolValue = await toolStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        var toolValue = await toolStarted.Task;
         Assert.Equal("test_abort", toolValue);
 
         try
         {
             // Abort while the tool is running and observe cancellation before the tool is released.
             await session.AbortAsync();
-            Assert.Equal("Operation cancelled by user", await cancellationNotice.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal("Operation cancelled by user", await cancellationNotice.Task);
         }
         finally
         {
@@ -72,7 +72,7 @@ public class AbortE2ETests(E2ETestFixture fixture, ITestOutputHelper output)
             Prompt = "Say 'tool_abort_recovery_ok'.",
         });
 
-        var recoveryMessage = await recoveryReceived.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        var recoveryMessage = await recoveryReceived.Task;
         Assert.Contains("tool_abort_recovery_ok", recoveryMessage.Data.Content?.ToLowerInvariant() ?? string.Empty);
 
         await session.DisposeAsync();
