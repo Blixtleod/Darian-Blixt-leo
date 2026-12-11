@@ -390,7 +390,7 @@ _NORMAL_DEV_DEPENDENCIES = {
             "ahp-ws": Label("@sdk_vendor//ahp-ws-1.1.0"),
             "hpke": Label("@sdk_vendor//hpke-0.15.2"),
             "rand_chacha": Label("@sdk_vendor//rand_chacha-0.10.0"),
-            "rusqlite": Label("@sdk_vendor//rusqlite-0.43.0"),
+            "rusqlite": Label("@sdk_vendor//rusqlite-0.44.0"),
             "schemars": Label("@sdk_vendor//schemars-1.2.3"),
             "serial_test": Label("@sdk_vendor//serial_test-4.0.1"),
             "sha2": Label("@sdk_vendor//sha2-0.11.3"),
@@ -916,12 +916,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__cpufeatures-0.3.1",
-        sha256 = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566",
+        name = "sdk_vendor__cpufeatures-0.3.2",
+        sha256 = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/cpufeatures/0.3.1/download"],
-        strip_prefix = "cpufeatures-0.3.1",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.cpufeatures-0.3.1.bazel"),
+        urls = ["https://static.crates.io/crates/cpufeatures/0.3.2/download"],
+        strip_prefix = "cpufeatures-0.3.2",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.cpufeatures-0.3.2.bazel"),
     )
 
     maybe(
@@ -1446,12 +1446,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__hybrid-array-0.4.15",
-        sha256 = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17",
+        name = "sdk_vendor__hybrid-array-0.4.16",
+        sha256 = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/hybrid-array/0.4.15/download"],
-        strip_prefix = "hybrid-array-0.4.15",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.hybrid-array-0.4.15.bazel"),
+        urls = ["https://static.crates.io/crates/hybrid-array/0.4.16/download"],
+        strip_prefix = "hybrid-array-0.4.16",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.hybrid-array-0.4.16.bazel"),
     )
 
     maybe(
@@ -1486,12 +1486,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__hyper-util-0.1.21",
-        sha256 = "ddc03d96684f9226b8a787cdb71488417b53ab5ea8fdb1dac946cb9431cc8bff",
+        name = "sdk_vendor__hyper-util-0.1.22",
+        sha256 = "94af64f0498600fb68aac31ebe9a148489f3f12b989fc22072be2b82368e268a",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/hyper-util/0.1.21/download"],
-        strip_prefix = "hyper-util-0.1.21",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.hyper-util-0.1.21.bazel"),
+        urls = ["https://static.crates.io/crates/hyper-util/0.1.22/download"],
+        strip_prefix = "hyper-util-0.1.22",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.hyper-util-0.1.22.bazel"),
     )
 
     maybe(
@@ -1736,12 +1736,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__libsqlite3-sys-0.40.0",
-        sha256 = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215",
+        name = "sdk_vendor__libsqlite3-sys-0.41.0",
+        sha256 = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/libsqlite3-sys/0.40.0/download"],
-        strip_prefix = "libsqlite3-sys-0.40.0",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.libsqlite3-sys-0.40.0.bazel"),
+        urls = ["https://static.crates.io/crates/libsqlite3-sys/0.41.0/download"],
+        strip_prefix = "libsqlite3-sys-0.41.0",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.libsqlite3-sys-0.41.0.bazel"),
     )
 
     maybe(
@@ -2186,12 +2186,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__rusqlite-0.43.0",
-        sha256 = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba",
+        name = "sdk_vendor__rusqlite-0.44.0",
+        sha256 = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/rusqlite/0.43.0/download"],
-        strip_prefix = "rusqlite-0.43.0",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.rusqlite-0.43.0.bazel"),
+        urls = ["https://static.crates.io/crates/rusqlite/0.44.0/download"],
+        strip_prefix = "rusqlite-0.44.0",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.rusqlite-0.44.0.bazel"),
     )
 
     maybe(
@@ -2556,12 +2556,12 @@ def crate_repositories():
 
     maybe(
         http_archive,
-        name = "sdk_vendor__sqlite-wasm-rs-0.6.3",
-        sha256 = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867",
+        name = "sdk_vendor__sqlite-wasm-rs-0.7.0",
+        sha256 = "041d3b724dec5e8a8d664028967a027b9a02b304101e83f4db79af17efc8d860",
         type = "tar.gz",
-        urls = ["https://static.crates.io/crates/sqlite-wasm-rs/0.6.3/download"],
-        strip_prefix = "sqlite-wasm-rs-0.6.3",
-        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.sqlite-wasm-rs-0.6.3.bazel"),
+        urls = ["https://static.crates.io/crates/sqlite-wasm-rs/0.7.0/download"],
+        strip_prefix = "sqlite-wasm-rs-0.7.0",
+        build_file = Label("//src/sdk/rust/bazel/crates:BUILD.sqlite-wasm-rs-0.7.0.bazel"),
     )
 
     maybe(
@@ -3460,7 +3460,7 @@ def crate_repositories():
         struct(repo = "sdk_vendor__hpke-0.15.2", is_dev_dep = True),
         struct(repo = "sdk_vendor__openssl-0.10.82", is_dev_dep = True),
         struct(repo = "sdk_vendor__rand_chacha-0.10.0", is_dev_dep = True),
-        struct(repo = "sdk_vendor__rusqlite-0.43.0", is_dev_dep = True),
+        struct(repo = "sdk_vendor__rusqlite-0.44.0", is_dev_dep = True),
         struct(repo = "sdk_vendor__rustls-0.23.48", is_dev_dep = True),
         struct(repo = "sdk_vendor__schemars-1.2.3", is_dev_dep = True),
         struct(repo = "sdk_vendor__serial_test-4.0.1", is_dev_dep = True),

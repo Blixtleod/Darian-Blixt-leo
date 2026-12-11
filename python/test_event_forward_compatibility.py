@@ -206,6 +206,10 @@ class TestEventForwardCompatibility:
                 "transport_connect_stage": False,
                 "transport_failure_class": "connection",
                 "transport_network_error_code": "ECONNRESET",
+                "websocket_attempt_disposition": "stale_reconnect",
+                "websocket_connection_reused": True,
+                "websocket_saw_response_created": False,
+                "websocket_streamed_to_consumer": False,
             }
             if with_diagnostics
             else {}
@@ -238,12 +242,20 @@ class TestEventForwardCompatibility:
             assert wire["transportConnectStage"] is False
             assert wire["transportFailureClass"] == "connection"
             assert wire["transportNetworkErrorCode"] == "ECONNRESET"
+            assert wire["websocketAttemptDisposition"] == "stale_reconnect"
+            assert wire["websocketConnectionReused"] is True
+            assert wire["websocketSawResponseCreated"] is False
+            assert wire["websocketStreamedToConsumer"] is False
         else:
             assert "transportErrorKind" not in wire
             assert "transportErrorPhase" not in wire
             assert "transportConnectStage" not in wire
             assert "transportFailureClass" not in wire
             assert "transportNetworkErrorCode" not in wire
+            assert "websocketAttemptDisposition" not in wire
+            assert "websocketConnectionReused" not in wire
+            assert "websocketSawResponseCreated" not in wire
+            assert "websocketStreamedToConsumer" not in wire
 
     def test_reasoning_receipts_preserve_positional_event_constructor_and_match_arguments(self):
         info = SessionInfoData("notification", "hello", None, None, "tip", "url")

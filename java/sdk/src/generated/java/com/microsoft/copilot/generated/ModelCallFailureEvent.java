@@ -108,6 +108,14 @@ public final class ModelCallFailureEvent extends SessionEvent {
         @JsonProperty("websocketFallbackReconnectAttempted") Boolean websocketFallbackReconnectAttempted,
         /** Whether the HTTP fallback started during this model call, rather than being inherited from an earlier call */
         @JsonProperty("websocketFallbackStartedThisCall") Boolean websocketFallbackStartedThisCall,
+        /** Recovery action taken for this failed physical WebSocket attempt, such as stale_reconnect, lost_turn_retry, http_fallback, or returned. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. New disposition labels can be added. */
+        @JsonProperty("websocketAttemptDisposition") String websocketAttemptDisposition,
+        /** Whether this failed physical WebSocket attempt reused an existing connection. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. */
+        @JsonProperty("websocketConnectionReused") Boolean websocketConnectionReused,
+        /** Whether the provider sent a response.created frame before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. */
+        @JsonProperty("websocketSawResponseCreated") Boolean websocketSawResponseCreated,
+        /** Whether any response chunk had already been forwarded to the consumer before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. */
+        @JsonProperty("websocketStreamedToConsumer") Boolean websocketStreamedToConsumer,
         /** Effective maximum prompt-token limit for the failed call */
         @JsonProperty("maxPromptTokens") Long maxPromptTokens,
         /** Effective maximum output-token limit for the failed call */
@@ -202,6 +210,10 @@ public final class ModelCallFailureEvent extends SessionEvent {
             private Long websocketFallbackCloseCode;
             private Boolean websocketFallbackReconnectAttempted;
             private Boolean websocketFallbackStartedThisCall;
+            private String websocketAttemptDisposition;
+            private Boolean websocketConnectionReused;
+            private Boolean websocketSawResponseCreated;
+            private Boolean websocketStreamedToConsumer;
             private Long maxPromptTokens;
             private Long maxOutputTokens;
             private Boolean isByok;
@@ -618,6 +630,50 @@ public final class ModelCallFailureEvent extends SessionEvent {
             }
 
             /**
+             * Sets the {@code websocketAttemptDisposition} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder websocketAttemptDisposition(String value) {
+                this.websocketAttemptDisposition = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code websocketConnectionReused} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder websocketConnectionReused(Boolean value) {
+                this.websocketConnectionReused = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code websocketSawResponseCreated} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder websocketSawResponseCreated(Boolean value) {
+                this.websocketSawResponseCreated = value;
+                return this;
+            }
+
+            /**
+             * Sets the {@code websocketStreamedToConsumer} property.
+             * @param value the property value
+             * @return this builder
+             * @since 2.0.0
+             */
+            public Builder websocketStreamedToConsumer(Boolean value) {
+                this.websocketStreamedToConsumer = value;
+                return this;
+            }
+
+            /**
              * Sets the {@code maxPromptTokens} property.
              * @param value the property value
              * @return this builder
@@ -824,7 +880,7 @@ public final class ModelCallFailureEvent extends SessionEvent {
              */
             public ModelCallFailureEventData build() {
                 if (source == null) throw new IllegalStateException("Missing required property: source");
-                return new ModelCallFailureEventData(model, parentToolCallId, initiator, apiCallId, providerCallId, serviceRequestId, instructionUpdateDeliveryId, instructionUpdateLatestEventId, rte, statusCode, durationMs, apiEndpoint, transport, inferenceGateway, failureKind, transportErrorKind, transportErrorPhase, transportFailureClass, transportNetworkErrorCode, transportConnectStage, requestBodyBytes, requestBodyWireBytes, requestBodyEncoding, requestBodyCompressionFallback, requestBodyCompressionFallbackFrom, requestBodyCompressionRejectedStatus, retryAttempt, incompleteStreamReason, streamDoneReceived, websocketFallbackReason, websocketFallbackAfterMs, websocketFallbackErrorKind, websocketFallbackStatusCode, websocketFallbackCloseCode, websocketFallbackReconnectAttempted, websocketFallbackStartedThisCall, maxPromptTokens, maxOutputTokens, isByok, byokKind, modelProvider, providerType, isAuto, reasoningEffort, interactionType, source, errorMessage, badRequestKind, errorCode, errorType, productStateError, quotaSnapshots, requestFingerprint, fusion);
+                return new ModelCallFailureEventData(model, parentToolCallId, initiator, apiCallId, providerCallId, serviceRequestId, instructionUpdateDeliveryId, instructionUpdateLatestEventId, rte, statusCode, durationMs, apiEndpoint, transport, inferenceGateway, failureKind, transportErrorKind, transportErrorPhase, transportFailureClass, transportNetworkErrorCode, transportConnectStage, requestBodyBytes, requestBodyWireBytes, requestBodyEncoding, requestBodyCompressionFallback, requestBodyCompressionFallbackFrom, requestBodyCompressionRejectedStatus, retryAttempt, incompleteStreamReason, streamDoneReceived, websocketFallbackReason, websocketFallbackAfterMs, websocketFallbackErrorKind, websocketFallbackStatusCode, websocketFallbackCloseCode, websocketFallbackReconnectAttempted, websocketFallbackStartedThisCall, websocketAttemptDisposition, websocketConnectionReused, websocketSawResponseCreated, websocketStreamedToConsumer, maxPromptTokens, maxOutputTokens, isByok, byokKind, modelProvider, providerType, isAuto, reasoningEffort, interactionType, source, errorMessage, badRequestKind, errorCode, errorType, productStateError, quotaSnapshots, requestFingerprint, fusion);
             }
         }
     }

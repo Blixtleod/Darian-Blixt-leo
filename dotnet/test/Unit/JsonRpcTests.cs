@@ -454,11 +454,11 @@ public class JsonRpcTests
         Task<string>? queued = null;
         var shutdownError = Assert.Throws<IOException>((Action)(() => throw new IOException("connection stopped")));
         var originalStackTrace = shutdownError.StackTrace!;
-        var timeout = TimeSpan.FromSeconds(5);
 
+        // Gates establish ordering; the test project's hang watchdog bounds completion.
         try
         {
-            await sendStream.Blocked.WaitAsync(timeout);
+            await sendStream.Blocked;
             queued = rpc.InvokeAsync<string>(
                 "queued", [new RawSendPayload("{}", BeforeWrite: () => queuedSerialized = true)], cancellation.Token);
             Assert.False(queued.IsCompleted);
@@ -467,7 +467,7 @@ public class JsonRpcTests
             {
                 cancellation.Cancel();
                 // Finish canceling the lock wait before shutdown competes with it.
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued.WaitAsync(timeout));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
             }
             rpc.Dispose(shutdownError);
         }
@@ -476,8 +476,8 @@ public class JsonRpcTests
             sendStream.Unblock();
         }
 
-        var activeError = await Record.ExceptionAsync(() => active.WaitAsync(timeout));
-        var queuedError = await Record.ExceptionAsync(() => queued!.WaitAsync(timeout));
+        var activeError = await Record.ExceptionAsync(() => active);
+        var queuedError = await Record.ExceptionAsync(() => queued!);
         cancellation.Cancel();
         Assert.False(queuedSerialized);
         Assert.Same(shutdownError, activeError);
@@ -490,7 +490,7 @@ public class JsonRpcTests
             Assert.Same(shutdownError, queuedError);
             Assert.Contains(originalStackTrace, queuedError.StackTrace, StringComparison.Ordinal);
             var lateError = await Record.ExceptionAsync(() =>
-                rpc.InvokeAsync<string>("afterShutdown", args: null).WaitAsync(timeout));
+                rpc.InvokeAsync<string>("afterShutdown", args: null));
             Assert.Same(shutdownError, lateError);
             Assert.Contains(originalStackTrace, lateError.StackTrace, StringComparison.Ordinal);
         }

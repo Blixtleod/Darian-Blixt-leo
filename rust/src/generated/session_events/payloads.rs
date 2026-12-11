@@ -5440,6 +5440,12 @@ pub struct ModelCallFailureData {
     /// Allowlisted network error code recognized on this attempt. Absent when no code is recognized or for older runtimes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transport_network_error_code: Option<String>,
+    /// Recovery action taken for this failed physical WebSocket attempt, such as stale_reconnect, lost_turn_retry, http_fallback, or returned. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. New disposition labels can be added.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub websocket_attempt_disposition: Option<String>,
+    /// Whether this failed physical WebSocket attempt reused an existing connection. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub websocket_connection_reused: Option<bool>,
     /// Milliseconds spent on the WebSocket attempt before falling back to HTTP
     #[serde(skip_serializing_if = "Option::is_none")]
     pub websocket_fallback_after_ms: Option<i64>,
@@ -5461,6 +5467,12 @@ pub struct ModelCallFailureData {
     /// HTTP status of the WebSocket upgrade rejection or WebSocket API error that triggered the HTTP fallback
     #[serde(skip_serializing_if = "Option::is_none")]
     pub websocket_fallback_status_code: Option<i32>,
+    /// Whether the provider sent a response.created frame before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub websocket_saw_response_created: Option<bool>,
+    /// Whether any response chunk had already been forwarded to the consumer before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub websocket_streamed_to_consumer: Option<bool>,
 }
 
 /// Session event "model.call_final_result". Internal telemetry result for one logical model operation after all orchestrator-owned retries settle

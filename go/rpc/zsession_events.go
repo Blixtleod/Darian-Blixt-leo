@@ -1836,6 +1836,10 @@ type ModelCallFailureData struct {
 	TransportFailureClass *string `json:"transportFailureClass,omitempty"`
 	// Allowlisted network error code recognized on this attempt. Absent when no code is recognized or for older runtimes.
 	TransportNetworkErrorCode *string `json:"transportNetworkErrorCode,omitempty"`
+	// Recovery action taken for this failed physical WebSocket attempt, such as stale_reconnect, lost_turn_retry, http_fallback, or returned. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes. New disposition labels can be added.
+	WebsocketAttemptDisposition *string `json:"websocketAttemptDisposition,omitempty"`
+	// Whether this failed physical WebSocket attempt reused an existing connection. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.
+	WebsocketConnectionReused *bool `json:"websocketConnectionReused,omitempty"`
 	// Milliseconds spent on the WebSocket attempt before falling back to HTTP
 	WebsocketFallbackAfterMs *int64 `json:"websocketFallbackAfterMs,omitempty"`
 	// WebSocket close code received before the HTTP fallback
@@ -1850,6 +1854,10 @@ type ModelCallFailureData struct {
 	WebsocketFallbackStartedThisCall *bool `json:"websocketFallbackStartedThisCall,omitempty"`
 	// HTTP status of the WebSocket upgrade rejection or WebSocket API error that triggered the HTTP fallback
 	WebsocketFallbackStatusCode *int32 `json:"websocketFallbackStatusCode,omitempty"`
+	// Whether the provider sent a response.created frame before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.
+	WebsocketSawResponseCreated *bool `json:"websocketSawResponseCreated,omitempty"`
+	// Whether any response chunk had already been forwarded to the consumer before this physical WebSocket attempt failed. Absent for non-WebSocket calls, HTTP fallbacks, attempts without a WebSocket attempt record, and older runtimes.
+	WebsocketStreamedToConsumer *bool `json:"websocketStreamedToConsumer,omitempty"`
 }
 
 func (*ModelCallFailureData) sessionEventData()      {}

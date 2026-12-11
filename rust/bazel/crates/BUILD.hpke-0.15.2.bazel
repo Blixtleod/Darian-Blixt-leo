@@ -70,7 +70,7 @@ rust_library(
         "@sdk_vendor__aes-gcm-0.11.1//:aes_gcm",
         "@sdk_vendor__curve25519-dalek-5.1.0//:curve25519_dalek",
         "@sdk_vendor__hkdf-0.13.0//:hkdf",
-        "@sdk_vendor__hybrid-array-0.4.15//:hybrid_array",
+        "@sdk_vendor__hybrid-array-0.4.16//:hybrid_array",
         "@sdk_vendor__rand_core-0.10.1//:rand_core",
         "@sdk_vendor__sha2-0.11.3//:sha2",
         "@sdk_vendor__subtle-2.6.1//:subtle",

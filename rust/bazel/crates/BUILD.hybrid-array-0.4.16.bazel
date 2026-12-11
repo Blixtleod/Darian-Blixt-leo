@@ -17,7 +17,7 @@ cargo_toml_env_vars(
 )
 
 rust_library(
-    name = "rusqlite",
+    name = "hybrid_array",
     srcs = glob(
         include = ["**/*.rs"],
         allow_empty = True,
@@ -34,14 +34,6 @@ rust_library(
             "WORKSPACE.bazel",
         ],
     ),
-    crate_features = [
-        "bundled",
-        "cache",
-        "default",
-        "ffi-sqlite-wasm-rs",
-        "hashlink",
-        "modern_sqlite",
-    ],
     crate_root = "src/lib.rs",
     edition = "2024",
     rustc_env_files = [
@@ -52,7 +44,7 @@ rust_library(
     ],
     tags = [
         "cargo-bazel",
-        "crate-name=rusqlite",
+        "crate-name=hybrid-array",
         "manual",
         "noclippy",
         "norustfmt",
@@ -66,13 +58,8 @@ rust_library(
         "@rules_rust//rust/platform:x86_64-unknown-linux-gnu": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    version = "0.43.0",
+    version = "0.4.16",
     deps = [
-        "@sdk_vendor__bitflags-2.13.2//:bitflags",
-        "@sdk_vendor__fallible-iterator-0.3.0//:fallible_iterator",
-        "@sdk_vendor__fallible-streaming-iterator-0.1.9//:fallible_streaming_iterator",
-        "@sdk_vendor__hashlink-0.12.3//:hashlink",
-        "@sdk_vendor__libsqlite3-sys-0.40.0//:libsqlite3_sys",
-        "@sdk_vendor__smallvec-1.16.6//:smallvec",
+        "@sdk_vendor__typenum-1.20.1//:typenum",
     ],
 )
