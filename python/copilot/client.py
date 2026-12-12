@@ -1864,6 +1864,7 @@ _SESSION_WIRE_GROUPS: dict[str, tuple[str, ...]] = {
     "requestCanvasRenderer": ("canvases", "requestRenderer"),
     "requestExtensions": ("extensions", "enabled"),
     "extensionSdkPath": ("extensions", "sdkPath"),
+    "requireRepositoryTrust": ("extensions", "requireRepositoryTrust"),
     "extensionInfo": ("extensions", "identity"),
     "canvasProvider": ("canvases", "provider"),
     "commands": ("interaction", "commands"),
@@ -2251,10 +2252,18 @@ class ResumeSessionCanvasOptions(SessionCanvasOptions, total=False):
 
 
 class SessionExtensionOptions(TypedDict, total=False):
-    """Options for session extensions."""
+    """Options for session extensions.
+
+    ``require_repository_trust`` uses legacy launch approval on create and cold
+    resume when omitted, but warm omission preserves the loaded value. Re-supply
+    it after a runtime restart. Grant trust on create with
+    ``filesystem.trust_working_directory``, or mid-session through folder-trust
+    RPCs followed by extension reconciliation.
+    """
 
     enabled: bool | None
     sdk_path: str | None
+    require_repository_trust: bool | None
     identity: ExtensionInfo | None
 
 
@@ -4009,6 +4018,7 @@ class CopilotClient:
         request_canvas_renderer = (canvases or {}).get("request_renderer", None)
         request_extensions = (extensions or {}).get("enabled", None)
         extension_sdk_path = (extensions or {}).get("sdk_path", None)
+        require_repository_trust = (extensions or {}).get("require_repository_trust", None)
         extension_info = (extensions or {}).get("identity", None)
         canvas_provider = (canvases or {}).get("provider", None)
         canvas_handler = (canvases or {}).get("handler", None)
@@ -4347,6 +4357,8 @@ class CopilotClient:
             payload["requestExtensions"] = request_extensions
         if extension_sdk_path is not None:
             payload["extensionSdkPath"] = extension_sdk_path
+        if require_repository_trust is not None:
+            payload["requireRepositoryTrust"] = require_repository_trust
         if extension_info is not None:
             payload["extensionInfo"] = extension_info.to_dict()
         if canvas_provider is not None:
@@ -5180,6 +5192,7 @@ class CopilotClient:
         request_canvas_renderer = (canvases or {}).get("request_renderer", None)
         request_extensions = (extensions or {}).get("enabled", None)
         extension_sdk_path = (extensions or {}).get("sdk_path", None)
+        require_repository_trust = (extensions or {}).get("require_repository_trust", None)
         extension_info = (extensions or {}).get("identity", None)
         canvas_provider = (canvases or {}).get("provider", None)
         canvas_handler = (canvases or {}).get("handler", None)
@@ -5485,6 +5498,8 @@ class CopilotClient:
             payload["requestExtensions"] = request_extensions
         if extension_sdk_path is not None:
             payload["extensionSdkPath"] = extension_sdk_path
+        if require_repository_trust is not None:
+            payload["requireRepositoryTrust"] = require_repository_trust
         if extension_info is not None:
             payload["extensionInfo"] = extension_info.to_dict()
         if canvas_provider is not None:

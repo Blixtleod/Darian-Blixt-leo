@@ -301,7 +301,8 @@ final class SessionRequestBuilder {
         request.setConfigDirectory(config.getConfigDirectory());
         config.getEnableConfigDiscovery().ifPresent(request::setEnableConfigDiscovery);
         config.getSessionLifecycleMode().ifPresent(request::setSessionLifecycleMode);
-        if (config.getExtensions().getEnabled() != null || config.getExtensions().getSdkPath() != null) {
+        if (config.getExtensions().getEnabled() != null || config.getExtensions().getSdkPath() != null
+                || config.getExtensions().getRequireRepositoryTrust() != null) {
             request.setExtensions(config.getExtensions().clone());
         }
         request.setExtensionSources(config.getExtensionSources());
@@ -442,7 +443,8 @@ final class SessionRequestBuilder {
         request.setConfigDirectory(config.getConfigDirectory());
         config.getEnableConfigDiscovery().ifPresent(request::setEnableConfigDiscovery);
         config.getSessionLifecycleMode().ifPresent(request::setSessionLifecycleMode);
-        if (config.getExtensions().getEnabled() != null || config.getExtensions().getSdkPath() != null) {
+        if (config.getExtensions().getEnabled() != null || config.getExtensions().getSdkPath() != null
+                || config.getExtensions().getRequireRepositoryTrust() != null) {
             request.setExtensions(config.getExtensions().clone());
         }
         request.setExtensionSources(config.getExtensionSources());

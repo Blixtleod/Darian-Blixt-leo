@@ -263,6 +263,8 @@ pub(crate) struct SessionExtensionWire {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sdk_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub require_repository_trust: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<ExtensionInfo>,
 }
 

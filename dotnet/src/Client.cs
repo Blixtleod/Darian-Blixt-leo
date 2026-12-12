@@ -1490,6 +1490,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                 {
                     Enabled = config.Extensions.Enabled,
                     SdkPath = config.Extensions.SdkPath,
+                    RequireRepositoryTrust = config.Extensions.RequireRepositoryTrust,
                     Identity = config.Extensions.Identity
                 },
                 Policy = new SessionPolicyRequest
@@ -1874,6 +1875,7 @@ public sealed partial class CopilotClient : IDisposable, IAsyncDisposable
                 {
                     Enabled = config.Extensions.Enabled,
                     SdkPath = config.Extensions.SdkPath,
+                    RequireRepositoryTrust = config.Extensions.RequireRepositoryTrust,
                     Identity = config.Extensions.Identity
                 },
                 Policy = new SessionPolicyRequest
@@ -5099,6 +5101,9 @@ internal sealed class SessionExtensionRequest
 
     [JsonPropertyName("sdkPath")]
     public string? SdkPath { get; init; }
+
+    [JsonPropertyName("requireRepositoryTrust")]
+    public bool? RequireRepositoryTrust { get; init; }
 
     [JsonPropertyName("identity")]
     public ExtensionInfo? Identity { get; init; }

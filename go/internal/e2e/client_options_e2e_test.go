@@ -337,7 +337,7 @@ func TestClientOptionsE2E(t *testing.T) {
 			DisplayName: "Canvas",
 			Description: "Canvas description",
 			InputSchema: map[string]any{"type": "object"},
-		}}, RequestRenderer: copilot.Bool(true)}, Extensions: copilot.SessionExtensionOptions{Enabled: copilot.Bool(true), SDKPath: &extensionSDKPath, Identity: &copilot.ExtensionInfo{Source: "github-app", Name: "go-e2e-extension"}}, Experiments: copilot.SessionExperimentOptions{Assignments: &copilot.CopilotExpAssignmentResponse{Flights: map[string]string{"feature": "enabled"}, AssignmentContext: "ctx"}},
+		}}, RequestRenderer: copilot.Bool(true)}, Extensions: copilot.SessionExtensionOptions{Enabled: copilot.Bool(true), SDKPath: &extensionSDKPath, RequireRepositoryTrust: copilot.Bool(true), Identity: &copilot.ExtensionInfo{Source: "github-app", Name: "go-e2e-extension"}}, Experiments: copilot.SessionExperimentOptions{Assignments: &copilot.CopilotExpAssignmentResponse{Flights: map[string]string{"feature": "enabled"}, AssignmentContext: "ctx"}},
 		})
 		if err != nil {
 			t.Fatalf("CreateSession failed: %v", err)
@@ -381,6 +381,7 @@ func TestClientOptionsE2E(t *testing.T) {
 			"canvases.requestRenderer":              true,
 			"extensions.enabled":                    true,
 			"extensions.sdkPath":                    extensionSDKPath,
+			"extensions.requireRepositoryTrust":     true,
 			"mcp.envValueMode":                      "direct",
 		}
 		for key, expected := range expectedValues {
@@ -513,7 +514,7 @@ func TestClientOptionsE2E(t *testing.T) {
 			ExtensionID: "github-app/go-e2e-extension",
 			InstanceID:  "resume-instance",
 			Input:       map[string]any{"value": "from-resume"},
-		}}, RequestRenderer: copilot.Bool(true)}, Extensions: copilot.SessionExtensionOptions{Enabled: copilot.Bool(true), SDKPath: &extensionSDKPath, Identity: &copilot.ExtensionInfo{Source: "github-app", Name: "go-e2e-extension"}}, Experiments: copilot.SessionExperimentOptions{Assignments: &copilot.CopilotExpAssignmentResponse{Flights: map[string]string{"resumeFeature": "enabled"}, AssignmentContext: "ctx"}},
+		}}, RequestRenderer: copilot.Bool(true)}, Extensions: copilot.SessionExtensionOptions{Enabled: copilot.Bool(true), SDKPath: &extensionSDKPath, RequireRepositoryTrust: copilot.Bool(true), Identity: &copilot.ExtensionInfo{Source: "github-app", Name: "go-e2e-extension"}}, Experiments: copilot.SessionExperimentOptions{Assignments: &copilot.CopilotExpAssignmentResponse{Flights: map[string]string{"resumeFeature": "enabled"}, AssignmentContext: "ctx"}},
 		})
 		if err != nil {
 			t.Fatalf("ResumeSession failed: %v", err)
@@ -540,6 +541,7 @@ func TestClientOptionsE2E(t *testing.T) {
 			"canvases.requestRenderer":              true,
 			"extensions.enabled":                    true,
 			"extensions.sdkPath":                    extensionSDKPath,
+			"extensions.requireRepositoryTrust":     true,
 			"mcp.envValueMode":                      "direct",
 		}
 		for key, expected := range expectedValues {

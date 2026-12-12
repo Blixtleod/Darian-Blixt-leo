@@ -696,6 +696,13 @@ type SessionExtensionOptions struct {
 	// root), the host injects the override into every forked extension; invalid or
 	// missing paths fall back to the bundled SDK silently.
 	SDKPath *string
+	// RequireRepositoryTrust requires repository trust before loading extensions
+	// authorized by repository configuration. Omission uses legacy launch approval
+	// on create and cold resume, but preserves the loaded value on warm resume;
+	// re-supply it after a runtime restart. Grant trust on create with
+	// Filesystem.TrustWorkingDirectory, or mid-session through folder-trust RPCs
+	// followed by Extensions.Reconcile.
+	RequireRepositoryTrust *bool
 	// Identity identifies the stable extension providing this session's canvases.
 	Identity *ExtensionInfo
 }
@@ -1003,6 +1010,7 @@ func (options *CreateSessionOptions) normalize() *sessionOptions {
 		RequestCanvasRenderer:              options.Canvases.RequestRenderer,
 		RequestExtensions:                  options.Extensions.Enabled,
 		ExtensionSDKPath:                   options.Extensions.SDKPath,
+		RequireRepositoryTrust:             options.Extensions.RequireRepositoryTrust,
 		CanvasHandler:                      options.Canvases.Handler,
 		ExtensionInfo:                      options.Extensions.Identity,
 		CanvasProvider:                     options.Canvases.Provider,
@@ -1197,6 +1205,7 @@ func (options *ResumeSessionOptions) normalize() *resumeOptions {
 		RequestCanvasRenderer:              options.Canvases.RequestRenderer,
 		RequestExtensions:                  options.Extensions.Enabled,
 		ExtensionSDKPath:                   options.Extensions.SDKPath,
+		RequireRepositoryTrust:             options.Extensions.RequireRepositoryTrust,
 		CanvasHandler:                      options.Canvases.Handler,
 		ExtensionInfo:                      options.Extensions.Identity,
 		CanvasProvider:                     options.Canvases.Provider,
@@ -1255,6 +1264,7 @@ var sessionWireGroups = map[string][]string{
 	"requestCanvasRenderer":              {"canvases", "requestRenderer"},
 	"requestExtensions":                  {"extensions", "enabled"},
 	"extensionSdkPath":                   {"extensions", "sdkPath"},
+	"requireRepositoryTrust":             {"extensions", "requireRepositoryTrust"},
 	"extensionInfo":                      {"extensions", "identity"},
 	"canvasProvider":                     {"canvases", "provider"},
 	"commands":                           {"interaction", "commands"},

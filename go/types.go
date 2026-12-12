@@ -2443,6 +2443,9 @@ type sessionOptions struct {
 	// root), the host injects the override into every forked extension; invalid or
 	// missing paths fall back to the bundled SDK silently.
 	ExtensionSDKPath *string
+	// RequireRepositoryTrust requires repository trust before loading extensions
+	// authorized by repository configuration.
+	RequireRepositoryTrust *bool
 	// CanvasHandler receives inbound canvas.open / canvas.close / canvas.action.invoke
 	// requests for this session. The SDK does not maintain a per-canvas registry;
 	// the handler must dispatch on CanvasProviderOpenRequest.CanvasID itself.
@@ -3426,6 +3429,9 @@ type resumeOptions struct {
 	// ExtensionSDKPath optionally overrides the bundled `@microsoft/copilot-sdk` drop
 	// injected into extension subprocesses. See CreateSessionOptions.Extensions.SDKPath.
 	ExtensionSDKPath *string
+	// RequireRepositoryTrust requires repository trust before loading extensions
+	// authorized by repository configuration.
+	RequireRepositoryTrust *bool
 	// CanvasHandler receives inbound canvas.* requests for this session. See CreateSessionOptions.Canvases.Handler.
 	CanvasHandler CanvasHandler `json:"-"`
 	// ExtensionInfo identifies the stable extension providing this session's canvases.
@@ -4058,6 +4064,7 @@ type createSessionRequest struct {
 	RequestCanvasRenderer              *bool                          `json:"requestCanvasRenderer,omitempty"`
 	RequestExtensions                  *bool                          `json:"requestExtensions,omitempty"`
 	ExtensionSDKPath                   *string                        `json:"extensionSdkPath,omitempty"`
+	RequireRepositoryTrust             *bool                          `json:"requireRepositoryTrust,omitempty"`
 	ExtensionInfo                      *ExtensionInfo                 `json:"extensionInfo,omitempty"`
 	CanvasProvider                     *CanvasProviderIdentity        `json:"canvasProvider,omitempty"`
 	ExpAssignments                     *CopilotExpAssignmentResponse  `json:"expAssignments,omitempty"`
@@ -4184,6 +4191,7 @@ type resumeSessionRequest struct {
 	RequestCanvasRenderer              *bool                          `json:"requestCanvasRenderer,omitempty"`
 	RequestExtensions                  *bool                          `json:"requestExtensions,omitempty"`
 	ExtensionSDKPath                   *string                        `json:"extensionSdkPath,omitempty"`
+	RequireRepositoryTrust             *bool                          `json:"requireRepositoryTrust,omitempty"`
 	ExtensionInfo                      *ExtensionInfo                 `json:"extensionInfo,omitempty"`
 	CanvasProvider                     *CanvasProviderIdentity        `json:"canvasProvider,omitempty"`
 	ExpAssignments                     *CopilotExpAssignmentResponse  `json:"expAssignments,omitempty"`

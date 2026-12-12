@@ -6800,6 +6800,18 @@ public class SessionExtensionOptions
     public string? SdkPath { get; set; }
 
     /// <summary>
+    /// Requires repository trust before loading extensions authorized by
+    /// repository configuration. Omission uses legacy launch approval on create
+    /// and cold resume, but preserves the loaded value on warm resume. Re-supply
+    /// it after a runtime restart. Grant trust on create with
+    /// <see cref="CreateSessionFilesystemOptions.TrustWorkingDirectory"/>, or mid-session
+    /// through folder-trust RPCs followed by extension reconciliation.
+    /// </summary>
+    [Experimental(global::Microsoft.Copilot.Diagnostics.Experimental)]
+    [JsonPropertyName("requireRepositoryTrust")]
+    public bool? RequireRepositoryTrust { get; set; }
+
+    /// <summary>
     /// Stable extension identity for canvas/tool providers on this connection.
     /// Required when <see cref = "SessionCanvasOptions.Definitions"/> is set so the runtime can attribute
     /// declared canvases back to this provider.
@@ -6813,6 +6825,7 @@ public class SessionExtensionOptions
         var copy = (SessionExtensionOptions)MemberwiseClone();
         copy.Enabled = this.Enabled;
         copy.SdkPath = this.SdkPath;
+        copy.RequireRepositoryTrust = this.RequireRepositoryTrust;
         copy.Identity = this.Identity;
         return copy;
     }
