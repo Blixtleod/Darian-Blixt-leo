@@ -13,6 +13,7 @@ import com.microsoft.copilot.CopilotExperimental;
 public class SessionExtensionOptions {
     private Boolean enabled;
     private String sdkPath;
+    private Boolean requireRepositoryTrust;
 
     /**
      * Gets extension enablement.
@@ -58,12 +59,41 @@ public class SessionExtensionOptions {
     }
 
     /**
+     * Gets whether repository trust is required for repository-configured
+     * extensions. Omission uses legacy launch approval on create and cold resume,
+     * but preserves the loaded value on warm resume. Re-supply it after a runtime
+     * restart.
+     *
+     * @return the explicit choice, or {@code null} for legacy launch-approval
+     *         behavior
+     */
+    public Boolean getRequireRepositoryTrust() {
+        return requireRepositoryTrust;
+    }
+
+    /**
+     * Requires repository trust before loading extensions authorized by repository
+     * configuration. Grant trust on create with
+     * {@link CreateSessionFilesystemOptions#setTrustWorkingDirectory(String)}, or
+     * mid-session through folder-trust RPCs followed by extension reconciliation.
+     *
+     * @param requireRepositoryTrust
+     *            the explicit choice, or {@code null} for legacy behavior
+     * @return this options instance
+     */
+    public SessionExtensionOptions setRequireRepositoryTrust(Boolean requireRepositoryTrust) {
+        this.requireRepositoryTrust = requireRepositoryTrust;
+        return this;
+    }
+
+    /**
      * Copies the session extension choices.
      *
      * @return an independent options copy
      */
     @Override
     public SessionExtensionOptions clone() {
-        return new SessionExtensionOptions().setEnabled(enabled).setSdkPath(sdkPath);
+        return new SessionExtensionOptions().setEnabled(enabled).setSdkPath(sdkPath)
+                .setRequireRepositoryTrust(requireRepositoryTrust);
     }
 }

@@ -4314,6 +4314,16 @@ export interface SessionExtensionOptions {
      */
     sdkPath?: string;
     /**
+     * Require repository trust before loading extensions authorized by repository
+     * configuration, including direct project extensions and repository-enabled
+     * plugin extensions. Omission uses legacy launch approval on create and cold
+     * resume, but preserves the loaded value on warm resume; re-supply it after a
+     * runtime restart. Grant trust on create with
+     * `filesystem.trustWorkingDirectory`, or mid-session through folder-trust RPCs
+     * followed by `extensions.reconcile()`.
+     */
+    requireRepositoryTrust?: boolean;
+    /**
      * Stable extension identity for canvas providers on this connection. When
      * set, the runtime uses `${source}:${name}` as the agent-facing extension
      * id instead of a reconnect-specific connection id.

@@ -1544,6 +1544,7 @@ func (c *Client) createSession(ctx context.Context, config *sessionOptions) (*Se
 	req.RequestCanvasRenderer = config.RequestCanvasRenderer
 	req.RequestExtensions = config.RequestExtensions
 	req.ExtensionSDKPath = config.ExtensionSDKPath
+	req.RequireRepositoryTrust = config.RequireRepositoryTrust
 	req.ExtensionInfo = config.ExtensionInfo
 	req.ExpAssignments = config.ExpAssignments
 	if config.FeatureFlags != nil {
@@ -2146,6 +2147,7 @@ func (c *Client) resumeSession(ctx context.Context, sessionID string, config *re
 	req.RequestCanvasRenderer = config.RequestCanvasRenderer
 	req.RequestExtensions = config.RequestExtensions
 	req.ExtensionSDKPath = config.ExtensionSDKPath
+	req.RequireRepositoryTrust = config.RequireRepositoryTrust
 	req.ExtensionInfo = config.ExtensionInfo
 	req.ExpAssignments = config.ExpAssignments
 	if config.FeatureFlags != nil {

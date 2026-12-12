@@ -3313,6 +3313,13 @@ pub struct SessionExtensionOptions {
     /// extension subprocesses for this session on resume. See
     /// `SessionExtensionOptions::sdk_path`.
     pub sdk_path: Option<String>,
+    /// Require repository trust before loading extensions authorized by
+    /// repository configuration. Omission uses legacy launch approval on create
+    /// and cold resume, but preserves the loaded value on warm resume; re-supply
+    /// it after a runtime restart. Grant trust on create with
+    /// `CreateSessionFilesystemOptions::trust_working_directory`, or mid-session
+    /// through folder-trust RPCs followed by extension reconciliation.
+    pub require_repository_trust: Option<bool>,
     /// Stable extension identity for canvas/tool providers on this connection.
     pub identity: Option<ExtensionInfo>,
 }
@@ -3339,6 +3346,12 @@ impl SessionExtensionOptions {
     /// bundled SDK silently.
     pub fn with_sdk_path(mut self, path: impl Into<String>) -> Self {
         self.sdk_path = Some(path.into());
+        self
+    }
+
+    /// Require repository trust for repository-configured extensions.
+    pub fn with_require_repository_trust(mut self, required: bool) -> Self {
+        self.require_repository_trust = Some(required);
         self
     }
 
@@ -4668,6 +4681,7 @@ impl CreateSessionOptions {
             extensions: crate::wire::SessionExtensionWire {
                 enabled: self.extensions.enabled,
                 sdk_path: self.extensions.sdk_path,
+                require_repository_trust: self.extensions.require_repository_trust,
                 identity: self.extensions.identity,
             },
             agents: crate::wire::SessionAgentWire {
@@ -5235,6 +5249,7 @@ impl ResumeSessionOptions {
             extensions: crate::wire::SessionExtensionWire {
                 enabled: self.extensions.enabled,
                 sdk_path: self.extensions.sdk_path,
+                require_repository_trust: self.extensions.require_repository_trust,
                 identity: self.extensions.identity,
             },
             agents: crate::wire::SessionAgentWire {

@@ -2893,6 +2893,7 @@ export class CopilotClient {
                 extensions: {
                     enabled: config.extensions?.enabled,
                     sdkPath: config.extensions?.sdkPath,
+                    requireRepositoryTrust: config.extensions?.requireRepositoryTrust,
                     identity: config.extensions?.identity,
                 },
                 extensionSources: config.extensionSources,
@@ -3470,6 +3471,7 @@ export class CopilotClient {
                 extensions: {
                     enabled: config.extensions?.enabled,
                     sdkPath: config.extensions?.sdkPath,
+                    requireRepositoryTrust: config.extensions?.requireRepositoryTrust,
                     identity: config.extensions?.identity,
                 },
                 extensionSources: config.extensionSources,
